@@ -30,7 +30,7 @@ import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
   asked, attach, begin, codes, execution, fixture, git, handedOver, harness, newThread, release, report, rowOf, rows, runs, setUp, starter,
   tearDown, threads, whileResourcesAreMeasured, worktreeOf,
-} from './testing/workflowStartHarness';
+} from '../../../app/testing/workflowStartHarness';
 
 beforeEach(setUp);
 afterEach(tearDown);

@@ -22,7 +22,7 @@ import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
   announced, asked, attach, begin, codes, execution, executing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
   rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill,
-} from './testing/workflowStartHarness';
+} from '../../../app/testing/workflowStartHarness';
 import workflowRunRoutes from './workflowRunRoutes';
 
 const SECRET_ARG = '--do-not-show';

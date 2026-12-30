@@ -482,6 +482,20 @@ describe('StepRunner', () => {
     expect(runtime.cancels).toEqual([idOf('a')]);
   });
 
+  it('does not go on past a partner it could not call off, until that succeeds', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.failStart = (start) => (start.stepId === 'a' ? new Error('no terminal') : null);
+    runtime.failCancel = new Error('unreachable');
+    await runner.begin(run);
+
+    await expect(runner.confirm(run, shown('a', 1), { type: 'approve' })).rejects.toMatchObject({ code: 'partner_still_running' });
+    expect(states()).toEqual(['a#1.0:confirm']);
+
+    runtime.failCancel = null;
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    expect(states()).toEqual(['a#1.0:done', 'b#1.0:running']);
+  });
+
   it('keeps a result whose words an earlier report already held', async () => {
     const run = makeRun([step('a')]);
     await runner.begin(run);
