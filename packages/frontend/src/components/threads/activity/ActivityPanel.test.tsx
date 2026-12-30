@@ -133,7 +133,7 @@ describe('the activity panel', () => {
     await mount();
     expect(screen.getAllByRole('link')).toHaveLength(5);
     expect(screen.getByRole('link', { name: /PR 0/ })).toHaveAttribute('target', '_blank');
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    fireEvent.click(within(section('Made')).getByRole('button', { name: 'Show all' }));
     expect(screen.getAllByRole('link')).toHaveLength(7);
   });
 
@@ -539,7 +539,7 @@ describe('the activity button', () => {
     render(<Button />);
     fireEvent.click(button());
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    fireEvent.click(within(section('History')).getByRole('button', { name: 'Show all' }));
     expect(document.activeElement).toHaveTextContent('pinned history');
     tab.remove();
   });
