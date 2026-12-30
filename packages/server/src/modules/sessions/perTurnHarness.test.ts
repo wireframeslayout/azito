@@ -216,7 +216,8 @@ describe('messages sent one after another to a process per message', () => {
     const second = await say('hold');
     const third = await say('third');
     const fourth = await say('fourth');
-    await until(() => agentLog().length === 1, 'the first process');
+    // The program notes the message before it says it began: its process alone does not tell that the turn is running.
+    await until(() => agentLog().length === 1 && stateOf(first) === 'running', 'the first turn to run');
 
     // One that waits: it never gets a process.
     expect(await send({ id: randomUUID(), kind: 'interrupt', target: third })).toMatchObject({ outcome: 'delivered' });
