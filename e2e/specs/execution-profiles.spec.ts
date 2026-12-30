@@ -105,3 +105,29 @@ test('on a phone, a row pressed while the list is read again is the one that ope
   await shot(page, 'execution-profile-phone-edit');
   await context.close();
 });
+
+test('on a phone, "back" asks before unsaved input is lost, and takes the question back', async ({ browser, hub }) => {
+  await add(hub, 'b');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await openSettings(page, hub);
+  await page.getByRole('button', { name: 'B を編集' }).tap();
+  const dialog = page.getByRole('dialog');
+  const label = dialog.getByRole('textbox', { name: '表示名' });
+  await label.fill('まだ保存していない');
+  const question = page.getByRole('alertdialog', { name: '入力を捨てますか？' });
+
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await page.goBack();
+  await expect(question).toBeHidden();
+  await expect(label).toHaveValue('まだ保存していない');
+
+  await page.goBack();
+  await question.getByRole('button', { name: '捨てる' }).tap();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'B を編集' })).toBeVisible();
+  expect(page.url()).toContain('/settings/execution-profiles');
+  await context.close();
+});
