@@ -9,7 +9,7 @@ interface LineDiffViewProps {
   lines: DiffLine[] | null;
   mobile: boolean;
   onClose: () => void;
-  title?: string;
+  title?: ReactNode;
   leftLabel?: string;
   rightLabel?: string;
   /** Buttons beside the one that closes. */

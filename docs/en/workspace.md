@@ -140,7 +140,7 @@ What a thread uses (issues, pull requests, files, storage, wiki pages, threads, 
 - While something is unsaved the tab is marked, and you are asked before closing the tab, leaving the page, changing the screen or stopping the edit.
 - When another device or a chat saved first, yours is not saved. Compare the two and choose "Save mine" or "Load theirs". "Save mine" replaces only the version you were shown.
 - An update while you are writing leaves your text and says so. With nothing unsaved, the new note is taken.
-- "Earlier versions" lists what is kept (the latest 20, and the last one a person wrote) with who and when. Press one to compare it with the current note. "Restore this version" only puts it into the field; you save it.
+- "Earlier versions" lists what is kept (the latest 20, and the last one a person wrote) with who and when. Press one to compare it with the current note. "Restore this version" only puts it into the field; you save it. If the note was updated after you compared, saving asks you about the difference instead of replacing it.
 - An archived thread cannot be edited (its versions can be read). If a thread is archived or removed while you write, your text stays: use "Copy text".
 - Tab indents. Press Esc, then Tab, to leave the field.
 

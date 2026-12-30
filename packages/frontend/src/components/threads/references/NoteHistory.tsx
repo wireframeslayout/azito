@@ -25,7 +25,8 @@ interface NoteHistoryProps {
   threadId: number;
   current: ThreadNote;
   canRestore: boolean;
-  onRestore: (body: string) => void;
+  /** `base`: the note the restored version was compared with. */
+  onRestore: (body: string, base: ThreadNote) => void;
   onClose: () => void;
 }
 
@@ -118,10 +119,15 @@ export default function NoteHistory({ threadId, current, canRestore, onRestore, 
       {/* Beside the dialog, not in it: what is pressed in the comparison is not the dialog's to handle. */}
       {compared && (
         <LineDiffView lines={lineDiff(compared.now.body, compared.version.body)} mobile={mobile} markUnusual
-          title={t('threadReferences.note.history.diffTitle', { version: compared.version.version, current: compared.now.version })}
+          title={(
+            <>
+              {t('threadReferences.note.history.diffTitle', { version: compared.version.version, current: compared.now.version })}
+              <span className="note-diff-changed" role="status">{current.version !== compared.now.version && t('threadReferences.note.history.changed')}</span>
+            </>
+          )}
           leftLabel={t('threadReferences.note.history.now', { current: compared.now.version })}
           rightLabel={t('threadReferences.note.history.version', { version: compared.version.version })}
-          actions={canRestore && <Button size="sm" variant="primary" onClick={() => onRestore(compared.version.body)}>{t('threadReferences.note.history.restore')}</Button>}
+          actions={canRestore && <Button size="sm" variant="primary" onClick={() => onRestore(compared.version.body, compared.now)}>{t('threadReferences.note.history.restore')}</Button>}
           onClose={() => setCompared(null)}
         />
       )}

@@ -41,10 +41,10 @@ export default function NoteSection({ host, isVisible, onDirtyChange }: NoteSect
     note.refresh();
     focusWhenUsable(() => editButton.current);
   };
-  const restoreVersion = (body: string) => {
+  const restoreVersion = (body: string, base: ThreadNote) => {
     setHistory(false);
     setEditing(true);
-    setRestore({ body, seq: ++restores.current });
+    setRestore({ body, base, seq: ++restores.current });
   };
 
   return (

@@ -952,7 +952,8 @@
         "now": "いま（第 {{current}} 版）",
         "restore": "この版の内容に戻す",
         "replaceTitle": "保存していない文を、この版の内容に置き換えますか",
-        "replace": "置き換える"
+        "replace": "置き換える",
+        "changed": "ほかで更新されました"
       },
       "left_one": "残り {{count}} 字",
       "over_one": "{{max}} 字を {{count}} 字超えています。短くすると保存できます。"

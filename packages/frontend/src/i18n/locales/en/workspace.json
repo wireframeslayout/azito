@@ -952,7 +952,8 @@
         "now": "Now (version {{current}})",
         "restore": "Restore this version",
         "replaceTitle": "Replace your unsaved text with this version?",
-        "replace": "Replace"
+        "replace": "Replace",
+        "changed": "Updated elsewhere"
       },
       "left_one": "{{count}} character left",
       "over_one": "{{count}} character over the limit of {{max}}. Shorten the note to save it."

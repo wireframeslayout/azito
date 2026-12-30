@@ -56,10 +56,39 @@ export function useTextFileDocument(backend: Pick<FilesBackend, 'source' | 'read
       if (generation.current === current) setError(err instanceof Error ? err.message : String(err));
     } finally { if (savingRef.current === current) savingRef.current = null; if (generation.current === current) setSaving(false); }
   }, [path, document]);
+  const refreshes = useRef(0);
+  /**
+   * Reads again while the text stays on screen and can be written in. Resolves to true when the answer was left unused
+   * because something had been written or saved meanwhile. `beforeReplace` is called just before the text is replaced.
+   */
+  const refresh = useCallback(async (beforeReplace: () => void) => {
+    const current = generation.current;
+    const mine = ++refreshes.current;
+    const before = documentRef.current;
+    const superseded = () => generation.current !== current || refreshes.current !== mine;
+    try {
+      const result = await backendRef.current.read(path);
+      if (superseded()) return false;
+      if (documentRef.current !== before || savingRef.current !== null || contentRef.current !== before?.content) return true;
+      if (result.kind === 'unavailable') { setError(result.message); return false; }
+      beforeReplace();
+      setDocument(result); contentRef.current = result.content; setContent(result.content);
+      setError(null); setSaved(false); setLoadRevision((revision) => revision + 1);
+    } catch (err) {
+      if (!superseded()) setError(err instanceof Error ? err.message : String(err));
+    }
+    return false;
+  }, [source, path]);
+  /** Puts `text` into the document as something written over `base`, which is what a save is then made against. */
+  const writeOver = useCallback((base: TextResult, text: string) => {
+    documentRef.current = base; setDocument(base);
+    contentRef.current = text; setContent(text);
+    setConflict(undefined); setSaved(false);
+  }, []);
   const restore = useCallback(() => {
     if (!document || documentRef.current !== document || savingRef.current !== null || conflict !== undefined) return false;
     contentRef.current = document.content; setContent(document.content); setSaved(false);
     return true;
   }, [document, conflict]);
-  return { restore, document, content, loading, error, unavailable, saving, saved, dirty, conflict, change, save, reload: load, loadRevision };
+  return { restore, refresh, writeOver, document, content, loading, error, unavailable, saving, saved, dirty, conflict, change, save, reload: load, loadRevision };
 }

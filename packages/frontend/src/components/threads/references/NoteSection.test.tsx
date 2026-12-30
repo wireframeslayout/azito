@@ -56,6 +56,9 @@ let gone: Set<string>;
 let references: object[];
 let holdPut: ((apply: () => Answer) => Promise<Answer>) | null;
 
+/** Holds one read of a note: the one after `skip` others. */
+let holdGet: { skip: number; held: (apply: () => Answer) => Promise<Answer> } | null;
+
 const current = (id: string): Saved => notes.get(id)?.at(-1) ?? { body: '', version: 0, updatedBy: null, updatedAt: null };
 const write = (id: string, body: string, updatedBy: Writer = { kind: 'operator' }) => {
   const next = { body, version: current(id).version + 1, updatedBy, updatedAt: '2027-01-01T00:00:00.000Z' };
@@ -74,7 +77,13 @@ const put = (id: string, { body, baseVersion }: { body: string; baseVersion: num
 const hub = async (route: string, input: { params: Record<string, string>; body?: never }): Promise<Answer> => {
   const { id, version } = input?.params ?? {};
   if (route === 'GET /api/threads/:id/references') return { status: 200, body: references };
-  if (route === 'GET /api/threads/:id/note') return gone.has(id) ? refusal(404, 'thread_not_found') : { status: 200, body: current(id) };
+  if (route === 'GET /api/threads/:id/note') {
+    const apply = () => (gone.has(id) ? refusal(404, 'thread_not_found') : { status: 200, body: current(id) });
+    if (!holdGet || holdGet.skip-- > 0) return apply();
+    const { held } = holdGet;
+    holdGet = null;
+    return held(apply);
+  }
   if (route === 'PUT /api/threads/:id/note') {
     const apply = () => put(id, input.body!);
     if (!holdPut) return apply();
@@ -151,6 +160,12 @@ const held = () => {
   });
   return { release: async () => { release(); await settle(); }, lose: async () => { fail(); await settle(); } };
 };
+/** After a notice the section reads first, and the editor then: that second read is held. */
+const heldRead = () => {
+  let release = () => {};
+  holdGet = { skip: 1, held: (apply) => new Promise((resolve) => { release = () => resolve(apply()); }) };
+  return async () => { release(); await settle(); };
+};
 const openVersion = async (version: number) => {
   await click('Earlier versions');
   await click(new RegExp(`Version ${version}\\b`));
@@ -164,6 +179,7 @@ beforeEach(async () => {
   archived = new Set();
   gone = new Set();
   holdPut = null;
+  holdGet = null;
   references = [];
   mocks.readOnly = false;
   setDirty.mockClear();
@@ -416,6 +432,47 @@ describe('a note changed elsewhere', () => {
     expect(editor().value).toBe('second');
   });
 
+  it('keeps the field while it reads the newer note, and leaves what is typed meanwhile', async () => {
+    write('612', 'start');
+    await edit();
+    write('612', 'second');
+    const release = heldRead();
+    await notified();
+    expect(editor().value).toBe('start');
+    await type('typed while reading');
+    await release();
+    expect(editor().value).toBe('typed while reading');
+    expect(screen.getByText(/updated elsewhere \(version 2\)/)).toBeTruthy();
+    await type('start');
+    expect(editor().value).toBe('second');
+  });
+
+  it('takes the newer note when nothing was typed while it was read', async () => {
+    write('612', 'start');
+    await edit();
+    write('612', 'second');
+    const release = heldRead();
+    await notified();
+    expect(editor().value).toBe('start');
+    await release();
+    expect(editor().value).toBe('second');
+    expect(isDirty()).toBe(false);
+  });
+
+  it('can still save over the shown version when a late read ends after the conflict', async () => {
+    write('612', 'start');
+    await edit();
+    write('612', 'second');
+    const release = heldRead();
+    await notified();
+    await type('mine');
+    fireEvent.click(saveButton());
+    await settle();
+    await release();
+    await click('Save mine');
+    expect(current('612')).toMatchObject({ version: 3, body: 'mine' });
+  });
+
   it('says nothing of the notice of its own save', async () => {
     await edit();
     await type('mine');
@@ -474,6 +531,47 @@ describe('earlier versions', () => {
     fireEvent.click(saveButton());
     await settle();
     expect(current('612').body).toBe('theirs');
+    expect(screen.getByText(/Not saved/)).toBeTruthy();
+  });
+
+  it.each([
+    ['before the note is being edited', async () => { await mount(); }],
+    ['while it is edited with nothing unsaved', async () => { await edit(); }],
+    ['while something is written', async () => { await edit(); await type('writing'); }],
+  ])('overwrites no version that was not compared, restoring %s', async (_, start) => {
+    two();
+    await start();
+    await openVersion(1);
+    write('612', 'third, never seen');
+    await notified();
+    const diff = screen.getAllByRole('dialog').at(-1)!;
+    expect(diff.textContent).toContain('Updated elsewhere');
+    await click('Restore this version', diff);
+    if (screen.queryByRole('alertdialog')) await confirmWith('Replace');
+    expect(editor().value).toBe('old text\u200B');
+    fireEvent.click(saveButton());
+    await settle();
+    expect(current('612').body).toBe('third, never seen');
+    expect(puts().at(-1)!.body.baseVersion).toBe(2);
+    expect(screen.getByText('Not saved: the note was updated elsewhere to version 3.')).toBeTruthy();
+    await click('Save mine');
+    expect(current('612')).toMatchObject({ version: 4, body: 'old text\u200B' });
+  });
+
+  it('keeps the compared version as the base when a save of its own ends after the comparison', async () => {
+    two();
+    await edit();
+    await type('saving this');
+    const reply = held();
+    fireEvent.click(saveButton());
+    await settle();
+    await openVersion(1);
+    await click('Restore this version');
+    await reply.release();
+    if (screen.queryByRole('alertdialog')) await confirmWith('Replace');
+    fireEvent.click(saveButton());
+    await settle();
+    expect(current('612').body).toBe('saving this');
     expect(screen.getByText(/Not saved/)).toBeTruthy();
   });
 

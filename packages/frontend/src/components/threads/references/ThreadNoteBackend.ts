@@ -10,7 +10,7 @@ export const NOTE_PATH = 'note';
 
 type ThreadNoteBackend = Pick<FilesBackend, 'source' | 'read' | 'save'>;
 
-const asText = (note: ThreadNote): FileReadResult => ({ kind: 'text', content: note.body, language: 'markdown', version: String(note.version) });
+export const asText = (note: ThreadNote): Extract<FileReadResult, { kind: 'text' }> => ({ kind: 'text', content: note.body, language: 'markdown', version: String(note.version) });
 
 /**
  * The note of one thread, as the text document editor reads and writes it. The thread is fixed when this is made: what was
@@ -32,7 +32,6 @@ export function createThreadNoteBackend(threadId: number, describe: (code: NoteE
     async read() {
       const result = await answered(callApiWithStatus('GET /api/threads/:id/note', { params }));
       if (result.status !== 200) return refuse(noteErrorCodeOf(result.status, result.body));
-      shown = null;
       return asText(result.body as ThreadNote);
     },
     async save(_path, content, version, force) {

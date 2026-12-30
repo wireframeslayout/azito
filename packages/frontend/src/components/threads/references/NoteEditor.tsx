@@ -13,7 +13,7 @@ import MarkdownRenderer from '../../MarkdownRenderer';
 import { copyText } from '../../storage/storageFiles';
 import { Button, LoadingState, Notice, SegmentedToggle } from '../../ui';
 import { noteErrorText } from './noteErrors';
-import { createThreadNoteBackend, NOTE_PATH, type ThreadNote } from './ThreadNoteBackend';
+import { asText, createThreadNoteBackend, NOTE_PATH, type ThreadNote } from './ThreadNoteBackend';
 import { useMounted } from './useMounted';
 
 const CodeEditorView = lazy(() => import('../../editor/CodeEditorView'));
@@ -28,6 +28,8 @@ const SPLIT_MIN_PX = 640;
 /** An earlier version to put into the text being written; `seq` asks again for the same body. */
 export interface NoteRestore {
   body: string;
+  /** The note the version was compared with: the save is made against it, so that nothing unseen is replaced. */
+  base: ThreadNote;
   seq: number;
 }
 
@@ -91,22 +93,31 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
   // Changed elsewhere. While saving the newest version may be our own, whose answer is still to come.
   const newer = !!doc.document && !!latest && !doc.saving && !doc.loading && !conflict && latest.version > Number(doc.document.version);
   const readFor = useRef(0);
+  /** The keyboard stays in the field when the field is made anew with the newer text. */
+  const keepFocus = () => {
+    focusNext.current = !!root.current?.querySelector('.cm-content')?.contains(document.activeElement);
+  };
+  const readNewer = () => doc.refresh(keepFocus).then((leftUnused) => {
+    // To be asked for again once nothing is being written.
+    if (leftUnused) readFor.current = 0;
+  });
   useEffect(() => {
-    // Not under a version that is being put in: the answer would replace it.
+    // Not while a version is being put in: it stays over the note it was compared with.
     if (!newer || doc.dirty || restore || readFor.current === latest!.version) return;
     readFor.current = latest!.version;
-    focusNext.current = !!root.current?.querySelector('.cm-content')?.contains(document.activeElement);
-    void doc.reload();
-  }, [newer, doc.dirty, restore, latest, doc.reload]);
+    void readNewer();
+  }, [newer, doc.dirty, restore, latest, doc.refresh]);
   const changedElsewhere = newer && doc.dirty && latest!.body !== doc.content;
 
   const asked = useRef(0);
   useEffect(() => {
-    if (!restore || !doc.document || doc.loading || asked.current === restore.seq) return;
+    // A save that is under way would put its own version under the text once it ends.
+    if (!restore || !doc.document || doc.loading || doc.saving || asked.current === restore.seq) return;
     asked.current = restore.seq;
     const put = () => {
       focusNext.current = currentMode !== 'preview';
-      doc.change(restore.body);
+      readFor.current = 0;
+      doc.writeOver(asText(restore.base), restore.body);
       setRestores((count) => count + 1);
       onRestoreDone();
     };
@@ -120,7 +131,7 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
         if (yes) put();
         else onRestoreDone();
       });
-  }, [restore, doc.document, doc.loading]);
+  }, [restore, doc.document, doc.loading, doc.saving]);
 
   const selectMode = (value: MarkdownViewMode) => {
     setMode(value);
@@ -178,7 +189,9 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
           <div className="note-notice-actions">
             {doc.document && !closed && copyButton}
             {/* Reading again is offered only where it takes nothing away. */}
-            {!doc.loading && (!doc.document || (newer && !doc.dirty)) && <Button size="sm" onClick={() => void doc.reload()}>{t('threadReferences.retry')}</Button>}
+            {!doc.loading && (!doc.document || (newer && !doc.dirty)) && (
+              <Button size="sm" onClick={() => void (doc.document ? readNewer() : doc.reload())}>{t('threadReferences.retry')}</Button>
+            )}
           </div>
         )}>{doc.error}</Notice>
       )}
