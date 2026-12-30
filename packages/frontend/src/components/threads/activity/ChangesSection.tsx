@@ -101,7 +101,8 @@ export default function ChangesSection({ host, isVisible, onOpened }: SectionPro
       loading={!data && !slow}
       error={error?.error ?? null}
       onRetry={retry}
-      emptyText={data && places.length === 0 && data.omitted === 0 ? t('threadActivity.noChanges') : null}
+      // Said again once the read is done: until then the notice below stands in its place.
+      emptyText={!slow && data && places.length === 0 && data.omitted === 0 ? t('threadActivity.noChanges') : null}
     >
       <ul className="activity-list">
         {places.map((place) => <PlaceRow key={`${place.serverName}:${place.path}`} place={place} host={host} onOpened={onOpened} />)}

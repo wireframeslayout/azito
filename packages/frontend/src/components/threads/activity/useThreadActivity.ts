@@ -44,6 +44,7 @@ export function useSectionRead<T>(
   const reads = useRef(0);
   const readAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const givingUp = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const alive = useRef(true);
   const [reading, setReading] = useState(0);
   const again = useRef(() => {});
@@ -52,14 +53,21 @@ export function useSectionRead<T>(
     flight.current = { id, since: Date.now() };
     readAt.current = Date.now();
     setReading(id);
-    return read().finally(() => {
-      if (flight.current?.id !== id || !alive.current) return;
-      flight.current = null;
-      readAt.current = Date.now();
-      setReading(0);
+    const readOnce = () => {
       if (!asked.current) return;
       asked.current = false;
       again.current();
+    };
+    clearTimeout(givingUp.current);
+    // The answer may never come: what was asked for meanwhile does not wait for it.
+    givingUp.current = setTimeout(readOnce, GIVEN_UP_MS);
+    return read().finally(() => {
+      if (flight.current?.id !== id || !alive.current) return;
+      clearTimeout(givingUp.current);
+      flight.current = null;
+      readAt.current = Date.now();
+      setReading(0);
+      readOnce();
     });
   });
   const { refresh } = loaded;
@@ -89,6 +97,7 @@ export function useSectionRead<T>(
       alive.current = false;
       clearTimeout(timer.current);
       timer.current = undefined;
+      clearTimeout(givingUp.current);
     };
   }, []);
 

@@ -409,6 +409,32 @@ describe('reading again', () => {
     expect(requests('activity')).toBeLessThanOrEqual(3);
   });
 
+  it('reads what was asked for behind a read that is never answered', async () => {
+    await mount();
+    await later();
+    answers.activity = new Promise<Answer>(() => {});
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    await act(async () => mocks.notify.onThreadReferencesUpdated!(612));
+    const before = requests('activity');
+    answers.activity = EMPTY.activity;
+    // It was started a second ago, before `notified` waited.
+    await later(8_900);
+    expect(requests('activity')).toBe(before);
+    await later(200);
+    expect(requests('activity')).toBe(before + 1);
+  });
+
+  it('offers to try again when it takes long to read again that nothing was changed', async () => {
+    await mount();
+    expect(section('Changed files')).toHaveTextContent('No changes');
+    answers.changes = new Promise<Answer>(() => {});
+    await later(CHANGES_GAP_MS);
+    await act(async () => mocks.notify.onConnected!());
+    await later(SLOW_CHANGES_MS);
+    expect(section('Changed files')).toHaveTextContent('Counting is taking long');
+    expect(within(section('Changed files')).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('does not start a read that was waiting once it is hidden', async () => {
     const view = await mount();
     vi.mocked(callApiWithStatus).mockClear();
