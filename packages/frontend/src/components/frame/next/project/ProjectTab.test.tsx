@@ -59,11 +59,12 @@ interface Answer { status: number; body: unknown }
 let asked: string[];
 let repo: { branch: string; missing: boolean };
 let serverName = 'local';
+let workingDirectory: string | null = '/work';
 
 function answer(path: string): Answer {
   asked.push(path);
   const url = new URL(path, 'http://hub');
-  if (url.pathname === '/projects/1/servers') return { status: 200, body: [{ serverName, workingDirectory: '/work', distributionRepositoryId: null }] };
+  if (url.pathname === '/projects/1/servers') return { status: 200, body: [{ serverName, workingDirectory, distributionRepositoryId: null }] };
   if (url.pathname === '/projects/1') return { status: 200, body: { id: 1, defaultBranch: 'main', repositories: [] } };
   if (url.pathname.endsWith('/files')) return { status: 200, body: [{ name: 'a.txt', path: '/work/a.txt', type: 'file', size: 1 }] };
   if (url.pathname.endsWith('/files/content')) return { status: 200, body: { content: 'one', language: 'text', mtime: 1, hash: 'h' } };
@@ -122,6 +123,7 @@ beforeEach(async () => {
   asked = [];
   repo = { branch: 'feat', missing: false };
   serverName = 'local';
+  workingDirectory = '/work';
   vi.mocked(callApiWithStatusAt).mockImplementation((async (_key: string, path: string) => answer(path)) as never);
   vi.mocked(callApiAt).mockImplementation((async (_key: string, path: string) => answer(path).body) as never);
 });
@@ -197,6 +199,22 @@ describe('the sections of a project', () => {
     expect(asked).toEqual([]);
     expect(mocks.settingsUsed).not.toHaveBeenCalled();
     expect(screen.queryByText(/threads of/)).not.toBeInTheDocument();
+  });
+});
+
+describe('what leads on from a section', () => {
+  it.each(['Files', 'Git'])('goes to the settings from %s where no server has a working folder', async (name) => {
+    workingDirectory = null;
+    mount({ projectId: 1, section: name === 'Git' ? 'git' : 'files' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
+    expect(data.section).toBe('settings');
+    expect(screen.getByText('the settings')).toBeInTheDocument();
+  });
+
+  it('opens the archive from the threads', () => {
+    mount({ projectId: 1, section: 'threads' });
+    fireEvent.click(screen.getByRole('button', { name: 'View archive' }));
+    expect(open).toHaveBeenCalledWith('thread-archive', {});
   });
 });
 
