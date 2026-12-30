@@ -1,5 +1,5 @@
 import { matchPath } from 'react-router-dom';
-import { paths } from '../../../paths';
+import { paths, projectIdOfPath } from '../../../paths';
 import type { TerminalOpenTarget } from '../../../lib/terminalTargetOpen';
 import type { FrameDestination } from '../FrameProvider';
 
@@ -141,4 +141,10 @@ export function requestFromLocation(search: string, state: unknown, projectId?: 
 export function destinationFor(request: OpenRequest, projectId: number | string | null): FrameDestination {
   const path = projectId === null ? paths.root() : paths.workspace(projectId);
   return { to: `${path}${request.search ?? ''}`, state: request.state };
+}
+
+/** Whether the location still asks for something to be opened. */
+export function asksToOpen(pathname: string, search: string, state: unknown): boolean {
+  return tabRequestFromLocation(state) !== null || newThreadRequestFromLocation(state) !== null || projectPageFromLocation(pathname) !== null
+    || threadRequestFromLocation(search, state) !== null || requestFromLocation(search, state, projectIdOfPath(pathname)) !== null;
 }

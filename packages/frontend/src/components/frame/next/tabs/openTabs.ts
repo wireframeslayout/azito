@@ -7,18 +7,26 @@ import { kindFor } from './tabKinds';
 import { UPPER_RULES, type TabRules } from './tabRules';
 import { renameServers } from './tabsRename';
 import { peekTabs, TABS_KEY } from './tabsStorage';
-import type { KnownTab, NextTab } from './tabTypes';
+import type { KnownTab, NextTab, TabsState } from './tabTypes';
 
-const drawn = new Map<string, readonly NextTab[]>();
+/** A set that is drawn: what it holds, and how one of its tabs is selected. */
+export interface DrawnSet {
+  state: TabsState;
+  select: (key: string) => void;
+}
+
+const drawn = new Map<string, DrawnSet>();
 const listeners = new Set<() => void>();
 /** Old server names to current ones: a set not drawn yet is still saved under the old name. */
 let serverAliases: ReadonlyMap<string, string> = new Map();
 
 const changed = (): void => listeners.forEach((listener) => listener());
 
+export const drawnSets = (): ReadonlyMap<string, DrawnSet> => drawn;
+
 /** A set is named by the key it is saved under (`savedAs`); nothing is written here. */
-export function publishTabs(savedAs: string, tabs: readonly NextTab[]): void {
-  drawn.set(savedAs, tabs);
+export function publishTabs(savedAs: string, set: DrawnSet): void {
+  drawn.set(savedAs, set);
   changed();
 }
 
@@ -44,7 +52,7 @@ function savedTabs(savedAs: string, rules: TabRules): readonly NextTab[] {
 
 export function collectOpenTabs(): KnownTab[] {
   const tabsOf = (savedAs: string, rules: TabRules): KnownTab[] =>
-    (drawn.get(savedAs) ?? savedTabs(savedAs, rules)).filter((tab): tab is KnownTab => tab.status === 'ok');
+    (drawn.get(savedAs)?.state.tabs ?? savedTabs(savedAs, rules)).filter((tab): tab is KnownTab => tab.status === 'ok');
   const upper = tabsOf(TABS_KEY, UPPER_RULES);
   const inside = upper.flatMap((tab) => {
     const threadId = kindFor(tab).threadOf(tab.data);

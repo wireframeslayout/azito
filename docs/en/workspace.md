@@ -39,6 +39,7 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
 - The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it gives way to the [menu at the bottom](#on-a-phone-new-screen).
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+- The browser's "back" and "forward" select the tab looked at before (the tabs inside a thread too); with the screen split, each pane goes back to what it showed. A closed tab, and an entry that would change nothing, is passed over. Choosing the same tab again, or a new title, adds nothing to the history. Switching between the conversations of a thread is not part of it. No tab is closed or made anew, so what is half written and unsaved stays. The history holds numbers of tabs only, never a file's path.
 
 ### On a phone (new screen)
 
@@ -47,7 +48,7 @@ At 768px and below, a menu of five at the bottom takes the sidebar's place: Thre
 - **Threads**: the thread list over the whole screen. Choosing a thread opens it; pressing "Threads" again returns to the list where it was. It shows the newest 30 at first (the sidebar shows 7). With nothing open, the list is what is shown. It is marked with new replies and the number of things waiting for you. While the list is shown the tabs under it count as unseen; a terminal is disconnected and connects again on the way back.
 - **Actions** (with the number waiting), **New** (what was written is kept) and **Projects** (the list).
 - **Menu**: search, environments ("+" adds one), settings, the archive, active windows, usage, server health, and back to the current screen.
-- The browser's "back" closes what is open (the list, a sheet, a dialog, a menu) first, and does not leave the app. On a confirmation it is "Cancel".
+- The browser's "back" closes what is open (a sheet, a dialog, a menu) first, then goes to the tab looked at before inside the thread, then to the screen's tab or the list before it. On a confirmation it is "Cancel". Where something is shown when the app is entered, the list is put once under it, and "back" on that list leaves the app.
 - The menu is hidden while the on-screen keyboard or a terminal's row of keys is shown.
 - A row of tabs scrolls sideways. With two tabs or more it ends with a button for the list of tabs; the tab switcher of a terminal's keys opens the same list, which also leads to the thread list.
 - Going to a wide screen and back (turning the phone, say) keeps what was open, what was written and the list's place.

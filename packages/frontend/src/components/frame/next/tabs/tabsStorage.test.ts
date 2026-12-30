@@ -122,7 +122,7 @@ describe('what this version cannot read', () => {
     save([entry], entry.id);
     const state = openTab(loadTabs(TABS_KEY).state, { key: entry.id, kind: 'file', data: { serverName: 'local', path: '/a', line: 4 }, title: 'a' });
     saveTabs(TABS_KEY, { state, envelope: {} });
-    expect(stored().tabs).toEqual([{ ...entry, data: { ...entry.data, line: 4 } }]);
+    expect(stored().tabs).toEqual([{ ...entry, no: expect.any(Number), data: { ...entry.data, line: 4 } }]);
   });
 });
 
@@ -272,5 +272,37 @@ describe('the tab of a project', () => {
     expect(listed!.name({ projectId: 1 } as never, context)).toBe('alpha');
     expect(title({ projectId: 9 } as never, 'old', context)).toBe('old');
     expect(listed!.name({ projectId: 9 } as never, context)).toBeNull();
+  });
+});
+
+describe('the numbers of the tabs', () => {
+  const file = (name: string, no?: number) => ({ id: `storage-file:1:${name}`, ...(no !== undefined && { no }), kind: 'storage-file', title: name, openerId: null, data: { projectId: 1, filename: name, originalName: name } });
+  const numbers = () => loadTabs(TABS_KEY).state.tabs.map((t) => t.no);
+
+  it('are kept over a reload', () => {
+    save([file('a'), file('b')]);
+    const first = loadTabs(TABS_KEY);
+    expect(first.renumbered).toBe(true);
+    saveTabs(TABS_KEY, first);
+    const again = loadTabs(TABS_KEY);
+    expect(again.renumbered).toBe(false);
+    expect(again.state.tabs.map((t) => t.no)).toEqual(first.state.tabs.map((t) => t.no));
+  });
+
+  // An earlier version writes back what it read, `no` included, and saves the tabs it opens without one.
+  it('stay unique, and no tab is lost, over tabs an earlier version saved in between', () => {
+    const later = Date.now() + 10_000_000;
+    save([file('new'), file('kept', later), file('twice', later)]);
+    const found = numbers();
+    expect(found).toHaveLength(3);
+    expect(new Set(found).size).toBe(3);
+    expect(found[1]).toBe(later);
+    expect(Math.min(found[0], found[2])).toBeGreaterThan(later);
+  });
+
+  it('gives the tab that is always there the same number without saving it', () => {
+    const rules = threadRules(612);
+    expect(loadTabs('none', rules).state.tabs.map((t) => t.no)).toEqual([-612]);
+    expect(loadTabs('none', rules).renumbered).toBe(false);
   });
 });

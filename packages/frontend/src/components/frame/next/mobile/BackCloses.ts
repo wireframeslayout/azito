@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { isOpen, watchClosables, type Closable } from '../../../../lib/closeOnBack';
+import { historyIndex } from '../history/historyIndex';
 
 /** Grows over reloads too: an entry of before is never taken for one of now. */
 let lastMarker = Date.now();
 
 const markerOf = (state: unknown): number | null => (state as { closesOnBack?: number } | null)?.closesOnBack ?? null;
-const historyIndex = (): number => (window.history.state as { idx?: number } | null)?.idx ?? 0;
 
 /**
  * Gives each sheet and dialog that opens a history entry of its own, so that "back" closes the top one, and never leaves

@@ -113,7 +113,8 @@ function usePersistedTabs({ load, save }: Pick<TabSetConfig, 'load' | 'save'>) {
 
   useEffect(() => {
     // Only a change is written: opening the screen alone leaves the saved value as another tab of the browser left it.
-    if (state === initial.state || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
+    // Numbers just given are a change: the history names the tabs by them after a reload too.
+    if ((state === initial.state && !initial.renumbered) || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
     saveFailureSaid = true;
     showToast(t('frame.next.tabs.saveFailed'), { error: true });
   }, [state, initial, save, showToast, t]);
@@ -168,7 +169,6 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
   const { storageKey } = config;
-  useEffect(() => publishTabs(storageKey, state.tabs), [storageKey, state.tabs]);
   useEffect(() => () => withdrawTabs(storageKey), [storageKey]);
   useForgottenTitles(readOnly, state.tabs, setState);
   // Null: what is unsaved goes by the tab's own title.
@@ -261,6 +261,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     setState((current) => replaceTab(current, replaced, { key, kind, data, title }));
   }, [open, setState]);
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
+  useEffect(() => publishTabs(storageKey, { state, select }), [storageKey, state, select]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
   const moveTo = useCallback((key: string, side: Side) => setState((current) => moveToSide(current, key, side, undefined, maxPanes)), [maxPanes, setState]);
   const toPane = useCallback((key: string, paneId: string, index?: number) => setState((current) => moveToPane(current, key, paneId, index)), [setState]);

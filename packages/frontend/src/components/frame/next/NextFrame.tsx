@@ -8,6 +8,7 @@ import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { Button, EmptyState } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
+import { useTabHistory } from './history/useTabHistory';
 import { readLayers } from './mobile/mobileLayers';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
@@ -53,7 +54,8 @@ export default function NextFrame() {
   const listed = isMobile && readLayers(state).list;
   const covered = isGlobalPagePath(pathname) || listed;
   const tabs = useNextTabs(covered);
-  useTabRequests(tabs.open);
+  const opening = useTabRequests(tabs.open);
+  useTabHistory(opening);
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
