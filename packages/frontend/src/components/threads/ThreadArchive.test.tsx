@@ -173,6 +173,18 @@ it('closes up as soon as the mouse leaves', async () => {
   expect(titles()).toEqual(['thread 2']);
 });
 
+it('is held by a mouse that only moves over it, without having been seen to enter', async () => {
+  archived = [one(1), one(2)];
+  await mount();
+  const list = document.querySelector('.thread-archive-list')!;
+  await act(async () => {
+    fireEvent(list, Object.assign(new MouseEvent('pointermove', { bubbles: true }), { pointerType: 'mouse' }));
+  });
+  // Restored elsewhere: nothing was pressed here, so only the mouse holds the list.
+  await change([one(2)]);
+  expect(titles()).toEqual(['thread 1', 'thread 2']);
+});
+
 it('leaves the focus on the button when no answer says whether it was restored', async () => {
   archived = [one(1)];
   await mount();

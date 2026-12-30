@@ -4,6 +4,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import type { StoredFile } from '../StoragePanel';
 import type { FileEntry } from '../files/backend/FilesBackend';
+import type { FileChange } from '../files/fileChange';
 import { StorageFilesBackend } from '../files/backend/StorageFilesBackend';
 import InlineNameInput from '../files/InlineNameInput';
 import { PathBreadcrumb } from '../files/PathBreadcrumb';
@@ -36,6 +37,7 @@ interface StorageBrowserProps {
   projectId: number;
   onFilePreview?: (file: StoredFile) => void;
   activeTabId?: string | null;
+  onChange?: (change: FileChange) => void;
 }
 
 type Editing = { kind: 'rename'; path: string } | { kind: 'create'; type: 'file' | 'directory' } | null;
@@ -46,7 +48,7 @@ function lastName(folderPath: string): string {
 }
 
 /** Puts the storage parts together: where the list is, what is selected, and which menu, field or dialog is open. */
-export function StorageBrowser({ projectId, onFilePreview, activeTabId }: StorageBrowserProps) {
+export function StorageBrowser({ projectId, onFilePreview, activeTabId, onChange }: StorageBrowserProps) {
   const { t } = useTranslation('storage');
   const mobile = useIsMobile();
   const touch = useMediaQuery('(hover: none)') || mobile;
@@ -66,7 +68,7 @@ export function StorageBrowser({ projectId, onFilePreview, activeTabId }: Storag
   const selection = useStorageSelection(visible);
   const usage = useStorageUsage(backend, !list.loading, revision);
   const { busy, checkFree, runExclusive } = useExclusive();
-  const operations = useStorageOperations({ projectId, backend, runExclusive, reload, onDone: setAnnouncement });
+  const operations = useStorageOperations({ projectId, backend, runExclusive, reload, onDone: setAnnouncement, onChange });
   const upload = useStorageUpload({ projectId, backend, runExclusive, reload });
   const pickers = useUploadPickers((items, destination) => void upload.upload(async () => items, destination));
   const drag = useStorageDragMove({

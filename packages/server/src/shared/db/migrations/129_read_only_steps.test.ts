@@ -15,7 +15,7 @@ describe('129_read_only_steps', () => {
       VALUES (1, 1, 'local', 'claude', 'a', '/w', 'default', 1)`).run();
     const runs = db.prepare('SELECT * FROM runs').all() as Array<Record<string, unknown>>;
     const sessions = db.prepare('SELECT * FROM sessions').all() as Array<Record<string, unknown>>;
-    applyMigrations(db, {});
+    applyMigrations(db, {}, 130);
     expect(db.prepare('SELECT * FROM runs').all()).toEqual(runs.map((row) => ({ ...row, read_only_baseline: null })));
     expect(db.prepare('SELECT * FROM sessions').all()).toEqual(sessions.map((row) => ({ ...row, no_file_tools: 0 })));
     db.close();

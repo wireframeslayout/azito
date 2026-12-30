@@ -598,7 +598,9 @@ describe('text from outside', () => {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link.getAttribute('href')).not.toMatch(/^javascript:/);
     }
-    expect(body.textContent!.match(/⟨U\+202E⟩/g)).toHaveLength(2);
+    // The character itself is named; a reference to it is text, as it was written.
+    expect(body.textContent!.match(/⟨U\+202E⟩/g)).toHaveLength(1);
+    expect(body.textContent).toContain('&#x202E;');
     expect(detail()).toHaveTextContent('Quote: copied by an agent. The hub has not compared it with the source');
     expect(detail().querySelector('mark.visible-text-code')).toHaveTextContent('U+202E');
     // What looks like an answer stands inside the quote's surface only.
@@ -1124,5 +1126,38 @@ describe('the questions that are asked now decide what is sent', () => {
     hub.details.set('1', asks('three'));
     await notify();
     expect(before()).toEqual(['first words', 'second words']);
+  });
+});
+
+describe('a plan that gives way to questions', () => {
+  it('keeps what was written beside the plan to be copied', async () => {
+    const at = (kind: 'confirm' | 'todo', rev: string) => sourced(1, 'run_decision', { kind, rev, openFirst: kind === 'confirm' });
+    const read = { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'the plan', questions: null, questionsReadable: true };
+    hub.items = [at('confirm', '1')];
+    hub.details.set('1', read);
+    await mount();
+    await open('Question 1');
+    await choose('Ask for changes');
+    await type('What to change', 'make it smaller');
+    hub.items = [at('todo', '2')];
+    hub.details.set('1', { ...read, plan: null, questions: [{ text: 'Which?', type: 'text' }] });
+    await notify();
+    expect(within(detail()).getByRole('textbox', { name: /What you wrote before/ })).toHaveValue('make it smaller');
+    await type(/Which\?/, 'this');
+    expect(within(detail()).getByRole('textbox', { name: /What you wrote before/ })).toHaveValue('make it smaller');
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'answer', answers: [{ index: 0, value: 'this' }] });
+  });
+});
+
+describe('a table wider than the panel', () => {
+  it('says that it goes on to the right', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '| a | b |\n|---|---|\n| 1 | 2 |' }));
+    await mount();
+    await open('Question 1');
+    expect(detail()).toHaveTextContent('The table goes on to the right');
   });
 });

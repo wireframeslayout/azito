@@ -16,7 +16,28 @@ interface AgentTextProps {
 
 function AgentMarkdown(props: AgentTextProps & { onUnshown: (unshown: boolean) => void }) {
   const { t, i18n } = useTranslation('workspace');
-  return <MarkdownRenderer key={i18n.language} {...props} quoted remoteImageLabel={(url) => t('actions.detail.loadImage', { url })} />;
+  const { content } = props;
+  const drawn = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+
+  // A table that runs off to the right looks like one that ends there.
+  useEffect(() => {
+    const element = drawn.current!;
+    const measure = () => setWide([...element.querySelectorAll('.md-table-wrap')].some((table) => table.scrollWidth > table.clientWidth + 1));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [content, i18n.language]);
+
+  return (
+    <div ref={drawn}>
+      {wide && <p className="action-unshown">{t('actions.detail.wideTable')}</p>}
+      <MarkdownRenderer key={i18n.language} {...props} quoted
+        remoteImageLabel={(url) => t('actions.detail.loadImage', { url })}
+      />
+    </div>
+  );
 }
 
 /** Says where the drawn text leaves something of the written one out. */

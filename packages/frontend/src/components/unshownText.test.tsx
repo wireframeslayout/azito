@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import MarkdownRenderer from './MarkdownRenderer';
-import { leavesTextOut } from './unshownText';
+import { drawnText, leavesTextOut } from './unshownText';
 
 afterEach(cleanup);
 
@@ -74,9 +74,86 @@ describe('nothing is told where all of the text is drawn', () => {
 
   it('is judged quickly for the longest text there is', () => {
     const source = '## 見出し\n\n- 項目の文と words and [link](https://example.com/x) `code`\n\n'.repeat(320).slice(0, 20_000);
-    const { text } = draw(source);
+    const { html } = draw(source);
     const started = performance.now();
-    expect(leavesTextOut(source, text)).toBe(false);
+    expect(leavesTextOut(source, drawnText(html))).toBe(false);
     expect(performance.now() - started).toBeLessThan(200);
+  });
+});
+
+describe('what is written is what is shown', () => {
+  it.each([
+    'rm -rf /srv/data*old*', 'rm src/*.ts lib/*.ts', '2*3*4', '__init__ and _private_', 'data**old**', 'a ~~b~~c', 'x=*y*',
+    'C:\\srv\\_old and \\*not emphasis\\*', 'https://x.test/?a=1&copy=2 and ?b=1&copy=2', '&lt;tag&gt; &amp; &#65; &nbsp;',
+    '--force *.log ~/x ~/y', 'ends with a backslash\\\nnext',
+  ])('%s', (source) => {
+    const { text, unshown, html } = draw(source);
+    expect(html.querySelector('strong, em, del')).toBeNull();
+    expect(text.replace(/\s+/g, '')).toContain(source.replace(/\s+/g, '').split('https')[0]);
+    expect(unshown).toBe(false);
+  });
+
+  it.each([
+    ['これは**重要**です', 'strong', '重要'],
+    ['plain **bold** text', 'strong', 'bold'],
+    ['そして *強調*。', 'em', '強調'],
+    ['古い ~~案~~ です', 'del', '案'],
+    ['**見出し語**', 'strong', '見出し語'],
+  ])('reads emphasis that cannot be taken for anything else: %s', (source, tag, words) => {
+    const { unshown, html } = draw(source);
+    expect(html.querySelector(tag)).toHaveTextContent(words);
+    expect(unshown).toBe(false);
+  });
+
+  it('keeps the numbers of an ordered list as they were written', () => {
+    const { text, unshown, html } = draw('3. three\n7. seven\n1. one\n\n123456789. far');
+    expect([...html.querySelectorAll('.md-num')].map((number) => number.textContent)).toEqual(['3.', '7.', '1.', '123456789.']);
+    expect(text).toContain('seven');
+    expect(unshown).toBe(false);
+  });
+
+  it.each([
+    ['a title that is only a mark', '[確認結果](# "✗")'],
+    ['only an emoji', 'ok\n\n[//]: # (🔥)'],
+    ['only an enclosed character', 'ok\n\n[//]: # (①)'],
+    ['only braille', '[a](https://example.com "⠿")'],
+    ['only signs', 'ok\n\n[//]: # (!=)'],
+  ])('tells of anything that is not on screen, letters or not: %s', (_what, source) => {
+    expect(draw(source).unshown).toBe(true);
+  });
+
+  it.each([
+    ['an address that differs by its last slash', '[https://a.example/](https://a.example)'],
+    ['a mail address', '[a@example.com](mailto:a@example.com) <b@example.com>'],
+    ['an address in bold words', '[**https://a.example**](https://a.example)'],
+    ['references inside code', '`&#65;` and `&nbsp;`\n\n```\n&amp; *x*\n```'],
+    ['a table with escaped bars', '| a | b |\n|:--|--:|\n| x\\|y | **z** |'],
+    ['a Japanese document', '# 手順\n\n次の順で行います。\n\n1. **準備**する\n2. [説明](https://example.com/説明)を読む\n\n> 注意: `rm` は使わない\n> 2 行目\n\n- [x] 確認\n- 項目\n  続きの行\n\n---\n\n| 名前 | 値 |\n|---|---|\n| a | 1 |\n\n```sh\nls -la *.ts\n```'],
+    ['an English document', 'Setup\n=====\n\n## Steps ##\n\nRun **npm test** then read [the docs](https://example.com/docs).\nIt\'s *done*\n\n* one\n+ two\n\n> quoted\n>\n> more\n\n![diagram](https://example.com/d.png)'],
+    ['a quote inside a list', '- item\n  > first\n  > second'],
+  ])('tells nothing for %s', (_what, source) => {
+    expect(draw(source).unshown).toBe(false);
+  });
+
+  it('draws the source where the text cannot be drawn', () => {
+    const source = `${'>'.repeat(3000)} deep`;
+    const { text, unshown } = draw(source);
+    expect(text).toContain('deep');
+    expect(text).toContain('>>>>');
+    expect(unshown).toBe(false);
+  });
+});
+
+describe('the ordinary drawing of someone else\'s text', () => {
+  it('names the address a picture is loaded from, whatever the text says about itself', () => {
+    const view = render(
+      <MarkdownRenderer
+        content={'<img src="https://a.example/p.png" data-to="https%3A%2F%2Fb.example%2Fq.png" data-url="https://c.example/">'}
+        remoteImageLabel={(url) => `Load image: ${url}`}
+      />,
+    );
+    const button = view.container.querySelector<HTMLElement>('button.md-remote')!;
+    expect(button.textContent).toBe('Load image: https://a.example/p.png');
+    expect(button.dataset.url).toBe('https://a.example/p.png');
   });
 });

@@ -44,7 +44,8 @@ vi.mock('../../../hooks/useNotificationChannel', async () => {
 });
 vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../hooks/useAgentActivity', () => ({ useAgentActivity: () => ({ entries: new Map(), finishedEntries: [] }) }));
-vi.mock('../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'alpha' }] }) }));
+vi.mock('../../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'alpha' }], allTasks: [] }) }));
+vi.mock('../../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTerminal: vi.fn() }) }));
 vi.mock('../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
 vi.mock('../../../hooks/useServerPath', () => ({ useServerPathApi: () => () => null }));
 vi.mock('../../../hooks/useIsMobile', () => ({ useIsMobile: () => mocks.mobile }));
@@ -132,7 +133,7 @@ describe('the activity panel', () => {
     await mount();
     expect(screen.getAllByRole('link')).toHaveLength(5);
     expect(screen.getByRole('link', { name: /PR 0/ })).toHaveAttribute('target', '_blank');
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    fireEvent.click(within(section('Made')).getByRole('button', { name: 'Show all' }));
     expect(screen.getAllByRole('link')).toHaveLength(7);
   });
 
@@ -147,7 +148,7 @@ describe('the activity panel', () => {
     answers.artifacts = ok({
       artifacts: [{
         kind: 'reference', threadId: 612, at: '2027-01-01T00:00:00Z',
-        reference: { id: 3, threadId: 612, kind: 'storage', title: '', target: { projectId: 1, key: 'docs/plan.md' }, createdAt: '2027-01-01 00:00:00' },
+        reference: { id: 3, threadId: 612, kind: 'storage', title: '', target: { projectId: 1, key: 'projects/1/docs/plan.md' }, createdAt: '2027-01-01 00:00:00' },
       }, { kind: 'note', threadId: 612, version: 2, at: '2027-01-01T00:00:00Z' }],
       total: 2,
     });
@@ -302,6 +303,12 @@ describe('the activity panel', () => {
     expect([requests('artifacts'), requests('references'), requests('activity'), requests('changes')]).toEqual([1, 1, 1, 0]);
   });
 
+  it('opens the tab of references from "Show all", also when there is none', async () => {
+    await mount();
+    fireEvent.click(within(section('References and note')).getByRole('button', { name: 'Show all' }));
+    expect(open).toHaveBeenCalledWith('references', { threadId: 612 });
+  });
+
   it('counts no note that was emptied', async () => {
     answers.note = ok({ body: '', version: 3, updatedBy: { kind: 'operator' }, updatedAt: '2027-01-01T00:00:00Z' });
     await mount();
@@ -391,6 +398,17 @@ describe('a press while the activity changes', () => {
   });
 });
 
+describe('a mouse that only moves over the panel', () => {
+  it('keeps the rows still, without having been seen to enter', async () => {
+    answers.artifacts = made(1);
+    const view = await mount();
+    pointer(view.container.querySelector('.activity-panel')!, 'pointermove', { pointerType: 'mouse' });
+    answers.artifacts = made(2, 1);
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    expect(screen.queryByRole('link', { name: /PR 2/ })).toBeNull();
+  });
+});
+
 describe('reading again', () => {
   it('reads each section at most once a second for notices that keep coming, and once after the last', async () => {
     await mount();
@@ -464,7 +482,7 @@ describe('reading again', () => {
 });
 
 describe('the focus after opening', () => {
-  const stored = { kind: 'storage', id: 3, threadId: 612, title: 'plan', target: { projectId: 1, key: 'plan.md' }, createdAt: '2027-01-01 00:00:00' };
+  const stored = { kind: 'storage', id: 3, threadId: 612, title: 'plan', target: { projectId: 1, key: 'projects/1/plan.md' }, createdAt: '2027-01-01 00:00:00' };
 
   it('goes to the content of the tab that was opened', async () => {
     answers.artifacts = ok({ artifacts: [{ kind: 'reference', threadId: 612, at: '2027-01-01T00:00:00Z', reference: stored }], total: 1 });
@@ -532,7 +550,7 @@ describe('the activity button', () => {
     render(<Button />);
     fireEvent.click(button());
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    fireEvent.click(within(section('History')).getByRole('button', { name: 'Show all' }));
     expect(document.activeElement).toHaveTextContent('pinned history');
     tab.remove();
   });

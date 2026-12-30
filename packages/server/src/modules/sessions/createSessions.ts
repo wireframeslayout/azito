@@ -444,9 +444,9 @@ function createRunnerHosts(
           if (err instanceof HubStoppingError) throw err;
           return []; // one that cannot be listed starts nothing either
         });
-        for (const id of stored) if (!agents.sessions.find(id)) machines.set(id, server.name);
+        for (const id of stored) if (!agents.sessions.identity(id)) machines.set(id, server.name);
       }
-      const gone = [...machines].filter(([id]) => !agents.sessions.find(id)).map(([id]) => id);
+      const gone = [...machines].filter(([id]) => !agents.sessions.identity(id)).map(([id]) => id);
       return [...remoteSessionIds(agents), ...gone];
     },
   });

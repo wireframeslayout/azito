@@ -211,7 +211,10 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
           stillHandlers.onPointerDownCapture();
         }}
         onPointerEnter={stillHandlers.onPointerEnter}
-        onPointerMove={(event) => { if (event.pointerType === 'mouse') stir(); }}
+        onPointerMove={(event) => {
+          stillHandlers.onPointerMove(event);
+          if (event.pointerType === 'mouse') stir();
+        }}
         onPointerLeave={stillHandlers.onPointerLeave}
         onWheel={stillHandlers.onWheel}
       >

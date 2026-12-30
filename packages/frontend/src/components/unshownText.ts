@@ -1,36 +1,24 @@
-// Whether a drawing of Markdown leaves some of its text out. Judged on what is drawn, not by the ways of writing that are known
-// to drop text: every run of letters and digits of the source has to be on screen, in the same order.
+// Whether a drawing leaves some of its source out. Every character that is not a space has to be there, in the same order:
+// on screen, or among the marks of the structure the drawing says it has used (see `literalMarkdown.ts`). Nothing is forgiven
+// for the kind of character it is.
 import { revealUnusual } from '../lib/unusualCharacters';
 
-const runsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+const markOf = (element: Element, name: string): string => decodeURIComponent(element.getAttribute(name) ?? '');
 
-/** Where a line's content begins: behind any quote marks. */
-const LINE = String.raw`^((?:[ \t]*>)*[ \t]*`;
-
-/** What Markdown's rules draw as something else than the characters written, taken out or put as it is drawn. */
-function asDrawn(source: string): string {
-  const decoder = document.createElement('textarea');
-  const written = source
-    .replace(/\r\n?/g, '\n')
-    // A task's box, and the number of an ordered list: both are drawn by the screen.
-    .replace(new RegExp(`${LINE}(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+))\\[[ xX]\\](?=[ \\t])`, 'gm'), '$1')
-    .replace(new RegExp(`${LINE}(?:[-*+][ \\t]+)?)\\d{1,9}[.)](?=[ \\t]|$)`, 'gm'), '$1')
-    // A link whose words are its address shows it once.
-    .replace(/\[([^\]\n]*)\]\(\1\)/g, '$1')
-    .replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, (reference) => {
-      decoder.innerHTML = reference;
-      return decoder.value;
-    });
-  return revealUnusual(written);
+/** The text of a drawing with the marks put back where they were used; what the screen added of its own is left out. */
+export function drawnText(node: Node): string {
+  if (!(node instanceof Element)) return node.textContent ?? '';
+  const inner = node.classList.contains('md-extra') ? '' : Array.from(node.childNodes, drawnText).join('');
+  return `${markOf(node, 'data-before')}${inner}${markOf(node, 'data-after')}`;
 }
 
-/** `shown`: the text of the drawing. In doubt the answer is true: a notice too many costs less than a text nobody saw. */
-export function leavesTextOut(source: string, shown: string): boolean {
-  const drawn = runsOf(shown).join(' ');
+/** `drawn`: see `drawnText`. In doubt the answer is true: a notice too many costs less than a text nobody saw. */
+export function leavesTextOut(source: string, drawn: string): boolean {
+  const all = revealUnusual(drawn).replace(/\s+/g, '');
   let from = 0;
   // One pass over the drawing: each run is looked for behind the one before.
-  for (const run of runsOf(asDrawn(source))) {
-    const at = drawn.indexOf(run, from);
+  for (const run of revealUnusual(source.replace(/\r\n?/g, '\n')).split(/\s+/)) {
+    const at = all.indexOf(run, from);
     if (at < 0) return true;
     from = at + run.length;
   }

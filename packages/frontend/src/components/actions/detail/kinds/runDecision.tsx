@@ -20,7 +20,7 @@ const answersOf = (draft: DecisionDraft | null): Value[] => (draft?.action === '
 
 const partsOf = (detail: Detail, item: WaitingItem): Record<string, string> => {
   // The `rev` of a plan is the hub's own name of its whole text.
-  if (item.kind === 'confirm') return { decision: contentKey(item.rev) };
+  if (item.kind === 'confirm') return { decision: contentKey(null, item.rev) };
   if (!detail.questions) return { q0: contentKey(null, item.rev) };
   return Object.fromEntries(detail.questions.map(({ text, type, options }, index) => [`q${index}`, contentKey(text, type, options ?? null)]));
 };
@@ -109,14 +109,20 @@ export const runDecisionKind = defineKind<Detail, DecisionDraft>({
   parts: partsOf,
   used: (draft) => (draft.action === 'answer' ? draft.answers.filter(isAnswered).map(({ index }) => `q${index}`) : ['decision']),
   questions: {
-    entries: (draft) => answersOf(draft).filter(isAnswered).map(({ index, value }) => ({
-      part: `q${index}`, value, words: typeof value === 'string' ? value : undefined,
-    })),
-    rebuild: (draft, placed) => (draft.action !== 'answer' ? draft : {
-      action: 'answer',
-      answers: [...placed].map(([part, value]) => ({ index: Number(part.slice(1)), value: value as Value['value'] }))
-        .sort((a, b) => a.index - b.index),
-    }),
+    entries: (draft) => (draft.action !== 'answer'
+      ? [{ part: 'decision', value: draft, words: draft.comment, inField: true }]
+      : draft.answers.filter(isAnswered).map(({ index, value }) => ({
+        part: `q${index}`, value, words: typeof value === 'string' ? value : undefined,
+      }))),
+    rebuild: (draft, placed, parts) => {
+      // The plan gave way to questions: its decision is of no use to them.
+      if (draft.action !== 'answer') return parts.decision ? draft : { action: 'answer', answers: [] };
+      return {
+        action: 'answer',
+        answers: [...placed].map(([part, value]) => ({ index: Number(part.slice(1)), value: value as Value['value'] }))
+          .sort((a, b) => a.index - b.index),
+      };
+    },
   },
   missing: (detail, draft, item) => {
     if (item.kind === 'confirm') {

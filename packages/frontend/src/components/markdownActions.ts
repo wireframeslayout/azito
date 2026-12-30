@@ -57,12 +57,15 @@ export function addTaskBoxes(
     const place = root.querySelector<HTMLElement>(`.md-task-${nonce}-${index}`);
     if (!place) return [];
     const item = place.closest('li')!;
+    // The words stand beside the number where the list is numbered.
+    const words = place.closest<HTMLElement>('.md-item, li')!;
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.className = 'md-task-box';
-    input.setAttribute('aria-label', itemWords(item));
     item.classList.add('md-task-item');
     place.replaceWith(input);
+    // Read after the place gave way to the box: what stood there is not a word of the item.
+    input.setAttribute('aria-label', itemWords(words));
     return [{ input, written: ticked }];
   });
   for (const { input } of boxes) {

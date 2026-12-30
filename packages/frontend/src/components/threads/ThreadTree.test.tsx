@@ -227,6 +227,14 @@ it('puts what waits among the rows under "more" on that row while they are held'
 
 const byActivity = (first: number, second: number) => [aThread(1, { lastActivityAt: at(first) }), aThread(2, { lastActivityAt: at(second) })];
 
+it('does not move rows under a mouse that only moves over it, without having been seen to enter', async () => {
+  const view = await mount();
+  fireEvent(screen.getByRole('tree'), Object.assign(new MouseEvent('pointermove', { bubbles: true }), { pointerType: 'mouse' }));
+  mocks.list = listed([aThread(1, { lastActivityAt: at(1) }), aThread(2, { lastActivityAt: at(200) })]);
+  await view.redraw();
+  expect(names()).toEqual(['thread 1', 'thread 2']);
+});
+
 it.each([
   ['a click', async () => { await act(async () => { fireEvent.click(item('thread 1')); }); }],
   ['Enter', async () => { await key('Enter'); }],

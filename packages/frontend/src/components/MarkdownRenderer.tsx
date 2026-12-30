@@ -4,8 +4,25 @@ import DOMPurify from 'dompurify';
 import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedia';
 import { revealUnusual } from '../lib/unusualCharacters';
 import { randomUuid } from '../lib/uuid';
+import { drawnText, leavesTextOut } from './unshownText';
+import { buildLiteralHtml, type Marks } from './literalMarkdown';
 import { addCopyButtons, addTaskBoxes, type Checklist, type CodeCopy } from './markdownActions';
-import { leavesTextOut } from './unshownText';
+
+/** Draws a text somebody is about to act on. `unshown`: some of it is not on screen. */
+function drawQuoted(container: HTMLElement, content: string, label: (url: string) => string, controls: Marks) {
+  try {
+    const { html, source, codes, tasks } = buildLiteralHtml(content, controls);
+    container.innerHTML = sanitizeQuoted(html, label);
+    return { unshown: leavesTextOut(source, drawnText(container)), codes, tasks };
+  } catch {
+    // What cannot be drawn is still to be read: the text as it was written.
+    const written = document.createElement('pre');
+    written.className = 'md-raw';
+    written.textContent = revealUnusual(content);
+    container.replaceChildren(written);
+    return { unshown: false, codes: [], tasks: [] };
+  }
+}
 
 interface MarkdownRendererProps {
   content: string;
@@ -17,9 +34,9 @@ interface MarkdownRendererProps {
   quoted?: boolean;
   /** With `quoted`: told after each drawing whether some of the text is not on screen. */
   onUnshown?: (unshown: boolean) => void;
-  /** A button beside each code block. Its words are read when the text is drawn. */
+  /** With `quoted`: a button beside each code block. Its words are read when the text is drawn. */
   codeCopy?: CodeCopy;
-  /** The boxes of `- [ ]` can be ticked. */
+  /** With `quoted`: the boxes of `- [ ]` can be ticked. */
   checklist?: Checklist;
 }
 
@@ -33,20 +50,26 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const marks = { nonce: randomUuid(), copy: codeCopy !== undefined, tasks: checklist !== undefined };
-    const { html, mermaidBlocks, codes, tasks } = buildMarkdownHtml(content, quoted, marks);
-    const sanitize = quoted ? sanitizeQuoted : sanitizeWithoutRemote;
-    containerRef.current.innerHTML = remoteImageLabel ? sanitize(html, remoteImageLabel) : DOMPurify.sanitize(html);
+    if (quoted && remoteImageLabel) {
+      const controls = { nonce: randomUuid(), copy: codeCopy !== undefined, tasks: checklist !== undefined };
+      const { unshown, codes, tasks } = drawQuoted(containerRef.current, content, remoteImageLabel, controls);
+      onUnshown?.(unshown);
+      // Added after the drawing was compared with the source: they are the screen's own.
+      if (codeCopy) addCopyButtons(containerRef.current, controls.nonce, codes, codeCopy, (source, block) => actions.current.codeCopy!.onCopy(source, block));
+      boxes.current = addTaskBoxes(containerRef.current, controls.nonce, tasks, (checked) => actions.current.checklist!.onChange(checked));
+      return;
+    }
+
+    const { html, mermaidBlocks } = buildMarkdownHtml(content);
+    containerRef.current.innerHTML = remoteImageLabel ? sanitizeWithoutRemote(html, remoteImageLabel) : DOMPurify.sanitize(html);
 
     // A diagram can name images in its labels: in text from someone else it is shown as its source.
     if (remoteImageLabel) {
       containerRef.current.querySelectorAll('.mermaid-placeholder').forEach((el) => {
         const pre = document.createElement('pre');
-        const source = mermaidBlocks[parseInt(el.getAttribute('data-idx') || '0', 10)] ?? '';
-        pre.textContent = quoted ? revealUnusual(source) : source;
+        pre.textContent = mermaidBlocks[parseInt(el.getAttribute('data-idx') || '0', 10)] ?? '';
         el.replaceWith(pre);
       });
-      if (quoted) onUnshown?.(leavesTextOut(content, containerRef.current.textContent!));
     } else if (mermaidBlocks.length > 0) {
       import('mermaid').then(({ default: mermaid }) => {
         mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict' });
@@ -65,8 +88,6 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
         });
       });
     }
-    if (codeCopy) addCopyButtons(containerRef.current, marks.nonce, codes, codeCopy, (source, block) => actions.current.codeCopy!.onCopy(source, block));
-    boxes.current = addTaskBoxes(containerRef.current, marks.nonce, tasks, (checked) => actions.current.checklist!.onChange(checked));
     // The label is worded anew on every render; it only changes with the language, which remounts the screen's text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content]);

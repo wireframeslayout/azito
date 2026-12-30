@@ -120,7 +120,18 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 - "Pin to the right" ("Open as a tab" where the panes cannot be split) puts the same into a tab inside the thread. There the history is split by day and older entries can be loaded.
 - Rows do not move while one is pressed or a mouse is over the panel (what waited is shown once it rests for 3 seconds).
 - Changed files are counted per place. Pressing a place opens its diff tab; a cleaned-up worktree, a place that cannot be reached, and a comparison with the base that has untracked files are not pressable and say why.
-- A note, a wiki page and a window have no screen to open them in yet, so their rows cannot be pressed.
+- The rows of a note and of a wiki page cannot be pressed in the activity.
+- "Show all" under "References and note" opens the tab below.
+
+### References and note (the new screen)
+
+What a thread uses (issues, pull requests, files, storage, wiki pages, threads, windows and URLs) in the order it was added, with the note below. There is one tab per thread. The note can only be read here.
+
+- Pressing a row opens what it points at. One that cannot be opened is not pressable and says why (there is no screen for a wiki page yet).
+- "Add reference" takes a URL (issues and pull requests are told apart), `#number` (a thread), `W-number`, a wiki page or a thread. The same target is not added twice. What was not sent stays until the page is reloaded.
+- The menu of a row renames it, marks it as made here or takes the mark off, and removes it after asking. The issue and run pull requests that were added automatically cannot be removed.
+- An archived thread can only be read.
+- Rows do not move while one is pressed, a mouse is over the list, a menu is open or the keyboard is on the list. One removed elsewhere keeps its place and cannot be pressed.
 
 ## Actions (new screen)
 
@@ -156,6 +167,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
 
 - "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
+- "Files" and "Storage" open the same kind of tab (only what it starts with differs): a list on the left, the chosen file on the right. See "Files and storage inside a thread" below.
 - "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
 - What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
 - An archived thread and a read-only device have no "+".
@@ -166,6 +178,17 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
 - When the content is narrow they are shown in one row, as above.
 
+### Files and storage inside a thread
+
+- The head of the tab holds, from the left, the button for the list, the project and "Folder | Storage". Choose among the thread's projects or any other; the server and working tree are chosen above the list.
+- It starts at the server and folder of the thread's main conversation, or without one at the working directory of the project's first server.
+- The list does what the sidebar of the current screen does (create, rename, delete, upload, search, refresh, diff).
+- Moving to another file, project, server, working tree or face with an unsaved edit asks first.
+- Deleting the open file in the list shows "This file is not there"; renaming it opens the new name. With an edit nothing is switched for you, and a notice says what happened. Saving a deleted file says it will be made again before it does.
+- Outside the project's working directory files can be read but not saved, created or searched. A refusal shows the reason and "Go to the working directory"; the edit stays.
+- The place, the chosen file, and whether and how wide the list is shown are kept per tab in this browser. Contents are not.
+- Under 560px of tab width, either the list or the file is shown; the button at the top left goes back to the list.
+
 ### The detail
 
 Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.
@@ -174,7 +197,7 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 - When the content changes after it was opened, the changed fields are named and it is no longer opened. What you chose and wrote stays, but nothing is sent until you choose again. An item that is opened first is read once more just before it is sent.
 - After a change, what you choose again is what reads otherwise: a question's text, kind or choices. What you wrote stays; words for a question that changed or is gone stand under "What you wrote before" (not sent; you can copy them; the newest 10). A question that moved to another place keeps its answer. Adding to a note or an instruction chooses nothing.
 - When the content changes while you are pressing a button, nothing is chosen or sent, and you are told.
-- Text written by an agent is shown with any HTML in it as written, and a link names its destination where its words do not. The language of a code block, the address of a link that cannot be opened and the cells beyond a table are shown too. The drawing is compared with the source, and where characters are missing it says so; "Show the source" always has all of it.
+- Text written by an agent is shown as it was written. Markdown is read only for headings, lists, tables, code fences, links, quotes, and emphasis (`**` `*` `~~`) with an end of the line, a space or Japanese on both sides (`data*old*`, `src/*.ts` and `__init__` stay as they are). HTML, backslashes and character references are not interpreted, and a numbered list shows the numbers written. A link names its destination where its words do not; the language of a code block, the address of a link that cannot be opened and the cells beyond a table are shown too. The drawing is compared with the source character by character, and where one is missing it says so; a table that goes on to the right says that too; "Show the source" always has all of it.
 - At the top: the thread, the number of the conversation that asked (press it to open), and when it was asked.
 - A confirmation shows its body, what stops without an answer, the reason and the quotes. **A quote was copied by an agent; the hub has not compared it with the source.** Pictures from outside are not loaded by themselves, and characters that are invisible or change the reading order are shown as their codes.
 - Questions and permissions of conversations, wiki proposals, plan approvals and questions, execution approvals, and confirmations and questions of workflow runs are answered here too.

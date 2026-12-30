@@ -30,6 +30,8 @@ export interface ForkSource {
   target: string;
   /** The first turn was seen to have gone on from that reply. */
   verified: boolean;
+  /** An earlier version started it as an empty conversation: nothing was taken over, and nothing is left to check. */
+  notCarried?: true;
 }
 
 /**

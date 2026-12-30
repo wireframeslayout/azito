@@ -37,7 +37,10 @@ export function useSteadyPanel() {
       },
       onPointerEnter: hold.onPointerEnter,
       onPointerLeave: hold.onPointerLeave,
-      onPointerMove: (event: PointerEvent) => { if (event.pointerType === 'mouse') stir(); },
+      onPointerMove: (event: PointerEvent) => {
+        hold.onPointerMove(event);
+        if (event.pointerType === 'mouse') stir();
+      },
       onWheel: hold.onWheel,
     },
   };

@@ -170,7 +170,7 @@ export function withAnswer(
 /** How the answers of a kind stand by question. */
 export interface AnswersByQuestion<A extends Answer = Answer> {
   /** The answers that say something: the part each stands at, and the words written in it. */
-  entries: (answer: A) => { part: string; value: unknown; words?: string }[];
+  entries: (answer: A) => { part: string; value: unknown; words?: string; inField?: boolean }[];
   /** The answer with each entry at the part `placed` gives it, for the questions `parts` names. */
   rebuild: (answer: A, placed: Map<string, unknown>, parts: Record<string, string>) => A;
 }
@@ -201,7 +201,8 @@ export function realigned(
 ): Draft {
   if (!draft.answer || (!draft.on && draft.rev === item.rev)) return draft;
   const on = draft.on ?? before ?? {};
-  const entries = questions.entries(draft.answer);
+  // Words beside a decision stay in their field for as long as the decision is asked.
+  const entries = questions.entries(draft.answer).filter((entry) => !(entry.inField && entry.part in parts));
   const placed = new Map<string, unknown>();
   const stays = entries.filter((entry) => on[entry.part] !== undefined && on[entry.part] === parts[entry.part]);
   for (const entry of stays) placed.set(entry.part, entry.value);
