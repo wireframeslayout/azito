@@ -11,6 +11,7 @@ import { GitNotFoundError } from '../../shared/exec/commandSpec';
 
 const NOT_FOUND_REASON = 'Git for Windows (git.exe) was not found on this host. Install it with "winget install --id Git.Git -e".';
 import { LocalCloneTargetNotEmptyError } from '../git/LocalRepoCloneService';
+import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 
 // Issue #19 third-party review:
 // - Important finding 1: a discovered remote's raw URL (which may embed
@@ -405,8 +406,46 @@ describe('GET discover-repositories', () => {
   });
 });
 
+describe('PUT repository validation and credential changes', () => {
+  async function route(project: ReturnType<ProjectsRouteOptions['projectRepo']['findById']>) {
+    const opts = makeOpts({ projectRepo: { ...makeOpts().projectRepo, findById: vi.fn(() => project) } });
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
+    await app.register(projectsRoutes, opts);
+    await app.ready();
+    return { app, opts };
+  }
+
+  it('clears the old credential when the repository URL changes, but keeps it for a name-only change', async () => {
+    const project = { id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, servers: [], repositories: [{ id: 42, url: 'https://github.com/acme/one', name: 'one', provider: 'github' as const, owner: 'acme', repoName: 'one', hasToken: true }], windows: [], createdAt: '', updatedAt: '' };
+    const { app, opts } = await route(project);
+    const renamed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { name: 'Friendly' } });
+    expect(renamed.statusCode).toBe(200);
+    expect(opts.projectRepo.updateRepositoryToken).not.toHaveBeenCalled();
+    const changed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { url: 'https://gitlab.com/acme/two' } });
+    expect(changed.statusCode).toBe(200);
+    expect(opts.projectRepo.updateRepositoryToken).toHaveBeenCalledWith(42, null);
+  });
+
+  it('stores an explicitly replaced credential without returning it', async () => {
+    const project = { id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, servers: [], repositories: [{ id: 42, url: 'https://github.com/acme/one', name: 'one', provider: 'github' as const, owner: 'acme', repoName: 'one', hasToken: true }], windows: [], createdAt: '', updatedAt: '' };
+    const { app, opts } = await route(project);
+    const changed = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload: { token: 'replacement-secret' } });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.body).not.toContain('replacement-secret');
+    expect(opts.projectRepo.updateRepositoryToken).toHaveBeenCalledWith(42, 'replacement-secret');
+  });
+
+  it.each([{ provider: 'evil' }, { url: 'file:///etc/passwd' }, { name: 5 }, {}, { url: 5 }])('rejects malformed edit payload %j', async (payload) => {
+    const project = { id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, servers: [], repositories: [{ id: 42, url: 'https://github.com/acme/one', name: 'one', provider: 'github' as const, owner: 'acme', repoName: 'one', hasToken: true }], windows: [], createdAt: '', updatedAt: '' };
+    const { app } = await route(project);
+    const res = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/42', payload });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
 describe('PUT repository metadata', () => {
-  it('updates visible fields without requiring or accepting a credential value', async () => {
+  it('updates visible fields and retains credentials when no new token is sent', async () => {
     const updateRepository = vi.fn();
     const opts = makeOpts({
       projectRepo: {
@@ -419,6 +458,7 @@ describe('PUT repository metadata', () => {
       } as unknown as ProjectsRouteOptions['projectRepo'],
     });
     const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
     await app.register(projectsRoutes, opts);
     const response = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/23', payload: { name: 'Renamed' } });
     expect(response.statusCode).toBe(200);

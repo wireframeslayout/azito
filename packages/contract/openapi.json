@@ -2070,6 +2070,13 @@
                   },
                   "repo_name": {
                     "type": "string"
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "clear_token": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -2101,26 +2108,66 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "operation": {
+                          "type": "string"
+                        },
+                        "statusCode": {
+                          "type": "number"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ]
                     },
-                    "code": {
-                      "type": "string"
-                    },
-                    "operation": {
-                      "type": "string"
-                    },
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
                     }
-                  },
-                  "required": [
-                    "error"
                   ]
                 }
               }
@@ -47428,14 +47475,17 @@
                         "minLength": 1,
                         "maxLength": 200
                       },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "format": "uri"
+                      },
                       "title": {
                         "type": "string",
                         "maxLength": 200
                       }
                     },
                     "required": [
-                      "provider",
-                      "ref",
                       "title"
                     ]
                   }
@@ -56984,7 +57034,7 @@
           {
             "name": "provider",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "enum": [
@@ -56996,11 +57046,21 @@
           {
             "name": "ref",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "url",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "format": "uri"
             }
           }
         ],
@@ -57022,11 +57082,15 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "archived": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
                           "id",
-                          "title"
+                          "title",
+                          "archived"
                         ]
                       }
                     }

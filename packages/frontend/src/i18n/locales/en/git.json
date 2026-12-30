@@ -8,6 +8,8 @@
     "all": "All",
     "refresh": "Refresh list",
     "searchPlaceholder": "Search issues...",
+    "pullSearchPlaceholder": "Search loaded pull requests...",
+    "pullSearchLoaded": "Searching pull requests loaded so far. Load more to include additional results.",
     "noMatching": "No matching issues",
     "noIssues": "No issues found",
     "viewTask": "View Task",
@@ -35,7 +37,8 @@
       "loadMore": "Load more"
     },
     "startThread": "Start a thread from this issue",
-    "viewThread": "Open thread: {{title}}"
+    "viewThread": "Open thread: {{title}}",
+    "archivedThread": "archived"
   },
   "diff": {
     "openInEditor": "Open in editor",
@@ -112,6 +115,8 @@
     "chipTokenNone": "No token",
     "chipDistributionSource": "Distribution source",
     "editRepository": "Edit repository",
+    "editCredentialReset": "Changing the repository URL or provider clears its saved token. Enter a token for the new repository if needed.",
+    "clearSavedToken": "Clear saved token",
     "discovered": "Found in working folders",
     "repository": "Repository",
     "discoveryFailed": "Could not check this working folder. Check that its server is online and repository access is configured, then retry."

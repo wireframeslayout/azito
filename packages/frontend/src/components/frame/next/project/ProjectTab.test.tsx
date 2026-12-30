@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   readOnly: false,
   projects: [{ id: 1, name: 'alpha' }],
   newThread: vi.fn(),
+  openThread: vi.fn(),
   settingsUsed: vi.fn(),
 }));
 
@@ -48,6 +49,7 @@ vi.mock('../../../editor/CodeEditorView', () => ({
 }));
 vi.mock('../../../editor/EditorStatusBar', () => ({ default: () => null }));
 vi.mock('../useOpenNewThread', () => ({ useOpenNewThread: () => mocks.newThread }));
+vi.mock('../useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 // Their own tests draw them; here, whether they are drawn at all.
 vi.mock('../../../threads/ThreadTree', () => ({ default: ({ projectId }: { projectId: number | null }) => <p>threads of {String(projectId)}</p> }));
 vi.mock('../../../ProjectSettings', () => ({
@@ -77,7 +79,7 @@ function answer(path: string): Answer {
   if (url.pathname === '/projects/2/servers/local/discover-repositories') return { status: 200, body: { repositories: [{ relativePath: '.', absolutePath: '/other', remotes: [{ name: 'origin', url: 'https://github.com/new/repository', provider: 'github', owner: 'new', repoName: 'repository', alreadyRegistered: false }] }] } };
   if (url.pathname === '/projects/1/remote-issues') return { status: 200, body: { issues: [{ number: 12, title: 'A bug', body: null, state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' }], hasMore: false } };
   if (url.pathname === '/projects/1/remote-issues/12') return { status: 200, body: { number: 12, title: 'A bug', body: 'unsafe? <script>bad()</script>', state: 'closed', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' } };
-  if (url.pathname === '/threads/by-issue') return { status: 200, body: { threads: [{ id: 42, title: 'Existing thread' }] } };
+  if (url.pathname === '/threads/by-issue') return { status: 200, body: { threads: [{ id: 42, title: 'Existing thread', archived: false }] } };
   if (url.pathname.endsWith('/files')) {
     const dir = url.searchParams.get('path')!;
     return { status: 200, body: (listing[dir] ?? []).map((entry) => ({ ...entry, path: `${dir}/${entry.name}`, size: 1 })) };
@@ -212,9 +214,10 @@ describe('the sections of a project', () => {
     await act(async () => { fireEvent.click(screen.getByText('A bug', { selector: '.row-hover span' })); });
     await screen.findByText('unsafe?', {}, { timeout: 700 });
     expect(document.querySelector('script')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open thread: Existing thread' })).toHaveAttribute('href', '/?thread=42');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open thread: Existing thread' })); });
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 42, title: 'Existing thread', focus: true });
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start a thread from this issue' }, { timeout: 700 })); });
-    expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'A bug' } }));
+    expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', url: 'https://github.com/acme/repo/issues/12', title: 'A bug' } }));
   });
 
   it('drops the previous project discovery results and discovers the newly selected project', async () => {

@@ -9,6 +9,7 @@ import { isImeKey } from '../lib/ime';
 import { useHeldStill } from '../hooks/useHeldStill';
 import { useKeptPlaces } from '../hooks/useKeptPlaces';
 import { pressValue, usePressGuard } from '../hooks/usePressGuard';
+import { isWebUrl } from './threads/references/referenceKinds';
 
 interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; htmlUrl: string; }
@@ -38,13 +39,15 @@ export default function IssueListPanel({
   const [state, setState] = useState<'open' | 'closed' | 'all'>('open');
   const [search, setSearch] = useState('');
   const [isSearchMode, setIsSearchMode] = useState(false);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [pendingSearch, setPendingSearch] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
   const request = useRef(0);
   const { still, handlers: heldHandlers } = useHeldStill();
   const guard = usePressGuard(() => {});
-  const issueGroups = useKeptPlaces([{ id: 'issues', rows: issues.map((issue) => ({ key: String(issue.number), gone: false, issue })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}`);
+  const issueGroups = useKeptPlaces([{ id: 'issues', rows: issues.map((issue) => ({ key: String(issue.number), gone: !!pendingSearch && pendingSearch !== appliedSearch, issue })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
   const shownIssues = issueGroups[0]?.rows ?? [];
-  const pullGroups = useKeptPlaces([{ id: 'pulls', rows: pullRequests.map((pullRequest) => ({ key: String(pullRequest.number), gone: false, pullRequest })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}`);
+  const pullGroups = useKeptPlaces([{ id: 'pulls', rows: pullRequests.map((pullRequest) => ({ key: String(pullRequest.number), gone: false, pullRequest })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}:${pendingSearch || appliedSearch}`);
   const shownPullRequests = pullGroups[0]?.rows ?? [];
   const matchingPullRequests = shownPullRequests.filter(({ pullRequest }) => {
     const query = search.trim().toLowerCase();
@@ -65,6 +68,8 @@ export default function IssueListPanel({
       setHasMore(res.hasMore ?? false);
       setPage(p);
       setIsSearchMode(false);
+      setAppliedSearch('');
+      setPendingSearch('');
     } catch (err: unknown) {
       if (id === request.current) setLoadError((err as Error).message);
     } finally {
@@ -85,6 +90,8 @@ export default function IssueListPanel({
       setHasMore(res.hasMore ?? false);
       setPage(p);
       setIsSearchMode(false);
+      setAppliedSearch('');
+      setPendingSearch('');
     } catch (err: unknown) {
       if (id === request.current) setLoadError((err as Error).message);
     } finally {
@@ -93,6 +100,7 @@ export default function IssueListPanel({
   }, [projectId, repository.id]);
 
   const doSearch = useCallback(async (query: string) => {
+    setPendingSearch(`pending:${query.trim().toLowerCase() || 'all'}`);
     if (!query.trim()) { loadIssues(1, state); return; }
     const id = ++request.current;
     setLoading(true);
@@ -103,6 +111,8 @@ export default function IssueListPanel({
       setIssues(res.issues || []);
       setHasMore(false);
       setIsSearchMode(true);
+      setAppliedSearch(query.trim().toLowerCase());
+      setPendingSearch('');
     } catch (err: unknown) {
       if (id === request.current) setLoadError((err as Error).message);
     } finally {
@@ -121,7 +131,7 @@ export default function IssueListPanel({
     } else {
       loadPullRequests(1, state);
     }
-  }, [repository.id, state, tabMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [repository.id, repository.url, repository.provider, repository.owner, repository.repoName, state, tabMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSearchSubmit = useCallback(() => {
     if (tabMode === 'issues') {
@@ -147,8 +157,11 @@ export default function IssueListPanel({
       loadPullRequests(1, state, true);
     }
   }, [tabMode, state, loadIssues, loadPullRequests]);
+  const handleRetry = useCallback(() => {
+    if (tabMode === 'issues' && search.trim()) void doSearch(search);
+    else handleRefresh();
+  }, [tabMode, search, doSearch, handleRefresh]);
 
-  if (loadError) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRefresh}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>;
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
     padding: '6px 14px',
@@ -210,7 +223,7 @@ export default function IssueListPanel({
           <div style={{ flex: 1, display: 'flex', gap: 6 }}>
               <input value={search} onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleSearchSubmit(); }}
-                placeholder={t('issues.searchPlaceholder')}
+                placeholder={t(tabMode === 'pulls' ? 'issues.pullSearchPlaceholder' : 'issues.searchPlaceholder')}
                 style={{ flex: 1, padding: '6px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', fontSize: 'var(--font-md)', outline: 'none', minWidth: 0 }} />
             {tabMode === 'issues' && (
               <button onClick={handleSearchSubmit}
@@ -218,28 +231,32 @@ export default function IssueListPanel({
             )}
           </div>
         </div>
+        {tabMode === 'pulls' && search.trim() && hasMore && <div className="issue-search-hint">{t('issues.pullSearchLoaded')}</div>}
       </div>
 
       {/* List */}
       <div {...heldHandlers} {...guard.handlers} style={{ flex: 1, overflowY: 'auto' }}>
+        {loadError && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
         {tabMode === 'issues' ? (
           <>
             {issues.length === 0 && !loading && (
               <EmptyState title={isSearchMode ? t('issues.noMatching') : t('issues.noIssues')} />
             )}
-            {shownIssues.map(({ key, issue }) => (
+            {shownIssues.map(({ key, issue, gone }) => (
               <div key={issue.number}
+                data-project-issue={issue.number}
                 className="row-hover"
                 data-press={pressValue('open-issue', key, projectId, repository.id)}
-                role="button"
-                tabIndex={0}
+                role={gone ? undefined : 'button'}
+                aria-disabled={gone || undefined}
+                tabIndex={gone ? -1 : 0}
                 onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                  if (gone || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
                   event.preventDefault();
                   onOpenIssue(issue);
                 }}
                 style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 }}
-                onClick={() => onOpenIssue(issue)}>
+                onClick={() => { if (!gone) onOpenIssue(issue); }}>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', marginTop: 6, flexShrink: 0, background: issue.state === 'open' ? 'var(--success, #3fb950)' : 'var(--purple, #a371f7)' }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--font-base)', fontWeight: 500, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -280,7 +297,7 @@ export default function IssueListPanel({
               <EmptyState title={search.trim() ? t('issues.noMatching') : t('issues.noPullRequests')} />
             )}
             {matchingPullRequests.map(({ key, pullRequest: pr }) => (
-              <a key={key} data-press={pressValue('open-pull', key, projectId, repository.id)} href={pr.htmlUrl} target="_blank" rel="noopener noreferrer"
+              <a key={key} data-press={pressValue('open-pull', key, projectId, repository.id)} href={isWebUrl(pr.htmlUrl) ? pr.htmlUrl : undefined} target="_blank" rel="noopener noreferrer"
                 className="row-hover"
                 style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 }}
                 >
@@ -292,7 +309,7 @@ export default function IssueListPanel({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--font-base)', fontWeight: 500, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>#{pr.number}</span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
+                    <span style={{ color: 'inherit', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
                     {prStateBadge(pr.state, pr.draft)}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--font-sm)' }}>

@@ -8,6 +8,8 @@
     "all": "すべて",
     "refresh": "リストを更新",
     "searchPlaceholder": "Issueを検索...",
+    "pullSearchPlaceholder": "読み込んだプルリクエストを検索...",
+    "pullSearchLoaded": "読み込み済みのプルリクエストを検索しています。さらに検索するには「続きを読み込む」を選んでください。",
     "noMatching": "一致するIssueがありません",
     "noIssues": "Issueが見つかりません",
     "viewTask": "タスクを表示",
@@ -35,7 +37,8 @@
       "loadMore": "さらに読み込む"
     },
     "startThread": "このイシューでスレッドを始める",
-    "viewThread": "スレッドを開く: {{title}}"
+    "viewThread": "スレッドを開く: {{title}}",
+    "archivedThread": "アーカイブ済み"
   },
   "diff": {
     "openInEditor": "エディタで開く",
@@ -112,6 +115,8 @@
     "chipTokenNone": "トークンなし",
     "chipDistributionSource": "配信元",
     "editRepository": "リポジトリを編集",
+    "editCredentialReset": "リポジトリの URL または種類を変えると、保存済みのトークンは引き継がれません。必要なら新しいリポジトリのトークンを入力してください。",
+    "clearSavedToken": "保存済みトークンを削除",
     "discovered": "作業フォルダーで見つかったリポジトリ",
     "repository": "リポジトリ",
     "discoveryFailed": "作業フォルダーを確認できませんでした。サーバーの接続とリポジトリへのアクセス設定を確認して、もう一度試してください。"

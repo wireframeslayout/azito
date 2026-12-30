@@ -260,6 +260,7 @@ export default function TabContentRenderer({
           owner={tab.issueData.owner}
           repo={tab.issueData.repo}
           issueNumber={tab.issueData.number}
+          onViewThread={(thread) => navigate(paths.root(), { state: { openThread: { threadId: thread.id, title: thread.title, focus: true } } })}
           onImportAsTask={(issue) => {
             openTaskForm({
               mode: 'create',

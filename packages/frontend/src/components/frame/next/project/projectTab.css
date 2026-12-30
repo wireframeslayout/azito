@@ -15,4 +15,6 @@
 @media (max-width: 40rem) {
   .project-repositories { flex-direction: column; }
   .project-repositories-sidebar { flex: 0 0 auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .project-repositories.has-issue .project-repositories-sidebar { display: none; }
+  .project-repositories.has-issue .project-repositories-content { flex: 1; }
 }

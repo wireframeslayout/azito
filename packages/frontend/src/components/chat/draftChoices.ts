@@ -11,6 +11,7 @@ export interface DraftChoices {
   serverName: string;
   cwd: string;
   settings?: AgentSettings;
+  issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string };
 }
 
 const keyOf = (draftKey: string): string => `azito.transcript.draftChoices.${draftKey}`;

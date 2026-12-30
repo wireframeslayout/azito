@@ -5,13 +5,15 @@ import { useConfirm } from '../../../../hooks/useConfirm';
 import { useToast } from '../../../../hooks/useToast';
 import { failureOf } from '../../../../lib/failureReason';
 import { useOpenNewThread } from '../useOpenNewThread';
+import { useOpenThread } from '../useOpenThread';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { repoDisplayName } from '../../../../lib/gitProvider';
 import { repositoryUrlForForm } from '../../../../lib/repositoryForm';
 import IssueDetailPanel from '../../../IssueDetailPanel';
 import IssueListPanel from '../../../IssueListPanel';
 import { AddRepositoryModal, EditRepositoryModal } from '../../../settings/RepositoryModals';
-import { Button, EmptyState, LoadingState, Notice } from '../../../ui';
+import { Button, EmptyState, LoadingState, Notice, ListRow, ListRowGroup } from '../../../ui';
+import { focusWhenUsable } from '../tabs/focusWhenUsable';
 import { Icon } from '../../../ui/Icon';
 import type { ProjectSectionProps } from './projectSections';
 
@@ -30,9 +32,11 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const openNewThread = useOpenNewThread();
+  const openThread = useOpenThread();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [servers, setServers] = useState<Array<{ serverName: string; workingDirectory: string | null }>>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [discovery, setDiscovery] = useState<Record<string, Discovery>>({});
   const [addOpen, setAddOpen] = useState(false);
@@ -49,13 +53,15 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const selected = repositories.find((repo) => repo.id === selectedId);
 
   useEffect(() => {
+    setHasLoaded(false);
+    setLoading(true);
     setIssue(null);
     setDiscovery({});
   }, [projectId]);
 
   const refresh = useCallback(async () => {
     const id = ++request.current;
-    setLoading(true);
+    if (!hasLoaded) setLoading(true);
     setLoadError(null);
     try {
       const [project, projectServers] = await Promise.all([
@@ -66,12 +72,13 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
       setRepositories(project.repositories);
       setServers(projectServers.map((server) => ({ serverName: server.serverName, workingDirectory: server.workingDirectory })));
       setDataRef.current({ repositories: { repositoryId: project.repositories.some((repo) => repo.id === selectedRepository.current) ? selectedRepository.current : project.repositories[0]?.id } });
+      setHasLoaded(true);
     } catch (error) {
       if (id === request.current) setLoadError((error as Error).message);
     } finally {
       if (id === request.current) setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, hasLoaded]);
 
   useEffect(() => { if (isVisible) void refresh(); }, [isVisible, refresh]);
 
@@ -97,7 +104,7 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
     const remote = candidate.remote;
     try {
       const result = await callApiAt('POST /api/projects/:id/repositories', `/projects/${projectId}/repositories`, { body: {
-        url: remote.url, name: remote.name, provider: remote.provider, owner: remote.owner ?? undefined, repo_name: remote.repoName ?? undefined,
+        url: remote.url, provider: remote.provider, owner: remote.owner ?? undefined, repo_name: remote.repoName ?? undefined,
       } });
       await refresh();
       setData({ repositories: { repositoryId: result.id } });
@@ -125,25 +132,21 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
       showToast(t('issues.loadFailed', { error: t('repo.repository') }));
       return;
     }
-    openNewThread({ projectId, issueReference: { provider, ref: `${owner}/${repoName}#${selectedIssue.number}`, title: selectedIssue.title } });
+    openNewThread({ projectId, issueReference: { provider, ref: `${owner}/${repoName}#${selectedIssue.number}`, url: selectedIssue.htmlUrl, title: selectedIssue.title } });
   };
 
-  if (loading) return <LoadingState />;
-  if (loadError) return <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => void refresh()}>{t('common:actions.retry')}</Button>}>{loadError}</Notice>;
+  if (loading && !hasLoaded) return <LoadingState />;
 
   return (
-    <div className="project-repositories">
+    <div className={`project-repositories${issue ? ' has-issue' : ''}`}>
       <aside className="project-repositories-sidebar" aria-label={t('repo.repositories')}>
+        {loadError && <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => void refresh()}>{t('common:actions.retry')}</Button>}>{loadError}</Notice>}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-2)' }}>
           <strong>{t('repo.repositories')}</strong>
           <Button size="sm" aria-label={t('repo.addRepository')} onClick={() => setAddOpen(true)}><Icon name="plus" size={14} /></Button>
         </div>
         {repositories.length === 0 && <EmptyState title={t('repo.noRepositories')} />}
-        {repositories.map((repo) => <div key={repo.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-          <Button variant={repo.id === selectedId ? 'primary' : 'default'} size="sm" style={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis' }} onClick={() => { setIssue(null); setData({ repositories: { repositoryId: repo.id } }); }} title={repositoryName(repo)}>{repositoryName(repo)}</Button>
-          <Button size="sm" aria-label={t('common:actions.edit')} onClick={() => setEditing(repo)}><Icon name="edit" size={14} /></Button>
-          <Button size="sm" aria-label={t('common:actions.remove')} onClick={() => void remove(repo)}><Icon name="close" size={14} /></Button>
-        </div>)}
+        <ListRowGroup>{repositories.map((repo) => <ListRow key={repo.id} size="sm" title={repositoryName(repo)} selected={repo.id === selectedId} onClick={() => { setIssue(null); setData({ repositories: { repositoryId: repo.id } }); }} rightActions={<><Button size="sm" aria-label={`${t('common:actions.edit')} ${repositoryName(repo)}`} onClick={() => setEditing(repo)}><Icon name="edit" size={14} /></Button><Button size="sm" aria-label={`${t('common:actions.remove')} ${repositoryName(repo)}`} onClick={() => void remove(repo)}><Icon name="close" size={14} /></Button></>} />)}</ListRowGroup>
         <section className="project-repositories-discovered" aria-label={t('repo.discovered')}>
           <strong>{t('repo.discovered')}</strong>
           {servers.filter((server) => server.workingDirectory).map((server) => {
@@ -157,8 +160,8 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
         </section>
       </aside>
       <main className="project-repositories-content">
-        {issue && selected ? <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} issueProvider={selected.provider === 'github' || selected.provider === 'gitlab' ? selected.provider : undefined} issueNumber={issue.number} onBackToList={() => setIssue(null)} onStartThread={(item) => startIssue(selected, item)} />
-          : selected ? <IssueListPanel projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => setIssue({ number: item.number, title: item.title })} showImportAction={false} />
+        {issue && selected ? <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} issueProvider={selected.provider === 'github' || selected.provider === 'gitlab' ? selected.provider : undefined} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} onViewThread={(thread) => openThread({ threadId: thread.id, title: thread.title, focus: true })} />
+          : selected ? <IssueListPanel projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusWhenUsable(() => document.querySelector<HTMLElement>('[data-issue-back]')); }} showImportAction={false} />
             : <EmptyState title={t('repo.noRepositories')} />}
       </main>
       <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={() => { setAddOpen(false); void refresh(); }} onClose={() => setAddOpen(false)} />

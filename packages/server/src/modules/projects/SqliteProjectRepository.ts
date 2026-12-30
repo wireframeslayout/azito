@@ -97,7 +97,7 @@ export class SqliteProjectRepository implements IProjectRepository {
     return Number(result.lastInsertRowid);
   }
 
-  updateRepositoryToken(id: number, token: string): void {
+  updateRepositoryToken(id: number, token: string | null): void {
     this.updateRepoTokenStmt.run(seal(token), id);
   }
 

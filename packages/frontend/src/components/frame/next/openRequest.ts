@@ -43,7 +43,7 @@ export interface NewThreadRequest {
   /** The folder it is asked for from: a server of that project, and a folder there. */
   serverName?: string;
   cwd?: string;
-  issueReference?: { provider: 'github' | 'gitlab'; ref: string; title: string };
+  issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string };
 }
 
 interface LocationState {

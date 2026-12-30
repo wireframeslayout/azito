@@ -37,7 +37,7 @@ const flag: Guard = (value) => typeof value === 'boolean';
 const source: Guard = (value) => value === 'folder' || value === 'storage';
 const issueReference: Guard = (value) => {
   const saved = asRecord(value);
-  return !!saved && (saved.provider === 'github' || saved.provider === 'gitlab') && text(saved.ref) && text(saved.title);
+  return !!saved && text(saved.title) && (text(saved.url) || ((saved.provider === 'github' || saved.provider === 'gitlab') && text(saved.ref)));
 };
 const place: Guard = (value) => {
   const saved = asRecord(value);
@@ -176,10 +176,14 @@ function parseProject(value: unknown): TabData['project'] | null {
   let files = parseFiles(saved.files);
   // A folder of another project is not of this one, nor is the file chosen in it.
   if (files?.place && files.place.projectId !== projectId) {
-    files = { source: files.source, listHidden: files.listHidden, listWidth: files.listWidth };
+    files = { source: files.source, ...(files.listHidden !== undefined && { listHidden: files.listHidden }), ...(files.listWidth !== undefined && { listWidth: files.listWidth }) };
   }
   const git = parseProjectGit(saved.git);
-  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }) };
+  const repositoriesRecord = asRecord(saved.repositories);
+  const repositoryId = repositoriesRecord?.repositoryId;
+  const repositories = repositoriesRecord && (repositoryId === undefined || optional(count)(repositoryId))
+    ? { ...(repositoryId !== undefined && { repositoryId: repositoryId as number }) } : undefined;
+  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }), ...(repositories && { repositories }) };
 }
 
 const projectTabId = (data: TabData['project']): string => `project:${data.projectId ?? 'all'}`;
@@ -212,7 +216,7 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
         cwd={data.cwd}
         issueReference={data.issueReference}
         isVisible={isVisible}
-        onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined, issueReference: undefined })}
+        onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined })}
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;

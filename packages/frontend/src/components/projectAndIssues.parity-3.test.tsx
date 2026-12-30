@@ -126,11 +126,11 @@ describe('issues', () => {
   });
 
   it('P0784: 詳細からタスクを作り、紐づくタスクがあれば開く', async () => {
-    mocks.api.mockResolvedValue(issue);
+    mocks.api.mockImplementation(async (path: string) => path.includes('/threads/by-issue') ? { threads: [] } : issue);
     const imported = vi.fn();
     const opened = vi.fn();
     const detail = (linked?: { id: number; title: string }) => (
-      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
+      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" issueProvider="github" onViewThread={vi.fn()} onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
     );
     const view = render(detail());
     await act(async () => {});

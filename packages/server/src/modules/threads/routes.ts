@@ -111,7 +111,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
   }), options);
 
   registerRoute(fastify, 'GET /api/threads/by-issue', async (request, reply) => answer(reply, () => ({
-    threads: referenceRepo.findIssueThreads(request.query.provider, request.query.ref),
+    threads: referenceRepo.findIssueThreads(request.query.provider, request.query.ref, request.query.url),
   })), options);
 
   const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody, issueReference?: Extract<import('@azito/contract').AddReferenceBody, { kind: 'issue' }>) => {
@@ -123,7 +123,7 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
   registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
     const { title, projectId, conversation, issueReference } = request.body;
     const { threadId, conversationId } = conversation
-      ? await createWithConversation(projectId, title?.trim() ?? null, conversation, issueReference ? { kind: 'issue', target: { provider: issueReference.provider, ref: issueReference.ref }, title: issueReference.title } : undefined)
+      ? await createWithConversation(projectId, title?.trim() ?? null, conversation, issueReference ? { kind: 'issue', target: issueReference.url ? { url: issueReference.url } : { provider: issueReference.provider!, ref: issueReference.ref! }, title: issueReference.title } : undefined)
       // The contract asks for a title when there is no conversation.
       : { threadId: (await threadArchiveService.create({ title: title!.trim(), projectId })).id, conversationId: null };
     const detail = threadViews.detail(threadId);

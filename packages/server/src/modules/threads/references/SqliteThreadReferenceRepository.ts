@@ -45,11 +45,12 @@ export class SqliteThreadReferenceRepository {
     this.threads = new SqliteThreadRepository(db);
   }
 
-  findIssueThreads(provider: 'github' | 'gitlab', ref: string): Array<{ id: number; title: string }> {
-    const target = normalizeTarget({ kind: 'issue', target: { provider, ref } });
-    return this.db.prepare(`SELECT t.id, COALESCE(NULLIF(t.title, ''), r.title) AS title FROM thread_references r JOIN tasks t ON t.id = r.thread_id
-      WHERE r.kind = 'issue' AND r.target_key = ? AND t.archived_at IS NULL ORDER BY t.updated_at DESC, t.id DESC`)
-      .all(target.key) as Array<{ id: number; title: string }>;
+  findIssueThreads(provider: 'github' | 'gitlab' | undefined, ref: string | undefined, url?: string): Array<{ id: number; title: string; archived: boolean }> {
+    const target = normalizeTarget(url ? { kind: 'issue', target: { url } } : { kind: 'issue', target: { provider: provider!, ref: ref! } });
+    const rows = this.db.prepare(`SELECT t.id, COALESCE(NULLIF(t.title, ''), r.title) AS title, t.archived_at AS archived_at FROM thread_references r JOIN tasks t ON t.id = r.thread_id
+      WHERE r.kind = 'issue' AND r.target_key = ? ORDER BY (t.archived_at IS NOT NULL), t.updated_at DESC, t.id DESC`)
+      .all(target.key) as Array<{ id: number; title: string; archived_at: string | null }>;
+    return rows.map(({ id, title, archived_at }) => ({ id, title, archived: archived_at !== null }));
   }
 
   list(threadId: number): ThreadReference[] {

@@ -24,6 +24,16 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('SqliteThreadReferenceRepository', () => {
+  it('returns archived issue threads with an explicit archived marker and distinguishes self-hosted issue URLs', () => {
+    const archived = threads.create({ title: 'Archived', projectId: null }).id;
+    repo.add(threadId, { kind: 'issue', target: { url: 'https://git.example.test/group/repo/issues/3' }, title: 'Self hosted' }, BY);
+    repo.add(archived, { kind: 'issue', target: { url: 'https://git.example.test/group/repo/issues/3' }, title: 'Archived issue' }, BY);
+    threads.markArchived(archived, false);
+    expect(repo.findIssueThreads(undefined, undefined, 'https://git.example.test/group/repo/issues/3')).toEqual([
+      { id: threadId, title: 't', archived: false }, { id: archived, title: 'Archived', archived: true },
+    ]);
+  });
+
   it('holds one reference per target and returns the earlier one, in the order added', () => {
     const first = repo.add(threadId, { ...page('https://example.com/a'), title: 'A' }, BY);
     const again = repo.add(threadId, { ...page('https://example.com/a'), title: 'other' }, { kind: 'session', sessionId: 3 });

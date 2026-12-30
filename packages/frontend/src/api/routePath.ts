@@ -4,7 +4,7 @@
 import type { ContractKey } from '@azito/contract';
 
 /** The query names a route cannot be asked without. */
-export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
+export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[] | readonly (readonly string[])[]>> = {
   'GET /api/actions': ['state'],
   'GET /api/agent-watches': ['endpoint'],
   'GET /api/browser/devtools': ['server'],
@@ -17,7 +17,7 @@ export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/messages/whoami': ['server', 'pane'],
   'POST /api/hooks/tmux': ['event', 'server'],
   'GET /api/projects/:id/remote-issues': ['repo_id'],
-  'GET /api/threads/by-issue': ['provider', 'ref'],
+  'GET /api/threads/by-issue': [['url'], ['provider', 'ref']],
   'GET /api/projects/:id/remote-issues/:number': ['repo_id'],
   'GET /api/projects/:id/remote-issues/search': ['repo_id', 'q'],
   'GET /api/projects/:id/remote-pulls': ['repo_id'],
@@ -65,6 +65,10 @@ export function pathProblem(key: ContractKey, path: string, checkQuery = true): 
   if (!segmentsMatch(route.split('/'), pathname.split('/'))) return `${pathname} is not a path of ${key}`;
   if (!checkQuery) return null;
   const query = new URLSearchParams(mark === -1 ? '' : path.slice(mark + 1));
-  const missing = (REQUIRED_QUERY[key] ?? []).filter((name) => !query.has(name));
+  const requirement = REQUIRED_QUERY[key] ?? [];
+  const alternatives = requirement.length > 0 && Array.isArray(requirement[0])
+    ? requirement as readonly (readonly string[])[] : [requirement as readonly string[]];
+  if (alternatives.some((group) => group.every((name) => query.has(name)))) return null;
+  const missing = alternatives[0] ?? [];
   return missing.length ? `${key} needs ${missing.join(', ')} in the query` : null;
 }

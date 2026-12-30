@@ -74,7 +74,7 @@ export interface TabData {
    * The form for a new thread. The project, and the folder of one of its servers, that it was asked for from: kept until
    * the form has taken them.
    */
-  'new-thread': { projectId?: number; serverName?: string; cwd?: string; issueReference?: { provider: 'github' | 'gitlab'; ref: string; title: string } };
+  'new-thread': { projectId?: number; serverName?: string; cwd?: string; issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string } };
   /** A project's own screen; without `projectId`, what is of no project. */
   project: {
     projectId?: number;

@@ -13,6 +13,7 @@ import { sendWithoutView } from '../chat/sendWithoutView';
 import type { SessionRefusal } from '../chat/sessionErrors';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { loadDraft } from '../transcript/transcriptDrafts';
+import { revealUnusual } from '../../lib/unusualCharacters';
 import { Button, LoadingState, Notice } from '../ui';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
@@ -27,7 +28,7 @@ interface NewThreadProps {
   projectId?: number;
   serverName?: string;
   cwd?: string;
-  issueReference?: { provider: 'github' | 'gitlab'; ref: string; title: string };
+  issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string };
   isVisible: boolean;
   onPlaceTaken: () => void;
   /** The thread and its conversation are made; not called once the form is gone. */
@@ -37,6 +38,7 @@ interface NewThreadProps {
 
 /** The key of what is written in the form. */
 const DRAFT_KEY = 'new-thread';
+const boundedTitle = (value: string) => [...revealUnusual(value.trim())].slice(0, 200).join('') || 'Issue';
 
 /**
  * What is chosen to begin with. A text keeps the project it was written for: when that one is gone, none is chosen
@@ -70,8 +72,23 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [issueReference, setIssueReference] = useState(requestedReference);
-  const [threadTitle] = useState(requestedReference?.title);
+  const savedIssue = loadDraftChoices(DRAFT_KEY)?.issueReference;
+  const [issueReference, setIssueReference] = useState(requestedReference ?? savedIssue);
+  const [threadTitle, setThreadTitle] = useState(requestedReference?.title ?? savedIssue?.title);
+  const lastReference = useRef(requestedReference);
+  useEffect(() => {
+    if (requestedReference === lastReference.current) return;
+    lastReference.current = requestedReference;
+    setIssueReference(requestedReference);
+    setThreadTitle(requestedReference?.title);
+    const kept = loadDraftChoices(DRAFT_KEY);
+    if (kept) saveDraftChoices(DRAFT_KEY, { ...kept, issueReference: requestedReference });
+  }, [requestedReference]);
+  useEffect(() => {
+    if (!issueReference || !choice?.projectId) return;
+    const kept = loadDraftChoices(DRAFT_KEY);
+    saveDraftChoices(DRAFT_KEY, { projectId: choice.projectId, serverName: kept?.serverName ?? '', cwd: kept?.cwd ?? '', settings: kept?.settings, issueReference });
+  }, [issueReference, choice?.projectId]);
   // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
   const choose = (next: NewThreadChoice) => {
     setChoice(next);
@@ -152,8 +169,8 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
   const create = async (input: NewSession): Promise<Created> => {
     try {
       return await createThread(current.cross ? null : input.projectId, input, {
-        ...(threadTitle ? { title: threadTitle } : {}),
-        ...(issueReference ? { issueReference } : {}),
+        ...(threadTitle ? { title: boundedTitle(threadTitle) } : {}),
+        ...(issueReference ? { issueReference: { ...issueReference, title: boundedTitle(issueReference.title) } } : {}),
       });
     } catch {
       return { refusal: { error: t('newThread.unknown') } };
@@ -201,13 +218,13 @@ function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedRe
         projectId={current.projectId}
         draftKey={DRAFT_KEY}
         create={create}
-        createScope={`${current.cross ? 'cross' : 'project'}:${threadTitle ?? 'no-title'}:${issueReference ? `${issueReference.provider}:${issueReference.ref}` : 'no-issue'}`}
+        createScope={`${current.cross ? 'cross' : 'project'}:${threadTitle ?? 'no-title'}:${issueReference ? (issueReference.url ?? `${issueReference.provider}:${issueReference.ref}`) : 'no-issue'}`}
         place={(
           <>
             {issueReference && (
               <div className="new-thread-run" aria-label={t('newThread.issueReference')}>
                 <span>{t('newThread.issueReference')}: {issueReference.ref} · {issueReference.title}</span>
-                <Button type="button" size="sm" onClick={() => setIssueReference(undefined)}>{t('common:actions.remove')}</Button>
+                <Button type="button" size="sm" onClick={() => { setIssueReference(undefined); setThreadTitle(undefined); const kept = loadDraftChoices(DRAFT_KEY); if (kept) saveDraftChoices(DRAFT_KEY, { ...kept, issueReference: undefined }); }}>{t('common:actions.remove')}</Button>
               </div>
             )}
             {place}

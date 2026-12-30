@@ -48,6 +48,7 @@ import type { FetchDistributionService } from '../git/hub-transfer/FetchDistribu
 import type { IDistributionStateRepository } from '../git/hub-transfer/types';
 import type { ProjectRepositoryCredential } from './Project';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { requireOperator } from '../../shared/auth/requireOperator';
 
 // ─── Types ───
 
@@ -316,14 +317,21 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     const project = projectRepo.findById(id);
     if (!project) return reply.status(404).send({ error: 'Project not found' });
     if (!project.repositories.some((repo) => repo.id === rid)) return reply.status(404).send({ error: 'Repository not found' });
-    const body = request.body as { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repo_name?: string };
-    if (body.url !== undefined && !body.url.trim()) return reply.status(400).send({ error: 'URL required' });
+    const body = request.body as { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repo_name?: string; token?: string; clear_token?: boolean };
+    if (body.url !== undefined && (!body.url.trim() || urlHasEmbeddedCredentials(body.url.trim()) || (URL.canParse(body.url.trim()) && !['http:', 'https:', 'ssh:', 'git:'].includes(new URL(body.url.trim()).protocol)))) return reply.status(400).send({ error: 'Invalid repository URL' });
+    const previous = project.repositories.find((repo) => repo.id === rid)!;
+    const nextUrl = body.url?.trim() ?? previous.url;
+    const nextProvider = body.provider ?? previous.provider;
+    const remoteChanged = normalizeRemoteUrl(nextUrl) !== normalizeRemoteUrl(previous.url) || nextProvider !== previous.provider
+      || (body.owner !== undefined && body.owner !== previous.owner) || (body.repo_name !== undefined && body.repo_name !== previous.repoName);
     projectRepo.updateRepository(rid, id, {
       url: body.url?.trim(), name: body.name, provider: body.provider,
       owner: body.owner, repoName: body.repo_name,
     });
+    if (remoteChanged || body.clear_token) projectRepo.updateRepositoryToken(rid, body.token?.trim() || null);
+    else if (body.token?.trim()) projectRepo.updateRepositoryToken(rid, body.token.trim());
     return { ok: true as const };
-  });
+  }, { preHandler: requireOperator('projects.repositories.update') });
 
   // ── GET /api/projects/:id/servers ──
   registerRoute(fastify, 'GET /api/projects/:id/servers',

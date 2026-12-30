@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
-import { paths } from '../paths';
+import { isWebUrl } from './threads/references/referenceKinds';
 import { timeAgo } from '../utils/time';
 import MarkdownRenderer from './MarkdownRenderer';
 import { Button, LoadingState, Notice } from './ui';
@@ -10,7 +10,7 @@ interface RemoteIssue { number: number; title: string; body: string | null; stat
 
 export default function IssueDetailPanel({
   projectId, repoId, owner, repo, issueNumber, onImportAsTask, onBackToList, linkedTask, onOpenTask,
-  issueProvider, onStartThread,
+  issueProvider, onStartThread, onViewThread,
 }: {
   projectId: number;
   repoId: number;
@@ -20,6 +20,7 @@ export default function IssueDetailPanel({
   onImportAsTask?: (issue: RemoteIssue) => void;
   issueProvider?: 'github' | 'gitlab';
   onStartThread?: (issue: RemoteIssue) => void;
+  onViewThread?: (thread: { id: number; title: string }) => void;
   onBackToList?: () => void;
   linkedTask?: { id: number; title: string } | null;
   onOpenTask?: (taskId: number, title: string) => void;
@@ -28,7 +29,7 @@ export default function IssueDetailPanel({
   const [issue, setIssue] = useState<RemoteIssue | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [linkedThreads, setLinkedThreads] = useState<Array<{ id: number; title: string }>>([]);
+  const [linkedThreads, setLinkedThreads] = useState<Array<{ id: number; title: string; archived: boolean }>>([]);
   const [threadLookupError, setThreadLookupError] = useState<string | null>(null);
   const [threadLookupRetry, setThreadLookupRetry] = useState(0);
   const request = useRef(0);
@@ -49,15 +50,17 @@ export default function IssueDetailPanel({
   }, [projectId, repoId, issueNumber, retry]);
 
   useEffect(() => {
-    if (!issueProvider || !owner || !repo) return;
+    if (!issue) return;
     let active = true;
     setLinkedThreads([]);
     setThreadLookupError(null);
-    callApiAt('GET /api/threads/by-issue', `/threads/by-issue?provider=${issueProvider}&ref=${encodeURIComponent(`${owner}/${repo}#${issueNumber}`)}`)
+    const lookupUrl = issue?.htmlUrl;
+    if (!lookupUrl) return;
+    callApiAt('GET /api/threads/by-issue', `/threads/by-issue?url=${encodeURIComponent(lookupUrl)}`)
       .then((response) => { if (active) setLinkedThreads(response.threads); })
       .catch((error: Error) => { if (active) setThreadLookupError(error.message); });
     return () => { active = false; };
-  }, [issueProvider, owner, repo, issueNumber, threadLookupRetry]);
+  }, [issueProvider, owner, repo, issueNumber, threadLookupRetry, issue?.htmlUrl]);
 
   if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
   if (error || !issue) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice></div>;
@@ -69,7 +72,7 @@ export default function IssueDetailPanel({
         {threadLookupError && <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setThreadLookupRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{threadLookupError}</Notice>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
           {onBackToList && (
-            <button onClick={onBackToList} title={t('issues.backToList')}
+            <button data-issue-back onClick={onBackToList} title={t('issues.backToList')}
               style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', cursor: 'pointer', padding: '4px 10px', fontSize: 'var(--font-md)', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
               &larr; {t('issues.title')}
             </button>
@@ -87,10 +90,10 @@ export default function IssueDetailPanel({
           <span>{issue.user.login}</span>
           <span>{timeAgo(issue.createdAt)}</span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            <a href={issue.htmlUrl} target="_blank" rel="noopener noreferrer"
+            {isWebUrl(issue.htmlUrl) && <a href={issue.htmlUrl} target="_blank" rel="noopener noreferrer"
               style={{ padding: '4px 12px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)', textDecoration: 'none', cursor: 'pointer' }}>
               {t('issues.openOnGitHub')}
-            </a>
+            </a>}
             {onStartThread && (
               <button onClick={() => onStartThread(issue)} className="raised-surface"
                 style={{ padding: '4px 12px', background: 'var(--accent)', border: 'none', borderRadius: 'var(--radius-sm)', color: 'var(--text-on-accent, #fff)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
@@ -98,10 +101,11 @@ export default function IssueDetailPanel({
               </button>
             )}
             {linkedThreads.map((thread) => (
-              <a key={thread.id} href={`${paths.root()}?thread=${thread.id}`} className="raised-surface"
+              onViewThread &&
+              <button key={thread.id} type="button" onClick={() => onViewThread?.(thread)} className="raised-surface"
                 style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, textDecoration: 'none' }}>
-                {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}
-              </a>
+                {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}{thread.archived ? ` · ${t('issues.archivedThread')}` : ''}
+              </button>
             ))}
             {linkedTask && onOpenTask ? (
               <button className="raised-surface" onClick={() => onOpenTask(linkedTask.id, linkedTask.title)}

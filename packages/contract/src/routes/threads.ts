@@ -83,8 +83,9 @@ export const threadRouteContract = {
   },
   'GET /api/threads/by-issue': {
     summary: 'Threads that have a reference to an issue.',
-    query: z.object({ provider: z.enum(['github', 'gitlab']), ref: z.string().min(1).max(200) }),
-    response: z.object({ threads: z.array(z.object({ id: z.number(), title: z.string() })) }),
+    query: z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional() })
+      .refine((value) => !!value.url || (!!value.provider && !!value.ref)),
+    response: z.object({ threads: z.array(z.object({ id: z.number(), title: z.string(), archived: z.boolean() })) }),
     errors: { 400: invalidRequestSchema, 500: apiErrorSchema }, validateInput: true,
   },
   'GET /api/threads/:id': {
@@ -95,7 +96,8 @@ export const threadRouteContract = {
     summary: 'Create a thread, with its first conversation (`conversationId`) when `conversation` is given: both or neither. '
       + 'Without a title, the thread is named after that conversation.',
     body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional(),
-      issueReference: z.object({ provider: z.enum(['github', 'gitlab']), ref: z.string().min(1).max(200), title: z.string().max(200) }).optional() })
+      issueReference: z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional(), title: z.string().max(200) })
+        .refine((value) => !!value.url || (!!value.provider && !!value.ref)).optional() })
       .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' })
       .refine((body) => body.issueReference === undefined || body.conversation !== undefined, { message: 'issueReference requires a conversation' }),
     status: 201,

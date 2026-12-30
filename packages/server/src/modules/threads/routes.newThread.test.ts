@@ -115,7 +115,7 @@ describe('POST /api/threads with a conversation', () => {
     expect(new SqliteThreadReferenceRepository(hub.db).list(thread.id)).toMatchObject([
       { kind: 'issue', title: 'Issue title', automatic: false, target: { provider: 'github', ref: 'owner/repo#12' } },
     ]);
-    expect((await app.inject({ method: 'GET', url: '/api/threads/by-issue?provider=github&ref=owner%2Frepo%2312' })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title' });
+    expect((await app.inject({ method: 'GET', url: '/api/threads/by-issue?provider=github&ref=owner%2Frepo%2312' })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title', archived: false });
 
     hub.db.exec("CREATE TRIGGER refuse_issue_reference BEFORE INSERT ON thread_references BEGIN SELECT RAISE(ABORT, 'refused'); END");
     const failed = await post({ ...payload, conversation: conversation({ requestId: randomUUID() }) });

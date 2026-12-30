@@ -31,7 +31,7 @@ vi.mock('../chat/useStartFolders', () => ({
 }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
-interface Sent { url: string; body: { projectId: number | null; conversation: { projectId: number; requestId: string } } }
+interface Sent { url: string; body: { projectId: number | null; conversation: { projectId: number; requestId: string }; title?: string; issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string } } }
 let sent: Sent[];
 /** What was handed to the conversation, in order. */
 let turns: { id: string; text: string }[];
@@ -102,7 +102,7 @@ describe('the form of a new thread', () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it('shows the issue reference, lets it be removed, keeps the issue title, and never sends issue content as the first message', async () => {
+  it('shows the issue reference, removes its title with it, and never sends issue content as the first message', async () => {
     hub();
     show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Issue title' } });
     expect(screen.getByText(/acme\/repo#12.*Issue title/)).toBeInTheDocument();
@@ -110,9 +110,43 @@ describe('the form of a new thread', () => {
     expect(screen.queryByText(/acme\/repo#12.*Issue title/)).not.toBeInTheDocument();
     write('my own message');
     await start();
-    expect(sent[0].body).toMatchObject({ title: 'Issue title' });
+    expect(sent[0].body).not.toHaveProperty('title');
     expect(sent[0].body).not.toHaveProperty('issueReference');
     expect(outgoingOf(31).map((message) => message.text)).toEqual(['my own message']);
+  });
+
+  it('replaces a live issue request while keeping the unsent text', async () => {
+    hub();
+    const view = show({ issueReference: { provider: 'github', ref: 'acme/one#1', title: 'First' } });
+    write('keep this text');
+    view.again({ issueReference: { provider: 'github', ref: 'acme/two#2', title: 'Second' } });
+    expect(screen.getByText(/acme\/two#2.*Second/)).toBeInTheDocument();
+    expect(box()).toHaveValue('keep this text');
+    await start();
+    expect(sent[0].body).toMatchObject({ title: 'Second', issueReference: { ref: 'acme/two#2', title: 'Second' } });
+  });
+
+  it('restores the issue choice with a draft after reload and sends that same issue', async () => {
+    hub();
+    const view = show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Long issue' } });
+    writeDraftBefore('restore this answer');
+    view.unmount();
+    show();
+    expect(screen.getByText(/acme\/repo#12.*Long issue/)).toBeInTheDocument();
+    await start();
+    expect(sent[0].body).toMatchObject({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Long issue' } });
+  });
+
+  it('bounds an issue title by code point and makes invisible characters visible before sending', async () => {
+    hub();
+    const title = `\u200b${'😀'.repeat(205)}`;
+    show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title } });
+    write('start from this issue');
+    await start();
+    const sentTitle = sent[0].body.title ?? '';
+    expect([...sentTitle].length).toBe(200);
+    expect(sentTitle).not.toContain('\u200b');
+    expect(sentTitle).toContain('⟨U+200B⟩');
   });
 
   it.each([

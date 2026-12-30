@@ -184,7 +184,7 @@ export const routeAccess = {
   'GET /api/projects/:id/remote-pulls': operator,
   'GET /api/projects/:id/remote-pulls/:number': operator,
   'POST /api/projects/:id/repositories': operator,
-  'PUT /api/projects/:id/repositories/:rid': operator,
+  'PUT /api/projects/:id/repositories/:rid': operatorAlways,
   'DELETE /api/projects/:id/repositories/:rid': operator,
   'POST /api/projects/:id/repositories/bulk': operator,
   'GET /api/projects/:id/secrets': operator,
