@@ -237,12 +237,31 @@ bundle_has() {
   [ "$major" -gt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -ge "$2" ]; }
 }
 
+# hub_setting <name> — what the settings file of this prefix's hub gives it, without quotes; empty when it gives nothing.
+hub_setting() {
+  local file="$ENV_FILE"
+  [ -f "$file" ] || file="${INSTALL_DIR}/.env"
+  [ -f "$file" ] || return 0
+  sed -n "s/^$1=[\"']\{0,1\}\([^\"'#[:space:]]*\).*$/\1/p" "$file" | tail -1
+}
+
 # hub_port — the port the hub of this prefix listens on.
 hub_port() {
-  local port="" file="$ENV_FILE"
-  [ -f "$file" ] || file="${INSTALL_DIR}/.env"
-  if [ -f "$file" ]; then port=$(sed -n 's/^PORT=\([0-9][0-9]*\).*$/\1/p' "$file" | tail -1); fi
-  printf '%s' "${port:-3001}"
+  local port
+  port=$(hub_setting PORT)
+  case "$port" in ''|*[!0-9]*) port=3001 ;; esac
+  printf '%s' "$port"
+}
+
+# hub_url — where the hub of this prefix answers: the address it is set to listen on, or this machine.
+hub_url() {
+  local host
+  host=$(hub_setting AZITO_BIND)
+  case "$host" in
+    ''|127.0.0.1) host=localhost ;;
+    *:*) host="[${host}]" ;;
+  esac
+  printf 'http://%s:%s/' "$host" "$(hub_port)"
 }
 
 # hub_service_active — whether the hub's service runs now.
@@ -403,6 +422,40 @@ if ! confirm "Proceed with installation?" y; then
   echo "Aborted."
   exit 0
 fi
+
+# owned_by_me <path> — whether it is this user's.
+owned_by_me() {
+  [ -O "$1" ]
+}
+
+# process_is_gone <pid> — true only when it is shown that no process has the number. A signal that is not permitted is another
+# user's process, and a `ps` that cannot even see this one says nothing.
+process_is_gone() {
+  local error
+  ps -p "$$" >/dev/null 2>&1 || return 1
+  if ps -p "$1" >/dev/null 2>&1; then return 1; fi
+  error=$(LC_ALL=C; kill -0 "$1" 2>&1) && return 1
+  case "$error" in *"No such process"*) return 0 ;; *) return 1 ;; esac
+}
+
+# remove_stale_staging — what an install that was killed left behind. A folder goes only when it has this installer's own name
+# (.staging-<release tag>-<pid>), is this user's and no process of that number runs; a link is left as it is. Tidying is not
+# what was asked for: what cannot be removed is said and left.
+remove_stale_staging() {
+  local dir
+  for dir in "${PREFIX}"/hub/.staging-*; do
+    if [ ! -d "$dir" ] || [ -L "$dir" ]; then continue; fi
+    [[ "${dir##*/}" =~ ^\.staging-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?-([0-9]+)$ ]] || continue
+    owned_by_me "$dir" || continue
+    process_is_gone "${BASH_REMATCH[2]}" || continue
+    if rm -rf -- "$dir"; then
+      echo "Removed what an interrupted install left: ${dir}"
+    else
+      echo "WARNING: could not remove what an interrupted install left: ${dir}" >&2
+    fi
+  done
+}
+remove_stale_staging
 
 # Keep the release pipeline in separate steps. macOS ships Bash 3.2, whose
 # line reporting from a single long installer block is unreliable in traps.
@@ -739,10 +792,18 @@ hub_answers() {
   curl -sf --connect-timeout 3 --max-time 10 "$HUB_URL" >/dev/null 2>&1
 }
 
+# wait_for_hub <seconds> — the first start creates the database, so the hub is given time; returns as soon as it answers.
+wait_for_hub() {
+  local deadline=$((SECONDS + $1))
+  while ! hub_answers; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
 # Service setup
 INSTALL_STAGE="hub service setup"
-HUB_PORT=$(hub_port)
-HUB_URL="http://localhost:${HUB_PORT}/"
+HUB_URL=$(hub_url)
 if [ "$NO_SERVICE" != true ] && ! hub_service_active && hub_answers; then
   echo "WARNING: a hub that is not the AZITO service already answers at ${HUB_URL}." >&2
   echo "  The service was not registered. Stop that hub, then run install.sh again." >&2
@@ -757,17 +818,24 @@ elif [ "$PLATFORM" = "linux" ]; then
   if hub_service_active; then
     systemctl --user is-enabled azito >/dev/null 2>&1 || systemctl --user enable azito
     say_running_hub_is_kept
+    # Nothing was started, so there is nothing to wait for.
+    if hub_answers; then
+      echo "AZITO is running at ${HUB_URL}"
+    else
+      echo "The AZITO service runs but did not answer at ${HUB_URL}. Check logs:"
+      echo "  journalctl --user -u azito -f"
+    fi
   else
     systemctl --user daemon-reload
     systemctl --user enable azito
     systemctl --user start azito
-    sleep 2
-  fi
-  if hub_answers; then
-    echo "AZITO is running at ${HUB_URL}"
-  else
-    echo "Service started but health check failed. Check logs:"
-    echo "  journalctl --user -u azito -f"
+    echo "Waiting for the hub to start (up to 60 seconds)..."
+    if wait_for_hub 60; then
+      echo "AZITO is running at ${HUB_URL}"
+    else
+      echo "Service started but health check failed. Check logs:"
+      echo "  journalctl --user -u azito -f"
+    fi
   fi
 elif [ "$PLATFORM" = "darwin" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/com.azito.hub.plist"

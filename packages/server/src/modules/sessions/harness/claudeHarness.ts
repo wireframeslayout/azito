@@ -10,7 +10,11 @@ import { sessionAllowance } from '../requests/sessionAllowance';
 import { buildCliLaunch } from '../terminal/cliLaunch';
 import type { ConversationHarness, HarnessRequests } from './ConversationHarness';
 
+/** The fields of a tool's input that say what it acts on, the first one there is. */
+const SUBJECT_FIELDS = ['command', 'file_path', 'notebook_path', 'url', 'pattern', 'path'];
+
 const claudeRequests: HarnessRequests = {
+  subjectOf: (input) => SUBJECT_FIELDS.map((field) => input[field]).find((value): value is string => typeof value === 'string' && value !== '') ?? null,
   replyTo,
   allowedBefore: (request, input, granted) => {
     const updates = sessionUpdates(request.suggestions);

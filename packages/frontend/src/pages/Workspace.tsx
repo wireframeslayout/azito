@@ -1253,6 +1253,7 @@ function WorkspaceInner() {
         open={addWindowModal.addWindowOpen}
         onClose={() => addWindowModal.setAddWindowOpen(false)}
         loading={addWindowModal.addWindowLoading}
+        error={addWindowModal.awError}
         onSubmit={() => addWindowModal.handleAddWindow()}
         awMode={addWindowModal.awMode}
         setAwMode={addWindowModal.setAwMode}
@@ -1292,6 +1293,7 @@ function WorkspaceInner() {
         open={addWindowModal.awQuickAddOpen}
         onClose={() => addWindowModal.closeQuickAddWindow()}
         loading={addWindowModal.addWindowLoading || addWindowModal.awQuickAddLoading}
+        error={addWindowModal.awError}
         onSubmit={() => addWindowModal.handleAddWindow()}
         serverName={addWindowModal.awServer}
         agentLabel={addWindowModal.awQuickAddAgent === 'terminal' ? t('common:labels.terminal') : (addWindowModal.agentPresets[addWindowModal.awQuickAddAgent]?.label ?? addWindowModal.awQuickAddAgent)}

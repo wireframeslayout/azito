@@ -816,7 +816,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
-  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers });
+  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers, hubId: wiring.sessions.hubId });
   await app.register(agentMisaoRoutes, {
     serverRepo,
     transportFactory,
@@ -1003,6 +1003,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   executeTaskUseCase.events.on('log', (entry: { taskId: number; type: string; content: { status?: string; reason?: string } }) => {
     if (entry.type !== 'status_change' || !entry.content.status) return;
     const task = taskRepo.findById(entry.taskId);
+    const waitNo = wiring.waitNumberOfTask(entry.taskId, entry.content.status);
     notificationBus.emit({
       type: 'task:status',
       payload: {
@@ -1013,6 +1014,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         // Notification-only statuses (e.g. worker_launch_failed, #639) carry a short reason code (not shown in the
         // UI; the sentence comes from the frontend i18n); real status transitions have none and the field stays absent.
         ...(entry.content.reason ? { reason: entry.content.reason } : {}),
+        ...(waitNo !== undefined && { waitNo }),
       },
     });
   });

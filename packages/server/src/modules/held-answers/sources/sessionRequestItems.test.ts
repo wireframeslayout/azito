@@ -64,6 +64,17 @@ describe('a request as an item', () => {
     expect(source.read(ask('Bash', { command: 'ls' }))).toMatchObject({ openFirst: true, irreversible: true, choices: [] });
   });
 
+  it.each<[string, string, Record<string, unknown>, string | undefined]>([
+    ['a command, as written', 'Bash', { command: 'git push\nrm -r build\u202e', description: 'push' }, 'git push\nrm -r build\u202e'],
+    ['the path of a file', 'Edit', { file_path: '/w/a.ts', old_string: 'x', new_string: 'y' }, '/w/a.ts'],
+    ['a long command, cut and marked', 'Bash', { command: 'é'.repeat(200) }, `${'é'.repeat(160)}…`],
+    ['nothing where the input names neither', 'mcp__x__send', { to: 'someone' }, undefined],
+  ])('tells beside the name of the tool %s', (_name, tool, input, subject) => {
+    const item = source.read(ask(tool, input))!;
+    expect(item.title).toBe(tool);
+    expect(item.subject).toBe(subject);
+  });
+
   it('gives the whole request and its conversation as the detail', async () => {
     const id = ask('Bash', { command: 'ls' });
     expect(await source.detail(id)).toMatchObject({

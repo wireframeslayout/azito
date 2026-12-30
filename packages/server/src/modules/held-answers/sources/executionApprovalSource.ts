@@ -22,6 +22,7 @@ export interface ExecutionApprovalSourceDeps extends ExecutionApprovalDeps {
   scopedAuthEnabled: boolean;
   warn: (message: string) => void;
 }
+import { waitNumbers } from '../../tasks/waitNumber';
 
 const TITLE_LENGTH = 100;
 
@@ -47,8 +48,10 @@ function wasRestore(row: Row, rev: string): boolean {
   return revOf({ ...row, operation: 'restore', windowId: null, priorStatus: 'archived', followUpBody: null, followUpPhases: null }) === rev;
 }
 
-function itemOf(row: Row): SourceItem {
+function itemOf(row: Row, numbers: ReadonlyMap<string, number>): SourceItem {
+  const waitNo = numbers.get(`${row.runId}:pending_approval`);
   return {
+    ...(waitNo !== undefined && { waitNo }),
     source: 'execution_approval', itemId: String(row.runId), threadId: row.taskId, projectId: row.projectId,
     title: oneLine(row.title), titleKey: 'execution', open: isOpen(row), rev: revOf(row), irreversible: true,
     createdAt: row.createdAt, kind: 'confirm', openFirst: true, choices: [], commentable: null, sessionId: null,
@@ -99,10 +102,14 @@ export function executionApprovalSource(deps: ExecutionApprovalSourceDeps): Answ
 
   return {
     // A run stopped before its first start has no `started_at`, so that is not asked for.
-    list: () => select("r.status = 'pending_approval'").filter(isOpen).map(itemOf),
+    list: () => {
+      const rows = select("r.status = 'pending_approval'").filter(isOpen);
+      const numbers = waitNumbers(deps.db, rows.map((row) => row.runId));
+      return rows.map((row) => itemOf(row, numbers));
+    },
     read: (itemId) => {
       const row = find(itemId);
-      return row && itemOf(row);
+      return row && itemOf(row, waitNumbers(deps.db, [row.runId]));
     },
     detail: async (itemId) => {
       const row = find(itemId);

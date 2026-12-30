@@ -7,11 +7,14 @@ import { baseInputStyle, Button, ModelSelect } from '../ui';
 import type { MuxDriverKind } from '@azito/shared';
 import type { MuxKindSelectModel } from '../../lib/muxKindChoice';
 import MuxKindField from './MuxKindField';
+import AddWindowFailure from './AddWindowFailure';
 
 interface QuickAddWindowModalProps {
   open: boolean;
   onClose: () => void;
   loading: boolean;
+  /** Why the last try made no window. */
+  error: string | null;
   onSubmit: () => void;
   serverName: string;
   agentLabel: string;
@@ -32,7 +35,7 @@ interface QuickAddWindowModalProps {
  * 送信処理は useAddWindowModal の handleAddWindow ('new' モード) をそのまま利用する。
  */
 export default function QuickAddWindowModal({
-  open, onClose, loading, onSubmit,
+  open, onClose, loading, error, onSubmit,
   serverName, agentLabel, showModel,
   workDir, onWorkDirChange,
   agentModel, onAgentModelChange, workerModels,
@@ -77,6 +80,7 @@ export default function QuickAddWindowModal({
           />
         </FormField>
       )}
+      <AddWindowFailure reason={error} />
     </Modal>
   );
 }

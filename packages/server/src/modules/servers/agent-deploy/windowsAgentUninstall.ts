@@ -8,7 +8,7 @@ import { firewallRuleName } from './windowsFirewall';
 import { windowsMisaoPipe } from '../transport/agentMisaoSocket';
 import { agentTaskIdentity, type AgentTaskIdentity } from './windowsAgentTask';
 import type { WindowsAgentOptions } from './windowsAgentConfig';
-import { decideMisaoStop, decidePathChains, folderScript, leftoverProcessesScript, misaoHolderScript, misaoStopScript, parseFolderOutput, parseLeftoverOutput, parseMisaoHolderOutput, parsePathChainOutput, pathChainScript, type ScriptOutcome, type UninstallOutcome } from './windowsAgentUninstallScripts';
+import { decideMisaoStop, decidePathChains, folderScript, leftoverProcessesScript, misaoHolderScript, misaoStopScript, parseFolderOutput, parsePresenceOutput, presenceScript, parseLeftoverOutput, parseMisaoHolderOutput, parsePathChainOutput, pathChainScript, type ScriptOutcome, type UninstallOutcome } from './windowsAgentUninstallScripts';
 import { firewallInspectScript, misaoDaemonScript, misaoHubScript, parseFirewallOutput, parseMisaoGuardOutput, parseSameFileOutput, sameFileScript } from './windowsAgentOwnership';
 
 /*
@@ -29,7 +29,7 @@ import { firewallInspectScript, misaoDaemonScript, misaoHubScript, parseFirewall
 /** The Task Scheduler task of a Windows hub (`HUB_SERVICE.windowsTaskName`, fixed: there is no setting for it; a test keeps the two in step). */
 export const WINDOWS_HUB_TASK_NAME = 'AzitoHub';
 
-export type UninstallStepId = 'task' | 'processes' | 'firewall' | 'folder' | 'misaoTask' | 'misaoProcesses' | 'misaoFolder' | 'claudeHarnessMcp' | 'codexHarnessMcp';
+export type UninstallStepId = 'task' | 'processes' | 'firewall' | 'folder' | 'agentSessions' | 'browserProfile' | 'misaoTask' | 'misaoProcesses' | 'misaoFolder' | 'claudeHarnessMcp' | 'codexHarnessMcp';
 
 export type { UninstallOutcome };
 
@@ -59,6 +59,8 @@ export interface HostFacts {
 export interface WindowsUninstallChoice {
   /** Also remove the misao task and folder (every pane of the host closes). */
   removeMisao: boolean;
+  /** This hub's ID: the folder of its own conversations' records is named by it. */
+  hubId: string;
 }
 
 /** What the uninstall needs of the host; the deployer supplies it from its own SSH session. */
@@ -72,6 +74,15 @@ export interface WindowsUninstallHost {
 
 const QUICK_MS = 60_000;
 const FOLDER_MS = 300_000;
+
+/** What the agent made outside its own folder and is never deleted for the person: it is named, with the reason. */
+function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; dir: string; why: string }> {
+  return [
+    // Only this hub's: the folder beside it holds the records of every hub that uses the host.
+    { id: 'agentSessions', dir: path.win32.join(home, '.azito', 'agent-sessions', hubId), why: 'it holds the records of the conversations this hub ran on this host. Delete it by hand once they are no longer needed.' },
+    { id: 'browserProfile', dir: path.win32.join(home, '.azito', 'browser-profile', 'agent'), why: 'it holds what the shared browser kept (sign-ins, cookies). Delete it by hand if it is not needed.' },
+  ];
+}
 
 const failed = (id: UninstallStepId, err: unknown): UninstallStep => ({ id, outcome: 'failed', detail: err instanceof Error ? err.message : String(err) });
 const skipped = (id: UninstallStepId, detail: string): UninstallStep => ({ id, outcome: 'skipped', detail });
@@ -139,7 +150,7 @@ async function removeTask(host: WindowsUninstallHost, taskName: string, isOurs: 
  *
  * A task is removed only when it has ONE action and that action is exactly what the install writes (`agentTaskAction`), with a node.exe that
  * is the same file as the one found on the host now; anything else is left. The folders are not entered through a link (every folder up to
- * the drive's root must be a real one). Harness files and hooks are not touched; matching MCP registrations are removed conditionally.
+ * the drive's root must be a real one). The conversations' records and the browser's profile are only named. Harness files and hooks are not touched; matching MCP registrations are removed conditionally.
  */
 export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: HostFacts, options: WindowsAgentOptions, choice: WindowsUninstallChoice, harnessPrefix = ''): Promise<WindowsUninstallResult> {
   const { home } = facts;
@@ -174,6 +185,11 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
     ? await step('folder', async () => parseFolderOutput(await host.script(`Removing ${agentRoot}`, folderScript(home, agentRoot), FOLDER_MS)))
     : skipped('folder', 'the agent may still be running or registered: the folder is left so that nothing breaks underneath it');
   steps.push(folder);
+  for (const { id, dir, why } of leftFolders(home, choice.hubId)) {
+    const looked = await step(id, async () => parsePresenceOutput(await host.script(`Checking whether ${dir} is there`, presenceScript(dir), QUICK_MS), dir, why));
+    // Nothing was to be done with it, so not being able to look is no failure of the removal.
+    steps.push(looked.outcome === 'failed' ? skipped(id, `Whether ${dir} is there could not be checked: ${looked.detail}`) : looked);
+  }
 
   if (choice.removeMisao) steps.push(...await removeMisao(host, facts, options));
   // A prefixed harness never registers azt-mcp.

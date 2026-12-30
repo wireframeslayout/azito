@@ -47,8 +47,9 @@ describe('reading the list', () => {
     };
     addPendingApproval();
     const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
-    const requests = new SessionRequests(new SqliteRequestRepository(db), () => 'claude');
     const sessions = new SqliteSessionRepository(db);
+    // As the hub reads it: the harness is the conversation's.
+    const requests = new SessionRequests(new SqliteRequestRepository(db), (id) => sessions.find(id)!.harness);
     const warn = (message: string): void => { throw new Error(message); };
     const items = new WaitingItems({
       sources: {

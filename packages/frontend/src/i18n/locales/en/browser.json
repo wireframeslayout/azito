@@ -17,7 +17,10 @@
     "reconnecting": "Reconnecting...",
     "retry": "Reconnect",
     "refused": "You don't have permission to open this browser",
-    "serverNotFound": "Server not found"
+    "serverNotFound": "Server not found",
+    "runtimeMissing": "This server does not have the browser component (Chromium). You can install it from Setup in the server's settings (the machine needs Node.js).",
+    "runtimeMissingWindows": "This server does not have the browser component (Chromium). Setup cannot install it on Windows: run npx playwright@{{version}} install chromium on that machine (it needs Node.js).",
+    "details": "Details"
   },
   "newTab": "New Tab",
   "closeTab": "Close tab",

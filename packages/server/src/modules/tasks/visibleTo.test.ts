@@ -101,10 +101,12 @@ describe('a thread title made from a chat, as a `read` client gets it', () => {
 
   it('gets no kept title in events and agent activity, also of a task that is gone', () => {
     const id = addThread('chat', 1);
-    const status = { type: 'task:status' as const, payload: { taskId: id, status: 'running', title: SAID } };
+    const status = { type: 'task:status' as const, payload: { taskId: id, status: 'running', title: SAID, waitNo: 12 } };
     const activity = { taskId: id, taskTitle: SAID };
 
     expect(visibleEvent(READER, repo, windows, status)).toMatchObject({ payload: { title: `#${id}` } });
+    // The number says nothing of what is asked: a `read` client tells one wait from the next by it.
+    expect(visibleEvent(READER, repo, windows, status).payload).toHaveProperty('waitNo', 12);
     expect(visibleActivity(READER, repo, windows, activity)).toMatchObject({ taskTitle: `#${id}` });
     for (const operator of OPERATORS) {
       expect(visibleEvent(operator, repo, windows, status)).toBe(status);
@@ -117,7 +119,7 @@ describe('a thread title made from a chat, as a `read` client gets it', () => {
 
 describe('what else of a chat a `read` client is not given', () => {
   it('gets no name with a question or a permission that waits', () => {
-    const waiting = { type: 'agent-session:waiting' as const, payload: { sessionId: 1, number: 7, projectId: 1, serverName: 'local', title: SAID, kind: 'question' as const } };
+    const waiting = { type: 'agent-session:waiting' as const, payload: { sessionId: 1, requestId: 3, number: 7, projectId: 1, serverName: 'local', title: SAID, kind: 'question' as const } };
     expect(visibleEvent(READER, repo, windows, waiting)).toEqual({ ...waiting, payload: { ...waiting.payload, title: null } });
     for (const operator of OPERATORS) expect(visibleEvent(operator, repo, windows, waiting)).toBe(waiting);
   });

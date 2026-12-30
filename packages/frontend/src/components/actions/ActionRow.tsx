@@ -156,6 +156,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
           <span id={titleId} className="action-row-title" title={title}>
             {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
             <VisibleText text={title} oneLine />
+            {item?.subject !== undefined && <> <span className="action-row-subject"><VisibleText text={item.subject} oneLine /></span></>}
           </span>
         </button>
         {!gone && messages.map((text) => <p key={text} className="action-row-message" title={text}><VisibleText text={text} oneLine /></p>)}

@@ -86,7 +86,9 @@ describe('what waits', () => {
     expect(listed.map((item) => item.source)).toEqual(['session_request', 'action']);
     expect(listed[1]).toMatchObject({ thread: { id: child, title: 'Child', parent: { id: parent, title: 'Parent' } }, project: { id: 1, name: 'Project' } });
     expect({ total, unavailable, held }).toEqual({ total: 2, unavailable: [], held: [] });
-    expect(JSON.stringify(listed)).not.toContain('secret-');
+    // What a permission request is about is told in `subject`, for the operator's list alone: nowhere else of what is listed.
+    expect(listed[0]).toMatchObject({ title: 'Bash', subject: 'secret-command' });
+    expect(JSON.stringify(listed.map(({ subject: _subject, ...rest }) => rest))).not.toContain('secret-');
   });
 
   it('leaves out what is in an archived thread or conversation, and brings it back when restored', () => {
