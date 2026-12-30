@@ -7,6 +7,7 @@ import { useServerStatuses } from '../../../../hooks/useServerStatuses';
 import { useWorkspaceCatalog } from '../../../../hooks/useWorkspaceCatalog';
 import { isValidTerminalRef, type ConnectPaneFn } from '../../../../lib/terminalRef';
 import type { Project } from '../../../../pages/workspace/types';
+import FormField from '../../../FormField';
 import ResourceWarningDialog from '../../../ResourceWarningDialog';
 import { threadTabScope } from '../../../threads/domIds';
 import { PlaceFolder, PlaceProject } from '../../../threads/PlacePicker';
@@ -97,8 +98,10 @@ export default function NewTerminal({ thread, open, place: where, onClose }: Plu
         onMuxKindChange={add.setAwMuxChoice}
         header={(
           // The place cannot change under a window that is being made.
-          <div inert={add.addWindowLoading} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
-            <PlaceProject place={place} context={context} onChange={setPlace} />
+          <div inert={add.addWindowLoading}>
+            <FormField label={t('thread.project')}>
+              <PlaceProject place={place} context={context} onChange={setPlace} />
+            </FormField>
             {(context.project === 'failed' || project.error) && (
               <Notice tone="danger" role="alert" sub={context.error ?? project.error?.error}
                 action={<Button size="sm" onClick={() => { context.retry(); project.refresh(); }}>{t('chat:retry')}</Button>}>
@@ -107,7 +110,11 @@ export default function NewTerminal({ thread, open, place: where, onClose }: Plu
             )}
             {context.project === 'loading' && <LoadingState />}
             {place && context.project === 'ok' && (context.servers.some((row) => row.workingDirectory)
-              ? <PlaceFolder place={place} context={context} onChange={setPlace} />
+              ? (
+                <FormField label={t('frame.next.terminal.folder')}>
+                  <PlaceFolder place={place} context={context} onChange={setPlace} />
+                </FormField>
+              )
               : <Notice tone="warning">{t('frame.next.terminal.noServer')}</Notice>)}
           </div>
         )}

@@ -489,6 +489,7 @@
         "noRoom": "There is no room to split further"
       },
       "terminal": {
+        "folder": "Location",
         "title": "Open a terminal",
         "noServer": "This project has no server with a working folder",
         "projectFailed": "The project could not be read"
