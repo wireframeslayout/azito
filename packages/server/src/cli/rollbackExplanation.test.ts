@@ -25,15 +25,15 @@ function answerTables(): Database.Database {
 
 describe('rollback explanation', () => {
   it('prints the complete same-file note with two pending answers', () => {
-    expect(rollbackDatabaseNote(true, 2, 'v0.15.0-rc.1')).toBe(' It uses the same database v0.15.0-rc.1. Writes made after the upgrade remain. Answers and confirmations the earlier version does not know about are not shown there; they will appear after upgrading again. 2 decided answers have not reached their conversation; they will be delivered after upgrading again.');
+    expect(rollbackDatabaseNote(true, 2, 'v0.15.0-rc.1')).toBe('v0.15.0-rc.1 uses the same database file: what was written after the upgrade stays. Answers and confirmations it does not know about are not shown there; they appear after upgrading again. 2 decided answers have not reached the conversation yet: delivered after upgrading again.');
   });
 
   it('prints the complete different-file note with no pending-answer row', () => {
-    expect(rollbackDatabaseNote(false, 0, 'v0.13.0')).toBe(" It uses a different database v0.13.0. What was written after the upgrade stays in the current version's database and is not shown by the earlier version.");
+    expect(rollbackDatabaseNote(false, 0, 'v0.13.0')).toBe("v0.13.0 uses a different database file: what was written after the upgrade is kept in the current version's file and is not shown by it.");
   });
 
   it('does not claim same or different when the target is unknown', () => {
-    expect(rollbackDatabaseNote(undefined, undefined)).toBe(' What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here.');
+    expect(rollbackDatabaseNote(undefined, undefined)).toBe('What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here.');
   });
 
   it('counts pending action and held answers once, without writing to the database', () => {

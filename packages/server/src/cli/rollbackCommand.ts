@@ -47,12 +47,10 @@ uses the same database file. Without --yes nothing is done.
 
 const STOP_WAIT_MS = 30_000;
 
+/** For the explanation only: nothing is made, and nothing's permissions are changed, to find where the data is. */
 function pendingAnswerCount(guard: SecretFileGuard): number | undefined {
-  try {
-    return undeliveredAnswerCount(generationDbPath(resolveDataDir(guard).db, CURRENT_GENERATION));
-  } catch {
-    return undefined;
-  }
+  const untouched: SecretFileGuard = Object.create(guard, { ensureProtectedDir: { value: () => undefined } });
+  return undeliveredAnswerCount(generationDbPath(resolveDataDir(untouched).db, CURRENT_GENERATION));
 }
 
 /**
@@ -184,7 +182,7 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     completionNote: (from, to) => {
       let same: boolean | undefined;
       try { same = generationOfInstalled(path.join(hubDir, from)) === generationOfInstalled(path.join(hubDir, to)); } catch { same = undefined; }
-      return rollbackDatabaseNote(same, pendingAnswerCount(guard), to);
+      return rollbackDatabaseNote(same, undeliveredAnswerCount(generationDbPath(paths.db, CURRENT_GENERATION)), to);
     },
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
@@ -248,7 +246,7 @@ export async function rollbackCommand(argv: string[], host: HostEnv, guard: Secr
     } else {
       note = rollbackDatabaseNote(undefined, pendingAnswerCount(guard));
     }
-    console.log(`${USAGE}\n${note}`);
+    console.log(`${USAGE}\n\n${note}`);
     process.exitCode = 1;
     return;
   }

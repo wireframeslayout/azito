@@ -133,8 +133,10 @@ export async function runRollback(host: RollbackHost, toVersion: string | undefi
   // Read the original generation before the older version can start and change delivery state.
   let note = '';
   try {
-    note = host.completionNote?.(state.fromVersion, state.toVersion)
-      ?? (host.usesSameDatabase(state.fromVersion, state.toVersion)
+    const explained = host.completionNote?.(state.fromVersion, state.toVersion);
+    note = explained !== undefined
+      ? ` ${explained}`
+      : (host.usesSameDatabase(state.fromVersion, state.toVersion)
         ? ''
         : ` What was written after the upgrade stays in ${state.fromVersion}'s database and is not shown by ${state.toVersion}.`);
   } catch {

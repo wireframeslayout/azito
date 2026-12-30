@@ -49,14 +49,14 @@ function windowsInstall(currentGeneration: number, targetGeneration: number | st
 
 describe('rollback usage', () => {
   it.each([
-    [2, 2, 2, ' It uses the same database v0.15.0-rc.1. Writes made after the upgrade remain. Answers and confirmations the earlier version does not know about are not shown there; they will appear after upgrading again. 2 decided answers have not reached their conversation; they will be delivered after upgrading again.'],
-    [2, 1, 0, " It uses a different database v0.15.0-rc.1. What was written after the upgrade stays in the current version's database and is not shown by the earlier version."],
-    [2, 'invalid', 2, ' What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here. 2 decided answers have not reached their conversation; they will be delivered after upgrading again.'],
+    [2, 2, 2, 'v0.15.0-rc.1 uses the same database file: what was written after the upgrade stays. Answers and confirmations it does not know about are not shown there; they appear after upgrading again. 2 decided answers have not reached the conversation yet: delivered after upgrading again.'],
+    [2, 1, 0, "v0.15.0-rc.1 uses a different database file: what was written after the upgrade is kept in the current version's file and is not shown by it."],
+    [2, 'invalid', 2, 'What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here. 2 decided answers have not reached the conversation yet: delivered after upgrading again.'],
   ] as const)('prints the full Windows usage output for generation pair %s -> %s with %s pending answers', async (current, targetGeneration, pendingAnswers, note) => {
     const { host, bundleRoot } = windowsInstall(current, targetGeneration, pendingAnswers);
     const guard = createSecretFileGuard('linux', process.env);
     await rollbackCommand(['--to', 'v0.15.0-rc.1'], host, guard, { bundleRoot, pid: process.pid, secretFileGuard: guard });
-    expect(output).toHaveBeenCalledExactlyOnceWith(`Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]\n\nStops the hub and puts an earlier installed version back. What is visible after rollback depends on whether that version\nuses the same database file. Without --yes nothing is done.\n--accept-unreachable <server>: go on without checking a server that cannot be reached (repeat for each).\n${note}`);
+    expect(output).toHaveBeenCalledExactlyOnceWith(`Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]\n\nStops the hub and puts an earlier installed version back. What is visible after rollback depends on whether that version\nuses the same database file. Without --yes nothing is done.\n--accept-unreachable <server>: go on without checking a server that cannot be reached (repeat for each).\n\n${note}`);
     expect(process.exitCode).toBe(1);
   });
 
@@ -65,6 +65,23 @@ describe('rollback usage', () => {
     const guard = createSecretFileGuard('linux', process.env);
     await rollbackCommand([], host, guard, { bundleRoot, pid: process.pid, secretFileGuard: guard });
     expect(output.mock.calls[0]?.[0]).toContain('What you see after rolling back depends on whether the earlier version uses the same database file; this cannot be determined here.');
+  });
+
+  it('makes nothing and changes no permissions where the data is, to explain', async () => {
+    const { host } = windowsInstall(2, 1);
+    const guard = createSecretFileGuard('linux', process.env);
+    const explain = () => rollbackCommand([], host, guard, { bundleRoot: null, pid: process.pid, secretFileGuard: guard });
+    const missing = path.join(dir, 'missing');
+    vi.stubEnv('AZITO_DATA_DIR', missing);
+    await explain();
+    expect(fs.existsSync(missing)).toBe(false);
+    const open = path.join(dir, 'open');
+    fs.mkdirSync(open);
+    fs.chmodSync(open, 0o755);
+    const before = fs.statSync(open).mode;
+    vi.stubEnv('AZITO_DATA_DIR', open);
+    await explain();
+    expect(fs.statSync(open).mode).toBe(before);
   });
 
   it('still prints usage when the data directory cannot be resolved', async () => {
