@@ -29,7 +29,7 @@ export type NotificationEvent =
   | { type: 'supervisor:ready'; payload: { serverName: string; target: string; taskId?: number; windowId?: number } }
   | { type: 'browser:opened'; payload: { serverName: string; groupId: string; tabId: string; url: string | null; taskId?: number; label?: string } }
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
-  | { type: 'agent-session:waiting'; payload: { sessionId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
+  | { type: 'agent-session:waiting'; payload: { sessionId: number; requestId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'thread:updated'; payload: { threadId: number } }

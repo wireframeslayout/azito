@@ -194,7 +194,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
       const { number, projectId, serverName, title } = session;
       // What is being read of the past may have closed again further on: said once it is all read.
       if (!runners.isReplaying(id)) {
-        for (const { kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, number, projectId, serverName, title, kind });
+        for (const { id: requestId, kind } of requests.takeUnannounced(id)) deps.waiting({ sessionId: id, requestId, number, projectId, serverName, title, kind });
       }
     }
     events.changed(id);

@@ -111485,6 +111485,9 @@
                   "sessionId": {
                     "type": "number"
                   },
+                  "requestId": {
+                    "type": "number"
+                  },
                   "number": {
                     "type": "number"
                   },
@@ -111510,6 +111513,7 @@
                 },
                 "required": [
                   "sessionId",
+                  "requestId",
                   "number",
                   "projectId",
                   "serverName",

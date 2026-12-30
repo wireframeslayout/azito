@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload } from '../types/notification';
-import { isChatWatched } from '../lib/watchedChats';
+import { isChatWatched, isItemWatched, onItemWatched } from '../lib/watchedChats';
+import { noticeKey } from '../lib/noticeKeys';
 import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
@@ -70,6 +71,7 @@ function isAppNotification(v: unknown): v is AppNotification {
     && (n.target === undefined || typeof n.target === 'string')
     && (n.windowId === undefined || typeof n.windowId === 'number')
     && (n.sessionId === undefined || typeof n.sessionId === 'number')
+    && (n.requestId === undefined || typeof n.requestId === 'number')
     && (n.body === undefined || typeof n.body === 'string');
 }
 
@@ -164,7 +166,8 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
       && n.createdAt >= cutoff);
   }
   if (candidate.sessionId !== undefined) {
-    return notifications.some((n) => !n.read && n.kind === candidate.kind && n.sessionId === candidate.sessionId);
+    // A conversation's next request is another thing to answer: only the same one is left out.
+    return notifications.some((n) => !n.read && n.kind === candidate.kind && n.sessionId === candidate.sessionId && n.requestId === candidate.requestId);
   }
   if (candidate.taskId === undefined) return false;
   const latest = notifications[0];
@@ -215,6 +218,8 @@ export function NotificationCenterProvider({ children }: { children: React.React
   const pushNotification = useCallback((notification: AppNotification) => {
     // 一覧とトーストを同じ判定結果で制御する（state更新の外で判定）
     if (isDuplicate(notificationsRef.current, notification)) return;
+    const key = noticeKey(notification);
+    if (key !== null && isItemWatched(key)) return;
 
     updateNotifications([notification, ...notificationsRef.current].slice(0, MAX_NOTIFICATIONS));
 
@@ -233,6 +238,14 @@ export function NotificationCenterProvider({ children }: { children: React.React
     toastTimersRef.current.set(notification.id, setTimeout(() => dismissToast(notification.id), TOAST_DURATION_MS));
   }, [updateNotifications, dismissToast]);
 
+  // A toast lies over the buttons of the item it tells of, which is on screen now.
+  useEffect(() => onItemWatched(() => {
+    for (const { id, notification } of toastsRef.current) {
+      const key = noticeKey(notification);
+      if (key !== null && isItemWatched(key)) dismissToast(id);
+    }
+  }), [dismissToast]);
+
   useNotificationChannel({
     onServerFirewall: useCallback((payload: { serverName: string; diagnosis: FirewallDiagnosis }) => {
       const { diagnosis } = payload;
@@ -247,6 +260,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
         messageKey: payload.kind === 'permission' ? 'notifications:kinds.chatPermission' : 'notifications:kinds.chatQuestion',
         messageParams: { title: payload.title ?? t('chat:untitled', { number: payload.number }) },
         sessionId: payload.sessionId,
+        requestId: payload.requestId,
         projectId: payload.projectId,
         read: false,
         createdAt: Date.now(),
@@ -379,7 +393,7 @@ function NotificationToastStack() {
     <div
       style={{
         position: 'fixed',
-        bottom: 'calc(var(--space-5) + env(safe-area-inset-bottom))',
+        bottom: 'calc(var(--space-5) + env(safe-area-inset-bottom) + var(--toast-lift, 0px))',
         right: 'var(--space-5)',
         display: 'flex',
         flexDirection: 'column',

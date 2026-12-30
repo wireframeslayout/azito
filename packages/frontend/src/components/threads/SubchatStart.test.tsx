@@ -30,7 +30,7 @@ vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: () => {}, setWatchedThreadId: () => {} }) }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.showToast }), useToastClearance: () => {} }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({ useWorkspaceCatalog: () => ({ allProjects: mocks.projects.map((id) => ({ id, name: `p${id}` })), projectsLoaded: true, error: null, refresh: () => {} }) }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));

@@ -31,6 +31,7 @@ import { isAttachedIn } from '../../lib/messageAttachments';
 import { attachFiles, type UploadAttachment } from './composerUploads';
 import { useFileDropTarget } from '../../hooks/useFileDropTarget';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useToastClearance } from '../../hooks/useToastClearance';
 import { isImeKey } from '../../lib/ime';
 
 const THREAD_BUTTON_SIZE = 32;
@@ -112,6 +113,8 @@ export default function ChatComposer({ actions, readOnlyReason: givenReason, rea
   const [cursor, setCursor] = useState({ caret: 0, text });
   const caret = cursor.text === text ? cursor.caret : 0;
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  useToastClearance(composerRef, true);
   const keyRef = useRef(draftKey);
   keyRef.current = draftKey;
   // Seen from the conversation the input shows now: an upload goes on for the one it was attached in.
@@ -421,7 +424,7 @@ export default function ChatComposer({ actions, readOnlyReason: givenReason, rea
   const showSlashCommandHint = slashCommandsUnseen === true && text.trimStart().startsWith('/') && !suggestions.open;
 
   return (
-    <div className="thread-composer" {...dropTarget.handlers}>
+    <div ref={composerRef} className="thread-composer" {...dropTarget.handlers}>
       {dropTarget.isDragging && (
         <div
           className="raised-surface"

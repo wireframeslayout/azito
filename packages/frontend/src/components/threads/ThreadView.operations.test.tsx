@@ -25,7 +25,7 @@ vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: (
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: vi.fn() }) }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }), useToastClearance: () => {} }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useConfirm', () => ({
   useConfirm: () => async (options: { title: string; message?: string }) => { mocks.confirms.push(options); return mocks.confirm; },
 }));

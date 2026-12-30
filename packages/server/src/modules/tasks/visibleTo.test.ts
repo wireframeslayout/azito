@@ -117,7 +117,7 @@ describe('a thread title made from a chat, as a `read` client gets it', () => {
 
 describe('what else of a chat a `read` client is not given', () => {
   it('gets no name with a question or a permission that waits', () => {
-    const waiting = { type: 'agent-session:waiting' as const, payload: { sessionId: 1, number: 7, projectId: 1, serverName: 'local', title: SAID, kind: 'question' as const } };
+    const waiting = { type: 'agent-session:waiting' as const, payload: { sessionId: 1, requestId: 3, number: 7, projectId: 1, serverName: 'local', title: SAID, kind: 'question' as const } };
     expect(visibleEvent(READER, repo, windows, waiting)).toEqual({ ...waiting, payload: { ...waiting.payload, title: null } });
     for (const operator of OPERATORS) expect(visibleEvent(operator, repo, windows, waiting)).toBe(waiting);
   });

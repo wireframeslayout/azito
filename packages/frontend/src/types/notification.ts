@@ -70,6 +70,8 @@ export interface AppNotification {
   windowId?: number;
   /** The chat the notification is about. */
   sessionId?: number;
+  /** The question or permission request of that chat. */
+  requestId?: number;
   read: boolean;
   createdAt: number;
 }
@@ -114,6 +116,7 @@ export type NotificationEvent =
 
 export interface SessionWaitingPayload {
   sessionId: number;
+  requestId: number;
   number: number;
   projectId: number;
   serverName: string;
