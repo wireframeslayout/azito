@@ -7,7 +7,7 @@ import { STEP_LABEL_KEYS, formatUpdateVersion } from './updateOverlayLabels';
 
 export function UpdateOverlay() {
   const { t } = useTranslation('settings');
-  const { progress, showOverlay, dismissOverlay } = useSystemUpdate();
+  const { progress, showOverlay, reloading, dismissOverlay } = useSystemUpdate();
 
   if (!showOverlay) return null;
 
@@ -115,7 +115,7 @@ export function UpdateOverlay() {
                 {isRestarting ? t('updateOverlay.waitingForServer') : t('updateOverlay.doNotClose')}
               </>
             )}
-            {isSuccess && t('updateOverlay.reloading')}
+            {reloading && t('updateOverlay.reloading')}
           </span>
           <button
             className="btn btn-ghost btn-sm"

@@ -157,7 +157,9 @@ export function parseWindowsProcessOutput(output: string): ProcessEntry[] {
 export function buildProcessListSpec(platform: NodeJS.Platform, timeoutMs: number = PROCESS_LIST_TIMEOUT_MS): CommandSpec {
   const options = { timeoutMs, maxOutputBytes: PROCESS_LIST_MAX_OUTPUT_BYTES };
   if (platform === 'win32') return buildCommandSpec('powershell.exe', powershellEncodedArgs(WINDOWS_PROCESS_SCRIPT), options);
-  return buildCommandSpec('ps', POSIX_PS_ARGS, options);
+  // Linux cuts each line to `COLUMNS` where the environment has it, and a process is then not known by its arguments. Emptied
+  // rather than answered with `-ww`, which the `ps` of BusyBox refuses.
+  return buildCommandSpec('ps', POSIX_PS_ARGS, { ...options, env: { COLUMNS: '' } });
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Mark } from './Mark';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useToastClearance } from '../../../hooks/useToast';
+import { useToastClearance } from '../../../hooks/useToastClearance';
 import { Button, EmptyState, SectionHeader } from '../../ui';
 import { ProposalCard } from './ProposalCard';
 import { useProvenanceText } from './provenance';

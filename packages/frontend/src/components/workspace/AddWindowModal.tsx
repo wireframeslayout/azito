@@ -8,12 +8,15 @@ import type { MuxDriverKind } from '@azito/shared';
 import type { Server, Session } from '../../pages/workspace/types';
 import type { MuxKindSelectModel } from '../../lib/muxKindChoice';
 import MuxKindField from './MuxKindField';
+import AddWindowFailure from './AddWindowFailure';
 import { findSessionByKey, hasMixedKinds, sessionKey, sessionOptionLabel, windowTargetSelectOptions } from '../../lib/sessionKind';
 
 interface AddWindowModalProps {
   open: boolean;
   onClose: () => void;
   loading: boolean;
+  /** Why the last try made no window. */
+  error: string | null;
   onSubmit: () => void;
   awMode: 'existing' | 'session' | 'new';
   setAwMode: (mode: 'existing' | 'session' | 'new') => void;
@@ -59,7 +62,7 @@ function getWindowTargets(awSessionData: Record<string, Session[]>, awServer: st
 }
 
 export default function AddWindowModal({
-  open, onClose, loading, onSubmit,
+  open, onClose, loading, error, onSubmit,
   awMode, setAwMode,
   awServer, setAwServer,
   awTarget, setAwTarget,
@@ -241,6 +244,7 @@ export default function AddWindowModal({
           </button>
         </div>
       )}
+      <AddWindowFailure reason={error} />
     </Modal>
   );
 }

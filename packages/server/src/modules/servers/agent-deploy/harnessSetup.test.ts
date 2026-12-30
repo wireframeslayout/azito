@@ -387,16 +387,18 @@ describe('the hook written by setup.mjs', () => {
     const mod = await import(pathToFileURL(HOOK).href);
     const args = { kind: 'session', event: '', prefix: '' };
     const env = { AZITO_URL: hubUrl, AZITO_WEBHOOK_TOKEN: 'token', AZITO_SERVER_NAME: 's', MISAO_PANE_ID: MISAO_PANE, HOME: '/home/pane', CLAUDE_CONFIG_DIR: '/custom' };
-    const options = { args, env, homeDir: home, stdinText: JSON.stringify({ session_id: '0f8fad5b-d9cb-469f-a165-70867728950e' }), now: () => 123 };
+    // Not the processes above this test run: there may be a Claude Code among them.
+    const above = async () => ({ pid: 4242, nested: false });
+    const options = { args, env, homeDir: home, stdinText: JSON.stringify({ session_id: '0f8fad5b-d9cb-469f-a165-70867728950e' }), now: () => 123, above };
     const posix = JSON.parse((await mod.planHook({ ...options, platform: 'linux' })).body);
-    expect(posix).toMatchObject({ claudeConfigDir: '/custom', claudeConfigDirExplicit: true, hookTimestamp: '123000000' });
+    expect(posix).toMatchObject({ claudeConfigDir: '/custom', claudeConfigDirExplicit: true, hookTimestamp: '123000000', claudePid: 4242 });
     // Windows: the same fields in the same order, with the folder written as Windows writes it.
     const windows = async (extra: Record<string, string | undefined>) => JSON.parse((await mod.planHook({
       ...options, env: { ...env, HOME: '/c/from/git-bash', ...extra }, homeDir: 'C:\\Users\\u', cwd: () => 'D:\\work', platform: 'win32',
     })).body);
     const explicit = await windows({ CLAUDE_CONFIG_DIR: 'C:/custom dir' });
     expect(Object.keys(explicit)).toEqual(Object.keys(posix));
-    expect(explicit).toMatchObject({ claudeConfigDir: 'C:\\custom dir', claudeConfigDirExplicit: true, hookTimestamp: '123000000' });
+    expect(explicit).toMatchObject({ claudeConfigDir: 'C:\\custom dir', claudeConfigDirExplicit: true, hookTimestamp: '123000000', claudePid: 4242 });
     // Claude Code takes the user's profile there, not the HOME a shell may set.
     expect(await windows({ CLAUDE_CONFIG_DIR: undefined })).toMatchObject({ claudeConfigDir: 'C:\\Users\\u\\.claude', claudeConfigDirExplicit: false });
     expect(await windows({ CLAUDE_CONFIG_DIR: '~\\cfg' })).toMatchObject({ claudeConfigDir: 'C:\\Users\\u\\cfg' });

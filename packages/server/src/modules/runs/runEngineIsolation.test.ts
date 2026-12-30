@@ -263,7 +263,7 @@ function buildRecovery(ctx: Ctx, overrides: { muxError?: Error; driver?: unknown
     supportedKinds: vi.fn(() => ['tmux' as const]),
   };
   const resumeStateMachine = vi.fn(async () => {});
-  const executeTaskUseCase = {
+  const executeTaskUseCase = { events: new EventEmitter(),
     getRunning: vi.fn(() => ({})),
     resumeStateMachine,
     isPushCompleted: vi.fn(async () => false),

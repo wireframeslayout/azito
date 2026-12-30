@@ -89,6 +89,7 @@ import { conversationFiles } from '../modules/sessions/conversationExists';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
+import { waitNumberOfTask } from '../modules/tasks/waitNumber';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { maxChatsOfServer } from '../modules/servers/maxChatsOfServer';
@@ -426,6 +427,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   heldAnswers: HeldAnswerService;
   waitingItems: WaitingItems;
   waitingItemsWatcher: WaitingItemsWatcher;
+  /** The number of the wait a notice of a task's status tells of. */
+  waitNumberOfTask: (taskId: number, status: string) => number | undefined;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -1410,6 +1413,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     heldAnswers,
     waitingItems,
     waitingItemsWatcher,
+    waitNumberOfTask: (taskId, status) => waitNumberOfTask(db, taskId, status),
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },

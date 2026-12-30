@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import type { IFileOps } from '../../../shared/fs/fileOps';
 import Fastify, { type FastifyInstance } from 'fastify';
 import sessionsRoutes, { invalidateSessionCache, type SessionsRouteOptions } from './sessions';
 import { HostProfileError } from '../../../shared/os/hostProfile';
@@ -1108,6 +1109,8 @@ describe('mux creation routes hand the new pane its env inside the per-server lo
       muxDriverRegistry: registry,
       notificationBus: { emit: vi.fn() } as never,
       serverIsolationMutex: mutex,
+      // A Windows host's folders: every one asked for is there.
+      hostFiles: () => ({ platform: 'win32', stat: async () => ({ kind: 'directory', size: 0, mtimeMs: 0, mode: 0o755 }) }) as unknown as IFileOps,
       ...extra,
     });
     await app.ready();
@@ -1154,7 +1157,7 @@ describe('mux creation routes hand the new pane its env inside the per-server lo
       await build(normal);
       const res = await app.inject({ method: 'POST', url: '/api/servers/misao1/mux/workspaces/ws-a/windows', payload: { windowName: 'main' } });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'unknown_fields', unknown: ['windowName'], accepted: ['name', 'force', 'kind', 'launch'] });
+      expect(res.json()).toEqual({ error: 'unknown_fields', unknown: ['windowName'], accepted: ['name', 'force', 'kind', 'cwd', 'launch'] });
       expect(openWindow).not.toHaveBeenCalled();
     });
 
@@ -1162,7 +1165,7 @@ describe('mux creation routes hand the new pane its env inside the per-server lo
       await build(normal);
       const res = await app.inject({ method: 'POST', url: '/api/servers/misao1/mux/workspaces', payload: { name: 'ws-a', wndowName: 'main', launchh: {} } });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'unknown_fields', unknown: ['wndowName', 'launchh'], accepted: ['name', 'windowName', 'force', 'kind', 'launch'] });
+      expect(res.json()).toEqual({ error: 'unknown_fields', unknown: ['wndowName', 'launchh'], accepted: ['name', 'windowName', 'force', 'kind', 'cwd', 'launch'] });
       expect(openWorkspace).not.toHaveBeenCalled();
     });
 

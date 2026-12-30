@@ -616,7 +616,7 @@ describe('AgentInstaller on a Windows host', () => {
 
     it('propagates the hub harness prefix and leaves both MCP registrations untouched', async () => {
       const { installer, host } = make({}, DEFAULT_WINDOWS_AGENT_OPTIONS, undefined, 'second-hub');
-      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false });
+      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false, hubId: 'hub-1' });
       const mcp = result.steps.filter((s) => s.id.endsWith('HarnessMcp'));
       expect(mcp).toHaveLength(2);
       expect(mcp.every((s) => s.outcome === 'skipped' && s.detail?.includes('harness prefix'))).toBe(true);
@@ -634,7 +634,7 @@ describe('AgentInstaller on a Windows host', () => {
           return host.calls[host.calls.length - 1]?.text.includes('$a = Resolve-Long') ? { ...result, stdout: 'SAME\r\n' } : result;
         },
       });
-      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false });
+      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false, hubId: 'hub-1' });
       expect(result.steps.find((s) => s.id === 'task')).toEqual({ id: 'task', outcome: 'done' });
       expect(host.taskState).toBe('absent');
       expect(host.calls.some((c) => c.kind === 'preflight')).toBe(true);
@@ -644,7 +644,7 @@ describe('AgentInstaller on a Windows host', () => {
     it('leaves the task when the host has no node.exe to compare the task\'s with', async () => {
       const { installer, host } = make({ existingTask: 'running', nodePath: '' });
       host.registeredXml = TASK_XML;
-      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false });
+      const result = await installer.uninstallFromWindowsHost('user@win', { removeMisao: false, hubId: 'hub-1' });
       expect(result.steps.find((s) => s.id === 'task')).toMatchObject({ outcome: 'failed' });
       expect(host.taskState).toBe('running');
     });

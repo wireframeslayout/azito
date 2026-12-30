@@ -530,6 +530,7 @@ export function SettingsContent({ settings }: { settings: ReturnType<typeof useP
         open={addWindowModal.addWindowOpen}
         onClose={() => addWindowModal.setAddWindowOpen(false)}
         loading={addWindowModal.addWindowLoading}
+        error={addWindowModal.awError}
         onSubmit={() => addWindowModal.handleAddWindow()}
         awMode={addWindowModal.awMode}
         setAwMode={addWindowModal.setAwMode}

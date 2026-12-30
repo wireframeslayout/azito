@@ -19,7 +19,7 @@ export interface NotificationHandlers {
   onThreadNoteUpdated?: (threadId: number) => void;
   /** A confirmation or a to-do of a thread was made or changed. */
   onActionUpdated?: (payload: { actionId: number; threadId: number }) => void;
-  onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string }) => void;
+  onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
   onBrowserOpened?: (payload: BrowserOpenedPayload) => void;

@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, sessionAllowance: [{ type: 'accept_edits' }], createdAt: '', answeredAt: null, ...over });
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
-const cards = (r: SessionRequest, turnId = 1) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} onSettled={() => {}} />;
+const cards = (r: SessionRequest, turnId = 1, running = true) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} running={running} onSettled={() => {}} />;
 
 it('shows all of what a permission request would do, and sends the chosen scope', async () => {
   render(cards(request({})));
@@ -71,6 +71,22 @@ it('takes a closed request off the screen once a later message is the one being 
   expect(screen.getByText('request.elsewhere')).toBeInTheDocument();
   view.rerender(cards(request({ state: 'delivered', input: null }), 2));
   expect(view.container).toBeEmptyDOMElement();
+});
+
+it('looks as after loading the screen again once the message that asked has been dealt with', async () => {
+  const view = render(cards(request({})));
+  await press('request.allowOnce');
+  view.rerender(cards(request({ state: 'delivered', input: null })));
+  expect(screen.getByText('request.delivered')).toBeInTheDocument();
+  view.rerender(cards(request({ state: 'delivered', input: null }), 1, false));
+  const reloaded = render(cards(request({ state: 'delivered', input: null }), 1, false));
+  expect(view.container.innerHTML).toBe(reloaded.container.innerHTML);
+});
+
+it.each(['delivery_unknown', 'runner_lost'])('keeps the card of an answer that did not arrive for certain (%s)', (reason) => {
+  const view = render(cards(request({})));
+  view.rerender(cards(request({ state: 'expired', reason, input: null }), 1, false));
+  expect(screen.getByText(`request.expired.${reason}`)).toBeInTheDocument();
 });
 
 it('shows every field of a tool input under its name, beside the parts it lays out', () => {

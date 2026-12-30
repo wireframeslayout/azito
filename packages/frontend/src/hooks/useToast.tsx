@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { refusedKey } from '../api/readScope';
 import { Button } from '../components/ui/Button';
 import { useTranslation } from 'react-i18next';
+import { TOAST_BOTTOM, TOAST_LIFT } from './useToastClearance';
 import { CLIENT_REFUSED_EVENT, OPERATOR_REQUIRED_EVENT, type OperatorRequiredEventDetail } from '../api/operatorRequired';
 
 export interface ToastOptions {
@@ -22,12 +23,6 @@ export function useToast(): ToastContextValue {
   if (!ctx) throw new Error('useToast must be used within ToastProvider');
   return ctx;
 }
-
-/** How far above its resting place from the bottom a toast is, when something is pinned there (see useToastClearance). */
-const TOAST_LIFT = '--toast-lift';
-const TOAST_BOTTOM = 20;
-/** A bar whose lower edge is this close to the bottom of the window is where toasts appear. */
-const TOAST_ZONE = 100;
 
 const SHOWN_MS = 3000;
 const SHOWN_WITH_ACTION_MS = 10_000;
@@ -120,25 +115,4 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       <div role="alert" style={REGION_STYLE}>{toast?.isError && body}</div>
     </ToastContext.Provider>
   );
-}
-
-/** Keeps toasts above a bar pinned to the bottom of the window, so that they never cover its buttons. */
-export function useToastClearance(bar: React.RefObject<HTMLElement | null>, shown: boolean): void {
-  useEffect(() => {
-    if (!shown) return undefined;
-    const root = document.documentElement;
-    const place = () => {
-      const box = bar.current?.getBoundingClientRect();
-      const lift = box && box.bottom > window.innerHeight - TOAST_ZONE ? Math.max(0, window.innerHeight - box.top + 8 - TOAST_BOTTOM) : 0;
-      root.style.setProperty(TOAST_LIFT, `${lift}px`);
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-      root.style.removeProperty(TOAST_LIFT);
-    };
-  });
 }

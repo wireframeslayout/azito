@@ -255,6 +255,14 @@ describe('共有ブラウザのつなぎ直し', () => {
     expect(screen.queryByText('chromium is missing')).toBeNull();
   });
 
+  it.each([['linux', 'connection.runtimeMissing'], ['win32', 'connection.runtimeMissingWindows']] as const)('Chromium が無い（%s）ときは入れ方を案内し、元の文は「詳細」に入れる', (hostPlatform, guidance) => {
+    render(<BrowserView serverName="local" groupId="g1" initialTabId="t1" />);
+    const socket = openFirst();
+    receive(socket, { type: 'error', code: 'browser_runtime_missing', hostPlatform, playwrightVersion: '1.2.3', message: "Executable doesn't exist at /x" });
+    expect(screen.getByRole('alert').firstElementChild).toHaveTextContent(new RegExp(`^${guidance}$`));
+    expect(screen.getByText("Executable doesn't exist at /x").closest('details')).not.toHaveAttribute('open');
+  });
+
   it('つなぎ直しを待っている間にタブを切り替えると前の予定を取り消し、前のタブの絵や URL を混ぜない', () => {
     const view = render(<BrowserView serverName="srv" groupId="g1" />);
     const socket = deliver();

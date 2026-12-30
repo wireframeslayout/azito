@@ -20,7 +20,7 @@ import { SessionRequests } from './requests/SessionRequests';
 import { SqliteRequestRepository } from './requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
 import { SqliteTurnRepository } from './SqliteTurnRepository';
-import { isAlive, until } from './testing/sessionHarness';
+import { endOwnProcesses, isAlive, until } from './testing/sessionHarness';
 
 const tsx = pathToFileURL(require.resolve('tsx')).href;
 const RUNNER = path.resolve(__dirname, '../../runner');
@@ -50,25 +50,21 @@ beforeEach(() => {
 });
 
 /** Ends only what this test started: each wrote its own process ID. */
-afterEach(() => {
+afterEach(async () => {
   // Closed, not only asked to end: the last record of this runner would be taken for one of the next test's.
   link?.close();
   link = null;
   const pids = [...agentLog().map((entry) => entry.pid)];
   const record = runnerRecord();
   if (record?.pid) pids.push(record.pid);
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // Already gone.
-    }
-  }
+  await endOwnProcesses(root, pids);
   db.close();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const runnerDirectory = (): string => path.join(root, 'sessions', 'g2-1', '1');
+/** The stand-in program, with the test's folder on its command line: its processes are told apart by it. */
+const perTurnAgent = (): string[] => [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js'), root];
 const agentLog = (): { pid: number; id: string; text: string }[] => {
   const file = path.join(root, 'agent.log');
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as never) : [];
@@ -160,7 +156,7 @@ const ends = (records: OutputRecord[], id: string) => records.filter((r) => r.da
 
 describe('a harness that is a process per message', () => {
   it('takes a message, replies, takes the next one and can be interrupted', async () => {
-    const runners = host(PER_TURN_HARNESS, [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js')], 'testing/perTurnRunner.ts');
+    const runners = host(PER_TURN_HARNESS, perTurnAgent(), 'testing/perTurnRunner.ts');
     await launch(runners, [], { PER_TURN_LOG: path.join(root, 'agent.log') });
     const connected = await connect(runners);
     expect(connected.welcome.features).toEqual([]);
@@ -197,7 +193,7 @@ describe('a harness that is a process per message', () => {
   });
 
   it('ends a turn once, whether its end or the exit of its process comes first', async () => {
-    const runners = host(PER_TURN_HARNESS, [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js')], 'testing/perTurnRunner.ts');
+    const runners = host(PER_TURN_HARNESS, perTurnAgent(), 'testing/perTurnRunner.ts');
     await launch(runners, [], { PER_TURN_LOG: path.join(root, 'agent.log') });
     const connected = await connect(runners);
     const late = await say('exit-first');
@@ -210,7 +206,7 @@ describe('a harness that is a process per message', () => {
 });
 
 describe('messages sent one after another to a process per message', () => {
-  const agent = () => host(PER_TURN_HARNESS, [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js')], 'testing/perTurnRunner.ts');
+  const agent = () => host(PER_TURN_HARNESS, perTurnAgent(), 'testing/perTurnRunner.ts');
 
   it('take their turns in order, and an interrupt ends the one it names', async () => {
     const runners = agent();
@@ -220,7 +216,8 @@ describe('messages sent one after another to a process per message', () => {
     const second = await say('hold');
     const third = await say('third');
     const fourth = await say('fourth');
-    await until(() => agentLog().length === 1, 'the first process');
+    // The program notes the message before it says it began: its process alone does not tell that the turn is running.
+    await until(() => agentLog().length === 1 && stateOf(first) === 'running', 'the first turn to run');
 
     // One that waits: it never gets a process.
     expect(await send({ id: randomUUID(), kind: 'interrupt', target: third })).toMatchObject({ outcome: 'delivered' });
@@ -256,7 +253,7 @@ describe('messages sent one after another to a process per message', () => {
 
 describe('the harness a spec names', () => {
   it('starts nothing for one the runner does not have, and leaves the reason', async () => {
-    const runners = host('nope', [process.execPath, path.join(RUNNER, 'testing/perTurnAgent.js')], 'main.ts');
+    const runners = host('nope', perTurnAgent(), 'main.ts');
     await launch(runners, [], { PER_TURN_LOG: path.join(root, 'agent.log') });
     await until(() => fs.existsSync(path.join(runnerDirectory(), 'runner.log')) && runnerRecord()?.pid != null, 'the runner to give up');
     await until(() => !isAlive(runnerRecord()!.pid!), 'the runner to end');
