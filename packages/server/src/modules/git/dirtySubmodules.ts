@@ -37,7 +37,7 @@ async function output(command: Promise<CommandResult>): Promise<string> {
 }
 
 /** The paths `.gitmodules` names that the index holds as submodules. */
-async function submodulePaths(git: ReadGit, modulesFile: string): Promise<string[]> {
+export async function submodulePaths(git: ReadGit, modulesFile: string): Promise<string[]> {
   const modules = await git('config', '--no-includes', '--null', '--file', modulesFile, '--get-regexp', String.raw`^submodule\..*\.path$`);
   // Exit 1: there is no such file, or it names none.
   if (modules.exitCode === 1) return [];

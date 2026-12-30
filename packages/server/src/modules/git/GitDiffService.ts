@@ -12,6 +12,9 @@ import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import { findDirtySubmodules, sortFiles, withDirtySubmodules, type ProtectedGit, type ReadGit } from './dirtySubmodules';
 
+import { readTreeState, treeChangesSince, type TreeChanges, type TreeGit, type TreeReader, type TreeState } from './readTreeState';
+import { raceDeadline } from '../../shared/fs/deadline';
+
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
 export { SAFE_BRANCH_PATTERN as SAFE_BRANCH };
 export const SAFE_HASH = /^[0-9a-f]{7,40}$/;
@@ -21,6 +24,9 @@ const MAX_UNTRACKED_FILES = 50;
 const MAX_UNTRACKED_FILE_SIZE = 100_000;
 
 const STAT_TIMEOUT_MS = 10_000;
+/** For all of one read of a working tree. */
+const TREE_BUDGET_MS = 60_000;
+const TREE_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 /**
  * Screen reads take no optional lock, do not refresh the index, start repository programs, or fetch missing objects. The
  * repository's filters are handled separately (`filterOverrideArgs`) so a standard Git LFS filter keeps working.
@@ -117,19 +123,23 @@ function parsePorcelainEntries(output: string): Map<string, PorcelainState> {
 }
 
 export class GitDiffService {
-  constructor(private readonly transportFactory: TransportFactory) {}
+  constructor(private readonly transportFactory: TransportFactory, private readonly treeBudgetMs = TREE_BUDGET_MS) {}
 
-  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: () => number): ProtectedGit {
+  private readGit(transport: GitTransport, dirPath: string, timeoutMs?: () => number, maxOutputBytes?: number): TreeGit {
     let readOverrides: string[] = [];
-    const invoke = (...args: string[]): Promise<CommandResult> =>
+    const run = (args: string[], stdin?: string): Promise<CommandResult> =>
       runGit(transport, undefined, [...READ_GIT_CONFIG, ...readOverrides, '-C', dirPath, ...args], {
         ...(timeoutMs === undefined ? {} : { timeoutMs: timeoutMs() }),
+        ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+        ...(stdin === undefined ? {} : { stdin }),
         env: READ_GIT_ENV,
         dropEnv: READ_GIT_DROPPED_ENV,
       });
+    const invoke = (...args: string[]): Promise<CommandResult> => run(args);
     let filterLoad: Promise<void> | undefined;
     return {
       git: invoke,
+      input: (stdin, ...args) => run(args, stdin),
       loadFilterOverrides: () => {
         filterLoad ??= (async () => {
           const filters = await invoke('config', '--null', '--get-regexp', FILTER_CONFIG_PATTERN);
@@ -229,6 +239,43 @@ export class GitDiffService {
     }
     const { additions, deletions } = tracked;
     return { problem: null, branch, files: tracked.files - unconfirmed.length + untracked, additions, deletions, untracked };
+  }
+
+  async getTreeState(srv: ServerConfig, requestedDirPath: string, calledOff?: AbortSignal): Promise<TreeState> {
+    return this.readTree(srv, requestedDirPath, calledOff, readTreeState);
+  }
+
+  /** What differs from `before` in that working tree; null when nothing does. */
+  async getTreeChanges(srv: ServerConfig, requestedDirPath: string, before: TreeState, calledOff?: AbortSignal): Promise<TreeChanges | null> {
+    return this.readTree(srv, requestedDirPath, calledOff, (reader) => treeChangesSince(reader, before));
+  }
+
+  /**
+   * One read of a working tree, within one time for all of it. The folder has to be the top of its working tree: what is left
+   * of a removed one is not read as the repository around it.
+   */
+  private readTree<T>(
+    srv: ServerConfig, requestedDirPath: string, calledOff: AbortSignal | undefined, read: (reader: TreeReader) => Promise<T>,
+  ): Promise<T> {
+    const end = Date.now() + this.treeBudgetMs;
+    const checkTime = (): void => {
+      calledOff?.throwIfAborted();
+      if (Date.now() >= end) throw new Error('Reading the working tree ran past its time');
+    };
+    const work = async (): Promise<T> => {
+      const transport = this.transportFactory.getTransport(srv);
+      const root = await existingDirectory(transport, requestedDirPath);
+      if (root === null) throw new Error('The working tree is not there');
+      const gitFor = (path: string): TreeGit => this.readGit(transport, path, () => {
+        checkTime();
+        return end - Date.now();
+      }, TREE_MAX_OUTPUT_BYTES);
+      const prefix = await gitFor(root).git('rev-parse', '--show-prefix');
+      assertGitSucceeded(prefix, 'git rev-parse');
+      if (prefix.stdout.trim() !== '') throw new Error('The folder is not the top of a working tree');
+      return read({ ops: transport.files(), root, gitFor, checkTime });
+    };
+    return raceDeadline(work(), end, 'Reading the working tree');
   }
 
   /**

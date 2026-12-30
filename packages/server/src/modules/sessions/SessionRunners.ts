@@ -121,7 +121,7 @@ const isLooser = (runner: LiveRunner, session: Session): boolean => (
 
 /** What the running `claude` may do is more than the conversation allows now: it is not left to go on like that. */
 const isOutOfBounds = (runner: LiveRunner, session: Session): boolean => (
-  isLooser(runner, session) || conversationHarness(session.harness).settings.keptHubKey(session, runner.launchSignature)
+  isLooser(runner, session) || conversationHarness(session.harness).settings.holdsMoreThanAllowed(session, runner.launchSignature)
 );
 
 const PROBLEM_MESSAGES: Record<SessionProblem, string> = {
@@ -369,7 +369,7 @@ export class SessionRunners {
   isCurrent(runner: LiveRunner, session: Session): boolean {
     if (this.deps.requests.holdsEarlierRules(session.id, launchOf(session, runner.instance))) return false;
     if (runner.launchSignature === conversationHarness(session.harness).settings.signature(session)) return true;
-    // A stricter permission, or a key that is to be taken away, never waits for a schedule.
+    // A stricter permission, or a key or tool that is to be taken away, never waits for a schedule.
     if (isOutOfBounds(runner, session)) return false;
     // Other changes wait for what a new start would not have: the message goes with the current ones until then.
     return runner.work.schedules.some((schedule) => !schedule.survivesRestart);
