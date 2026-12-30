@@ -148,6 +148,14 @@ describe('the list', () => {
     expect(translated).toHaveTextContent('選択: 済み');
   });
 
+  it('words what a returned answer chose in the language of the screen', async () => {
+    const answer = { action: 'done' };
+    hub.items = [confirmation(1, { choices: [{ id: 'done', label: '済み', labelKey: 'done', recommended: false, answer }] })];
+    hub.held = [{ id: 'back', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer }];
+    await mount();
+    expect(row('Question 1')).toHaveTextContent('(you chose: Done)');
+  });
+
   it('counts a closed group and its chosen rows', async () => {
     hub.items = [confirmation(1), confirmation(2)];
     await mount();
