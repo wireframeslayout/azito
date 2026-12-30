@@ -139,6 +139,17 @@ A thread opens in one tab. Its heading is the number and the title (with "Archiv
 - `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
 
+### Workflows (the new screen)
+
+In a thread of a project, "Start a workflow" in "+" or in the header's "⋯" starts a workflow ([definitions and API](sessions.md#starting-and-stopping-a-workflow)). It is not offered on a read-only device or in an archived thread.
+
+- A dialog takes the workflow, the request, the default execution profile, the server, the base branch and the work branch. Before starting it shows the steps that would run (skill, profile, whether they write files, whether they need a confirmation) and why it cannot be started. In a thread with text written by someone outside, all of that text is shown before the Start button.
+- Where an earlier run left a worktree, you choose "Continue" or "Start fresh".
+- The request stays in the browser until the run starts. When a start has no answer, "Send again" sends it without starting it twice.
+- Starting opens the "Workflow" tab: where each step stands, its attempt, links to the conversations and to the item to decide. "Stop" asks first; the worktree and branch stay.
+- Earlier runs are chosen at the top of the tab, or from "Workflow" in the activity.
+- Worktrees kept when a thread is archived are listed with the reason and a path to copy.
+
 ### Activity (the new screen)
 
 The button left of "⋯" in a thread's header shows what the thread made, what it refers to and its note, the changed files, what is in progress and the history. Pressing the button again, pressing outside or Escape closes it. At 768px and below it is a sheet. A device that only reads does not get it.
