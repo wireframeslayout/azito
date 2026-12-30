@@ -59,7 +59,7 @@ it.each<[string, (path: string) => boolean, (a: ReturnType<typeof useAddWindowMo
   act(() => fill(view.result.current));
   act(() => fill(view.result.current));
   await act(async () => { await view.result.current.handleAddWindow(); });
-  expect(mocks.toast).toHaveBeenCalledWith('addWindow.addFailed refused by the hub');
+  expect(view.result.current.awError).toBe('addWindow.addFailed refused by the hub');
   expect(view.result.current.addWindowOpen).toBe(true);
   expect(view.result.current.addWindowLoading).toBe(false);
   expect(connect).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ it('keeps the dialog and what was typed when the hub refuses to create the windo
   failingAt('create');
   const view = await opened();
   await sendNew(view);
-  expect(mocks.toast).toHaveBeenCalledWith(REASON);
+  expect(view.result.current.awError).toBe(REASON);
   expect(view.result.current.addWindowOpen).toBe(true);
   expect(view.result.current.awNewSession).toBe('new');
   expect(notices()).toEqual([]);
@@ -200,7 +200,7 @@ it.each(NOT_SENT)('keeps the dialog on $error $reason when creating', async (ans
   await sendNew(view);
   expect(view.result.current.addWindowOpen).toBe(true);
   expect(notices()).toEqual([]);
-  expect(mocks.toast).toHaveBeenCalled();
+  expect(view.result.current.awError).not.toBeNull();
 });
 
 it.each(['move', 'launch'] as const)('calls the %s unconfirmed when the answer was cut off, and refused when nothing was sent', async (step) => {
@@ -215,3 +215,17 @@ it.each(['move', 'launch'] as const)('calls the %s unconfirmed when the answer w
     }
   }
 }, 20_000);
+
+it('keeps why a window was not made until the next try, however long that takes', async () => {
+  vi.useFakeTimers();
+  answer((path) => path.endsWith('/windows/session'));
+  const view = await opened();
+  act(() => { view.result.current.setAwMode('session'); view.result.current.setAwSelectedSession('s'); });
+  act(() => view.result.current.setAwSelectedSession('s'));
+  await act(async () => { await view.result.current.handleAddWindow(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(view.result.current.awError).toBe('addWindow.addFailed refused by the hub');
+  await act(async () => { await view.result.current.openAddWindow(); });
+  expect(view.result.current.awError).toBeNull();
+  vi.useRealTimers();
+});

@@ -56,7 +56,7 @@ it('P0240: 選び忘れ（窓・セッション・セッション名・起動コ
   ] as const) {
     act(() => prepare(view.result.current));
     await submit(view);
-    expect(mocks.toast).toHaveBeenLastCalledWith(message);
+    expect(view.result.current.awError).toBe(message);
   }
   expect(mocks.api).not.toHaveBeenCalled();
 });
@@ -65,7 +65,7 @@ it('P0241: 同じ名前の窓があると「すでにあります」と知らせ
   createAnswers = [{ error: 'window_exists', windowName: 'w' }];
   const view = await opened();
   await submit(view);
-  expect(mocks.toast).toHaveBeenCalledWith('addWindow.windowExistsError');
+  expect(view.result.current.awError).toBe('addWindow.windowExistsError');
   expect(view.result.current.addWindowOpen).toBe(true);
 });
 
@@ -99,18 +99,18 @@ it('P0244: misao が入っていないサーバーではその場で導入を提
   expect(connect).toHaveBeenCalled();
 });
 
-it('P0245: タスクの画面から開くと、足した窓がそのタスクに結び付き、失敗はトーストで知らせる', async () => {
+it('P0245: タスクの画面から開くと、足した窓がそのタスクに結び付き、失敗は小窓の中で知らせる', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await submit(await opened(9));
   expect(attach).toHaveBeenCalledWith(9, 'local', 's:w', '', true, { ref: 'r' });
   expect(connect).not.toHaveBeenCalled();
-  // Attaching a whole session: a rejected attachment is said in a toast (a new window's is reported by the page's callback).
+  // Attaching a whole session: a rejected attachment is said in the dialog (a new window's is reported by the page's callback).
   mocks.sessions.mockResolvedValue({ data: { local: [{ name: 's', kind: 'tmux', windows: [{ name: 'w', ref: 'r', index: 0, windowId: null, panes: [] }] }] }, offline: [] });
   attach.mockRejectedValueOnce(new Error('no'));
   const view = await opened(9);
   act(() => { view.result.current.setAwMode('session'); view.result.current.setAwSelectedSession('s'); });
   await submit(view);
-  expect(mocks.toast).toHaveBeenCalledWith('addWindow.taskWindowAddFailed');
+  expect(view.result.current.awError).toBe('addWindow.taskWindowAddFailed');
 });
 
 it('P0246: クイック追加は先に画面を出し、モデル一覧は後から埋まる', async () => {
