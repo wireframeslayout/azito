@@ -62,7 +62,8 @@ export type RunSpec = (spec: CommandSpec) => Promise<CommandResult>;
  * `etime` (`[[dd-]hh:]mm:ss`) is understood by both Linux and macOS `ps`; `etimes` (plain seconds) is not available on macOS.
  * Every column before `args` is a number or a clock, so a command line with spaces cannot shift them.
  */
-const POSIX_PS_ARGS = ['-e', '-o', 'pid=,ppid=,etime=,rss=,args='];
+// `-ww`: without it Linux cuts each line to `COLUMNS`, where the environment has it, and a process is not known by its arguments.
+const POSIX_PS_ARGS = ['-e', '-ww', '-o', 'pid=,ppid=,etime=,rss=,args='];
 const POSIX_PS_LINE = /^(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(\d+)\s+(.*)$/;
 
 /**

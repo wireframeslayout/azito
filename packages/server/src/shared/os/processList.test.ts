@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { describe, expect, it, vi } from 'vitest';
 import { buildProcessListSpec, listProcessesWith, parsePosixPsOutput, parseProcessList, parseWindowsProcessOutput } from './processList';
 import type { CommandResult } from '../exec/commandSpec';
+import { runCommandSpec } from '../exec/runCommandSpec';
 
 const NOW = 1_700_000_000_000;
 
@@ -58,7 +60,7 @@ describe('parseWindowsProcessOutput', () => {
 
 describe('buildProcessListSpec', () => {
   it('runs ps without a shell on Unix', () => {
-    expect(buildProcessListSpec('linux')).toMatchObject({ file: 'ps', args: ['-e', '-o', 'pid=,ppid=,etime=,rss=,args='] });
+    expect(buildProcessListSpec('linux')).toMatchObject({ file: 'ps', args: ['-e', '-ww', '-o', 'pid=,ppid=,etime=,rss=,args='] });
     expect(buildProcessListSpec('darwin')).toMatchObject({ file: 'ps' });
   });
 
@@ -87,6 +89,23 @@ describe('listProcessesWith', () => {
 
   it('rejects with the reason when the command fails (never an empty list)', async () => {
     await expect(listProcessesWith('linux', async () => result({ exitCode: 1, stderr: 'ps: boom' }))).rejects.toThrow('Listing processes failed (exit 1): ps: boom');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the list of this machine', () => {
+  it('holds the whole command line where the environment says how wide a terminal is', async () => {
+    const marker = `long-argument-${'x'.repeat(200)}-end`;
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', marker], { stdio: 'ignore' });
+    vi.stubEnv('COLUMNS', '40');
+    try {
+      await vi.waitFor(async () => {
+        const list = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, { env: process.env }));
+        expect(list.find((entry) => entry.pid === child.pid)?.commandLine).toContain(marker);
+      }, 10_000);
+    } finally {
+      vi.unstubAllEnvs();
+      child.kill('SIGKILL');
+    }
   });
 });
 
