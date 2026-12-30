@@ -30,7 +30,6 @@ export default function ArtifactsSection({ host, isVisible, onOpened }: SectionP
   return (
     <ActivitySection
       name="artifacts"
-      threadId={host.threadId}
       title={t('threadActivity.section.artifacts')}
       count={data ? data.total : null}
       loading={!data}

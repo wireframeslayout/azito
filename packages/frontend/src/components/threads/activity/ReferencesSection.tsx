@@ -31,7 +31,7 @@ export default function ReferencesSection({ host, isVisible, onOpened }: Section
   useActivityNotices(host, ['note'], refreshNote);
 
   const read = references.data && note.data;
-  const written = note.data && note.data.version > 0 && note.data.updatedAt !== null
+  const written = note.data && note.data.body.trim() !== '' && note.data.updatedAt !== null
     ? rows.note({ version: note.data.version, updatedAt: note.data.updatedAt }, host.threadId)
     : null;
   const specs = [...(references.data ?? []).map(rows.reference), written]
@@ -41,7 +41,6 @@ export default function ReferencesSection({ host, isVisible, onOpened }: Section
   return (
     <ActivitySection
       name="references"
-      threadId={host.threadId}
       title={t('threadActivity.section.references')}
       count={count}
       loading={!read}

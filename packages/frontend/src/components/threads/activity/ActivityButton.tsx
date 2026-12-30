@@ -5,10 +5,18 @@ import { panelDomId } from '../../frame/next/tabs/domIds';
 import { AnchoredPanel } from '../../ui/AnchoredPanel';
 import { Icon } from '../../ui/Icon';
 import ActivityPanel from './ActivityPanel';
-import { sectionHeadingId } from './ActivitySection';
 import type { ActivityHost } from './threadActivityContext';
 
 const PANEL_WIDTH = 400;
+/** About two seconds: how long the pinned history is waited for. */
+const HISTORY_FOCUS_FRAMES = 120;
+
+/** The history heading in the pinned tab, once nothing above it is still to be read and push it down. */
+function historyHeading(panelId: string): HTMLElement | null | undefined {
+  const panel = document.getElementById(panelId);
+  if (!panel || panel.querySelector('[data-loading]')) return null;
+  return panel.querySelector<HTMLElement>('[data-section="history"] button');
+}
 
 /** The header's button for the thread's activity, and the panel under it. */
 export default function ActivityButton({ host, isVisible }: { host: ActivityHost; isVisible: boolean }) {
@@ -22,9 +30,9 @@ export default function ActivityButton({ host, isVisible }: { host: ActivityHost
     const { threadId } = host;
     host.open('activity', { threadId }, null, 'right');
     close();
-    focusWhenUsable(() => document.getElementById(toHistory
-      ? sectionHeadingId(threadId, 'history')
-      : panelDomId(`thread-${threadId}-`, `activity:${threadId}`)));
+    const panelId = panelDomId(`thread-${threadId}-`, `activity:${threadId}`);
+    focusWhenUsable(() => document.getElementById(panelId));
+    if (toHistory) focusWhenUsable(() => historyHeading(panelId), HISTORY_FOCUS_FRAMES);
   };
   return (
     <>
@@ -42,7 +50,7 @@ export default function ActivityButton({ host, isVisible }: { host: ActivityHost
       </button>
       <AnchoredPanel
         anchorRef={anchor}
-        open={open && isVisible}
+        open={open}
         onClose={close}
         label={t('threadActivity.title')}
         width={PANEL_WIDTH}

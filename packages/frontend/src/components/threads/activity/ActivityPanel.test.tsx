@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../../i18n';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
+import { panelDomId } from '../../frame/next/tabs/domIds';
 import type { NotificationHandlers } from '../../../hooks/useNotificationChannel';
 import { aThread } from '../testThreads';
 import type { ThreadDetail } from '../threadTypes';
@@ -252,7 +253,8 @@ describe('the activity panel', () => {
     // Each row is 50 high, the first at the top of what scrolls.
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const index = [...scroller.querySelectorAll('[data-row]')].indexOf(this);
-      return { top: index < 0 ? 0 : index * 50 - scroller.scrollTop } as DOMRect;
+      // The list starts where the content does; what scrolls stays where it is.
+      return { top: this === scroller ? 0 : Math.max(index, 0) * 50 - scroller.scrollTop } as DOMRect;
     });
     scroller.scrollTop = 50;
     fireEvent.scroll(scroller);
@@ -261,6 +263,21 @@ describe('the activity panel', () => {
     await settle();
     expect(scroller.scrollTop).toBe(100);
     rect.mockRestore();
+  });
+
+  it('reads again what no notice says each time it comes back into view', async () => {
+    const view = await mount();
+    vi.mocked(callApiWithStatus).mockClear();
+    view.rerender(panel({ isVisible: false }));
+    view.rerender(panel());
+    await settle();
+    expect([requests('artifacts'), requests('references'), requests('activity'), requests('changes')]).toEqual([1, 1, 1, 0]);
+  });
+
+  it('counts no note that was emptied', async () => {
+    answers.note = ok({ body: '', version: 3, updatedBy: { kind: 'operator' }, updatedAt: '2027-01-01T00:00:00Z' });
+    await mount();
+    expect(section('References and note')).toHaveTextContent('URLs and files added to a chat appear here');
   });
 
   it('reads older history on request', async () => {
@@ -305,6 +322,25 @@ describe('the activity button', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     // The search for the tab to focus runs out.
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  });
+
+  it('goes on to the history of the pinned tab from "show all"', async () => {
+    answers.activity = ok({
+      events: Array.from({ length: 6 }, (_, n) => ({ id: `thread_archived:${n}`, at: '2027-01-01T12:00:00.000Z', kind: 'thread_archived', title: `event ${n}` })),
+      next: null,
+    });
+    // The tab the pin makes, as far as the focus looks for it.
+    const tab = document.createElement('div');
+    tab.id = panelDomId('thread-612-', 'activity:612');
+    tab.tabIndex = -1;
+    tab.innerHTML = '<section data-section="history"><button type="button">pinned history</button></section>';
+    open.mockImplementationOnce(() => document.body.append(tab));
+    render(<Button />);
+    fireEvent.click(button());
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(document.activeElement).toHaveTextContent('pinned history');
+    tab.remove();
   });
 
   it('closes with its thread tab, and has no pin on a phone', async () => {

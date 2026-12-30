@@ -43,7 +43,6 @@ export default function RunningSection({ host, onOpened }: SectionProps) {
   return (
     <ActivitySection
       name="running"
-      threadId={host.threadId}
       title={t('threadActivity.section.running')}
       count={data ? items.length : null}
       loading={!data}

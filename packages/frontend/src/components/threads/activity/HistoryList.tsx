@@ -21,22 +21,27 @@ function byDay(rows: RowSpec[], language: string): Array<{ day: string; rows: Ro
   return days;
 }
 
-/** Keeps the row that was on top of the reading place where it is when rows are put in front of it. */
+/**
+ * Keeps the row being read where it is when rows are put in front of it. It is measured within the list: what changes
+ * height above the list is not made up for.
+ */
 function useKeptPlace(listRef: RefObject<HTMLDivElement | null>): void {
-  const anchor = useRef<{ key: string; top: number } | null>(null);
+  const anchor = useRef<{ key: string; offset: number } | null>(null);
   useLayoutEffect(() => {
+    const list = listRef.current;
     // On a phone the sheet scrolls, not the panel inside it.
-    const scroller = listRef.current?.closest<HTMLElement>('.bottom-sheet') ?? listRef.current?.closest<HTMLElement>('.activity-panel');
-    if (!scroller) return;
-    const rows = () => [...listRef.current!.querySelectorAll<HTMLElement>('[data-row]')];
-    const top = (row: HTMLElement) => row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const scroller = list?.closest<HTMLElement>('.bottom-sheet') ?? list?.closest<HTMLElement>('.activity-panel');
+    if (!list || !scroller) return;
+    const rows = () => [...list.querySelectorAll<HTMLElement>('[data-row]')];
+    const offset = (row: HTMLElement) => row.getBoundingClientRect().top - list.getBoundingClientRect().top;
     const remember = () => {
-      // At the very top nothing is being read further down: what is new shows there.
-      const first = scroller.scrollTop > 0 ? rows().find((row) => top(row) >= 0) : undefined;
-      anchor.current = first ? { key: first.dataset.row!, top: top(first) } : null;
+      const edge = scroller.getBoundingClientRect().top;
+      // While the start of the list is in view, what is new shows there.
+      const first = list.getBoundingClientRect().top < edge ? rows().find((row) => row.getBoundingClientRect().top >= edge) : undefined;
+      anchor.current = first ? { key: first.dataset.row!, offset: offset(first) } : null;
     };
     const kept = anchor.current && rows().find((row) => row.dataset.row === anchor.current!.key);
-    if (kept) scroller.scrollTop += top(kept) - anchor.current!.top;
+    if (kept) scroller.scrollTop += offset(kept) - anchor.current!.offset;
     remember();
     scroller.addEventListener('scroll', remember);
     return () => scroller.removeEventListener('scroll', remember);
@@ -70,7 +75,6 @@ export default function HistoryList({ host, isVisible, onOpened, full, onShowAll
   return (
     <ActivitySection
       name="history"
-      threadId={host.threadId}
       title={t('threadActivity.section.history')}
       count={history ? `${history.events.length}${history.next ? '+' : ''}` : null}
       loading={!history}

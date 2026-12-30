@@ -13,7 +13,8 @@ type ActivityNotice = 'references' | 'note' | 'thread' | 'action' | 'task' | 'co
 
 /**
  * The returned function reads again at once while the section is seen, and once when it is seen again otherwise. It is
- * also called when the notices are connected again.
+ * also called when the notices are connected again. With `poll` there is also what no notice says: it is read on a timer,
+ * and each time the section comes back into view.
  */
 export function useSectionReload(isVisible: boolean, refresh: () => void, { poll }: { poll: boolean }): () => void {
   const visible = useRef(isVisible);
@@ -26,14 +27,18 @@ export function useSectionReload(isVisible: boolean, refresh: () => void, { poll
 
   useEffect(() => {
     const seen = () => {
-      if (!visible.current || document.hidden || !stale.current) return;
+      if (!visible.current || document.hidden) {
+        if (poll) stale.current = true;
+        return;
+      }
+      if (!stale.current) return;
       stale.current = false;
       refresh();
     };
     seen();
     document.addEventListener('visibilitychange', seen);
     return () => document.removeEventListener('visibilitychange', seen);
-  }, [isVisible, refresh]);
+  }, [isVisible, refresh, poll]);
 
   useEffect(() => {
     if (!poll || !isVisible) return;
@@ -64,8 +69,9 @@ export function useActivityNotices(host: ActivityHost, kinds: readonly ActivityN
     onActionUpdated: ({ threadId }) => heard('action', threadId),
     onTaskStatus: ({ taskId }) => heard('task', taskId),
     onAgentSessionUpdated: (id) => {
-      // One that is not listed may be new here (a fork), or archived.
-      heard('conversation', chats.find((chat) => chat.id === id)?.taskId ?? undefined);
+      // One that is not listed may be new here (a fork), or archived. One of no thread is not this one's.
+      const chat = chats.find((entry) => entry.id === id);
+      if (chat?.taskId !== null) heard('conversation', chat?.taskId);
     },
   });
 }

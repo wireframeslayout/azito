@@ -96,7 +96,6 @@ export default function ChangesSection({ host, isVisible, onOpened }: SectionPro
   return (
     <ActivitySection
       name="changes"
-      threadId={host.threadId}
       title={t('threadActivity.section.changes')}
       count={data ? places.length + data.omitted : null}
       loading={!data && !slow}

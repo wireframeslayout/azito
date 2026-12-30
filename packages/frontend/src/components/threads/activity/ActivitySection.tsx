@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, LoadingState, Notice } from '../../ui';
 import { Icon } from '../../ui/Icon';
@@ -6,9 +6,6 @@ import { useCollapsed, type SectionName } from './collapsedStorage';
 
 /** Nothing is drawn for an answer that comes within this. */
 export const LOADING_DELAY_MS = 300;
-
-/** The id of a section's heading button: the pinned history is scrolled to by it. */
-export const sectionHeadingId = (threadId: number, name: SectionName): string => `activity-${threadId}-${name}`;
 
 function useDelayed(on: boolean): boolean {
   const [passed, setPassed] = useState(false);
@@ -25,7 +22,6 @@ function useDelayed(on: boolean): boolean {
 
 interface ActivitySectionProps {
   name: SectionName;
-  threadId: number;
   title: string;
   /** Null until something was read. */
   count: ReactNode;
@@ -38,13 +34,14 @@ interface ActivitySectionProps {
   children: ReactNode;
 }
 
-export default function ActivitySection({ name, threadId, title, count, loading, error, onRetry, emptyText, children }: ActivitySectionProps) {
+export default function ActivitySection({ name, title, count, loading, error, onRetry, emptyText, children }: ActivitySectionProps) {
   const { t } = useTranslation('workspace');
   const [collapsed, toggle] = useCollapsed(name);
   const slow = useDelayed(loading && !error);
-  const id = sectionHeadingId(threadId, name);
+  // The popover and the pinned tab of one thread may be on the page together.
+  const id = useId();
   return (
-    <section className="activity-section" aria-labelledby={id}>
+    <section className="activity-section" aria-labelledby={id} data-section={name} data-loading={(loading && !error) || undefined}>
       <h4 className="activity-heading">
         <button type="button" id={id} className="activity-toggle row-hover" aria-expanded={!collapsed} aria-controls={`${id}-body`} onClick={toggle}>
           <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={14} />
