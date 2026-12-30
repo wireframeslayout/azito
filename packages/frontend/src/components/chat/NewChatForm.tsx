@@ -40,6 +40,8 @@ interface NewChatFormProps {
    * stays as it is while that project's folders are read or when it has none.
    */
   place?: ReactNode;
+  /** The folder the form was asked for from, as kept with the draft. */
+  askedPlace?: { serverName: string; cwd?: string };
 }
 
 /** The form of a new conversation. A send that goes on after its form is waited out by the next form of the same draft. */
@@ -53,7 +55,7 @@ export default function NewChatForm(props: NewChatFormProps) {
 }
 
 /** `initialRefusal`: why an earlier send of this draft failed. */
-function Form({ projectId, onCreated, onCancel, draftKey, create = createSession, createScope, earlierSend, initialRefusal, place }: NewChatFormProps & { draftKey: string; initialRefusal: SessionRefusal | null }) {
+function Form({ projectId, onCreated, onCancel, draftKey, create = createSession, createScope, earlierSend, initialRefusal, place, askedPlace }: NewChatFormProps & { draftKey: string; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['chat', 'common']);
   const { showToast } = useToast();
   const confirm = useConfirm();
@@ -119,6 +121,12 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
   const hintId = useId();
   const selected = ready ? start.folders.find((folder) => folder.cwd === cwd) ?? start.folders[0] : undefined;
   const selectedCwd = selected?.cwd;
+  // Asked for from a folder a conversation cannot start in: another is offered, and that is said until one is chosen.
+  const [placeChosen, setPlaceChosen] = useState(false);
+  const askedRow = start.servers.find((row) => row.serverName === askedPlace?.serverName);
+  const askedMissed = !!askedPlace && !placeChosen && ready && !start.foldersLoading && start.folders.length > 0
+    && (!askedRow || (askedPlace.cwd !== undefined && askedPlace.cwd !== askedRow.workingDirectory
+      && !start.folders.some((folder) => folder.cwd === askedPlace.cwd)));
   useEffect(() => {
     if (touched && selectedCwd !== undefined) saveDraftChoices(draftKey, { projectId, serverName: start.serverName, cwd: selectedCwd, settings });
   }, [touched, draftKey, projectId, start.serverName, selectedCwd, settings]);
@@ -290,7 +298,7 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
         {ready && (start.servers.length > 1 ? (
           <span className="chat-new-chip chat-new-choice">
             <Icon name="servers" size={14} />
-            <select aria-label={t('server')} value={start.serverName} onChange={(e) => { setSelectedServer(e.target.value); setCwd(''); setTouched(true); }}>
+            <select aria-label={t('server')} value={start.serverName} onChange={(e) => { setSelectedServer(e.target.value); setCwd(''); setTouched(true); setPlaceChosen(true); }}>
               {start.servers.map((row) => <option key={row.serverName} value={row.serverName}>{row.serverName}</option>)}
             </select>
             {chevron}
@@ -304,7 +312,7 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
         ))}
         {ready && <span className="chat-new-chip chat-new-choice">
           <Icon name="folder-open" size={14} />
-          <select aria-label={t('folder')} title={selected?.cwd} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => { setCwd(e.target.value); setTouched(true); }}>
+          <select aria-label={t('folder')} title={selected?.cwd} value={selected?.cwd ?? ''} disabled={!selected} aria-busy={start.foldersLoading} onChange={(e) => { setCwd(e.target.value); setTouched(true); setPlaceChosen(true); }}>
             {start.folders.map((folder) => (
               <option key={folder.cwd} value={folder.cwd} title={folder.cwd}>
                 {folderName(folder.cwd, start.folders)}{folder.isProjectFolder && folder.branch ? `（${folder.branch}）` : ''}
@@ -331,6 +339,7 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
       <p id={hintId} className="chat-hint">{t(`permission.hint.${settings.permissionMode}`)}</p>
       {place && loadError}
       {place && noFolder}
+      {askedMissed && <Notice tone="warning" role="status">{t('askedFolderMissing')}</Notice>}
       {refusal && <Notice tone="danger" role="alert">{sessionErrorText(t, refusal)}</Notice>}
     </form>
   );

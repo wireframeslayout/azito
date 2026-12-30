@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { matchSettingsPath, matchUnitPath, matchSidekickEditPath, matchServerPath, paths } from '../../paths';
 import GlobalPageLayout from './GlobalPageLayout';
+import { useFrame } from '../frame/FrameProvider';
+import { useOpenTab } from '../frame/next/useOpenTab';
 import ReadScopeGate from '../ReadScopeGate';
 
 const Units = lazy(() => import('../../pages/Units'));
@@ -29,6 +31,8 @@ export default function GlobalPageShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const pathname = location.pathname;
+  const isNextFrame = useFrame().frame !== 'current';
+  const openTab = useOpenTab();
 
   const settingsMatch = matchSettingsPath(pathname);
   if (settingsMatch) {
@@ -189,7 +193,11 @@ export default function GlobalPageShell() {
     return (
       <GlobalPageLayout title="Projects">
         <Suspense fallback={<LoadingFallback />}>
-          <ProjectsPanel onCreateProject={() => navigate(paths.projectNew())} />
+          <ProjectsPanel
+            onCreateProject={() => navigate(paths.projectNew())}
+            onSelectProject={isNextFrame ? (projectId) => openTab('project', { projectId }) : undefined}
+            onSelectAll={isNextFrame ? () => openTab('project', {}) : undefined}
+          />
         </Suspense>
       </GlobalPageLayout>
     );

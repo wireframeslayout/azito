@@ -1064,6 +1064,17 @@
     "serverMissing": "{{server}}（見つかりません）"
   },
   "projectTab": {
+    "all": "全体",
+    "sectionsLabel": "プロジェクトの区分",
+    "sections": {
+      "files": "ファイル",
+      "git": "Git",
+      "threads": "スレッド",
+      "settings": "設定"
+    },
+    "notFound": "このプロジェクトは見つかりません",
+    "startHere": "この場所でスレッドを始める",
+    "startUnsupported": "スレッドは、このハブか agent のサーバーでだけ始められます",
     "toSettings": "設定を開く"
   },
   "threadFiles": {

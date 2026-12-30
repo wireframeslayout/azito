@@ -45,6 +45,10 @@ vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true })
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: mocks.openTask }) }));
+vi.mock('../../hooks/useWorkspaceCatalog', () => {
+  const value = { allProjects: [], allTasks: [], projectsLoaded: true, error: null };
+  return { useWorkspaceCatalog: () => value };
+});
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }), useToastClearance: () => {} }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));

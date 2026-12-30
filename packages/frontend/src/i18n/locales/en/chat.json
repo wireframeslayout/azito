@@ -3,6 +3,7 @@
   "untitled": "Chat W-{{number}}",
   "numberLabel": "Chat number",
   "new": "New chat",
+  "askedFolderMissing": "A conversation cannot start in the folder you came from. Check the server and folder below.",
   "newHeading": "What shall we work on?",
   "earlierSend": {
     "sending": "Sending…",

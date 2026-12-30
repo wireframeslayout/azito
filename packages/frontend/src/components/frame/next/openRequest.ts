@@ -1,3 +1,4 @@
+import { matchPath } from 'react-router-dom';
 import { paths } from '../../../paths';
 import type { TerminalOpenTarget } from '../../../lib/terminalTargetOpen';
 import type { FrameDestination } from '../FrameProvider';
@@ -37,6 +38,9 @@ export interface TabRequest {
 export interface NewThreadRequest {
   /** The project it is asked for from. */
   projectId?: number;
+  /** The folder it is asked for from: a server of that project, and a folder there. */
+  serverName?: string;
+  cwd?: string;
 }
 
 interface LocationState {
@@ -83,6 +87,11 @@ export function threadRequestFromLocation(search: string, state: unknown): Threa
   const params = new URLSearchParams(search);
   const threadId = positiveId(params.get('thread'));
   return threadId === undefined ? null : { threadId, sessionId: positiveId(params.get('chat')) };
+}
+
+/** The project whose page the address names (`/projects/:id`). Only the new screen has a tab for it. */
+export function projectPageFromLocation(pathname: string): number | null {
+  return positiveId(matchPath('/projects/:id', pathname)?.params.id ?? null) ?? null;
 }
 
 /** The conversation the location asks to open, if that is what it asks for first. */

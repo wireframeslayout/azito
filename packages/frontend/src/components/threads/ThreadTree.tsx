@@ -52,10 +52,12 @@ interface ThreadTreeProps {
   onOpen?: () => void;
   /** Where the focus goes when the list that held it has no row left. */
   fallbackFocus?: () => HTMLElement | null;
+  /** Only the threads of this project (null: of no project), many of them from the start. Absent: all. */
+  projectId?: number | null;
 }
 
-/** The thread list of the new screen's sidebar. */
-export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
+/** The thread list of the new screen's sidebar, and of a project's tab. */
+export default function ThreadTree({ onOpen, fallbackFocus, projectId }: ThreadTreeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { threads, loaded, complete, stale, error, refresh } = useThreads();
   const chats = useChatSessions();
@@ -63,7 +65,7 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
   const { allProjects } = useWorkspaceCatalog();
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
-  const [limit, setLimit] = useState(FIRST_THREADS);
+  const [limit, setLimit] = useState(projectId === undefined ? FIRST_THREADS : MORE_THREADS);
   const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
   /** Numbers the times a list left alone had what waited shown. */
@@ -87,7 +89,10 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
   });
   /** The rows on screen, and what stands around them, as last drawn. */
   const drawn = useRef({ view: '', keys: new Set<string>(), more: 0, stale: false });
-  const tree = useMemo(() => buildThreadTree(threads, chats), [threads, chats]);
+  const tree = useMemo(() => {
+    const all = buildThreadTree(threads, chats);
+    return projectId === undefined ? all : all.filter((node) => node.thread.projectId === projectId);
+  }, [threads, chats, projectId]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   /** Another one whenever there is something new to show. */
@@ -267,7 +272,8 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
               }
               const { node, parent, expandable, expanded, gone } = row;
               const signals = rowSignals(node, sources, isDrawn);
-              const showsProject = !parent || parent.thread.projectId !== node.thread.projectId;
+              // The list of one project does not repeat its name on each row.
+              const showsProject = node.thread.projectId !== (parent ? parent.thread.projectId : projectId);
               return (
                 <ThreadRow
                   key={row.key}

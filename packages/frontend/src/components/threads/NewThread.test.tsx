@@ -70,7 +70,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); resetOutbox(); });
 
 function show(props: Partial<Parameters<typeof NewThread>[0]> = {}) {
-  const all = { isVisible: true, onProjectTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
+  const all = { isVisible: true, onPlaceTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
   const view = render(<MemoryRouter><NewThread {...all} /></MemoryRouter>);
   return { ...view, ...all, again: (next: Partial<typeof all>) => view.rerender(<MemoryRouter><NewThread {...all} {...next} /></MemoryRouter>) };
 }
@@ -117,11 +117,11 @@ describe('the form of a new thread', () => {
     mocks.catalog = { allProjects: [], projectsLoaded: false, error: null };
     const view = show({ projectId: 2 });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(view.onProjectTaken).not.toHaveBeenCalled();
+    expect(view.onPlaceTaken).not.toHaveBeenCalled();
     mocks.catalog = { allProjects: PROJECTS, projectsLoaded: true, error: null };
     view.again({});
     expect(project().value).toBe('2');
-    expect(view.onProjectTaken).toHaveBeenCalled();
+    expect(view.onPlaceTaken).toHaveBeenCalled();
   });
 
   it('says why nothing can be started without a project', () => {
@@ -399,5 +399,27 @@ describe('the form of a new thread', () => {
     expect(box()).toHaveValue('for two');
     expect(project().value).toBe('2');
     expect(JSON.parse(localStorage.getItem('azito.frame.next.newThread')!).projectId).toBe(2);
+  });
+});
+
+describe('a form asked for from a folder', () => {
+  const choices = () => JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!);
+
+  it('takes the folder and leaves what is written, also when the form is already there', () => {
+    const view = show();
+    write('kept');
+    view.again({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(box()).toHaveValue('kept');
+    expect(project().value).toBe('2');
+    expect(choices()).toMatchObject({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(view.onPlaceTaken).toHaveBeenCalled();
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
+  });
+
+  it('says so when a conversation cannot start in that folder, until a folder is chosen', () => {
+    show({ projectId: 1, serverName: 'local', cwd: '/elsewhere' });
+    expect(screen.getByText('askedFolderMissing')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/p' } });
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
   });
 });

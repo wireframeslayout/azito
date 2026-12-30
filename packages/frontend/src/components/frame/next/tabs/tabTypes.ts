@@ -20,6 +20,8 @@ export interface FilesData {
   listWidth?: number;
 }
 
+export type ProjectSectionId = 'files' | 'git' | 'threads' | 'settings';
+
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
 export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
@@ -43,6 +45,10 @@ export interface TabData {
     request?: { at: number; file?: string; untracked?: boolean };
     /** The project was chosen among those that are not the thread's. */
     outside?: boolean;
+    /** Opened from a project's Git view: the files git does not track are listed too. */
+    untracked?: boolean;
+    /** With it, whether the folder is a working tree beside the project's working folder. */
+    worktree?: boolean;
   };
   /** The branch, pull request, changes and commits of a folder, inside a thread's own tabs only. */
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
@@ -64,8 +70,19 @@ export interface TabData {
     id: string;
     threadId: number;
   };
-  /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
-  'new-thread': { projectId?: number };
+  /**
+   * The form for a new thread. The project, and the folder of one of its servers, that it was asked for from: kept until
+   * the form has taken them.
+   */
+  'new-thread': { projectId?: number; serverName?: string; cwd?: string };
+  /** A project's own screen; without `projectId`, what is of no project. */
+  project: {
+    projectId?: number;
+    /** Absent: the first one. */
+    section?: ProjectSectionId;
+    files?: FilesData;
+    git?: { serverName?: string; path?: string };
+  };
   /** A browser on a server, with the page last looked at in it. */
   browser: { serverName: string; groupId: string; pageId?: string };
 }
@@ -114,6 +131,7 @@ export interface TabTitleContext {
   chats: readonly ChatSession[];
   /** The listed threads, likewise. */
   threads: readonly ThreadSummary[];
+  projects: readonly { id: number; name: string }[];
 }
 
 /** Where a kind of tab may be: among the screen's own tabs only, inside a thread only, or both. */

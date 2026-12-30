@@ -93,6 +93,20 @@ The sidebar lists the threads of every project, the one that moved last first (a
 - What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
 - A read-only device is shown nothing, and reads nothing.
 
+### Project tabs (the new screen)
+
+Choosing a row in the "Projects" list of the sidebar opens that project's tab (one per project); so does opening `/projects/:id`. The first row of the list, "All", is the tab of the threads that belong to no project.
+
+The sections are Files, Git, Threads and Settings. The chosen section, the place, the open file and the width of the list come back after a reload.
+
+- **Files and Git**: the same as [inside a thread](#files-and-storage-inside-a-thread), except that the project is fixed and only the server and the folder can be chosen. They start at the first server with a working folder. A diff or a file opens as a tab of the screen.
+- **What Git compares with**: the project's default branch. When the working folder is on the default branch, uncommitted changes and recent commits are listed; likewise when that server has no default branch, which is said in one line. Nothing is read again because work ended: it is read when the tab is seen again and with "Reload".
+- **Start a thread here**: opens the new-thread form with the project, server and folder filled in (only the project from Storage). What was written there stays. It cannot be pressed for a server a conversation does not run on (SSH); where a conversation cannot start in that folder, the form says so.
+- **Threads**: the project's threads, in the order and with the marks of the sidebar. "View archive" at the top goes to the archive.
+- **Settings**: the same as the project settings of the current screen. Choose the section at the top.
+
+An unsaved file stays while you look at another section, and closing the tab asks first; fields of the settings are not asked about. A deleted project is said to be not found (the tab stays, and so does an unsaved file). On a read-only device every section shows a notice and reads nothing, and the saved places and paths are removed.
+
 ### Thread tabs (the new screen)
 
 A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.

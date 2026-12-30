@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
@@ -364,4 +364,25 @@ it('keeps an old list with a note, and says when there is no thread', async () =
   mocks.list = listed([]);
   await view.redraw();
   expect(screen.getByText('No threads yet')).toBeInTheDocument();
+});
+
+it('lists the threads of one project, or of none, without repeating its name, and shares what is open', async () => {
+  mocks.list = listed([aThread(1), aThread(2, { projectId: null, title: '' }), aThread(3, { parentId: 1, projectId: 1 }), aThread(4, { parentId: 1, projectId: 2 })]);
+  const router = createMemoryRouter([{
+    path: '*',
+    element: (
+      <>
+        <section aria-label="all"><ThreadTree /></section>
+        <section aria-label="one"><ThreadTree projectId={1} /></section>
+        <section aria-label="none"><ThreadTree projectId={null} /></section>
+      </>
+    ),
+  }]);
+  render(<RouterProvider router={router} />);
+  const list = (name: string) => within(screen.getByRole('region', { name }));
+  expect(list('one').getAllByRole('treeitem').map((row) => row.textContent)).toEqual(['thread 1']);
+  expect(list('none').getAllByRole('treeitem')).toHaveLength(1);
+  expect(list('none').queryByText('Cross-project')).not.toBeInTheDocument();
+  await act(async () => { fireEvent.click(list('one').getByRole('treeitem').querySelector('.thread-row-toggle')!); });
+  expect(list('all').getByRole('treeitem', { name: /thread 1/ })).toHaveAttribute('aria-expanded', 'true');
 });

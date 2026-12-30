@@ -1064,6 +1064,17 @@
     "serverMissing": "{{server}} (not found)"
   },
   "projectTab": {
+    "all": "All",
+    "sectionsLabel": "Project sections",
+    "sections": {
+      "files": "Files",
+      "git": "Git",
+      "threads": "Threads",
+      "settings": "Settings"
+    },
+    "notFound": "This project was not found",
+    "startHere": "Start a thread here",
+    "startUnsupported": "A thread can be started only on this hub or an agent server",
     "toSettings": "Open settings"
   },
   "threadFiles": {
@@ -1123,7 +1134,7 @@
     "files": "Changed files",
     "commits": "Commits",
     "uncommittedOnly": "Only uncommitted changes are listed",
-    "baseMissing": "The default branch {{branch}} was not found, so only uncommitted changes are shown",
+    "baseMissing": "The default branch {{branch}} was not found, so only uncommitted changes are listed",
     "noChanges": "No changes",
     "noDifference": "No difference from {{base}}",
     "untracked": "New (untracked)",

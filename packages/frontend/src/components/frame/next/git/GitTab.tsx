@@ -57,7 +57,7 @@ function ThreadGit({ data, isVisible, open, setData, replace }: GitProps) {
 }
 
 /** What of a saved place a diff is opened of. */
-export interface DiffOpening {
+interface DiffOpening {
   baseBranch?: string;
   commit?: string;
   request: NonNullable<TabData['diff']['request']>;

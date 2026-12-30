@@ -4,10 +4,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useChatSessions } from '../../../hooks/useChatSessions';
 import { useToast } from '../../../hooks/useToast';
-import { projectIdOfPath } from '../../../paths';
+import { paths, projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
 import type { ThreadDetail } from '../../threads/threadTypes';
-import { chatRequestFromLocation, newThreadRequestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from './openRequest';
+import { chatRequestFromLocation, newThreadRequestFromLocation, projectPageFromLocation, requestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import { panelDomId } from './tabs/domIds';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import { isKindName, kindFor, NEW_THREAD_TAB, TAB_KINDS } from './tabs/tabKinds';
@@ -57,10 +57,12 @@ export function useTabRequests(open: OpenTab): void {
   const latest = useRef(0);
 
   useEffect(() => {
+    // A project's page is not kept in the address: once what it asked for is taken, it would ask for the project's tab.
+    const taken = projectPageFromLocation(pathname) === null ? pathname : paths.root();
     const tab = tabRequestFromLocation(state);
     if (tab) {
       latest.current += 1;
-      navigate(pathname, { replace: true, state: {} });
+      navigate(taken, { replace: true, state: {} });
       const kind = isKindName(tab.kind) && TAB_KINDS[tab.kind].level !== 'thread' ? tab.kind : null;
       const data = kind && TAB_KINDS[kind].parse(tab.data);
       if (kind && data) open(kind, data);
@@ -70,7 +72,7 @@ export function useTabRequests(open: OpenTab): void {
     const newThread = newThreadRequestFromLocation(state);
     if (newThread) {
       latest.current += 1;
-      navigate(pathname, { replace: true, state: {} });
+      navigate(taken, { replace: true, state: {} });
       open('new-thread', newThread);
       // Also when the tab was there already. One being drawn takes the focus by itself once its text box is there.
       focusWhenUsable(() => document.getElementById(panelDomId('', NEW_THREAD_TAB))?.querySelector('textarea'));
@@ -78,9 +80,17 @@ export function useTabRequests(open: OpenTab): void {
     }
     const thread = threadRequestFromLocation(search, state);
     const chat = thread ? null : chatRequestFromLocation(search, state, projectIdOfPath(pathname));
-    if (!thread && !chat) return;
+    if (!thread && !chat) {
+      const projectId = projectPageFromLocation(pathname);
+      // What the current screen alone can open is left on the address, and said (`OpenElsewhereNotice`).
+      if (projectId === null || requestFromLocation(search, state, projectIdOfPath(pathname))) return;
+      latest.current += 1;
+      navigate(paths.root(), { replace: true, state: {} });
+      open('project', { projectId });
+      return;
+    }
     const mine = ++latest.current;
-    navigate(pathname, { replace: true, state: {} });
+    navigate(taken, { replace: true, state: {} });
     const sessionId = thread ? thread.sessionId : chat!.sessionId;
     const listed = chatsRef.current.find((c) => c.id === sessionId);
     const openThread = (threadId: number) => {

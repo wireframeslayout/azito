@@ -55,8 +55,8 @@ function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
       initialUntracked={data.request?.untracked}
       fileRequest={data.request?.at}
       reloadRequest={inThread?.reload}
-      untracked={inThread && true}
-      worktree={inThread?.worktree}
+      untracked={inThread ? true : data.untracked}
+      worktree={inThread ? inThread.worktree : data.worktree}
       onWorktreeProblem={inThread?.onProblem}
       onOpenFile={(relativePath) => {
         const api = serverPathApi(serverName);
