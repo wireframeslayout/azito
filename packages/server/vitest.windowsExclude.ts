@@ -144,4 +144,8 @@ export const WINDOWS_EXCLUDED_UNIT_TESTS: readonly WindowsExcludeEntry[] = [
     file: 'src/modules/sessions/adoptWindow.messaging.test.ts',
     reason: 'adoptWindow.test.ts と同じ偽の端末（sh）を使う',
   },
+  {
+    file: 'src/modules/sessions/unseenHandback.test.ts',
+    reason: 'sessionHandoff.test.ts と同じ偽の端末（sh）を使う',
+  },
 ];
