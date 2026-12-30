@@ -162,6 +162,8 @@ export const taskRouteContract = {
   'DELETE /api/tasks/:id': {
     summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.',
     params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string() }) },
+    /** After `worktree_unverifiable`: delete the task and leave whatever is at the worktree's place. */
+    query: z.object({ forgetWorktree: z.enum(['true']).optional() }),
   },
   'POST /api/tasks/:id/children': {
     summary: 'Create a task under this one (in its project, untrusted). A task key creates under its own only.',

@@ -87,6 +87,8 @@ async function realpathIfExists(files: IFileOps, filePath: string): Promise<stri
 export interface KeptWorktree {
   path: string;
   reason: string;
+  /** Its place cannot be looked at (the server is not registered): a person may delete the task without it. */
+  unverifiable: boolean;
 }
 
 export interface TaskCleanupDeps {
@@ -245,9 +247,9 @@ export class TaskCleanupService {
 
   /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
   private async removeStepsWorktree(task: Task, { path: worktreePath, branch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
-    const keep = (reason: string): KeptWorktree => ({ path: worktreePath, reason });
+    const keep = (reason: string, unverifiable = false): KeptWorktree => ({ path: worktreePath, reason, unverifiable });
     const server = this.deps.serverRepo.findByName(serverName);
-    if (!server) return keep(`its server ${serverName} is not registered`);
+    if (!server) return keep(`its place cannot be checked: server ${serverName} is not registered`, true);
     try {
       const transport = this.deps.transportFactory.getTransport(server);
       if (await transport.files().stat(worktreePath) === null) return null;

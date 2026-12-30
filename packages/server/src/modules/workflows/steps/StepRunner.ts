@@ -330,6 +330,10 @@ export class StepRunner {
     return left.flat();
   }
 
+  atWorkOn(serverName: string): boolean {
+    return this.store.atWorkOn(serverName);
+  }
+
   /** As `stopTask`, for every task of a project. */
   async stopProject(projectId: number): Promise<string[]> {
     const left = await Promise.all(this.store.tasksOfProject(projectId).map((taskId) => this.stopTask(taskId)));

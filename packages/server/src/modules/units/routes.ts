@@ -280,7 +280,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });

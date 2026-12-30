@@ -7,6 +7,7 @@ import { FileOpsError } from '../../shared/fs/fileOps';
 import { assertSafeBranch, assertNotOptionLike, assertGitPathArg } from './assertSafeGitArgs';
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
+import { leftoverBranch } from './leftoverBranch';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 
@@ -93,9 +94,9 @@ export class RemoteWorktreeService implements IWorktreeService {
         this.assertWorktreeSuccess(result);
       }
     } else {
-      await this.dropLeftoverBranch(dir, branch, baseBranch, recorded.branch, rules?.keptBranches ?? []);
-      const result = await runGit(this.transport, dir, ['worktree', 'add', '-b', branch, worktreePath, baseBranch]);
-      this.assertWorktreeSuccess(result);
+      const asItIs = await this.settleLeftoverBranch(dir, branch, baseBranch, recorded.branch, rules);
+      const added = asItIs ? [worktreePath, branch] : ['-b', branch, worktreePath, baseBranch];
+      this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', ...added]));
     }
 
     const verified = await this.exists(worktreePath);
@@ -161,22 +162,22 @@ export class RemoteWorktreeService implements IWorktreeService {
   }
 
   /**
-   * An auto-named branch is made anew, so one left from an earlier run is dropped first. One the task did not record is
-   * dropped only when it holds no commit of its own; otherwise it stays and the run is refused.
+   * An auto-named branch is made anew, so one left from an earlier run is dropped first. One of a workflow run (or met by
+   * one) is never dropped: with no commit of its own it is used as it is (true), with work in it the run is refused. So is
+   * one the task did not record that holds work.
    */
-  private async dropLeftoverBranch(dir: string, branch: string, baseBranch: string, recorded: string | null | undefined, kept: readonly string[]): Promise<void> {
-    const found = await runGit(this.transport, dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
-    if (found.exitCode !== 0 || !found.stdout.trim()) return;
-    if (kept.includes(branch)) {
-      throw new Error(`Branch ${branch} was worked on by a workflow run of this task. Nothing was removed: name it as the branch to work on, or rename or delete it, then run the task again`);
-    }
-    if (recorded !== branch) {
-      const own = await runGit(this.transport, dir, ['rev-list', '--count', `${baseBranch}..refs/heads/${branch}`]);
-      if (own.exitCode !== 0 || own.stdout.trim() !== '0') {
-        throw new Error(`Branch ${branch} already exists, holds commits that are not in ${baseBranch} and is not recorded as this task's. Nothing was removed: rename or delete it, then run the task again`);
-      }
+  private async settleLeftoverBranch(
+    dir: string, branch: string, baseBranch: string, recorded: string | null | undefined, rules: WorktreeRules | undefined,
+  ): Promise<boolean> {
+    const state = await leftoverBranch(this.transport, dir, branch, baseBranch);
+    if (state === 'absent') return false;
+    const kept = rules !== undefined && (rules.exclusive || rules.keptBranches.includes(branch));
+    if (state === 'empty' && kept) return true;
+    if (state === 'ahead' && (kept || recorded !== branch)) {
+      throw new Error(`Branch ${branch} already exists and holds commits that are not in ${baseBranch}. Nothing was removed: name another branch to work on, or rename or delete it, then run the task again`);
     }
     await runGit(this.transport, dir, ['branch', '-D', branch]);
+    return false;
   }
 
   async exists(worktreePath: string): Promise<boolean> {
@@ -220,13 +221,30 @@ export class RemoteWorktreeService implements IWorktreeService {
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode !== 0) return 'it is not on a branch';
-    // Asked here too: `worktree remove` follows the repository's settings, which may leave untracked files unseen.
-    const status = await runGit(this.transport, target, ['status', '--porcelain', '--untracked-files=all']);
-    if (status.exitCode !== 0) return `its changes could not be read: ${combinedOutput(status).trim()}`;
-    if (status.stdout.trim() !== '') return 'it holds changes that are not committed';
+    const lost = await this.whatRemovalWouldLose(target);
+    if (lost !== null) return lost;
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
     const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
     return removed.exitCode === 0 ? null : `git would not remove it: ${combinedOutput(removed).trim()}`;
+  }
+
+  /**
+   * Asked here: `worktree remove` follows the repository's settings, which may leave untracked files unseen, and it
+   * removes ignored files with the rest. An ignored folder as a whole (`node_modules/`, `dist/`) is taken to be what can be
+   * made again; an ignored file of its own (`.env`) is not.
+   */
+  private async whatRemovalWouldLose(target: string): Promise<string | null> {
+    const status = await runGit(this.transport, target, ['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']);
+    if (status.exitCode !== 0) return `its changes could not be read: ${combinedOutput(status).trim()}`;
+    const entries = status.stdout.split('\0').filter((entry) => entry !== '');
+    if (entries.some((entry) => !entry.startsWith('!! '))) return 'it holds changes that are not committed';
+    const ignored = entries.find((entry) => !entry.endsWith('/'));
+    if (ignored !== undefined) return `it holds ignored files that would be lost (${ignored.slice('!! '.length)})`;
+    // A file marked `assume-unchanged` (a lower case tag) or `skip-worktree` (`S`) is not looked at by `status`.
+    const index = await runGit(this.transport, target, ['ls-files', '-v', '-z']);
+    if (index.exitCode !== 0) return `its index could not be read: ${combinedOutput(index).trim()}`;
+    const unseen = index.stdout.split('\0').find((entry) => /^([a-z]|S) /.test(entry));
+    return unseen === undefined ? null : `changes of a file git was told not to look at cannot be seen (${unseen.slice(2)})`;
   }
 
   async getBranch(worktreePath: string): Promise<string | null> {

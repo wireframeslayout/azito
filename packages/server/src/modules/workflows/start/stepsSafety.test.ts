@@ -6,6 +6,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
+import { closeProjectForDeletion, conversationsOfOpenProjects } from '../../../app/projectClosing';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { RemoteWorktreeService } from '../../git/RemoteWorktreeService';
@@ -17,6 +18,8 @@ import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
 import { ExecuteTaskUseCase } from '../../tasks/execution/ExecuteTaskUseCase';
 import { unitWorktreeRules } from '../../tasks/execution/TaskWorktreeSetup';
+import projectsRoutes, { type ProjectsRouteOptions } from '../../projects/routes';
+import serversRoutes, { type ServersRouteOptions } from '../../servers/routes';
 import tasksRoutes, { type TasksRouteOptions } from '../../tasks/routes';
 import { TaskCleanupService } from '../../tasks/TaskCleanupService';
 import { TaskRestoreService } from '../../tasks/TaskRestoreService';
@@ -28,7 +31,7 @@ import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { recoverRuns } from '../steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
-  asked, attach, begin, codes, execution, fixture, git, handedOver, harness, newThread, release, report, rowOf, rows, runs, setUp, starter,
+  asked, attach, begin, codes, execution, fixture, gate, git, handedOver, harness, newThread, release, report, rowOf, rows, runs, setUp, starter,
   tearDown, threads, whileResourcesAreMeasured, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
 
@@ -65,7 +68,7 @@ function archiveService(): ThreadArchiveService {
 }
 const archive = (threadId: number) => archiveService().archive(threadId, OPERATOR_PRINCIPAL, { endConversations: true });
 
-async function deleteTask(taskId: number): Promise<{ statusCode: number; code?: string }> {
+async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolean = () => false): Promise<{ statusCode: number; code?: string }> {
   const app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
   await app.register(tasksRoutes, {
@@ -79,19 +82,19 @@ async function deleteTask(taskId: number): Promise<{ statusCode: number; code?: 
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    executeTaskUseCase: { stopByTaskId: () => false },
-    threadGate: new ThreadGate(threads, new KeyedMutex()),
+    executeTaskUseCase: { stopByTaskId },
+    threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
     stopStepRuns: (id: number) => execution.runner.stopTask(id),
   } as unknown as TasksRouteOptions);
-  const answer = await app.inject({ method: 'DELETE', url: `/api/tasks/${taskId}` });
+  const answer = await app.inject({ method: 'DELETE', url: `/api/tasks/${taskId}${query}` });
   await app.close();
   return { statusCode: answer.statusCode, code: answer.json().code };
 }
 
 /** The hub's Unit execution, as far as it goes before anything of a Unit is needed. */
 const unitExecution = (): ExecuteTaskUseCase => Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
-  threadGate: new ThreadGate(threads, new KeyedMutex()),
+  threadGate: gate,
   unitRepo: { findById: () => ({ id: 1 }) },
   taskRepo: taskRepo(),
   serverRepo: harness.serverRepo,
@@ -273,18 +276,19 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
     const slug = branch.slice(branch.indexOf(`-${threadId}-`) + `-${threadId}-`.length);
     const worktrees = new RemoteWorktreeService(harness.transportFactory.getTransport(harness.serverRepo.findByName('local')!));
     await expect(worktrees.create(fixture.project, threadId, slug, 'main', undefined, { path: task.worktreePath, branch: task.worktreeBranch },
-      unitWorktreeRules(taskRepo().stepsHold(threadId)))).rejects.toThrow('was worked on by a workflow run');
+      unitWorktreeRules(taskRepo().stepsHold(threadId)))).rejects.toThrow('holds commits');
     expect(git(fixture.project, 'log', '-1', '--format=%s', branch).trim()).toBe('work of the run');
   });
 
-  it('does not make a kept branch again even when it holds nothing of its own', async () => {
+  it('uses a kept branch with no commit of its own as it is', async () => {
     const { threadId, worktree, branch } = await stopped();
     git(fixture.project, 'worktree', 'remove', worktree);
     const slug = branch.slice(branch.indexOf(`-${threadId}-`) + `-${threadId}-`.length);
     const worktrees = new RemoteWorktreeService(harness.transportFactory.getTransport(harness.serverRepo.findByName('local')!));
 
-    await expect(worktrees.create(fixture.project, threadId, slug, 'main', undefined, { path: null, branch: null },
-      unitWorktreeRules(taskRepo().stepsHold(threadId)))).rejects.toThrow('was worked on by a workflow run');
+    const made = await worktrees.create(fixture.project, threadId, slug, 'main', undefined, { path: null, branch: null },
+      unitWorktreeRules(taskRepo().stepsHold(threadId)));
+    expect(made.branch).toBe(branch);
     expect(branchExists(branch)).toBe(true);
   });
 
@@ -347,5 +351,188 @@ describe('10. a branch name git does not take', { timeout: 180_000 }, () => {
     for (const workBranch of ['../x', 'a..b', 'a.lock']) {
       expect(codes(await starter.preview(threadId, asked({ workBranch })))).toEqual(['invalid_branch']);
     }
+  });
+});
+
+/** A `.gitignore` of the project's own, committed before any run. */
+function ignoring(...patterns: string[]): void {
+  fs.writeFileSync(path.join(fixture.project, '.gitignore'), patterns.join('\n'));
+  fs.writeFileSync(path.join(fixture.project, 'tracked.txt'), 'as committed');
+  git(fixture.project, 'add', '.gitignore', 'tracked.txt');
+  git(fixture.project, 'commit', '-m', 'ignore');
+}
+
+describe('ignored and unseen files', { timeout: 180_000 }, () => {
+  it('keeps a worktree with an ignored file of its own', async () => {
+    ignoring('.env', 'node_modules/');
+    const { threadId, worktree } = await stopped();
+    fs.writeFileSync(path.join(worktree, '.env'), 'KEY=1');
+    fs.mkdirSync(path.join(worktree, 'node_modules', 'x'), { recursive: true });
+    fs.writeFileSync(path.join(worktree, 'node_modules', 'x', 'index.js'), '');
+
+    const kept = await archive(threadId);
+
+    expect(fs.readFileSync(path.join(worktree, '.env'), 'utf8')).toBe('KEY=1');
+    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds ignored files that would be lost (.env)' }]);
+    expect((await deleteTask(threadId)).code).toBe('worktree_has_changes');
+  });
+
+  it('removes one whose ignored things are whole folders', async () => {
+    ignoring('node_modules/', 'dist/');
+    const { threadId, worktree } = await stopped();
+    for (const folder of ['node_modules', 'dist']) {
+      fs.mkdirSync(path.join(worktree, folder));
+      fs.writeFileSync(path.join(worktree, folder, 'made.js'), '');
+    }
+
+    expect(await archive(threadId)).toEqual([]);
+    expect(fs.existsSync(worktree)).toBe(false);
+  });
+
+  it.each(['--assume-unchanged', '--skip-worktree'])('keeps one with a change git was told not to look at (%s)', async (mark) => {
+    ignoring('dist/');
+    const { threadId, worktree } = await stopped();
+    git(worktree, 'update-index', mark, 'tracked.txt');
+    fs.writeFileSync(path.join(worktree, 'tracked.txt'), 'changed unseen');
+
+    await archive(threadId);
+
+    expect(fs.readFileSync(path.join(worktree, 'tracked.txt'), 'utf8')).toBe('changed unseen');
+  });
+});
+
+describe('a project being deleted', { timeout: 180_000 }, () => {
+  it('takes no start of any kind until the deletion is over', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked());
+    let letGo!: () => void;
+    const stopping = new Promise<string[]>((resolve) => { letGo = () => resolve([]); });
+    vi.spyOn(execution.runner, 'stopProject').mockReturnValue(stopping);
+    const projectRepo = new SqliteProjectRepository(harness.db, new SqliteWindowRepository(harness.db));
+    const remove = vi.spyOn(projectRepo, 'delete').mockImplementation(() => undefined);
+    const app = Fastify();
+    await app.register(projectsRoutes, { projectRepo, closeProject: closeProjectForDeletion(gate, execution.runner) } as unknown as ProjectsRouteOptions);
+
+    const deleting = app.inject({ method: 'DELETE', url: '/api/projects/1' });
+    await until(() => vi.mocked(execution.runner.stopProject).mock.calls.length === 1, 'the stop of the project\'s runs');
+
+    const refused = { code: 'project_closing' };
+    await expect(starter.start(threadId, { ...asked(), fingerprint: preview.fingerprint!, requestId: randomUUID() })).rejects.toMatchObject(refused);
+    await expect(unitExecution().execute(1, threadId)).rejects.toMatchObject(refused);
+    const conversations = conversationsOfOpenProjects(gate, new ThreadConversations(harness.db));
+    expect(() => conversations.add({ threadId, projectId: 1, forStep: false, newThread: undefined }, () => ({ id: 1 }))).toThrow('is being deleted');
+    expect(remove).not.toHaveBeenCalled();
+
+    letGo();
+    expect((await deleting).statusCode).toBe(200);
+    expect(remove).toHaveBeenCalledWith(1);
+    // Opened again, as after a deletion that was refused.
+    await expect(gate.withActive(threadId, () => 'started')).resolves.toBe('started');
+    await app.close();
+  });
+});
+
+describe('deleting a task whose thread is locked by a start', () => {
+  const held = async (threadId: number): Promise<() => void> => {
+    let release!: () => void;
+    await new Promise<void>((taken) => {
+      void gate.withThreadLock(threadId, () => new Promise<void>((resolve) => { release = resolve; taken(); }));
+    });
+    return release;
+  };
+
+  it('does not wait for it when the task has no workflow run: it answers as it did', async () => {
+    const taskId = newThread();
+    const letGo = await held(taskId);
+    const stop = vi.fn(() => false);
+
+    const answer = await Promise.race([deleteTask(taskId, '', stop), new Promise((resolve) => setTimeout(() => resolve('waited'), 3000))]);
+    letGo();
+
+    expect(answer).toMatchObject({ statusCode: 200 });
+    expect(stop).toHaveBeenCalled();
+    expect(threadOf(taskId)).toBeNull();
+  });
+
+  it('stops the Unit execution before it waits, when the task has one', { timeout: 120_000 }, async () => {
+    const { threadId } = await stopped();
+    const letGo = await held(threadId);
+    const stop = vi.fn(() => false);
+
+    const deleting = deleteTask(threadId, '', stop);
+    await until(() => stop.mock.calls.length === 1, 'the execution to be stopped');
+    letGo();
+
+    expect((await deleting).statusCode).toBe(200);
+  });
+});
+
+describe('a thread archived with nothing changed, then run again', { timeout: 180_000 }, () => {
+  async function archivedAndRestored(work?: (worktree: string) => void) {
+    const left = await stopped();
+    work?.(left.worktree);
+    await archive(left.threadId);
+    await archiveService().unarchive(left.threadId);
+    return left;
+  }
+
+  it('goes on on the branch that was left, which holds no commit', async () => {
+    const { threadId, branch } = await archivedAndRestored();
+
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+
+    expect(branchOf(worktreeOf(run.id))).toBe(branch);
+  });
+
+  it('says before the start that the branch of before holds work, and takes another name', async () => {
+    const { threadId, branch } = await archivedAndRestored((worktree) => { git(worktree, 'commit', '--allow-empty', '-m', 'work'); });
+
+    const preview = await starter.preview(threadId, asked());
+
+    expect(preview.problems).toEqual([expect.objectContaining({ code: 'branch_exists', message: expect.stringContaining('another work branch name') })]);
+    expect(codes(await starter.preview(threadId, asked({ workBranch: 'another' })))).toEqual([]);
+    expect(branchExists(branch)).toBe(true);
+  });
+});
+
+describe('a server whose registration is removed', { timeout: 180_000 }, () => {
+  it('lets the task be deleted only by a person who was told its worktree cannot be checked', async () => {
+    const { threadId, worktree } = await stopped();
+    const forget = harness.serverRepo.findByName.bind(harness.serverRepo);
+    vi.spyOn(harness.serverRepo, 'findByName').mockImplementation((name) => (name === 'local' ? null : forget(name)));
+
+    expect(await deleteTask(threadId)).toEqual({ statusCode: 409, code: 'worktree_unverifiable' });
+    expect((await deleteTask(threadId, '?forgetWorktree=true')).statusCode).toBe(200);
+    expect(fs.existsSync(worktree)).toBe(true);
+  });
+
+  it('does not let the flag remove the task over a worktree that can be checked and holds changes', async () => {
+    const { threadId, worktree } = await stopped();
+    fs.writeFileSync(path.join(worktree, 'new.txt'), 'x');
+
+    expect((await deleteTask(threadId, '?forgetWorktree=true')).code).toBe('worktree_has_changes');
+    expect(threadOf(threadId)).not.toBeNull();
+  });
+
+  it('is refused while a workflow run works there, with its conversations left as they are', async () => {
+    const { threadId, run } = await working();
+    const release = vi.fn(async () => []);
+    const remove = vi.spyOn(harness.serverRepo, 'delete').mockImplementation(() => undefined);
+    const app = Fastify();
+    await app.register(serversRoutes, {
+      serverRepo: harness.serverRepo, serverIsolationMutex: new KeyedMutex(), transportFactory: harness.transportFactory,
+      agentHostRecorder: { forget: () => {} }, conversations: { release },
+      hasStepRunsAtWork: (name: string) => execution.runner.atWorkOn(name),
+    } as unknown as ServersRouteOptions);
+
+    const refused = await app.inject({ method: 'DELETE', url: '/api/servers/local' });
+    expect(refused.json()).toMatchObject({ code: 'steps_still_running' });
+    expect(release).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+
+    await starter.stop(threadId, run.id);
+    expect((await app.inject({ method: 'DELETE', url: '/api/servers/local' })).statusCode).toBe(200);
+    await app.close();
   });
 });

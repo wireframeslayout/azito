@@ -1,5 +1,6 @@
 import { hostPathFor } from '@azito/shared';
 import { taskResourceName } from '../../../shared/resourceNames';
+import { leftoverBranch } from '../../git/leftoverBranch';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
@@ -62,15 +63,16 @@ export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceD
       const holder = entries.find((entry) => entry.branch === workBranch);
       return holder ? refused('branch_in_use', `Branch ${workBranch} is checked out in ${holder.path}`) : { continues: null, problems: [] };
     }
-    // The name a run gives its branch is made when it starts: one of this thread's that holds commits would be refused then.
+    // The name a run gives its branch is made when it starts: one of this thread's that holds work would be refused then.
     const own = await runGit(transport, request.workingDir, [
       'for-each-ref', '--format=%(refname:short)', `refs/heads/task/${taskResourceName(request.taskId)}-*`,
     ]);
     if (own.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(own)}`);
     for (const branch of own.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
-      const ahead = await runGit(transport, request.workingDir, ['rev-list', '--count', `${baseBranch}..refs/heads/${branch}`]);
-      if (ahead.exitCode !== 0 || ahead.stdout.trim() !== '0') {
-        return refused('branch_exists', `Branch ${branch} holds commits that are not in ${baseBranch}: name it as the work branch, or rename or delete it`);
+      if (await leftoverBranch(transport, request.workingDir, branch, baseBranch) === 'ahead') {
+        return refused('branch_exists',
+          `The branch of an earlier run still holds work (${branch} has commits that are not in ${baseBranch}): `
+          + 'choose another work branch name to start, or rename or delete that branch');
       }
     }
     return { continues: null, problems: [] };

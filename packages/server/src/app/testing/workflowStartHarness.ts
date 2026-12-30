@@ -33,6 +33,8 @@ export let fixture: Fixture;
 export let harness: Harness;
 export let execution: StepExecution;
 export let starter: WorkflowRunStarter;
+/** The one lock of the hub's threads: what starts and what deletes take it. */
+export let gate: ThreadGate;
 export let runs: SqliteRunRepository;
 export let threads: SqliteThreadRepository;
 export let profiles: SqliteExecutionProfileRepository;
@@ -147,13 +149,14 @@ export function attach(): void {
     changed: (run, moved) => { if (moved) announced.push([run.taskId, moved]); },
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
   });
+  gate = new ThreadGate(threads, new KeyedMutex());
   starter = new WorkflowRunStarter({
     threads,
     tasks,
     runs,
     store: new SqliteStepsRunStore(db),
     runner: execution.runner,
-    gate: new ThreadGate(threads, new KeyedMutex()),
+    gate,
     resourceGuard: { check: async () => { await duringResourceCheck(); return { ok: true, skipped: null } as never; } },
     isExecuting: (taskId) => executing.has(taskId),
     announce: (threadId, status) => announced.push([threadId, status]),

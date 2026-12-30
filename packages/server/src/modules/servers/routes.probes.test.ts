@@ -37,6 +37,7 @@ async function build(stored: ServerConfig, profile: HostProfile | null, onRun: (
   };
   const opts: ServersRouteOptions = {
     serverRepo: { findByName: () => stored, findAll: () => [stored] } as unknown as IServerRepository,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     tmux: {} as ServersRouteOptions['tmux'],

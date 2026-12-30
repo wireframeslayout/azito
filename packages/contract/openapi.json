@@ -6457,6 +6457,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "forgetWorktree",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "responses": {

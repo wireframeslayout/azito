@@ -10,8 +10,11 @@ import { resolveUnitId } from './execution/TaskExecutionEnv';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
 import { denyPendingApproval } from './execution/ExecutionApprovalDecision';
 import { appendLogAndEmit } from './execution/AppendLog';
-import type { KeptWorktree, TaskCleanupService } from './TaskCleanupService';
+import type { TaskCleanupService } from './TaskCleanupService';
 import type { RunRef } from '../runs/Run';
+
+/** A worktree left where it is, as the answer of an archive lists it. */
+type KeptThreadPath = { path: string; reason: string };
 
 export interface TaskThreadRunCloserDeps {
   taskRepo: ITaskRepository;
@@ -39,7 +42,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return this.deps.stopStepRuns(threadId);
   }
 
-  async close(threadId: number, principal: Principal): Promise<KeptWorktree | void> {
+  async close(threadId: number, principal: Principal): Promise<KeptThreadPath | void> {
     const row = this.deps.taskRepo.findThreadTask(threadId);
     if (!row) return;
     const task = this.projectTask(row);
@@ -52,7 +55,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     if (task.status !== ('pending_approval' as Task['status'])) return this.closeTask(task, threadId);
     const run = this.deps.taskRepo.currentRun(threadId);
     const unitId = await this.denyPendingApproval(task, threadId, principal);
-    let kept: KeptWorktree | void;
+    let kept: KeptThreadPath | void;
     try {
       kept = await this.closeTask(task, threadId);
     } catch (err) {
@@ -103,13 +106,13 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return unitId;
   }
 
-  private async closeTask(task: Task, threadId: number): Promise<KeptWorktree | void> {
+  private async closeTask(task: Task, threadId: number): Promise<KeptThreadPath | void> {
     const { executeTaskUseCase, taskCleanupService, windowRepo, taskRepo } = this.deps;
     executeTaskUseCase.stopByTaskId(threadId);
     await taskCleanupService.closeWindow(task, this.deps.log);
     const { kept } = await taskCleanupService.cleanup(task, this.deps.log);
     for (const win of windowRepo.findByTask(threadId)) windowRepo.remove(win.id);
     taskRepo.updateRun(taskRepo.currentRun(threadId), { status: 'archived' });
-    return kept ?? undefined;
+    return kept ? { path: kept.path, reason: kept.reason } : undefined;
   }
 }

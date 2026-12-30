@@ -710,26 +710,43 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
 
       // A mux driver that is not usable answers 503 before anything is changed.
       taskCleanupService.assertWindowCloseable(task);
-      // In the thread's lock: nothing of the task is started while it is being taken away.
-      return threadGate.withThreadLock(id, async () => {
-        // Its conversations would go on working with nothing left to show them by.
-        const left = await stopStepRuns(id);
-        if (left.length > 0) {
-          return reply.status(409).send({ error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+      const forgetWorktree = (request.query as { forgetWorktree?: string }).forgetWorktree === 'true';
+      const stillAtWork = (left: string[]) => reply.status(409).send({ error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+      // The refusal is a value, not the reply: a reply is awaited away to nothing, and the row would go after it.
+      const remove = async (current: Task): Promise<{ error: string; code: string } | null> => {
+        await taskCleanupService.closeWindow(current, request.log);
+        const { kept } = await taskCleanupService.cleanup(current, request.log);
+        if (kept && !(kept.unverifiable && forgetWorktree)) {
+          return {
+            error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
+            code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',
+          };
         }
-        executeTaskUseCase.stopByTaskId(id);
-        await taskCleanupService.closeWindow(task, request.log);
-        const { kept } = await taskCleanupService.cleanup(task, request.log);
-        if (kept) {
-          return reply.status(409).send({
-            error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason}). Commit, move or remove it, then delete the task again`,
-            code: 'worktree_has_changes',
-          });
-        }
+        return null;
+      };
+      const forget = () => {
         taskRepo.delete(id);
         // Its conversations stay: each goes into a thread of its own.
         threadConversations.adoptLoose();
         return { ok: true as const };
+      };
+      // Before any lock: a start in progress holds the thread's until its worker is up, and is to be stopped now.
+      executeTaskUseCase.stopByTaskId(id);
+      if (!taskRepo.stepsHold(id)) {
+        const refused = await remove(task);
+        if (refused) return reply.status(409).send(refused);
+        // A workflow run started meanwhile has a partner that must not be left without its task.
+        return taskRepo.stepsHold(id) ? stillAtWork(['it was started while the task was being deleted']) : forget();
+      }
+      // In the thread's lock: nothing of the task is started while it is being taken away.
+      return threadGate.withThreadLock(id, async () => {
+        // Its conversations would go on working with nothing left to show them by.
+        const left = await stopStepRuns(id);
+        if (left.length > 0) return stillAtWork(left);
+        const current = taskRepo.findById(id);
+        if (!current) return reply.status(404).send({ error: 'Task not found' });
+        const kept = await remove(current);
+        return kept ? reply.status(409).send(kept) : forget();
       });
     },
   );

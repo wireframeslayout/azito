@@ -71,6 +71,13 @@ export class SqliteStepsRunStore {
       ) ORDER BY r.id`).all(...ACTIVE_STATUSES) as RunRef[];
   }
 
+  /** Whether a workflow run on the server is going on, or has a partner not known to have stopped. */
+  atWorkOn(serverName: string): boolean {
+    const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
+    return this.db.prepare(`SELECT 1 FROM runs r WHERE r.engine = 'steps' AND r.server_name = ? AND (r.status IN (${marks})
+      OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.stop_pending = 1)) LIMIT 1`).get(serverName, ...ACTIVE_STATUSES) !== undefined;
+  }
+
   /** The tasks of a project that have workflow runs. */
   tasksOfProject(projectId: number): number[] {
     return (this.db.prepare("SELECT DISTINCT r.task_id AS id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.project_id = ? AND r.engine = 'steps'")

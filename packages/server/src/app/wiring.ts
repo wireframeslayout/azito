@@ -33,6 +33,7 @@ import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
+import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
@@ -1234,7 +1235,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     worktreeServiceFactory: infra.worktreeServiceFactory,
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
-    threads: repos.threadConversations,
+    threads: conversationsOfOpenProjects(appServices.threadGate, repos.threadConversations),
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     answerContinued: (from, to) => actionService.answerContinued(from, to),
