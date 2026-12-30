@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   openThread: vi.fn(),
   archived: false,
+  conversations: 1,
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
@@ -52,7 +53,9 @@ vi.mock('../StorageFilePreview', () => ({ default: ({ originalName }: { original
 const detail = () => ({
   id: 1, title: 'Plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: mocks.archived ? '2026-01-01' : null, run: null,
   parent: null, subthreads: [], openActions: { confirm: 0, todo: 0 },
-  conversationList: [{ id: 1, number: 1, title: 'Talk', projectId: 1, activity: 'idle', archivedAt: null, updatedAt: '2026-01-01 00:00:00' }],
+  conversationList: Array.from({ length: mocks.conversations }, (_, i) => (
+    { id: i + 1, number: i + 1, title: 'Talk', projectId: 1, activity: 'idle', archivedAt: null, updatedAt: '2026-01-01 00:00:00' }
+  )),
 });
 const made = { status: 201, body: { id: 9, title: null } };
 
@@ -98,6 +101,7 @@ beforeEach(async () => {
   localStorage.clear();
   resetOutbox();
   mocks.archived = false;
+  mocks.conversations = 1;
   mocks.post.mockClear();
   mocks.showToast.mockClear();
   mocks.openThread.mockClear();
@@ -215,6 +219,25 @@ it('gives the keyboard back to "+" when the form is cancelled', async () => {
   await click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('tab', { name: 'Side chat' })).toBeNull();
   await vi.waitFor(() => expect(addButtons()[0]).toHaveFocus());
+});
+
+// Which of the two is out of sight is the style sheet's (e2e/specs/thread-plus.spec.ts); what it goes by is here.
+it.each([[1, true], [2, false]])('with %i conversations, lets a narrow screen leave their row out: %s', async (count, leftOut) => {
+  mocks.conversations = count;
+  await mount();
+  const row = () => document.querySelector('.thread-conversations')!;
+  expect(row()).not.toHaveClass('is-hidden-when-narrow');
+  await addSubchat();
+  expect(row().classList.contains('is-hidden-when-narrow')).toBe(leftOut);
+});
+
+it('has a "+" above the form of a thread with no conversation, and no empty list of tabs', async () => {
+  mocks.conversations = 0;
+  await mount();
+  expect(addButtons()).toHaveLength(1);
+  expect(screen.queryByRole('tablist', { name: 'Conversations' })).toBeNull();
+  await addSubchat();
+  expect(selected()).toContain('Side chat');
 });
 
 it('has no "+" in an archived thread, and no form in a start tab left there', async () => {

@@ -60,8 +60,7 @@ export default function SubchatStart({ isVisible, close, onMade }: SubchatStartP
 
   const cancel = () => {
     close();
-    // The keyboard was in the form that goes: back to where it was opened from.
-    // Once the form is gone: the row its "+" is in may go with it.
+    // The keyboard was in the form: once that is gone (and with it, maybe, the row its "+" is in), back to "+".
     requestAnimationFrame(() => focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-thread-plus="${thread.id}"]`)));
   };
 

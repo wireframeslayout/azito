@@ -244,6 +244,13 @@ it('makes one conversation, and uses it again when its first message could not b
   expect(mocks.enqueue.mock.calls).toEqual([[9, 'go', asked[0]], [9, 'go', asked[0]]]);
 });
 
+it('starts a side chat of a thread across projects in the project of the conversation made last', async () => {
+  current = thread({ projectId: null, conversationList: [chat(1), chat(2, { projectId: 2 })] });
+  await mount();
+  await addSubchat();
+  expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('2');
+});
+
 it('asks a thread across projects for the project before anything is written', async () => {
   current = thread({ projectId: null, conversationList: [] });
   await mount();

@@ -65,7 +65,7 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
 
   const places = (
     <div className="thread-plus-place" role="group" aria-label={t('thread.place.label')}>
-      <span className="thread-plus-place-label" aria-hidden="true">{t('thread.place.label')}</span>
+      <span aria-hidden="true">{t('thread.place.label')}</span>
       <div className="thread-plus-place-track" role="none">
         {PLACES.map((option) => {
           const reason = blocked(option);
