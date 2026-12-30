@@ -135,7 +135,7 @@ describe('a confirmation as an item', () => {
 
   it('offers a to-do as done', async () => {
     const item = source.read('1')!;
-    expect(item).toMatchObject({ kind: 'todo', choices: [{ id: 'done', label: '済み', recommended: false, answer: { action: 'done' } }] });
+    expect(item).toMatchObject({ kind: 'todo', choices: [{ id: 'done', label: '済み', labelKey: 'done', recommended: false, answer: { action: 'done' } }] });
     expect(() => source.check('1', actionAnswerSchema.parse(item.choices[0].answer))).not.toThrow();
     expect(await source.detail('1')).toMatchObject({ id: 1, evidence: [{ text: 'because' }] });
   });

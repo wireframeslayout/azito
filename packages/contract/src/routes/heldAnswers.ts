@@ -10,6 +10,8 @@ export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 /** Says how to word a `title` that is only a name. */
 export const titleKeySchema = z.enum(['step', 'plan', 'execution']);
+/** Words a fixed choice in the language of the screen; `label` is for a screen that does not know the key. */
+export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
@@ -85,7 +87,7 @@ export const itemSchema = z.object({
   kind: z.enum(['confirm', 'todo']),
   openFirst: z.boolean(),
   /** Each `answer` can be sent as it is, the recommended one first; none: open the item to answer it. */
-  choices: z.array(z.object({ id: z.string(), label: z.string(), recommended: z.boolean(), answer: z.record(z.string(), z.unknown()) })),
+  choices: z.array(z.object({ id: z.string(), label: z.string(), labelKey: choiceLabelKeySchema.optional(), recommended: z.boolean(), answer: z.record(z.string(), z.unknown()) })),
   /**
    * Whether a note can go with the answer. `with_choice`: as `{ ...choice.answer, comment }`; `alone`: also without a choice, as
    * `{ action: 'comment', comment }`; null: not at all.

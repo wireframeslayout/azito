@@ -43,7 +43,7 @@ const noteOnly = (rev: string, comment: string | undefined): Draft => ({ rev, ..
 export function draftOfAnswer(item: WaitingItem, rev: string, sent: Answer): Draft | null {
   const { choice, comment } = splitAnswer(sent);
   const found = choice && item.choices.find((candidate) => sameAnswer(candidate.answer, choice));
-  if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, comment, ...unsent };
+  if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, labelKey: found.labelKey, comment, ...unsent };
   return choice === null || hasComment(comment) ? noteOnly(rev, comment) : null;
 }
 
@@ -85,7 +85,7 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
   // The ID belongs to one answer to one state of the item.
   const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
   return {
-    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, comment: draft?.comment,
+    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, labelKey: choice.labelKey, comment: draft?.comment,
     holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
   };
 }

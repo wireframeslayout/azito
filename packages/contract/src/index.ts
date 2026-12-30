@@ -44,7 +44,7 @@ import { wikiRouteContract } from './routes/wiki';
 import { actionRouteContract } from './routes/actions';
 import { heldAnswerRouteContract } from './routes/heldAnswers';
 import { waitingItemRouteContract } from './routes/waitingItems';
-export { wikiProposalAnswerSchema, runDecisionAnswerSchema, runStepAnswerSchema, titleKeySchema, STEP_TEXT_MAX } from './routes/heldAnswers';
+export { wikiProposalAnswerSchema, runDecisionAnswerSchema, runStepAnswerSchema, titleKeySchema, choiceLabelKeySchema, STEP_TEXT_MAX } from './routes/heldAnswers';
 export { actionAnswerSchema, actionContentSchema, actionWithdrawReasonSchema } from './routes/actions';
 import { mcpRouteContract } from './routes/mcp';
 import { messageRouteContract } from './routes/messages';

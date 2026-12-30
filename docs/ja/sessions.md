@@ -166,7 +166,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 | `GET /api/waiting-items` | `{ items, held, unavailable, total }`。`items` は古い順に 500 件まで（`total` は全部の数）。`held` は預かり中・送信中・戻ってきた答え。読めなかった元は `unavailable` に名前が入り、ほかは返る。しまってあるスレッド・会話のものは出ない |
 | `GET /api/waiting-items/:source/:itemId` | `{ item, detail }`。答えるのに要る中身が全部付く。閉じたものは `open: false`、無ければ 404 |
 
-- 項目には、スレッド（親も）とプロジェクトの名前、`kind`（`confirm` / `todo`）、`openFirst`、`choices` が付く。`choices[].answer` はそのまま送れる（おすすめが先頭）。空なら、開いて答える。
+- 項目には、スレッド（親も）とプロジェクトの名前、`kind`（`confirm` / `todo`）、`openFirst`、`choices` が付く。`choices[].answer` はそのまま送れる（おすすめが先頭）。空なら、開いて答える。決まった選択肢には `labelKey`（`apply` / `reject` / `done`）が付き、画面はそれを画面の言語の文にする。鍵が無いか知らないときは `label` を出す。
 - 実行の承認は、いつも `irreversible` で `openFirst`、`choices` は空。詳細は `GET /api/tasks/:id/execution-approval` と同じ内容に、続きの指示の全文（`pendingFollowUpBody`）が付く。秘密は名前だけ。中身を組み立てられないときや閉じたものは `{ error, code }`（承認はできない。拒否はできる）。`code` は `pending_operation_window_missing`（作り直すウィンドウが無い）・`server_unreachable`（サーバーに聞けない）・`manifest_unavailable`（ほかの理由）・`not_pending`。接続の誤りの原文はハブのログにだけ出す。復元を断ったあとの片付けが終わらないときは、戻ってきた答えの理由が `cleanup_pending`（断りは書かれている。もう一度しまうと終わる）。一覧では中身を組み立てない。
 - Wiki の提案の「反映」の答えには、いま必要な確かめ（`acknowledgeSecrets` / `confirmUnseen`）が入る。画面は、詳細の `secretFindings` と `unseenChanges` を見せてから反映を選ばせる。
 - 一覧（元・番号・`rev` の並び）が変わったときだけ、`waiting-items:updated` を出す。中身は空。
