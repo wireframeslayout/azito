@@ -288,4 +288,19 @@ describe('forking a conversation', () => {
     expect(lastTurn(id).reason).toBe('fork_point_missing');
     await expect(service().send(id, { id: randomUUID(), text: 'four', kind: 'typed' })).rejects.toMatchObject({ code: 'fork_point_missing' });
   });
+
+  it('goes on, saying nothing was carried over, when an earlier version started it as an empty conversation', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    // v0.14.0-rc.6 does not know the column: it starts the row's ID as a new conversation.
+    const forkSource = hub.db.prepare('SELECT fork_source FROM sessions WHERE id = ?').pluck().get(id);
+    hub.db.prepare('UPDATE sessions SET fork_source = NULL WHERE id = ?').run(id);
+    await send(id, 'under the earlier version');
+    hub.db.prepare('UPDATE sessions SET fork_source = ? WHERE id = ?').run(forkSource, id);
+
+    await send(id, 'after the upgrade');
+
+    expect(view(id)).toMatchObject({ problem: null, forkedFrom: { carried: false, pending: false } });
+    expect(service().detail(id).turns.map((turn) => turn.state)).toEqual(['completed', 'completed']);
+  });
 });

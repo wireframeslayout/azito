@@ -63,6 +63,8 @@ export const sessionSchema = z.object({
     conversationId: z.string(),
     /** Not yet seen to have gone on from that reply: its file may not hold what was taken over. */
     pending: z.boolean(),
+    /** False: an earlier version started it as an empty conversation, so nothing was taken over. */
+    carried: z.boolean(),
   }).nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),

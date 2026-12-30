@@ -22,9 +22,9 @@ export interface UnseenHandbackDeps {
  * The IDs a process that has the conversation may carry. Where its CLI cannot be taken over, the one that CLI moved to
  * is one too: otherwise the chat's own are all that is known to be the conversation's.
  */
-export function idsToLookFor(sessions: Pick<SqliteSessionRepository, 'find' | 'conversationIds'>, sessionId: number): string[] {
+export function idsToLookFor(sessions: Pick<SqliteSessionRepository, 'identity' | 'conversationIds'>, sessionId: number): string[] {
   const ids = sessions.conversationIds(sessionId);
-  const session = sessions.find(sessionId);
+  const session = sessions.identity(sessionId);
   return session?.cliSessionId && !hasTerminal(session.harness) ? [...ids, session.cliSessionId] : ids;
 }
 
