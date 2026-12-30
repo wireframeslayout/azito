@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
-import type { PendingRequest, RequestKind, RequestState } from './PendingRequest';
+import { readEach, type Unreadable } from '../../../shared/readEach';
+import type { OpenRequest, PendingRequest, RequestKind, RequestState } from './PendingRequest';
 
 export interface NewRequest {
   sessionId: number;
@@ -29,6 +30,7 @@ interface RequestRow {
   reason: string | null;
   created_at: string;
   answered_at: string | null;
+  answer_id: string | null;
 }
 
 /** `sessions.permission_grants`. */
@@ -57,6 +59,12 @@ function toRequest(row: RequestRow): PendingRequest {
 export class SqliteRequestRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
+  waitingForUserOf(sessionIds: number[]): Set<number> {
+    if (sessionIds.length === 0) return new Set();
+    const rows = this.db.prepare(`SELECT DISTINCT session_id FROM pending_requests WHERE session_id IN (SELECT value FROM json_each(?)) AND state = 'open'`).all(JSON.stringify(sessionIds)) as Array<{session_id:number}>;
+    return new Set(rows.map(({session_id}) => session_id));
+  }
+
   /** Adds a request once; one seen first without its input (a shortened record) gets it when it comes. */
   add(request: NewRequest): PendingRequest {
     const input = request.input === null ? null : JSON.stringify(request.input);
@@ -81,6 +89,26 @@ export class SqliteRequestRepository {
     return row ? toRequest(row) : null;
   }
 
+  /** By its number alone, whichever conversation's it is. */
+  findById(id: number): PendingRequest | null {
+    const row = this.db.prepare('SELECT * FROM pending_requests WHERE id = ?').get(id) as RequestRow | undefined;
+    return row ? toRequest(row) : null;
+  }
+
+  /** The ones of every conversation that wait for the user, oldest first; not those of archived conversations. */
+  openAll(unreadable: Unreadable): OpenRequest[] {
+    const rows = this.db.prepare(`
+      SELECT pending_requests.*, sessions.task_id, sessions.project_id FROM pending_requests JOIN sessions ON sessions.id = pending_requests.session_id
+      WHERE pending_requests.state = 'open' AND sessions.archived_at IS NULL ORDER BY pending_requests.id
+    `).all() as Array<RequestRow & { task_id: number | null; project_id: number }>;
+    return readEach(rows, (row) => ({ ...toRequest(row), taskId: row.task_id, projectId: row.project_id }), unreadable);
+  }
+
+  /** Whether the request was answered with this ID. Kept after it is closed. */
+  answeredWith(id: number, sessionId: number, answerId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM pending_requests WHERE id = ? AND session_id = ? AND answer_id = ?').get(id, sessionId, answerId) !== undefined;
+  }
+
   /** The ones still waiting (for the user, or to reach claude), oldest first. */
   waiting(sessionId: number): PendingRequest[] {
     const rows = this.db.prepare(`SELECT * FROM pending_requests WHERE session_id = ? AND ${WAITING} ORDER BY id`).all(sessionId) as RequestRow[];
@@ -98,10 +126,10 @@ export class SqliteRequestRepository {
   }
 
   /** Writes an answer down. False: it was not open any more (answered first by another, or expired). */
-  answer(id: number, response: Record<string, unknown>): boolean {
+  answer(id: number, response: Record<string, unknown>, answerId: string | null): boolean {
     return this.db.prepare(`
-      UPDATE pending_requests SET state = 'answered', response = ?, answered_at = datetime('now') WHERE id = ? AND state = 'open'
-    `).run(JSON.stringify(response), id).changes > 0;
+      UPDATE pending_requests SET state = 'answered', response = ?, answer_id = ?, answered_at = datetime('now') WHERE id = ? AND state = 'open'
+    `).run(JSON.stringify(response), answerId, id).changes > 0;
   }
 
   /** Ends a waiting request and drops its text. */

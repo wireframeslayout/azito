@@ -1,0 +1,123 @@
+import type { TreeState } from '../../git/readTreeState';
+import type { RunRef } from '../../runs/Run';
+import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
+import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
+
+/** What one partner of an earlier step returned. */
+export interface PreviousResult {
+  stepId: string;
+  lane: number;
+  /** How many partners that step asks. */
+  lanes: number;
+  profile: string | null;
+  summary: string | null;
+  /** Set when a person let the run go on although this partner did not succeed. */
+  approvedDespite: string | null;
+  /** The answer of an evaluation; null for any other step. */
+  choice: string | null;
+}
+
+/** A failure that sent the run back to this step. */
+export interface RetryCause {
+  stepId: string;
+  lane: number;
+  lanes: number;
+  profile: string | null;
+  reason: string | null;
+}
+
+/** Everything a partner is given. All of it comes from the run's snapshot and rows; nothing is looked up later. */
+export interface StepStart {
+  stepRowId: number;
+  runId: number;
+  taskId: number;
+  stepId: string;
+  label: string;
+  attempt: number;
+  lane: number;
+  lanes: number;
+  /** Another step in the snapshot can run alongside this one against the same folder. */
+  parallel: boolean;
+  skill: SnapshotSkill & { name: string };
+  modules: Record<string, string>;
+  profile: SnapshotProfile & { name: string };
+  target: RunTarget;
+  conversation: WorkflowConversation;
+  writes: boolean;
+  verify: WorkflowVerifyKind | null;
+  /** The answers an evaluation chooses from; null for any other step. */
+  choices: string[] | null;
+  /** What a person wrote when sending the step back. */
+  comment: string | null;
+  previous: PreviousResult[];
+  retry: RetryCause[];
+}
+
+/** What is written down about a row beyond the row itself, and where its conversation stands. */
+export interface StepRecoveryFacts {
+  sessionId: number | null;
+  /** The message being waited on. */
+  commandId: string | null;
+  /** The message is kept, to be sent. */
+  hasText: boolean;
+  /** The conversation has written the message down. */
+  recorded: boolean;
+  toldQuestionId: string | null;
+  reportQuestionId: string | null;
+  /** The answer being handed over. */
+  answer: string | null;
+  /** Why the conversation cannot be gone on with at all, or null. */
+  absence: 'gone' | 'archived' | 'in_terminal' | null;
+  /** A step's message is the latest of the conversation, and something of it may still be at work. */
+  busy: boolean;
+}
+
+/** What the watch of a row knew before the hub stopped. */
+export interface RestoredStep {
+  /** The message whose question the run holds already. */
+  told: string | null;
+  /** The permission request the run was told of. */
+  requestId: number | null;
+  answer: { questionId: string; text: string } | null;
+}
+
+/** Who carries the steps out. */
+export interface StepRuntime {
+  /**
+   * Called once, after the request is recorded. Resolving means "handed over"; the end arrives at `StepRunner.onEnd`.
+   * The message of a rejection is recorded: it must not hold secrets (such as a profile's extra arguments).
+   */
+  start(step: StepStart): Promise<void>;
+  /** A rejection's message is recorded, under the same rule as `start`. */
+  answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
+  /**
+   * May be called more than once for a row, also for one that was never started or is gone. It has to settle within a
+   * bounded time: nothing goes on until it does. An end that comes of the cancel is `no_report` or `error`, never `failed`,
+   * which would send the run back. A rejection's message may be recorded, under the same rule as `start`.
+   */
+  cancel(stepRowId: number): Promise<void>;
+  inspect(stepRowId: number): StepRecoveryFacts;
+  /**
+   * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
+   * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
+   */
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
+  /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
+  treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
+  /**
+   * Takes a row up after a restart of the hub: hands over its answer, or sends its message if the conversation does not
+   * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.
+   */
+  resume(stepRowId: number, restored: RestoredStep): Promise<void>;
+}
+
+/** Starts the `questionId` of a permission request: it is answered in its conversation, never through the run. */
+export const REQUEST_QUESTION_PREFIX = 'request:';
+
+export type StepEnd =
+  /** `choice` is the answer of an evaluation; null for any other step. */
+  | { outcome: 'done'; summary: string | null; reason: string | null; choice: string | null }
+  | { outcome: 'failed'; summary: string | null; reason: string | null }
+  /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */
+  | { outcome: 'question'; questionId: string; question: string }
+  | { outcome: 'no_report' | 'error'; reason: string };

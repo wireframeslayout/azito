@@ -8,6 +8,8 @@
 //   danger       a permission request with no suggestion
 //   bg:<file>    start a background task and end the turn; when <file> exists the task ends and a turn of its own
 //                starts (no message ID), which works until <file>.done exists
+//   later:<file> the same, as the real one times it: the task ends when <file> exists, also in a turn, and the turn of its
+//                own begins 50 ms after that (once no turn is under way) and works until <file>.done exists
 //   /clear       start a new conversation under another ID
 //   cron:<ms> / cron-once:<ms> / cron-question:<ms>
 //                CronCreate: recurring every <ms>, once after <ms>, once after <ms> with a turn that asks
@@ -21,8 +23,10 @@
 // never a wakeup. A fork (`--resume … --fork-session`) is given the source's jobs under the same IDs. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
 // of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   orphan       exit while a child of its own still holds its output pipes
+//   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
 //                how generate_session_title is answered (by default `{ title: null }`)
+// While `$FAKE_CLAUDE_STORE/hold-all` is there, every message is worked on until that file is gone.
 // A message that arrives while it works joins that work: one result for both, the later one completed first.
 // Every message it is handed is appended to $FAKE_CLAUDE_LOG (the proof of "given once"); the conversation is a file
 // under $FAKE_CLAUDE_STORE, so --session-id / --resume behave like the real ones. So do --fork-session and
@@ -73,6 +77,7 @@ const QUESTIONS = [
   { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'A', preview: 'a()' }, { label: 'B', preview: 'b()' }] },
 ];
 let inputEnded = false;
+let deaf = false;
 
 // What is scheduled: id -> { id, prompt, recurring, everyMs, nextFireAt, wakeup, ask }.
 const schedules = new Map();
@@ -206,6 +211,25 @@ function startBackground(release) {
   tasksChanged();
 }
 
+function startLater(release) {
+  const id = `bg${background.size + 1}`;
+  background.set(id, setInterval(() => {
+    if (!fs.existsSync(release)) return;
+    stopTask(id);
+    const waiting = setInterval(() => {
+      if (current) return;
+      clearInterval(waiting);
+      setTimeout(() => {
+        current = { uuids: [] };
+        log({ ownTurn: release });
+        init();
+        current.timer = holdUntil(`${release}.done`, 'went on by itself');
+      }, 50);
+    }, 5);
+  }, 10));
+  tasksChanged();
+}
+
 function stopTask(id) {
   if (!background.has(id)) return;
   clearInterval(background.get(id));
@@ -225,10 +249,12 @@ function clearConversation(uuid) {
   finish({ subtype: 'success', is_error: false, result: '' }, 'completed');
 }
 
-function begin(uuid, text) {
+function begin(uuid, message) {
   current = { uuids: [uuid] };
   lifecycle(uuid, 'started');
   init();
+  // The words that say what to do are the message's own, not those of how a workflow step is to be reported.
+  const text = message.split('\n## How to report this step')[0];
   const hold = /hold:(\S+)/.exec(text);
   const bg = /bg:(\S+)/.exec(text);
   if (text === '/clear') return clearConversation(uuid);
@@ -237,9 +263,17 @@ function begin(uuid, text) {
     log({ orphanChild: child.pid });
     process.exit(1);
   }
-  if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
   if (bg) startBackground(bg[1]);
+  const later = /later:(\S+)/.exec(text);
+  if (later) startLater(later[1]);
+  if (/\bdeaf\b/.test(text)) deaf = true;
   scheduling(text);
+  if (hold) { current.timer = holdUntil(hold[1], 'held'); return; }
+  const all = path.join(store, 'hold-all');
+  if (fs.existsSync(all)) {
+    current.timer = setInterval(() => { if (!fs.existsSync(all)) succeed('held'); }, 20);
+    return;
+  }
   if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const permit = /permit:(\S+)/.exec(text);
   if (permit) {
@@ -321,6 +355,8 @@ function receive(line) {
     current.uuids.push(m.uuid);
   } else if (m.type === 'control_request' && m.request.subtype === 'generate_session_title') {
     titleRequest(m);
+  } else if (deaf && m.type === 'control_request' && ['interrupt', 'stop_task'].includes(m.request.subtype)) {
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'control_request' && m.request.subtype === 'set_permission_mode') {
     log({ permissionMode: m.request.mode });
     const notAllowed = m.request.mode === 'bypassPermissions' && flag('--permission-mode') !== 'bypassPermissions';

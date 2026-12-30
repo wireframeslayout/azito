@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { Icon } from './Icon';
 
@@ -47,11 +47,19 @@ interface ListRowProps {
   accentColor?: string;
   size?: 'md' | 'sm';
   onClick?: () => void;
+  /** More of the row's own button (where `onClick` makes it one). */
+  buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> & { 'data-press'?: string };
   href?: string;
+  /** More of the row's own link (where `href` makes it one). */
+  linkProps?: AnchorHTMLAttributes<HTMLAnchorElement> & { 'data-press'?: string };
   showChevron?: boolean;
+  /** `rightActions` stand beside the row also while it is not pressable, so that they are not made anew when that changes. */
+  separateActions?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
   style?: CSSProperties;
+  /** On the list item, for what is drawn over the whole row. */
+  className?: string;
 }
 
 const ICON_TONES: Record<'default' | 'accent' | 'plain', CSSProperties> = {
@@ -76,7 +84,7 @@ const rowInnerSmStyle: CSSProperties = {
   gap: 8,
 };
 
-export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, href, showChevron, disabled, ariaLabel, style }: ListRowProps) {
+export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, buttonProps, href, linkProps, showChevron, separateActions, disabled, ariaLabel, style, className: itemClassName }: ListRowProps) {
   const isSm = size === 'sm';
   const isMobile = useIsMobile();
   const iconSize = isSm ? 24 : 30;
@@ -84,6 +92,17 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
   const baseStyle = isSm ? rowInnerSmStyle : rowInnerStyle;
   const className = ['list-row', selected ? 'row-selected' : ''].filter(Boolean).join(' ');
   const stackChips = isMobile && !!chips;
+  // A button or a link cannot hold buttons: where the row is one itself, its actions stand beside it.
+  const splitActions = !!rightActions && !!(separateActions || onClick || href);
+  const actions = rightActions && (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+    >
+      {rightActions}
+    </div>
+  );
 
   const content = (
     <>
@@ -178,15 +197,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
           {chips}
         </div>
       )}
-      {rightActions && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
-        >
-          {rightActions}
-        </div>
-      )}
+      {!splitActions && actions}
       {showChevron && <span aria-hidden="true" style={{ color: 'var(--text-dim)' }}><Icon name="chevron-right" size={14} /></span>}
       {(onClick || href) && !showChevron && (
         <span
@@ -201,14 +212,39 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
   );
 
   return (
-    <li style={style}>
-      {href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" className={className} aria-label={ariaLabel}
+    <li style={style} className={itemClassName}>
+      {splitActions ? (
+        <div className={className} style={{ ...baseStyle, padding: 0, gap: 0 }}>
+          {href ? (
+            <a {...linkProps} href={href} target="_blank" rel="noopener noreferrer" className="list-row-main" aria-label={ariaLabel}
+              style={{ ...baseStyle, flex: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }}>
+              {content}
+            </a>
+          ) : !onClick ? (
+            <div className="list-row-main" style={{ ...baseStyle, flex: 1, minWidth: 0 }}>{content}</div>
+          ) : (
+            <button
+              {...buttonProps}
+              type="button"
+              className="list-row-main"
+              aria-label={ariaLabel}
+              onClick={onClick}
+              disabled={disabled}
+              style={{ ...baseStyle, flex: 1, minWidth: 0, cursor: disabled ? 'not-allowed' : 'pointer' }}
+            >
+              {content}
+            </button>
+          )}
+          <div style={{ display: 'flex', flexShrink: 0, paddingRight: isSm ? 12 : 16 }}>{actions}</div>
+        </div>
+      ) : href ? (
+        <a {...linkProps} href={href} target="_blank" rel="noopener noreferrer" className={className} aria-label={ariaLabel}
           style={{ ...baseStyle, color: 'inherit', textDecoration: 'none' }}>
           {content}
         </a>
       ) : onClick ? (
         <button
+          {...buttonProps}
           type="button"
           className={className}
           aria-label={ariaLabel}

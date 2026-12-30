@@ -17,6 +17,7 @@ import { cliToolsFiles, type CliToolsFor } from './terminal/cliTools';
 import type { ConversationTools } from './ConversationTools';
 import { ConversationGate } from './ConversationGate';
 import type { SessionError } from './Session';
+import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import { seenToken } from './SessionHandoff';
 import { RunnerLink } from './host/RunnerLink';
@@ -33,11 +34,13 @@ let fixture: Fixture;
 let terminal: FakeTerminal;
 let hub: Harness;
 let session: number;
+let blocksMisao: () => Promise<boolean>;
 
 beforeEach(async () => {
   fixture = createFixture();
   terminal = new FakeTerminal(fixture);
-  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate) });
+  blocksMisao = async () => false;
+  hub = await startHarness(fixture, { terminal: (db, gate) => terminal.build(db, gate), appControlBlocksMisao: () => blocksMisao() });
   session = await newConversation(hub.sessions, fixture);
 });
 
@@ -75,7 +78,7 @@ const toChat = async (end = false, conversation: 'terminal' | 'chat' | null = nu
 };
 const repo = () => new SqliteSessionRepository(hub.db);
 const gate = (mutex = new KeyedMutex()) => new ConversationGate({
-    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }), claudeFolder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
+    sessions: repo(), mutex, claudeCommand: ['claude'], cliTools: terminal.cliTools, certain: async () => true, windowRemade: () => {}, isRunning: async () => terminal.live().length > 0, terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }), folder: async () => ({ folder: path.join(fixture.root, '.claude'), named: null, inherited: null, asProgram: false }), conversationExists: async (s) => fs.existsSync(path.join(fixture.fakeStore, `${s.harnessSessionId}.jsonl`)),
   });
 /** What the hooks record for a window: the conversation its CLI is in. */
 const hook = (windowId: number, conversation: string, configDir = path.join(fixture.root, '.claude')) => (
@@ -177,6 +180,22 @@ describe('handing a conversation to a terminal', () => {
     expect(windows().findAll()).toEqual([]);
     await run('two');
     expect(turns().at(-1)!.state).toBe('completed');
+  });
+
+  it.each([
+    ['Windows refuses its program', async () => true, 'app_control_blocked', 'application control'],
+    ['it is only not answering', async () => false, 'mux_unavailable', 'not reachable'],
+    ['it cannot be told why it does not answer', async () => { throw new Error('no powershell'); }, 'mux_unavailable', 'not reachable'],
+  ])('says why when the misao does not answer and %s', async (_name, probe, code, words) => {
+    await run('one');
+    blocksMisao = probe;
+    terminal.openError = new MuxDriverUnavailableError('misao', 'daemon_unreachable');
+    // What the hub's own Windows refuses says nothing of an agent's machine.
+    const ofHub = hub.serverRepo.findByName('local')!.type === 'local';
+    await expect(handoff().toTerminal(session, false)).rejects.toMatchObject(
+      ofHub ? { code, message: expect.stringContaining(words) } : { code: 'mux_unavailable' },
+    );
+    expect(view()).toMatchObject({ owner: 'chat', windowId: null });
   });
 
   it('leaves the terminal to itself when the hub goes back to an earlier version', async () => {
@@ -641,6 +660,21 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     expect(service().detail(fresh).session.owner).toBe('chat');
   });
 
+  it('gives no key to a window of a step\'s conversation that is made or started again', async () => {
+    await opened();
+    hub.db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(session);
+    const again = new ConversationGate({
+      sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
+      terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }),
+      folder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
+      windowRemade: () => {}, certain: async () => true,
+    });
+    const target = { ids: [view().harnessSessionId], windowId: view().windowId };
+    const [forStep, launch] = await again.launching(target, async (held) => [held!.forStep, await held!.launch()] as const);
+    expect(forStep).toBe(true);
+    expect(launch.env).toMatchObject({ AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '' });
+  });
+
   // A hook is sent once: what the CLI did while the hub was away is only in the files.
   it('asks when the folder has a conversation nothing reported, begun after the recorded one', async () => {
     await opened();
@@ -652,7 +686,7 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     const again = new ConversationGate({
       sessions: repo(), mutex: new KeyedMutex(), claudeCommand: ['claude'], cliTools: terminal.cliTools, isRunning: async () => false,
       terminalTarget: () => ({ platform: 'linux', serverType: 'local', ownerType: 'project' }),
-      claudeFolder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
+      folder: async () => ({ folder: configDir(), named: null, inherited: null, asProgram: false }), conversationExists: async () => true,
       windowRemade: (windowId) => hooks.starts.remade(windowId),
       certain: (current) => hub.sessions.cliCertain(hub.serverRepo.findByName('local')!, current),
     });
@@ -947,6 +981,23 @@ describe('the schedules of a conversation that goes to the CLI', () => {
     expect(view().schedulesUnknown).toBe(false);
   });
 
+  it('are looked for from the start when an earlier version took another conversation into the CLI', async () => {
+    await run('one');
+    await openCli();
+    const before = view().harnessSessionId;
+    const after = randomUUID();
+    const line = (name: string) => `${JSON.stringify({
+      type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name, input: {} }] },
+    })}\n`;
+    // Longer than the record that was handed over, with the schedule before where that one ended.
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), `${line('CronCreate')}${line('Read').repeat(50)}`);
+    // As v0.14.0-rc.6 writes `/clear`: it does not know where the CLI began, which stays as it was.
+    hub.db.prepare('INSERT INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(session, before);
+    hub.db.prepare('UPDATE sessions SET harness_session_id = ? WHERE id = ?').run(after, session);
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: after, schedulesUnknown: true });
+  });
+
   it('are none when only what was there before the handover made one', async () => {
     await run('one');
     scheduledInRecord();
@@ -958,7 +1009,7 @@ describe('the schedules of a conversation that goes to the CLI', () => {
   it('are not known when where the CLI began is not known', async () => {
     await run('one');
     await openCli();
-    repo().setCliRecordOffset(session, null);
+    repo().setCliRecordOffset(session, null, repo().find(session)!);
     await toChat(true, 'chat');
     expect(view().schedulesUnknown).toBe(true);
   });

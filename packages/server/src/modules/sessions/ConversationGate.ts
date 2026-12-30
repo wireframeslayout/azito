@@ -1,10 +1,12 @@
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { ConversationHeldError, type HeldConversation, type IConversationGate, type ResumeTarget } from '../agents/ConversationGate';
 import type { ClaudeFolder } from './claudeFolder';
+import type { HarnessTerminal } from './harness/ConversationHarness';
+import { terminalOf } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import { asRecorded, resumesConversation } from './startMode';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
-import { buildCliLaunch, type CliLaunchTarget } from './terminal/cliLaunch';
+import type { CliLaunchTarget } from './terminal/cliLaunch';
 import type { CliToolsFor } from './terminal/cliTools';
 
 export interface ConversationGateDeps {
@@ -12,8 +14,8 @@ export interface ConversationGateDeps {
   /** The same mutex the conversations are sent to and handed over under. */
   mutex: KeyedMutex;
   claudeCommand: string[];
-  /** The server's folder, by name (rejects for a server that is gone). */
-  claudeFolder(serverName: string): Promise<ClaudeFolder>;
+  /** The harness's folder on the server of that name (rejects for a server that is gone). */
+  folder(terminal: HarnessTerminal, serverName: string): Promise<ClaudeFolder>;
   /** The host and owner a CLI window is started on, by server name. */
   terminalTarget(serverName: string): CliLaunchTarget;
   /** A new key for the window's CLI: a window made again is given one again. */
@@ -68,6 +70,8 @@ export class ConversationGate implements IConversationGate {
       // Looked at again now that nothing can change hands.
       this.assert(target);
       const [own] = this.named(target);
+      // Before anything of the window is touched: what a launch here starts is the harness's CLI.
+      if (own) terminalOf(own.session.harness);
       if (!own || target.windowId === null) return run(own ? this.held(own) : null);
       return this.remaking(target.windowId, () => run(this.held(own)));
     };
@@ -100,6 +104,7 @@ export class ConversationGate implements IConversationGate {
   private held({ session, ids }: Named): HeldConversation {
     return {
       ids,
+      forStep: session.forStep,
       assertNotRunning: async () => {
         if (!(await this.deps.isRunning(session.id))) return;
         throw new SessionError(409, 'cli_running', 'This conversation\'s claude is still running in the window: end it there first');
@@ -107,13 +112,14 @@ export class ConversationGate implements IConversationGate {
       launch: async () => {
         const certain = await this.deps.certain(this.deps.sessions.find(session.id)!);
         const found = this.deps.sessions.find(session.id)!;
-        const claude = await this.deps.claudeFolder(found.serverName);
-        const current = cliConversation(found, claude.folder, certain);
+        const terminal = terminalOf(found.harness);
+        const folder = await this.deps.folder(terminal, found.serverName);
+        const current = cliConversation(found, folder.folder, certain);
         const resume = resumesConversation(current, await this.deps.conversationExists(current));
         if (resume) this.deps.sessions.markSeen(current.id, current);
         // The key is for the window about to run it, whatever was last seen.
         this.deps.sessions.setWindowState(current.id, null);
-        return buildCliLaunch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), claude, this.deps.terminalTarget(found.serverName));
+        return terminal.launch(current, resume, this.deps.claudeCommand, await this.deps.cliTools(current), folder, this.deps.terminalTarget(found.serverName));
       },
     };
   }

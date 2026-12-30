@@ -304,6 +304,12 @@ export class ShellFileOps implements IFileOps {
     throw uploadUnsupported();
   }
 
+  async readlink(path: string): Promise<string> {
+    const text = (await this.out(`readlink -- ${sq(this.checked(path))}`)).replace(/\n$/, '');
+    if (!text) throw new FileOpsError('NOT_FOUND', `readlink failed for '${path}'`);
+    return text;
+  }
+
   /**
    * POSIX-portable (BSD/macOS `readlink` has no `-f`): follows up to 20 links with `readlink`, then resolves the directory part
    * with `cd -- … && pwd -P`. A leading `~` is the home directory: quoting the path whole would keep the shell from expanding it,

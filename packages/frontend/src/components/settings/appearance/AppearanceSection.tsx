@@ -4,6 +4,8 @@ import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { ansiToHtml } from '../../../utils/ansi';
 import { syncPushLanguage } from '../../../utils/pushNotifications';
 import type { DesignMode } from '../../../themes/types';
+import { useFrame } from '../../frame/FrameProvider';
+import type { WorkspaceFrame } from '../../frame/frameChoice';
 import ThemePresetGallery from './ThemePresetGallery';
 import PaletteEditor from './PaletteEditor';
 import BackgroundSettingsEditor, { SegmentedControl } from './BackgroundSettingsEditor';
@@ -33,6 +35,11 @@ export default function AppearanceSection() {
   const { t, i18n } = useTranslation('settings');
   const { ansiPalette, backdrop, resolvedTheme, design, setDesign } = useTerminalTheme();
   const [storageError, setStorageError] = useState(false);
+  const { frame, switchFrame } = useFrame();
+  const frameOptions: { value: WorkspaceFrame; label: string }[] = [
+    { value: 'current', label: t('appearance.screenCurrent') },
+    { value: 'next', label: t('appearance.screenNext') },
+  ];
 
   const previewHtml = useMemo(() => ansiToHtml(SAMPLE_ANSI, ansiPalette), [ansiPalette]);
 
@@ -93,6 +100,20 @@ export default function AppearanceSection() {
             />
           </div>
         </div>
+      </div>
+
+      {/* Screen */}
+      <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-4)' }}>
+        <div style={{ fontSize: 'var(--font-md)', fontWeight: 650, marginBottom: 'var(--space-1)' }}>{t('appearance.screen')}</div>
+        <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 'var(--space-3)' }}>
+          {t('appearance.screenDescription')}
+        </div>
+        <SegmentedControl
+          options={frameOptions}
+          value={frame}
+          onChange={(next) => void switchFrame(next)}
+          label={t('appearance.screen')}
+        />
       </div>
 
       {/* Design mode */}

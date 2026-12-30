@@ -1,4 +1,6 @@
 import { currentRunSql } from '../../shared/db/currentRun';
+import type { RunEngine } from '../runs/Run';
+import { writeRun } from '../runs/runWrite';
 import type { Database as SqliteDatabase, Statement } from 'better-sqlite3';
 import type { Window, PaneLayout, IWindowRepository, ClaudeReport, NewClaudeReport } from './Window';
 import { isSameWindowTarget } from '@azito/shared';
@@ -77,7 +79,7 @@ export class SqliteWindowRepository implements IWindowRepository {
   constructor(private db: SqliteDatabase) {
     this.addStmt = db.prepare(`
       INSERT INTO windows (owner_type, project_id, task_id, server_name, tmux_target, mux_ref, label, label_source, is_primary, window_type, worker_type, worker_model, agent_session_id, launch_command, working_directory, pane_layout, run_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${currentRunSql('?')})
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     this.findAllStmt = db.prepare('SELECT * FROM windows');
     this.findByIdStmt = db.prepare('SELECT * FROM windows WHERE id = ?');
@@ -134,7 +136,7 @@ export class SqliteWindowRepository implements IWindowRepository {
       window.launchCommand,
       window.workingDirectory,
       window.paneLayout ? JSON.stringify(window.paneLayout) : null,
-      window.taskId,
+      this.currentLegacyRunId(window.taskId),
     );
     return Number(result.lastInsertRowid);
   }
@@ -152,6 +154,14 @@ export class SqliteWindowRepository implements IWindowRepository {
   findByProject(projectId: number): Window[] {
     const rows = this.findByProjectStmt.all(projectId) as WindowRow[];
     return rows.map((r) => this.toWindow(r));
+  }
+
+  findChatNumber(windowId: number): number | null {
+    // `session_windows` keeps the windows that are closed or were left behind, which `sessions.window_id` does not.
+    const row = this.db.prepare(
+      'SELECT s.number FROM session_windows w JOIN sessions s ON s.id = w.session_id WHERE w.window_id = ? ORDER BY s.window_id IS w.window_id DESC, s.id DESC LIMIT 1',
+    ).get(windowId) as { number: number } | undefined;
+    return row ? row.number : null;
   }
 
   findByTask(taskId: number): Window[] {
@@ -214,15 +224,37 @@ export class SqliteWindowRepository implements IWindowRepository {
   }
 
   adoptForTask(id: number, taskId: number): void {
-    this.db.prepare(`UPDATE windows SET owner_type = 'task', task_id = ?, run_id = ${currentRunSql('?')} WHERE id = ?`).run(taskId, taskId, id);
+    this.db.prepare('UPDATE windows SET owner_type = \'task\', task_id = ?, run_id = ? WHERE id = ?')
+      .run(taskId, this.currentLegacyRunId(taskId), id);
+  }
+
+  /** The current run of `taskId`, or undefined for a task that is gone or has no run. */
+  private currentRunOf(taskId: number): { id: number; engine: RunEngine } | undefined {
+    return this.db.prepare(`SELECT id, engine FROM runs WHERE id = ${currentRunSql('?')}`).get(taskId) as
+      { id: number; engine: RunEngine } | undefined;
+  }
+
+  /**
+   * A window attached to a task belongs to its current run only when that run is legacy. A `steps` run is not tracked by
+   * the windows table, so the reference is left empty.
+   */
+  private currentLegacyRunId(taskId: number | null): number | null {
+    if (taskId === null) return null;
+    const current = this.currentRunOf(taskId);
+    return current?.engine === 'legacy' ? current.id : null;
   }
 
   /** The task's current run holds the name; it follows the rename only while it still holds the old one. */
   private renameTaskWindow(taskId: number, oldName: string, newName: string): void {
-    const renamed = this.db.prepare(
-      `UPDATE runs SET tmux_window = ? WHERE tmux_window = ? AND id = ${currentRunSql('?')}`,
-    ).run(newName, oldName, taskId).changes;
-    if (renamed > 0) this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+    const current = this.currentRunOf(taskId);
+    if (!current || current.engine !== 'legacy') return;
+    writeRun(this.db, { taskId, runId: current.id }, () => {
+      const renamed = this.db.prepare(
+        'UPDATE runs SET tmux_window = ? WHERE tmux_window = ? AND id = ?',
+      ).run(newName, oldName, current.id).changes;
+      if (renamed > 0) this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+      return renamed;
+    });
   }
 
   update(id: number, data: Partial<Pick<Window,

@@ -71,6 +71,31 @@ const alive = (pid: number): boolean => {
   }
 };
 
+describe('the thread of a conversation', () => {
+  const threadOf = (taskId: number) => hub.db.prepare('SELECT project_id, thread_origin, main_session_id FROM tasks WHERE id = ?').get(taskId);
+  const inThread = (taskId: number) => service().create({ projectId: 1, serverName: 'local', cwd: null, taskId, model: null, effort: null, permissionMode: 'bypassPermissions' });
+
+  beforeEach(() => service().trust(1, 'local', fixture.project));
+
+  it('is made with a conversation given none, and takes the ones that name it', async () => {
+    const first = await create();
+    const second = await inThread(first.taskId!);
+    expect(second.taskId).toBe(first.taskId);
+    expect(threadOf(first.taskId!)).toEqual({ project_id: 1, thread_origin: 'chat', main_session_id: first.id });
+  });
+
+  it('is refused when it is archived or of another project, with nothing written', async () => {
+    hub.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'other', 'other')").run();
+    const other = Number(hub.db.prepare("INSERT INTO tasks (project_id, title) VALUES (2, 'o')").run().lastInsertRowid);
+    const archived = Number(hub.db.prepare("INSERT INTO tasks (project_id, title, archived_at) VALUES (1, 'a', datetime('now'))").run().lastInsertRowid);
+
+    await expect(inThread(other)).rejects.toMatchObject({ status: 400, code: 'task_of_another_project' });
+    await expect(inThread(99)).rejects.toMatchObject({ status: 400, code: 'task_of_another_project' });
+    await expect(inThread(archived)).rejects.toMatchObject({ status: 409, code: 'thread_archived' });
+    expect(service().list({ archived: false })).toEqual([]);
+  });
+});
+
 describe('where a conversation may start', () => {
   it('asks to trust the folder once, with the path resolved on the host', async () => {
     await expect(create()).rejects.toMatchObject({ code: 'trust_required', details: { path: fixture.project } });
@@ -114,6 +139,14 @@ describe('a conversation', () => {
   let session: number;
   beforeEach(async () => {
     session = await newConversation(hub.sessions, fixture);
+  });
+
+  it('creates its thread association and exposes the view activity', () => {
+    const row = hub.db.prepare('SELECT s.task_id, t.main_session_id FROM sessions s JOIN tasks t ON t.id = s.task_id WHERE s.id = ?')
+      .get(session) as { task_id: number; main_session_id: number | null };
+    expect(row.task_id).toBeGreaterThan(0);
+    expect(row.main_session_id).toBe(session);
+    expect(service().activitiesOf([session]).get(session)).toBe(service().detail(session).session.activity);
   });
 
   it('names an unnamed conversation after its first message, and leaves a name a person gave', async () => {
@@ -308,6 +341,19 @@ describe('a conversation', () => {
     } finally {
       ask.mockRestore();
     }
+  });
+
+  // A runner from before `schedules_unknown` writes nothing of the doubt down for the one that replaces it.
+  it('still cannot tell of the schedules after a runner from before is replaced for another model', async () => {
+    await send(session, '一つ目');
+    await finished(session);
+    type Live = { features: string[] };
+    const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(session)!;
+    runner.features = runner.features.filter((feature) => feature !== RUNNER_FEATURE_SCHEDULES_UNKNOWN);
+    await service().update(session, { model: 'sonnet' });
+    await send(session, '二つ目');
+    await finished(session);
+    expect(service().detail(session).session.schedulesUnknown).toBe(true);
   });
 
   it('delivers a message as usual when asking for a title throws', async () => {

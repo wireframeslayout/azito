@@ -81,6 +81,42 @@ describe('SqliteTaskTokenRepository', () => {
     expect(repo.revokeAllForTask(taskId, 'task_deleted')).toBe(0);
   });
 
+  describe('revokeLegacyForTask()', () => {
+    it('revokes only active tokens of the legacy side and leaves the steps run token active', () => {
+      const legacyRunId = Number(
+        db.prepare('INSERT INTO runs (task_id, number) VALUES (?, 1)').run(taskId).lastInsertRowid,
+      );
+      const legacy = repo.issue(taskId, 1);
+      const stepsRunId = Number(
+        db.prepare("INSERT INTO runs (task_id, number, engine) VALUES (?, 2, 'steps')").run(taskId).lastInsertRowid,
+      );
+      const steps = repo.issue(taskId, 2);
+      const legacySecret = parseTaskTokenHeader(`Bearer ${legacy.token}`)!.secret;
+      const stepsSecret = parseTaskTokenHeader(`Bearer ${steps.token}`)!.secret;
+
+      expect(repo.revokeLegacyForTask(taskId, 'window_killed_via_sessions_route')).toBe(1);
+
+      expect(repo.verify(taskId, legacySecret)).toBe(false);
+      expect(repo.verify(taskId, stepsSecret)).toBe(true);
+      const rows = db.prepare('SELECT id, run_id, revoked_at, revoke_reason FROM task_tokens WHERE task_id = ? ORDER BY id').all(taskId) as
+        { id: number; run_id: number | null; revoked_at: string | null; revoke_reason: string | null }[];
+      expect(rows).toEqual([
+        { id: legacy.id, run_id: legacyRunId, revoked_at: expect.any(String), revoke_reason: 'window_killed_via_sessions_route' },
+        { id: steps.id, run_id: stepsRunId, revoked_at: null, revoke_reason: null },
+      ]);
+    });
+
+    it('revokes a token with no run recorded too, and is a no-op when only the steps side is active', () => {
+      db.prepare('INSERT INTO runs (task_id, number, engine) VALUES (?, 1, \'steps\')').run(taskId);
+      const steps = repo.issue(taskId, 1);
+      expect(repo.revokeLegacyForTask(taskId, 'window_killed')).toBe(0);
+
+      db.prepare("UPDATE task_tokens SET run_id = NULL WHERE id = ?").run(steps.id);
+      expect(repo.revokeLegacyForTask(taskId, 'window_killed')).toBe(1);
+      expect(repo.getActiveGeneration(taskId)).toBeNull();
+    });
+  });
+
   describe('issueNextGeneration()', () => {
     it('issues generation 1 for a task with no prior tokens', () => {
       const issued = repo.issueNextGeneration(taskId, 'window_regenerated');

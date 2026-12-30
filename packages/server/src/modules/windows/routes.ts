@@ -1,3 +1,4 @@
+import { visibleWindow } from './visibleTo';
 import { commandLineLaunch, renderLaunchLine } from '../agents/WorkerLaunch';
 import { parseStrictBody } from '../tmux/routes/createBodies';
 import { registerRoute } from '../../shared/http/registerRoute';
@@ -28,6 +29,8 @@ import type { SupervisorRegistry } from '../supervisors/SupervisorRegistry';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { shouldSupervise, wrapWithSupervisor } from '../supervisors/SupervisorLaunch';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
+import { ThreadError } from '../threads/Thread';
+import { assertLegacyContinuation } from '../runs/runEngine';
 import { shouldBlockMcp, ensureMcpBlockByCommand } from '../agents/shouldBlockMcp';
 import { CLAUDE_LAUNCH_ENV, isClaudeCommand } from '../agents/claude/suggestionEnv';
 import { withClaudeMessagingSettings } from '../agents/claude/launchCommand';
@@ -141,7 +144,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
-      return windowRepo.findByProject(id);
+      return windowRepo.findByProject(id).map((w) => visibleWindow(request.principal, windowRepo, w.id, w));
     },
   );
 
@@ -298,7 +301,7 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       const id = parseInt(request.params.id, 10);
       if (!taskRepo.findById(id))
         return reply.status(404).send({ error: 'Task not found' });
-      return windowRepo.findByTask(id);
+      return windowRepo.findByTask(id).map((w) => visibleWindow(request.principal, windowRepo, w.id, w));
     },
   );
 
@@ -566,6 +569,8 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
 
       const parsedBody = parseStrictBody(forceBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
+      const task = win.taskId !== null ? taskRepo.findById(win.taskId) : null;
+      if (task) assertLegacyContinuation(task);
       const force = parsedBody.data.force === true;
       let resourceSkipped: ResourceUnavailable | null = null;
       if (opts.resourceGuard && !force) {
@@ -583,6 +588,9 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
       try {
         result = await respawnService.respawn(id, srv);
       } catch (err) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+          return reply.status(409).send({ error: err.message, code: err.code });
+        }
         if (replyToExecutionGateError(err, reply)) return reply;
         if (err instanceof DuplicateAgentSessionError) {
           return reply.status(409).send({ error: 'session_already_running', windowId: err.windowId, sessionId: err.sessionId, message: err.message });
@@ -890,7 +898,9 @@ const windowsRoutes: FastifyPluginCallback<WindowsRouteOptions> = (fastify, opts
   // **診断専用**: 稼働表示の単一ソースは /api/agent-activity（AgentActivityMonitor）であり、
   // この判定はそのラダーの Tier 4 として内部で consult 済み。UI はこの API を参照しない
   // （フロントの並行ポーリング＋加算マージは、上位 Tier の idle を再点灯させるため撤去した）。
-  registerRoute(fastify, 'GET /api/windows/activity-status', async () => windowActivityStatusService.list());
+  registerRoute(fastify, 'GET /api/windows/activity-status', async (request) => (
+    (await windowActivityStatusService.list()).map((status) => visibleWindow(request.principal, windowRepo, status.windowId, status))
+  ));
 
   done();
 };

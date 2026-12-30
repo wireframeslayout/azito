@@ -20,9 +20,9 @@ vi.mock('../hooks/useAgentActivity', () => ({ AgentActivityProvider: pass.throug
 vi.mock('../hooks/useChatSessions', () => ({ ChatSessionsProvider: pass.through }));
 vi.mock('../hooks/useConversationDirectory', () => ({ ConversationDirectoryProvider: pass.through }));
 vi.mock('../hooks/useNotificationCenter', () => ({ NotificationCenterProvider: pass.through }));
-vi.mock('../hooks/useToast', () => ({ ToastProvider: pass.through }));
+vi.mock('../hooks/useToast', () => ({ ToastProvider: pass.through, useToast: () => ({ showToast: () => {} }) }));
 vi.mock('./files/upload/FileUploadProvider', () => ({ FileUploadProvider: pass.through }));
-vi.mock('../hooks/useConfirm', () => ({ ConfirmProvider: pass.through }));
+vi.mock('../hooks/useConfirm', () => ({ ConfirmProvider: pass.through, useConfirm: () => async () => true }));
 vi.mock('../hooks/useHotkeys', () => ({ HotkeyProvider: pass.through }));
 vi.mock('../hooks/useLeftBehind', () => ({ LeftBehindProvider: pass.through }));
 vi.mock('../hooks/useTerminalTheme', () => ({ TerminalThemeProvider: pass.through }));

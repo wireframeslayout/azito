@@ -16,11 +16,11 @@ function setup(max: number | null = 1) {
           close: vi.fn(), ack: vi.fn(), respond: vi.fn(),
           shutdown: vi.fn(() => { running.delete(ref.sessionId); closers.get(ref.sessionId)?.(); }),
         };
-        return Promise.resolve({ link, welcome: { work: { selfTurn: null, background: [] }, launchSignature: '', openRequests: [] } });
+        return Promise.resolve({ link, welcome: { work: { selfTurn: null, background: [], schedules: [], schedulesUnknown: false }, features: ['schedules_unknown'], launchSignature: '', openRequests: [] } });
       },
       isRunning: async (id: number) => running.has(id),
     },
-    sessions: { find: (id: number) => sessions.get(id) ?? null },
+    sessions: { find: (id: number) => sessions.get(id) ?? null, setSchedulesUnknown: () => {} },
     turns: { cursor: () => 0, unfinished: () => [], undelivered: () => [] },
     requests: { hasWaiting: () => false, unsent: () => [] },
     tools: { runnerAlive: vi.fn() },
@@ -31,7 +31,7 @@ function setup(max: number | null = 1) {
   } as unknown as SessionRunnersDeps;
   const runners = new SessionRunners(deps);
   const attach = async (id: number): Promise<void> => {
-    const session = { id, owner: 'chat' as const, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
+    const session = { id, harness: 'claude', owner: 'chat' as const, generation: 1, runnerInstance: 1, updatedAt: '2026-01-01 00:00:00', problem: null, serverName: 'box' };
     sessions.set(id, session);
     running.add(id);
     expect(await runners.attach(session as never)).not.toBeNull();

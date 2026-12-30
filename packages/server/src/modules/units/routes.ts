@@ -1,6 +1,6 @@
 import type { FastifyPluginCallback } from 'fastify';
 import type { IUnitRepository, SubagentConfig, WorkerExecutionMode, WorkerRuntime } from './Unit';
-import type { ITaskRepository, Task } from '../tasks/Task';
+import type { ITaskDecisionRepository, ITaskRepository, Task } from '../tasks/Task';
 import type { TaskStatus } from '../tasks/TaskStatus';
 import type { IExecutionLogRepository } from '../tasks/ExecutionLog';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
@@ -15,11 +15,13 @@ import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
+import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
-import { failAsyncTaskOperation } from '../tasks/execution/AppendLog';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
+import { ThreadError } from '../threads/Thread';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { decidePlan } from '../tasks/execution/PlanDecision';
 
 // ─── Types ───
 
@@ -266,6 +268,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       try {
         const task = taskRepo.findById(taskId);
         if (task) {
+          assertLegacyStart(task);
           const sn = resolveTaskServerName(task, projectServerRepo);
           if (sn) {
             const srv = serverRepo.findByName(sn);
@@ -277,11 +280,14 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });
         if (err instanceof ResourceExhaustedError)
           return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives: the reason in `error`, the kind in `code` (the UI words it as a host OS limit).
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -302,6 +308,8 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       const { taskId, comment, phaseNames } = request.body as { taskId?: number; comment?: string; phaseNames?: string[] };
       if (!taskId) return reply.status(400).send({ error: 'taskId required' });
       if (!comment || !comment.trim()) return reply.status(400).send({ error: 'comment required' });
+      const task = taskRepo.findById(taskId);
+      if (task) assertLegacyContinuation(task);
 
       // Build the final message: resolved Sidekick bodies for the selected phases + user comment.
       // `phaseNames` is the primary parameter (array of phase name strings).
@@ -333,7 +341,10 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived'))
+          return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
+        if (replyToRunEngineError(err, reply)) return reply;
         // Same answer as mapAppError gives (the reason in `error`, `unsupported_os` in `code`), as the execute route does.
         if (err instanceof HostProfileError)
           return reply.status(501).send({ error: err.message, code: err.code });
@@ -355,109 +366,18 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   );
 
   // ── POST /api/units/:id/approve-plan ──
-  registerRoute(
-    fastify,
-    'POST /api/units/:id/approve-plan',
-    async (request, reply) => {
-      const id = parseInt(request.params.id, 10);
-      const unit = unitRepo.findById(id);
-      if (!unit) return reply.status(404).send({ error: 'Unit not found' });
-
-      const { taskId, approved, feedback } = request.body as {
-        taskId?: number;
-        approved?: boolean;
-        feedback?: string;
-      };
-      if (!taskId) return reply.status(400).send({ error: 'taskId required' });
-      if (approved === undefined) return reply.status(400).send({ error: 'approved required' });
-
-      const task = taskRepo.findById(taskId);
-      if (!task || task.status !== ('phase_review' as TaskStatus)) {
-        return reply.status(400).send({ error: 'Task is not in phase_review state' });
-      }
-
-      // Both branches below that actually resume a worker (feedback-driven
-      // followUp / approved resumeStateMachine) need the resolved server for
-      // the untrusted-input execution gate (Issue #328) — resolved once here
-      // and gate-checked synchronously in each branch, BEFORE either mutates
-      // task.status/currentPhase or persists `feedback`. Previously those
-      // mutations ran first and the resume call was fire-and-forget with
-      // `.catch(() => {})`: a gate block silently discarded `feedback` (never
-      // persisted anywhere else) while leaving the task stuck in a status
-      // ('running'/'planning' or 'running'/'implementing') that no longer
-      // matched what actually happened (sixth-round review finding 1, same
-      // failure mode as /api/tasks/:id/answer).
-      //
-      // Gate checks below pass 'resume_await_plan_review', NOT plain
-      // 'resume' (seventh-round review symptom A): `feedback` is not
-      // persisted anywhere until AFTER the gate check passes, so a block here
-      // must not auto-resume via resumeStateMachine() on approval — that
-      // would restart the task without ever delivering the feedback the
-      // human just typed. The approval handler (approve-execution below)
-      // instead restores task.status to 'phase_review' and leaves it for the
-      // human to resubmit this same approve-plan call. See the transition
-      // table on Task.pendingOperation.
-      const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
-      const server = resolvedServerName ? serverRepo.findByName(resolvedServerName) : null;
-      if (!server) return reply.status(404).send({ error: 'Server not found' });
-
-      // Delegates to failAsyncTaskOperation() (tasks/execution/AppendLog.ts)
-      // — the same shared helper approve-execution's failApprovedOperation
-      // and POST /api/tasks/:id/answer's follow-up catch use, so this
-      // failure ALSO emits on the shared events EventEmitter (not just
-      // logRepo.append()), and therefore reaches other connected clients as
-      // a `task:status` WS event / push notification instead of leaving
-      // them stuck showing `phase_review` forever.
-      const run = taskRepo.continueRun(taskId);
-      const failResumedOperation = (op: string, err: unknown): void => {
-        failAsyncTaskOperation({ taskRepo, logRepo, events: executeTaskUseCase.events, log: request.log }, run, id, op, err, `approve-plan ${op} failed`);
-      };
-
-      if (!approved) {
-        // Rejected
-        if (feedback) {
-          // Send feedback and restart planning via followUp
-          try {
-            executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
-          } catch (err) {
-            if (replyToExecutionGateError(err, reply)) return reply;
-            throw err;
-          }
-          logRepo.append(run, id, 'status_change', { status: 'plan_changes_requested', feedback });
-          taskRepo.updateStatus(run, 'running');
-          taskRepo.updateCurrentPhase(run, 'planning');
-          executeTaskUseCase.followUp(id, taskId, feedback).catch((err: unknown) => failResumedOperation('follow-up', err));
-        } else {
-          // No feedback = full rejection — no worker is resumed, so no gate check needed.
-          logRepo.append(run, id, 'status_change', { status: 'plan_rejected' });
-          taskRepo.updateStatus(run, 'failed' as TaskStatus);
-        }
-        return { ok: true as const };
-      }
-
-      // Approved - resume execution from implementing phase. Same
-      // 'resume_await_plan_review' operation as the rejected-with-feedback
-      // branch above: an approved-with-feedback plan appends `feedback` to
-      // planMarkdown only AFTER this gate check passes (below), so a block
-      // here must not auto-resume either — see the comment above this
-      // handler and the transition table on Task.pendingOperation.
-      try {
-        executeTaskUseCase.enforceExecutionGate(task, id, { operation: 'resume_await_plan_review', run });
-      } catch (err) {
-        if (replyToExecutionGateError(err, reply)) return reply;
-        throw err;
-      }
-      logRepo.append(run, id, 'status_change', { status: 'plan_approved', feedback: feedback || undefined });
-      if (feedback) {
-        const plan = task.planMarkdown || '';
-        taskRepo.updateRun(run, { planMarkdown: plan + '\n\n### 追加指示\n' + feedback });
-      }
-      taskRepo.updateStatus(run, 'running');
-      taskRepo.updateCurrentPhase(run, 'implementing');
-      executeTaskUseCase.resumeStateMachine(id, run).catch((err: unknown) => failResumedOperation('resume', err));
-      return { ok: true as const };
-    },
-  );
+  registerRoute(fastify, 'POST /api/units/:id/approve-plan', async (request, reply) => {
+    const unitId = parseInt(request.params.id, 10);
+    const { taskId, approved, feedback } = request.body as { taskId?: number; approved?: boolean; feedback?: string };
+    if (!unitRepo.findById(unitId)) return reply.status(404).send({ error: 'Unit not found' });
+    if (!taskId) return reply.status(400).send({ error: 'taskId required' });
+    if (approved === undefined) return reply.status(400).send({ error: 'approved required' });
+    const result = await decidePlan({
+      taskRepo: taskRepo as ITaskRepository & ITaskDecisionRepository,
+      unitRepo, projectServerRepo, serverRepo, logRepo, executeTaskUseCase, log: request.log,
+    }, { unitId, taskId, approved, feedback, answerId: null });
+    return reply.status(result.status).send(result.body);
+  });
 
   // POST /api/units/:id/approve-execution was removed (Issue #328 hardening
   // follow-up): it approved the SAME untrusted-input execution gate as

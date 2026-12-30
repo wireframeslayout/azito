@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { apiErrorSchema } from '../common';
+import type { RouteDefinition } from '../route';
+import { actionSchema } from './actions';
+import { sessionRequestSchema } from './agentSessions';
+import { heldAnswerSchema, heldAnswerSourceSchema, itemSchema } from './heldAnswers';
+import { approvalSchema } from './tasks';
+import { proposalDetailSchema } from './wiki';
+
+// Everything that waits for the user, wherever it is kept. Answered through `POST /api/held-answers`. `access`: the operator only.
+
+const namedItemSchema = itemSchema.extend({
+  thread: z.object({ id: z.number(), title: z.string(), parent: z.object({ id: z.number(), title: z.string() }).nullable() }).nullable(),
+  project: z.object({ id: z.number(), name: z.string() }).nullable(),
+});
+
+const itemOf = <S extends z.infer<typeof heldAnswerSourceSchema>>(source: S) => namedItemSchema.extend({ source: z.literal(source) });
+
+const runStepDetailSchema = z.object({
+  reasons: z.array(z.string()),
+  workflow: z.string().nullable(),
+  stepId: z.string(),
+  stepLabel: z.string(),
+  attempt: z.number(),
+  question: z.string().nullable(),
+  choices: z.array(z.string()).nullable(),
+  partners: z.array(z.object({
+    name: z.string().nullable(),
+    profile: z.string().nullable(),
+    state: z.string(),
+    reason: z.string().nullable(),
+    summary: z.string().nullable(),
+    choice: z.string().nullable(),
+    sessionNumber: z.number().nullable(),
+  })),
+  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
+});
+
+const detailSchema = z.union([
+  z.object({ item: itemOf('action'), detail: actionSchema }),
+  z.object({
+    item: itemOf('session_request'),
+    detail: z.object({ request: sessionRequestSchema, session: z.object({ id: z.number(), number: z.number(), title: z.string().nullable() }) }),
+  }),
+  z.object({ item: itemOf('wiki_proposal'), detail: proposalDetailSchema }),
+  z.object({
+    item: itemOf('run_decision'),
+    detail: z.object({
+      taskId: z.number(),
+      unitId: z.number().nullable(),
+      phase: z.string().nullable(),
+      branch: z.string().nullable(),
+      serverName: z.string().nullable(),
+      plan: z.string().nullable(),
+      questions: z.array(z.object({ text: z.string(), type: z.string(), options: z.array(z.string()).optional() })).nullable(),
+      questionsReadable: z.boolean(),
+    }),
+  }),
+  z.object({
+    item: itemOf('execution_approval'),
+    detail: z.union([
+      /** What `GET /api/tasks/:id/execution-approval` answers, with the whole follow-up that would be sent. */
+      approvalSchema.extend({ pendingFollowUpBody: z.string().nullable() }),
+      /** Nothing to approve: it cannot be put together (it can still be denied), or it is closed. */
+      z.object({ error: z.string(), code: z.string() }),
+    ]),
+  }),
+  z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
+]);
+
+export const waitingItemRouteContract = {
+  'GET /api/waiting-items': {
+    summary: 'What waits for the user, oldest first (500 at most; `total` counts all), with the held answers. A source that failed is in `unavailable`.',
+    response: z.object({
+      items: z.array(namedItemSchema),
+      held: z.array(heldAnswerSchema),
+      unavailable: z.array(heldAnswerSourceSchema),
+      total: z.number(),
+    }),
+    validateInput: true,
+  },
+  'GET /api/waiting-items/:source/:itemId': {
+    summary: 'One of them with all that is needed to answer it; a closed one has `open: false`. For a proposal to the wiki the detail '
+      + 'holds where something looks like a secret (`secretFindings`) and the difference of the automatic updates nobody has looked '
+      + 'at (`unseenChanges`): show them before `apply` can be chosen, since the answer of that choice carries the confirmations.',
+    params: z.object({ source: heldAnswerSourceSchema, itemId: z.string() }),
+    response: detailSchema,
+    errors: { 404: apiErrorSchema },
+    validateInput: true,
+  },
+} satisfies Record<string, RouteDefinition>;

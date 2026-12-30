@@ -1,12 +1,8 @@
 import { useTranslation } from 'react-i18next';
+import { hubTime } from '../../../lib/hubTime';
 import { Badge, Button } from '../../ui';
 import { formatDateTime } from '../../storage/entryText';
 import type { Client } from '../../../types/client';
-
-/** The hub stores UTC as `YYYY-MM-DD HH:MM:SS`. */
-export function hubTime(value: string): string {
-  return `${value.replace(' ', 'T')}Z`;
-}
 
 interface DeviceRowProps {
   client: Client;

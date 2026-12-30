@@ -28,12 +28,15 @@ interface SessionActivityProps {
 }
 
 /** A message on its way, with what is attached to it. */
-function QueuedMessage({ message }: { message: string }) {
+function QueuedMessage({ message, messageId }: { message: string; messageId: string }) {
   const { text, attachments } = splitMessage(message, anyAttachment);
+  const blocks = attachments.map(mediaBlockOf);
+  const imageKeys = blocks.filter((block) => block.mediaType.startsWith('image/') && block.state !== 'unsupported')
+    .map((_, index) => `${messageId}:${index}`);
   return (
     <>
       {text !== '' && <p>{text}</p>}
-      {attachments.length > 0 && <MediaBlocks blocks={attachments.map(mediaBlockOf)} />}
+      {attachments.length > 0 && <MediaBlocks blocks={blocks} imageKeys={imageKeys} />}
     </>
   );
 }
@@ -77,7 +80,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
               {message.state === 'sending' && <><Spinner size={12} /><Badge tone="neutral">{t('sending')}</Badge></>}
               {message.state === 'waiting' && <Badge tone="orange">{t('queued')}</Badge>}
               {message.state === 'unconfirmed' && <Badge tone="orange">{t('unconfirmed.title')}</Badge>}
-              <QueuedMessage message={message.text} />
+              <QueuedMessage message={message.text} messageId={message.commandId ?? message.key} />
               {message.state === 'unconfirmed' && message.id !== undefined && (
                 <>
                   {message.error && <p className="chat-hint">{message.error}</p>}

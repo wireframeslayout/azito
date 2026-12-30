@@ -97,9 +97,9 @@ exports[`project routes > answer as recorded 1`] = `
   "GET /api/projects/1/remote-issues/x?repo_id=1  -> 400 application/json; charset=utf-8
 {"error":"Invalid issue number"}",
   "GET /api/projects/1/remote-pulls?repo_id=1  -> 200 application/json; charset=utf-8
-{"pullRequests":[{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","baseBranch":"main","draft":false}],"page":2,"hasMore":true}",
+{"pullRequests":[{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","fromFork":false,"baseBranch":"main","draft":false}],"page":2,"hasMore":true}",
   "GET /api/projects/1/remote-pulls/5?repo_id=1  -> 200 application/json; charset=utf-8
-{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","baseBranch":"main","draft":false}",
+{"number":5,"title":"Bug","body":"text","state":"merged","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h","headBranch":"h","fromFork":false,"baseBranch":"main","draft":false}",
   "GET /api/projects/1/remote-pulls/0?repo_id=1  -> 400 application/json; charset=utf-8
 {"error":"Invalid pull request number"}",
   "POST /api/projects/1/import-issue {"repo_id":1,"issue_number":5,"unit_id":1} -> 200 application/json; charset=utf-8

@@ -1,4 +1,5 @@
 import { runKeyed, withRunKeys, type TaskKeyedRepo, type WithTaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, vi } from 'vitest';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { mapAppError } from '../../app/mapAppError';
@@ -24,6 +25,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -78,6 +81,8 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     touch: vi.fn(),
     delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false),
+    findDecisionAnswerId: vi.fn(() => null),
+    approvalRound: vi.fn(() => 0),
     recordExecutionGateBlock: vi.fn(() => true),
     preApproveExecution: vi.fn(() => true),
     countChildren: vi.fn(() => 0),
@@ -155,6 +160,7 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     windowRepo: {
       findByTaskIds: vi.fn(() => new Map()),
       add: vi.fn(() => 100),
+      findChatNumber: vi.fn(() => null),
       adoptForTask: vi.fn(),
       findAll: vi.fn(() => []),
       findById: vi.fn(() => undefined),
@@ -192,6 +198,9 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
+    threadConversations: { adoptLoose: () => 0 },
   };
   return { opts, createCalls };
 }
@@ -200,7 +209,7 @@ describe('POST /api/tasks — input_trust immutability (Issue #328)', () => {
   it('ignores an input_trust field in the request body and always creates a trusted task', async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -218,7 +227,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it("derives inputTrust: 'untrusted' when source is 'github'", async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -234,7 +243,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it("derives inputTrust: 'untrusted' when source is 'gitlab'", async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -250,7 +259,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it("keeps inputTrust: 'trusted' when source is omitted (defaults to 'local')", async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -266,7 +275,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it("keeps inputTrust: 'trusted' when source is explicitly 'local'", async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -286,7 +295,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it('rejects a wrong-case source value ("GitHub") with 400 and does not create the task', async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -302,7 +311,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it('rejects a source value with stray whitespace ("github ") with 400', async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -318,7 +327,7 @@ describe('POST /api/tasks — input_trust derived from source (Issue #328)', () 
   it('rejects source_ref supplied without source (would look issue-linked while deriving trusted) with 400', async () => {
     const { opts, createCalls } = makeOpts(makeTask());
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -336,7 +345,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
   it('rejects disabling require_plan_approval on an untrusted task', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'untrusted', requirePlanApproval: true }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -352,7 +361,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
   it('allows enabling require_plan_approval on an untrusted task', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'untrusted', requirePlanApproval: false }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -367,7 +376,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
   it('allows disabling require_plan_approval on a trusted task (unaffected — legacy behavior preserved)', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', requirePlanApproval: true }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -391,7 +400,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
     async (badValue) => {
       const { opts } = makeOpts(makeTask({ inputTrust: 'untrusted', requirePlanApproval: true }));
       const app = Fastify();
-      await app.register(tasksRoutes, withRunKeys(opts));
+      await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
       await app.ready();
 
       const res = await app.inject({
@@ -410,7 +419,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
     async (badValue) => {
       const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', requirePlanApproval: true }));
       const app = Fastify();
-      await app.register(tasksRoutes, withRunKeys(opts));
+      await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
       await app.ready();
 
       const res = await app.inject({
@@ -427,7 +436,7 @@ describe('PUT /api/tasks/:id — require_plan_approval guard for untrusted tasks
   it('does not accept input_trust from the PUT body (no such field is ever read into the update call)', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({
@@ -449,7 +458,7 @@ describe('PUT /api/tasks/:id — input_trust derivation is monotonic (Issue #328
   it("sets inputTrust to 'untrusted' when source is changed to 'github' on a trusted task", async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', source: 'local' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -466,7 +475,7 @@ describe('PUT /api/tasks/:id — input_trust derivation is monotonic (Issue #328
   it('never transitions inputTrust back to trusted, even when source is changed back to local', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'untrusted', source: 'github', requirePlanApproval: true }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -487,7 +496,7 @@ describe('PUT /api/tasks/:id — input_trust derivation is monotonic (Issue #328
   it('does not change inputTrust when source is left untouched on a trusted task', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', source: 'local', title: 'Old title' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -506,7 +515,7 @@ describe('PUT /api/tasks/:id — input_trust derivation is monotonic (Issue #328
   it('rejects a wrong-case source value ("GitHub") with 400 and does not update the task', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', source: 'local' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -522,7 +531,7 @@ describe('PUT /api/tasks/:id — input_trust derivation is monotonic (Issue #328
   it('rejects source_ref supplied without source with 400', async () => {
     const { opts } = makeOpts(makeTask({ inputTrust: 'trusted', source: 'local' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -553,7 +562,7 @@ describe('PUT /api/tasks/:id — status is locked while pending_approval (Issue 
       pendingOperationPriorStatus: 'open',
     }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -573,7 +582,7 @@ describe('PUT /api/tasks/:id — status is locked while pending_approval (Issue 
       pendingOperationPriorStatus: 'archived',
     }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -593,7 +602,7 @@ describe('PUT /api/tasks/:id — status is locked while pending_approval (Issue 
       pendingOperationPriorStatus: 'open',
     }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -609,7 +618,7 @@ describe('PUT /api/tasks/:id — status is locked while pending_approval (Issue 
   it('allows a status change on a non-pending_approval task (unaffected — legacy behavior preserved)', async () => {
     const { opts } = makeOpts(makeTask({ status: 'open' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({
@@ -628,7 +637,7 @@ describe('recover-session and restore — a host that cannot run a worker in a p
   async function appWith(opts: WithTaskKeyedRepo<TasksRouteOptions>) {
     const app = Fastify();
     app.setErrorHandler((err, _request, reply) => { const mapped = mapAppError(err); if (!mapped) throw err; return reply.status(mapped.status).send(mapped.body); });
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
     return app;
   }
@@ -672,7 +681,7 @@ describe('POST /api/tasks/:id/recover-session — execution gate (Issue #328)', 
       respawn: vi.fn(async () => { throw new ExecutionGateDeniedError(1); }),
     } as unknown as TasksRouteOptions['respawnService'];
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/recover-session' });
@@ -693,7 +702,7 @@ describe('POST /api/tasks/:id/recover-session — execution gate (Issue #328)', 
       resumeLegacySession: vi.fn(async () => { throw new ExecutionGateDeniedError(1); }),
     } as unknown as TasksRouteOptions['respawnService'];
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/recover-session' });
@@ -709,7 +718,7 @@ describe('POST /api/tasks/:id/recover-session — execution gate (Issue #328)', 
     }));
     opts.windowRepo.findByTask = vi.fn(() => []);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/recover-session' });

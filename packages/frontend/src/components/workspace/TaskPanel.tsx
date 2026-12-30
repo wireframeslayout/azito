@@ -4,13 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
-import { taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
+import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
 import { useServerPathApi } from '../../hooks/useServerPath';
 import { joinRelative } from '../../lib/serverPath';
 import { StatusDot } from '../StatusBadge';
-import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator, SecretNamesValue, Notice, DocsLink } from '../ui';
+import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator } from '../ui';
 import type { MiniTab } from '../ui';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import TaskRefBadges from '../TaskRefBadges';
@@ -61,6 +61,7 @@ import {
   type FixedView, type TerminalRef,
 } from '../task/taskPaneLayout';
 import { ApprovalRequestTracker, isApprovalDataForTask } from '../task/executionApprovalRequest';
+import ExecutionApprovalContent from '../task/ExecutionApprovalContent';
 import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 
 // Re-exported so existing external imports (`from './TaskPanel'`) keep working —
@@ -701,34 +702,39 @@ export default function TaskPanel({
     return () => setFocusedTarget(null);
   }, [isVisible, isPaneFocused, focusedWindowTarget, windows, taskId, setFocusedTarget]);
 
-  // Shows a failed delete / archive and tells the caller to stop (nothing changed on the hub).
-  const reportTaskMutationFailure = useCallback((failure: TaskMutationFailure | null): boolean => {
-    if (!failure) return false;
-    showToast(failure.kind === 'mux_driver_unavailable' ? t('tasks:actions.muxUnavailable') : t('tasks:actions.mutationFailed', { error: failure.message }));
-    return true;
+  // Shows a failed delete / archive.
+  const reportTaskMutationFailure = useCallback((failure: TaskMutationFailure): void => {
+    if (failure.kind === 'mux_driver_unavailable') showToast(t('tasks:actions.muxUnavailable'));
+    else if (failure.kind === 'conversations_left') showToast(t('tasks:actions.conversationsLeft', { error: failure.message }));
+    else if (failure.kind === 'error') showToast(t('tasks:actions.mutationFailed', { error: failure.message }));
   }, [showToast, t]);
 
-  // Sends a delete / archive and reports whether the caller may carry on (false: it failed and was shown).
-  const requestTaskMutation = useCallback(async (path: string, method: 'DELETE' | 'POST'): Promise<boolean> => {
+  // Sends a delete / archive. 'done': the caller may carry on; 'failed': it was shown. Conversations still at work are the
+  // caller's to ask about.
+  const requestTaskMutation = useCallback(async (path: string, method: 'DELETE' | 'POST', payload?: { endConversations: true }): Promise<'done' | 'failed' | TaskMutationFailure> => {
     try {
-      const { status, body } = await apiWithStatus(path, { method });
+      const { status, body } = await apiWithStatus(path, { method, ...(payload && { body: JSON.stringify(payload) }) });
       if (isOperatorRequiredError(status, body)) {
         // Its own notice is shown; no second "failed" toast.
         reportIfOperatorRequired(status, body);
-        return false;
+        return 'failed';
       }
-      return !reportTaskMutationFailure(taskMutationFailure(status, body));
+      const failure = taskMutationFailure(status, body);
+      if (!failure) return 'done';
+      if (failure.kind === 'conversations_active') return failure;
+      reportTaskMutationFailure(failure);
+      return failure.kind === 'conversations_left' ? failure : 'failed';
     } catch (e) {
       // Not JSON (a proxy's 502, say) or a network failure: the hub's answer is unknown, so nothing is assumed done.
       showToast(t('tasks:actions.mutationFailed', { error: (e as Error).message }));
-      return false;
+      return 'failed';
     }
   }, [reportTaskMutationFailure, showToast, t]);
 
   const handleDelete = useCallback(async () => {
     const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
     if (!ok) return;
-    if (!(await requestTaskMutation(`/tasks/${taskId}`, 'DELETE'))) return;
+    if ((await requestTaskMutation(`/tasks/${taskId}`, 'DELETE')) !== 'done') return;
     if (onDelete) onDelete(taskId);
     onRefresh();
   }, [taskId, onDelete, onRefresh, confirm, requestTaskMutation]);
@@ -736,10 +742,24 @@ export default function TaskPanel({
   const handleArchive = useCallback(async () => {
     const ok = await confirm({ title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true });
     if (!ok) return;
-    if (!(await requestTaskMutation(`/tasks/${taskId}/archive`, 'POST'))) return;
-    onRefresh();
-    fetchTaskData();
-  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation]);
+    const path = `/tasks/${taskId}/archive`;
+    let result = await requestTaskMutation(path, 'POST');
+    if (typeof result === 'object' && result.kind === 'conversations_active') {
+      const stop = await confirm({
+        title: t('actions.stopConversations'),
+        message: t('actions.stopConversationsConfirm', { list: conversationLines(result.conversations, t) }),
+        confirmLabel: t('actions.stopAndArchive'),
+        danger: true,
+      });
+      if (!stop) return;
+      result = await requestTaskMutation(path, 'POST', { endConversations: true });
+    }
+    // With conversations left, the task is archived all the same.
+    if (result === 'done' || (typeof result === 'object' && result.kind === 'conversations_left')) {
+      onRefresh();
+      fetchTaskData();
+    }
+  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation, t]);
 
   const handleRestore = useCallback(async () => {
     await callApiAt('POST /api/tasks/:id/restore', `/tasks/${taskId}/restore`);
@@ -1442,6 +1462,7 @@ export default function TaskPanel({
           onSplitPane={onSplitPane ? (dir) => onSplitPane(serverName, target, dir, windowId) : undefined}
           onOpenTask={onOpenTask}
           reconnectKey={reconnectKeys[tabId]}
+          isVisible={isVisible && tabVisible}
           leading={windowHeader?.leading}
           trailing={windowHeader?.trailing}
           // SP: 端末/チャットは下端ミニトグル（TerminalChatToggle、qbar/PromptInputBar）で
@@ -1807,136 +1828,7 @@ export default function TaskPanel({
 
           {!approvalLoading && approvalData && (
             <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* Issue #29 Step 3a: the project server is configured for 'allow'
-                  (unattended execution), but this task still landed here because
-                  the run-time 3-point AND gate downgraded it — explain why, so
-                  this doesn't look like an ordinary manual-approval block. */}
-              {approvalData.allowDegradedReason && (
-                <Notice tone="warning">
-                  {t('executionApproval.allowDegraded.notice')}
-                  <span style={{ display: 'block', marginTop: 2 }}>
-                    {t(`executionApproval.allowDegraded.reason.${approvalData.allowDegradedReason}`)}
-                  </span>
-                  <span style={{ display: 'block', marginTop: 4 }}>
-                    <DocsLink page="isolated-execution" />
-                  </span>
-                </Notice>
-              )}
-
-              {/* Untrusted content — plain text, visually distinct from AZITO's own UI chrome. */}
-              <div>
-                <div style={{ fontSize: 'var(--font-xs)', color: 'var(--danger)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>
-                  {t('executionApproval.untrustedContentLabel')}
-                </div>
-                <div style={{
-                  border: '1px dashed var(--danger-a35)', borderRadius: 'var(--radius-md)', background: 'var(--bg)',
-                  padding: '10px 12px', maxHeight: 260, overflowY: 'auto',
-                }}>
-                  <div style={{ fontSize: 'var(--font-md)', fontWeight: 600, color: 'var(--text)', marginBottom: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {approvalData.title}
-                  </div>
-                  <pre style={{
-                    margin: 0, fontFamily: 'inherit', fontSize: 'var(--font-sm)', color: 'var(--text)',
-                    whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                  }}>
-                    {approvalData.description || t('executionApproval.noDescription')}
-                  </pre>
-                </div>
-              </div>
-
-              {/* Resolved execution context — where/what/which secrets. */}
-              <div>
-                <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 4 }}>
-                  {t('executionApproval.contextLabel')}
-                </div>
-                <div style={{
-                  border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'var(--bg)',
-                  padding: '10px 12px', display: 'grid', gridTemplateColumns: 'max-content 1fr', rowGap: 6, columnGap: 12,
-                  fontSize: 'var(--font-sm)',
-                }}>
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.unit')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.unitName ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.server')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.serverName ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.workingDirectory')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>{approvalData.execution.workingDirectory ?? t('executionApproval.unresolved')}</span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.branches')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {t('executionApproval.branchesValue', {
-                      base: approvalData.execution.branches.base || '—',
-                      target: approvalData.execution.branches.target || '—',
-                      work: approvalData.execution.branches.work || '—',
-                    })}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.phases')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {approvalData.execution.phases.length > 0
-                      ? approvalData.execution.phases.map((p) => `${p.phase} (${p.sidekickName ?? t('executionApproval.unresolved')})`).join(', ')
-                      : t('executionApproval.unresolved')}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.repository')}</span>
-                  <span style={{ color: 'var(--text)', wordBreak: 'break-word' }}>
-                    {approvalData.execution.repository
-                      ? (approvalData.execution.repository.owner && approvalData.execution.repository.repoName
-                        ? `${approvalData.execution.repository.owner}/${approvalData.execution.repository.repoName}`
-                        : approvalData.execution.repository.url)
-                      : t('executionApproval.noRepository')}
-                  </span>
-
-                  <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.secrets')}</span>
-                  <SecretNamesValue names={approvalData.secretNames} />
-
-                  {approvalData.execution.isolationIntent && (
-                    <>
-                      <span style={{ color: 'var(--text-dim)' }}>{t('executionApproval.fields.isolation')}</span>
-                      <span style={{ color: 'var(--accent)', wordBreak: 'break-word' }}>{t('executionApproval.isolatedNotice')}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {approvalData.execution.baseBranchUnresolvable && (
-                <Notice tone="warning">
-                  {t('executionApproval.baseBranchUnresolvable')}
-                </Notice>
-              )}
-
-              {approvalData.pendingFollowUpPreview && (
-                <div className="raised-surface" style={{
-                  padding: '8px 12px',
-                  marginTop: 8,
-                  background: 'var(--bg-elevated)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: 'var(--font-sm)',
-                  lineHeight: 1.5,
-                }}>
-                  <div style={{ fontWeight: 500, marginBottom: 4, color: 'var(--text-dim)' }}>
-                    {t('executionApproval.followUpPreview')}
-                  </div>
-                  {approvalData.pendingFollowUpPhases && approvalData.pendingFollowUpPhases.length > 0 && (
-                    <div style={{ marginBottom: 4, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-                      {approvalData.pendingFollowUpPhases.join(', ')}
-                    </div>
-                  )}
-                  <div style={{
-                    whiteSpace: 'pre-wrap',
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 'var(--font-xs)',
-                    color: 'var(--text-primary)',
-                  }}>
-                    {approvalData.pendingFollowUpPreview}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-                {t('executionApproval.reapprovalNote')}
-              </div>
+              <ExecutionApprovalContent data={approvalData} />
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <Button

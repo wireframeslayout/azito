@@ -6,6 +6,18 @@ A task is a unit of work assigned to a Unit (the team that runs an operation). E
 
 AZITO disables prompt suggestions when it starts a new Claude Code process. A window started outside AZITO or before this version may still show a suggestion. If the input cannot be distinguished from a draft, the task stops before sending; check the terminal and submit or clear the input before resuming.
 
+## Thread API
+
+`/api/threads` provides the new thread screen with thread and conversation lists/details, creation, renaming, archive/restore, subthread creation, and conversation creation. List filters are `projectId` and `parentId` (`none` selects an unset value), `archived`, `limit`, and `offset`. `POST /api/threads` with `conversation` (the body of adding a conversation) makes the thread and its first conversation (`conversationId` in the answer; null without one) at once; `title` may then be left out and follows the conversation's. At least one of `title` and `conversation` is required. With `projectId` null, `conversation.projectId` is required (`project_required`); otherwise it may only name the same project (`project_mismatch`). A refused request leaves nothing, and the same `conversation.requestId` sent again returns the same thread. Every route is operator-only; read-only clients and task or conversation keys cannot call it. Changes are announced as `thread:updated` on `/ws?mode=events`.
+
+Threads created for chats and conversations are the same task rows, but stay out of task lists until a run exists. They remain visible in `GET /api/threads` throughout.
+
+`GET /api/threads/:id/activity?limit=50&before=<cursor>` returns retained conversation, turn, run, step, action, reference, note, and wiki activity for one thread, newest first. `limit` is 1–200. Pass the response's `next` as `before` to read another page. Conversation text, permission request contents, and free text in action answers are omitted. Activity inside subthreads is not included; their creation is.
+
+For a `read` device such a row without a run is 404 on `GET /api/tasks/:id` too. A title that follows a chat's (made from what was said) is given to it as `#<number>` (lists, detail and the titles in summaries, agent activity, the events WebSocket). A title the user gave is shown as it is. The notice of a waiting question or permission carries no chat name to it, and the window of a chat opened in the CLI is named `W-<number>`.
+
+A run started on a thread whose title follows its chat does not summarise the title into the branch name: the branch is named by number alone (`task/g2-<number>-task`).
+
 ## Creating a Task
 
 ### From the Workspace
@@ -263,12 +275,88 @@ Finished tasks can be archived instead of deleted, and restored later with their
 
 Select **Archive** from the task detail menu. Running execution is stopped, the tmux window and window records are cleaned up, and the status becomes `archived`. Execution logs and task data are preserved.
 
+The "⋯" of a [thread tab](workspace.md#thread-tabs-the-new-screen) on the new screen archives and restores too (restoring there only takes the mark off: no worktree or window is made again).
+
+The conversations of the task (thread) are stopped and archived too, those of subthreads and workflow steps included (their keys stop working).
+
+- While a conversation is responding, has background work or something scheduled, or is open in a terminal (CLI), the request is refused with 409 `conversations_active` (number, title and what is running; `in_terminal` for one in a terminal). The screen asks, then sends again with `endConversations: true`
+- What a conversation in a terminal is doing is not seen, so it is always asked about: archiving ends Claude Code there (not asked where its window is known to be gone). What else runs in that window is left, and then so is the window. It is refused while another `claude` runs there
+- If one cannot be stopped (an unreachable server, say), the thread is not archived. Those already stopped stay archived, and archiving again goes on from there (`POST /api/threads/:id/unarchive` gives up and brings them back)
+- A task with a run is `archived` as soon as the run is stopped. If a conversation cannot be stopped after that, 409 `conversations_left` is answered: restore the task and archive it again to finish
+- A task key cannot archive a task that has conversations (403)
+- `PUT /api/tasks/:id` that only writes `archived` is refused with 409 `has_open_conversations` while there are conversations
+
 ### Restore
 
 Select **Restore** on an archived task to recreate the worktree and tmux window and return the status to `open` (an existing work branch is checked out as-is; the operation rolls back on failure).
 
+The conversations archived with the task come back (not those archived before). None starts until a message is sent.
+
+A thread whose run belongs to the workflow execution system is restored by taking the archived mark off only: the run keeps its state and is not resumed (`POST /api/threads/:id/unarchive`, or a `PUT /api/tasks/:id` that writes the status alone).
+
 - The global task list has a filter for archived tasks.
 - The status dropdown is disabled for archived tasks.
+
+## References (API)
+
+A thread (a task row, including a thread without a project) can have references. For now there is only the API, no screen.
+
+There are 8 kinds: issue, pull request, file, storage, wiki, another thread, window (the number in `W-12`, chats included) and URL. A reference has a target, a title, who added it and when, and an artifact mark (`artifact`).
+
+| Operation | Route |
+|---|---|
+| List (in the order added) | `GET /api/threads/:id/references` |
+| Add `{ kind, target, title?, artifact? }` | `POST /api/threads/:id/references` (201 when added, 200 with `created: false` when already there) |
+| Change the title or the mark `{ title?, artifact? }` (one is required) | `PATCH /api/threads/:id/references/:referenceId` |
+| Remove | `DELETE /api/threads/:id/references/:referenceId` |
+
+- One reference per target. Issues and pull requests are the same when host, repository and number are (case ignored). The URL of an issue or a pull request added as `url` becomes that kind
+- A GitLab `owner/repo#12` does not say its host, so it is a separate reference from the URL of the same issue
+- URLs must be `http` or `https`, without a user name or password
+- Another thread and a window must exist when added. A file, a storage object and a wiki page are not checked. A reference stays after its target is gone
+- Titles hold up to 200 characters, a thread up to 500 references (automatic ones are added regardless)
+- Adding with `artifact: true` marks the reference, one already there too. Adding again without it, or with `false`, keeps the mark; only `PATCH` takes it away
+- An archived thread is read-only
+- Only the UI token and `operator` devices can use this
+
+### Added automatically
+
+A task's issue and the pull requests of all its runs become references. When the source value changes, the reference changes in the same write. An automatic reference can be renamed but not removed (409 `automatic_reference`). If a target you added first also becomes an automatic one, it stays one reference; when the source changes, only the automatic mark is taken away. An automatic reference that goes away takes its artifact mark with it.
+
+## Artifacts (API)
+
+`GET /api/threads/:id/artifacts` returns what a thread made, newest first (references are what it used). The list is not stored: each call gathers it from the hub's records, without asking GitHub, storage or an agent server. It answers `{ artifacts, total }`: `artifacts` holds the latest 200, `total` counts all. Every entry has `kind`, `threadId` and `at` (ISO 8601, UTC).
+
+| `kind` | What is gathered |
+|---|---|
+| `pull_request` | Pull request references (no mark needed). The same one in the parent and a sub-thread is one entry, the sub-thread's |
+| `note` | Notes that are not only blanks |
+| `wiki` | Wiki proposals made by the thread's conversations that wait or were applied. One per page, the last one submitted. They leave the list when the conversation is gone (the proposal stays in the wiki) |
+| `reference` | Marked references other than pull requests |
+
+- Calling it on a parent thread includes its sub-threads; calling it on a sub-thread covers that one only
+- The state of a pull request is not returned
+- An archived thread can be read
+- Only the UI token and `operator` devices can use this
+
+## Changed Files (API)
+
+`GET /api/threads/:id/changes` answers how much was changed in a thread and its subthreads, as file and line counts per place. It returns no diff text and no file names. It is an API only, with no screen yet, for the UI token and `operator` devices.
+
+The answer is `{ places, omitted }`. A place is the worktree of a run or the working folder of a conversation; the same path on the same server is one place. Up to 20 places are returned, the most recently active first, and `omitted` says how many were left out. A run that used no worktree is not a place.
+
+| `counted` | How it is counted |
+|---|---|
+| `base` | The difference from the run's merge target, uncommitted changes included. With several runs in one worktree, the newest run's target |
+| `uncommitted` | Only what is not committed: a folder used by conversations only, and a run with no recorded merge target. Changes other people or threads made in the same folder are in it too |
+| `recorded` | A run whose worktree was cleaned up: only the number of files left on record, with `null` line counts |
+
+- `files` includes the new files git does not track yet (`untracked`); they are not in the line counts. A binary file has 0 lines and a rename is one file
+- A place that could not be counted has `null` numbers and a `problem`: `gone` (no such folder), `unreachable`, `not_git`, `base_missing` (the merge target branch is not there), `git_missing`, `timeout`, `failed` (also a repository with no commit yet)
+- The answer comes within 15 seconds. What was counted for a place (a failure too) is reused for 10 seconds; `?fresh=1` counts again
+- It only reads, and does not rewrite the index. It fetches nothing (a partial clone that lacks what is needed is `failed`)
+- Of the filters the repository registers (`filter.*.clean` / `process`) only Git LFS in its standard form is run (and not even that when a Git LFS extension, `lfs.extension.*.clean`, is registered). A place with a filter whose name is not valid UTF-8 is `failed`. A file whose filter is stopped is counted with its content as it lies. Changes inside a submodule are not counted
+- The merge target is the local branch of that place: an old branch gives higher numbers
 
 ## Task Detail Tabs
 
@@ -351,6 +439,12 @@ A task runs on a Windows agent the same way, with these differences:
 - The pushing phase runs `scripts/push.mjs` (the same contract and variables as `push.sh`).
 - Claude Code's trust entry is written for the project directory and the worktree, under both spellings Claude Code uses (`C:/Users/me/repo` since 2.1.x, `C:\Users\me\repo` before). The node executable in the commands is the host's own (the agent reports it in `GET /api/host` `execPath`; the hub's local server uses the hub's node), so `node` need not be on the worker's PATH; in PowerShell a command that starts with a quoted path needs `& ` in front.
 - Code distribution is not available on a Windows agent (#464).
+
+## Thread Notes
+
+Each thread can keep one Markdown note for decisions and working observations. A new note is empty at version 0. A write sends the version it read as `baseVersion`; a successful change advances the version by one. The latest 20 versions, including their bodies, are retained, and so is the last version a person wrote, however old.
+
+When writes arrive from the same version, the first saved body remains. A different body sent from an old version receives 409 `note_changed` with the current note. Resending a body that already matches the current note succeeds without advancing the version. Empty bodies are allowed. Notes on archived threads remain readable, but writes are refused.
 
 ## Task Logs
 

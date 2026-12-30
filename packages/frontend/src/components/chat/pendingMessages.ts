@@ -3,7 +3,7 @@
 import type { Outgoing } from '../../lib/chatOutbox';
 import type { TranscriptEntry } from '../transcript/transcriptTypes';
 import type { SessionDetail } from './sessionTypes';
-import { waitingTurns } from './waitingTurns';
+import { isSentByPerson, waitingTurns } from './waitingTurns';
 
 type Turn = SessionDetail['turns'][number];
 
@@ -16,6 +16,8 @@ export interface Held {
 
 export interface Queued {
   key: string;
+  /** Stable command identity, even while the rendered queue position changes. */
+  commandId?: string;
   text: string;
   /** `unconfirmed`: whether it arrived is not known; the person sends it again (`id`) or lets it go. */
   state: 'sending' | 'waiting' | 'unconfirmed';
@@ -47,8 +49,8 @@ export const heldOf = (turn: Turn & { text: string }): Held => ({ commandId: tur
 
 /** The turn being answered, when it has a text to show. */
 export function headTurn(turns: readonly Turn[]): (Turn & { text: string }) | null {
-  // A notice from another conversation is not a message the person sent: it is shown from the record as a system row.
-  const head = turns.find((turn) => turn.kind !== 'notice' && (turn.state === 'accepted' || turn.state === 'running'));
+  // What the person did not send is shown from the record only.
+  const head = turns.find((turn) => isSentByPerson(turn) && (turn.state === 'accepted' || turn.state === 'running'));
   return head?.text ? { ...head, text: head.text } : null;
 }
 
@@ -70,7 +72,7 @@ export function pendingMessages(recorded: readonly TranscriptEntry[], held: read
   const listed = new Set(turns.map((turn) => turn.commandId));
   const entries = held.filter((message) => !behind.has(message.commandId) && !isRecorded(recorded, message))
     .map((message) => entryOf(message.commandId, message.text, message.at));
-  const queued: Queued[] = waiting.map((turn) => ({ key: `turn-${turn.id}`, text: turn.text ?? '', state: 'waiting' }));
+  const queued: Queued[] = waiting.map((turn) => ({ key: `turn-${turn.id}`, commandId: turn.commandId, text: turn.text ?? '', state: 'waiting' }));
   // Nothing is being answered or shown ahead: the first one on its way is the next message of the conversation.
   let ahead = entries.length > 0 || headTurn(turns) !== null;
   // Behind one whose outcome is not known nothing is sent.

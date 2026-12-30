@@ -80,6 +80,8 @@ The release bundle ships Node.js, but only to run **the hub process itself** (ju
 | Tailscale | Optional | Access from other devices, push notifications over HTTPS. On macOS the Homebrew locations (`/opt/homebrew/bin`, `/usr/local/bin`) are checked even when the SSH session's `PATH` lacks them |
 | claude / codex CLI | Optional | Only for the corresponding workers |
 
+If installation is interrupted, run the same install command again to finish the incomplete setup; an existing `.env` and its token are kept.
+
 misao (the headless pane server) ships inside the release. It needs no host install; `install.sh` sets it up as [a service separate from the hub](#misao-service).
 
 The Node.js row under Servers → your server → Setup inspects the *host*, not the bundled runtime. Leaving it uninstalled is fine unless you need the features above.
@@ -510,7 +512,7 @@ launchctl print user/$UID/com.azito.misao  # macOS
 
 Updates are performed from the UI (Settings → System → Check for updates). There is no `azito update` CLI command.
 
-`install.sh` is for initial setup only. It exits without action if AZITO is already installed.
+`install.sh` can be rerun safely. A complete install stays on its current version; missing configuration or CLI files are repaired in place. An incomplete version is unpacked and checked in a temporary directory before the old directory is moved aside. Existing service files are preserved, and the installer checks that the service is registered and running without restarting a running service. To change versions, use Settings → System. After a `--no-service` install, run `install.sh` again without `--no-service` to install misao and register/start the service.
 
 The in-app updater has limits:
 
@@ -668,11 +670,13 @@ A Windows agent is also updated automatically when the hub starts and its versio
 ### From v0.14: `azito rollback`
 
 ```bash
-azito rollback --yes                # after an in-app update: back to the version it came from
+azito rollback --yes                # back to the version before the last in-app update
 azito rollback --to v0.13.0 --yes   # name the version
 ```
 
-It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **What was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). From a source checkout, stop the hub and check out the older version.
+Without a version, the previous one is taken from the last successful update recorded in `update.log`, and only when that update went to the version in use and the version has not been switched since (`current` / `current.txt` not rewritten). After an `azito rollback`, a switch by hand, a reinstall with `install.sh` / `install.ps1`, or a later in-app update that failed and put the version back (on Linux / macOS `current` is rewritten even when it failed before switching), it is not known: nothing is changed and the installed versions are listed, to be chosen with `--to`. It is also not known when the switch is more than 50 minutes before the recorded success (a clock that was set since). The record of a `rollback` that was cut off is gone on with only while the version in use is the one it was leaving or going to; with any other version installed it is dropped.
+
+It refuses when the version has no database to go back to (an installation that started with v0.14 cannot go back). It refuses while tasks are running or a chat is working, unfinished tasks have open turns or questions, or a process runs in an agent window (including one that cannot be told). What cannot be checked is not taken as stopped. A server that cannot be reached is named; to go on without checking it add `--accept-unreachable <server>`. Between stopping the hub and switching the version, typing into attached terminals is refused too (before the confirmation, terminal input is accepted). Windows that were never registered (made from the older sessions screen) cannot be checked: close them yourself. It stops the hub, checks that it stopped, switches the version and starts it. If it was cut off, run it again to finish (after the switch, `azito start`). **After going back across a change of database generation, what was written after the upgrade is not shown by the older version** (it stays in `data.g2.db`). Within one generation the same database is used. From a source checkout, stop the hub and check out the older version.
 
 Switching by hand, below, does not check for running work.
 

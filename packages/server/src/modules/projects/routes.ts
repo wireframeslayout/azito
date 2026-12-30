@@ -32,7 +32,7 @@ import { rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
 import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
-import { sanitizeDiscoveredRemoteUrl } from '../git/sanitizeDiscoveredRemoteUrl';
+import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
 import type { Window } from '../windows/Window';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';

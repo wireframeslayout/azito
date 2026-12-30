@@ -264,7 +264,7 @@ describe('messages of a conversation moved from a window into a chat', () => {
 
     const sessions = new SqliteSessionRepository(hub.db);
     const fork = sessions.createFork(
-      { taskId: null, projectId: 1, serverName: 'local', harnessSessionId: randomUUID(), cwd: fixture.project, configDir: null, model: null, effort: null, permissionMode: 'default' },
+      { taskId: null, projectId: 1, serverName: 'local', harness: 'claude', harnessSessionId: randomUUID(), cwd: fixture.project, configDir: null, model: null, effort: null, permissionMode: 'default' },
       { forkedFromSessionId: id, requestId: randomUUID(), source: { number: chat(), title: null, harnessSessionId: conversation, entryUuid: randomUUID() } as never, title: null, schedulesUnknown: false },
     );
     expect(sessions.forwardedWindowsOf(fork.id)).toEqual([]);

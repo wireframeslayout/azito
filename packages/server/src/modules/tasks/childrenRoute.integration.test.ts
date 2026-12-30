@@ -1,4 +1,5 @@
 import { runKeyed, type TaskKeyedRepo } from './testing/runKeyedTaskRepo';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import tasksRoutes from './routes';
@@ -36,6 +37,8 @@ function makeTask(id: number, overrides: Partial<Task> = {}): Task {
     title: 'Parent task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -98,6 +101,8 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     touch: vi.fn(),
     delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false),
+    findDecisionAnswerId: vi.fn(() => null),
+    approvalRound: vi.fn(() => 0),
     recordExecutionGateBlock: vi.fn(() => true),
     preApproveExecution: vi.fn(() => true),
     countChildren: vi.fn(() => 0),
@@ -119,7 +124,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     serverRepo: { findAll: vi.fn(() => []), findByName: vi.fn(() => null), create: vi.fn(), update: vi.fn(), updateAgentVersion: vi.fn(), updateHostProfile: vi.fn(), updateFingerprint: vi.fn(), clearFingerprint: vi.fn(), updateIsolationIntent: vi.fn(), findMetaByNames: vi.fn(() => []), delete: vi.fn(), setMaxChats: vi.fn() },
     worktreeServiceFactory: {} as unknown as TasksRouteOptions['worktreeServiceFactory'],
     transportFactory: {} as unknown as TasksRouteOptions['transportFactory'],
-    windowRepo: { findByTaskIds: vi.fn(() => new Map()), add: vi.fn(), adoptForTask: vi.fn(), findAll: vi.fn(() => []), findById: vi.fn(), findByProject: vi.fn(() => []), findByTask: vi.fn(() => []), findAgentSessionIdsByServer: vi.fn(() => new Set<string>()), findByServer: vi.fn(() => []), findByServerAndTarget: vi.fn(), findByServerAndRef: vi.fn(() => undefined), findByServerAndSession: vi.fn(() => []), update: vi.fn(), updateAgentSessionIdByWindow: vi.fn(), updateClaudeSessionByPane: vi.fn(), recordClaudeReport: vi.fn(), findClaudeReports: vi.fn(() => []), remove: vi.fn(), removeByServerAndTarget: vi.fn(() => 0), updatePaneLayout: vi.fn(), now: vi.fn(() => '2026-01-01 00:00:00') },
+    windowRepo: { findChatNumber: vi.fn(() => null), findByTaskIds: vi.fn(() => new Map()), add: vi.fn(), adoptForTask: vi.fn(), findAll: vi.fn(() => []), findById: vi.fn(), findByProject: vi.fn(() => []), findByTask: vi.fn(() => []), findAgentSessionIdsByServer: vi.fn(() => new Set<string>()), findByServer: vi.fn(() => []), findByServerAndTarget: vi.fn(), findByServerAndRef: vi.fn(() => undefined), findByServerAndSession: vi.fn(() => []), update: vi.fn(), updateAgentSessionIdByWindow: vi.fn(), updateClaudeSessionByPane: vi.fn(), recordClaudeReport: vi.fn(), findClaudeReports: vi.fn(() => []), remove: vi.fn(), removeByServerAndTarget: vi.fn(() => 0), updatePaneLayout: vi.fn(), now: vi.fn(() => '2026-01-01 00:00:00') },
     respawnService: {} as unknown as TasksRouteOptions['respawnService'],
     taskRestoreService: {} as unknown as TasksRouteOptions['taskRestoreService'],
     unitTypeLoader: {} as unknown as TasksRouteOptions['unitTypeLoader'],
@@ -135,6 +140,9 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
+    threadConversations: { adoptLoose: () => 0 },
   };
 
   const app = Fastify();
@@ -151,7 +159,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
       if (scopedAuthEnabled) return reply.status(403).send({ error: 'operator_required', operation });
     }
   });
-  app.register(tasksRoutes, opts);
+  app.register(tasksRoutes, withThreadArchive(opts));
 
   return { app, taskTokenRepo, taskRepo };
 }

@@ -65,6 +65,22 @@ describe('forking a conversation with something scheduled', () => {
     expect(view(id).schedules).toMatchObject([{ id: view(source).schedules[0].id }]);
   });
 
+  it('puts a fork in the thread of its source', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    expect(view(id).taskId).toBe(view(source).taskId);
+  });
+
+  it('does not know of the fork what it does not know of the source\'s runner', async () => {
+    const source = await spoken('one');
+    type Live = { work: { schedulesUnknown: boolean } };
+    // As for a runner from before `schedules_unknown`: nothing of this is written down.
+    const runner = (service() as unknown as { deps: { runners: { get(id: number): Live | null } } }).deps.runners.get(source)!;
+    runner.work = { ...runner.work, schedulesUnknown: true };
+    const { id } = await fork(source, replies(source)[0]);
+    expect(view(id).schedulesUnknown).toBe(true);
+  });
+
   it('says nothing when the source is known to have none', async () => {
     const source = await spoken('one');
     const { id } = await fork(source, replies(source)[0]);
@@ -271,5 +287,20 @@ describe('forking a conversation', () => {
     await until(() => lastTurn(id).state === 'failed', 'its turn to say so');
     expect(lastTurn(id).reason).toBe('fork_point_missing');
     await expect(service().send(id, { id: randomUUID(), text: 'four', kind: 'typed' })).rejects.toMatchObject({ code: 'fork_point_missing' });
+  });
+
+  it('goes on, saying nothing was carried over, when an earlier version started it as an empty conversation', async () => {
+    const source = await spoken('one');
+    const { id } = await fork(source, replies(source)[0]);
+    // v0.14.0-rc.6 does not know the column: it starts the row's ID as a new conversation.
+    const forkSource = hub.db.prepare('SELECT fork_source FROM sessions WHERE id = ?').pluck().get(id);
+    hub.db.prepare('UPDATE sessions SET fork_source = NULL WHERE id = ?').run(id);
+    await send(id, 'under the earlier version');
+    hub.db.prepare('UPDATE sessions SET fork_source = ? WHERE id = ?').run(forkSource, id);
+
+    await send(id, 'after the upgrade');
+
+    expect(view(id)).toMatchObject({ problem: null, forkedFrom: { carried: false, pending: false } });
+    expect(service().detail(id).turns.map((turn) => turn.state)).toEqual(['completed', 'completed']);
   });
 });

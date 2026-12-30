@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatWindowId, stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -53,13 +53,19 @@ const WORDED_FAILURES: ReadonlySet<string> = new Set([
 
 interface ChatSessionViewProps {
   sessionId: number;
+  /** Whether the containing tab is drawn; omitted callers keep reading and receiving as before. */
+  isVisible?: boolean;
   /** The conversation has a name now, or another one: its tab is named after it. */
   onTitle: (title: string) => void;
   /** Opens another conversation: the source of a fork, or one forked from this one. */
   onOpenSession: (sessionId: number, title: string | null) => void;
+  /** The name of the thread it is shown under, if any. */
+  threadTitle?: string;
+  /** Shown where one writes, instead of the input: nothing can be written to the conversation from here. */
+  inPlaceOfInput?: ReactNode;
 }
 
-export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession, threadTitle, inPlaceOfInput }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -67,7 +73,7 @@ export default function ChatSessionView({ sessionId, onTitle, onOpenSession }: C
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} threadTitle={threadTitle} inPlaceOfInput={inPlaceOfInput} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -97,22 +103,29 @@ function pendingText(entry: TranscriptEntry): string {
     .join('\n'));
 }
 
-function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refresh: () => void; onOpen: ChatSessionViewProps['onOpenSession'] }) {
+function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlaceOfInput }: {
+  detail: SessionDetail;
+  refresh: () => void;
+  onOpen: ChatSessionViewProps['onOpenSession'];
+  isVisible: boolean;
+  threadTitle?: string;
+  inPlaceOfInput?: ReactNode;
+}) {
   const { t } = useTranslation('chat');
   const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
   const confirm = useConfirm();
-  const capabilities = headlessCapabilities(session.owner);
+  const capabilities = headlessCapabilities(session.owner, session.hasTerminal);
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
   const fetchSubagents = useCallback(() => callApiWithStatus('GET /api/sessions/:id/subagents', { params: { id: String(session.id) } }), [session.id]);
   // The hub reads the subagents of the current conversation only: an earlier one shows none.
-  const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, onParentChanged: refresh });
-  const { logRef, feed, failure } = useSessionTranscript(session.id, shown, subagents.selected !== null);
+  const subagents = useSubagents({ fetchList: fetchSubagents, sessionId: session.harnessSessionId, enabled: earlier === null, isVisible, onParentChanged: refresh });
+  const { logRef, feed, failure } = useSessionTranscript(session.id, shown, subagents.selected !== null || !isVisible);
   // A turn that waits for an answer is still going on.
   const running = session.activity === 'running' || session.activity === 'waiting';
-  const stream = useSessionStream(session.id, running, refresh);
+  const stream = useSessionStream(session.id, running, refresh, isVisible);
   const composer = useSessionComposer(detail, () => {
     // Accepted: what the hub and the record say is read now, not at the next turn of the clock.
     refresh();
@@ -174,7 +187,8 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const archive = async () => {
     const scheduled = session.schedules.length > 0 || session.schedulesUnknown;
     const names = session.schedules.map(scheduleName);
-    const ask = (message: string) => confirm({ title: t('archive'), message, confirmLabel: t('archive') });
+    const label = t(threadTitle === undefined ? 'archive' : 'archiveThisConversation');
+    const ask = (message: string) => confirm({ title: label, message, confirmLabel: label });
     const message = scheduled ? `${t('archiveMessage')}\n\n${scheduleWarning(t, 'archive', names)}` : t('archiveMessage');
     if (!await ask(message)) return;
     // The hub refuses when something was scheduled since the screen was drawn.
@@ -204,6 +218,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
   const subagentView = useSubagentView({
     subagents,
     sourceFor,
+    isVisible,
     waiting: session.activity === 'waiting',
     composer: (draftKey) => (
       <ChatComposer
@@ -227,6 +242,8 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
     <MediaScopeContext value={mediaScope}>
       <SubagentLinkContext value={subagentView.openerFor}>
         <ChatSurface
+          conversationKey={`session:${session.id}:${shown}`}
+          isVisible={isVisible}
           bodyRef={bodyRef}
           cover={subagentView.cover}
           header={(
@@ -242,6 +259,7 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
               messagesButton={messaging.button}
               messagingItem={messaging.menuItem}
               menuRef={menuRef}
+              threadTitle={threadTitle}
             />
           )}
           notice={(
@@ -276,12 +294,12 @@ function Conversation({ detail, refresh, onOpen }: { detail: SessionDetail; refr
             emptyState: activity,
           }}
           afterLog={<ConversationChoice handoff={handoff} />}
-          composer={(
+          composer={inPlaceOfInput ?? (
             <ChatComposer
               readOnlyReason={readOnlyReason}
               readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
                 <>
-                  <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+                  {session.hasTerminal && <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>}
                   <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
                 </>
               ) : undefined}

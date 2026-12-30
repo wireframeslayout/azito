@@ -443,8 +443,28 @@ a:hover {
 .icon-btn:hover { color: var(--text); background: var(--bg-hover); }
 .segmented-toggle-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-buttons { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.choice-button {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: min(100%, 200px); min-height: var(--control-size);
+  padding: 0 var(--space-3); border: none; border-radius: var(--radius-md); background: var(--bg-hover); color: var(--text);
+  font-family: var(--font-prose); font-size: var(--font-sm); cursor: pointer; transition: background 0.12s;
+}
+.choice-button:hover { background: var(--selected-bg-strong); }
+.choice-button:active { opacity: 0.8; }
+.choice-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.choice-button[aria-pressed="true"] { background: var(--selected-bg-strong); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+.choice-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.choice-button-recommended { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-2xs); }
+.choice-button-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) { .choice-button { min-height: var(--touch-target); } }
+@media (prefers-reduced-motion: reduce) { .choice-button { transition: none; } }
 .icon-btn:disabled { color: var(--text-dim); opacity: 0.4; cursor: not-allowed; }
 .icon-btn:disabled:hover { color: var(--text-dim); }
+
+/* ---- Key hints (components/ui/KeyHints) ---- */
+.key-hints { display: flex; gap: var(--space-3); margin: 0; padding: 0; overflow: hidden; list-style: none; color: var(--text-dim); font-size: var(--font-xs); white-space: nowrap; }
+.key-hints li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.key-hints kbd { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text); font-family: var(--font-ui); font-size: var(--font-2xs); }
 
 /* ---- File pick button (components/ui/FilePickButton) ---- */
 .file-pick-btn {
@@ -494,10 +514,13 @@ button:focus-within .diff-open-btn {
   outline-offset: -2px;
 }
 
-.list-row:focus-visible {
+.list-row:focus-visible, .list-row-main:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* The part of a row that is pressed, where the row also holds actions of its own. */
+.list-row-main { background: none; border: none; font: inherit; color: inherit; text-align: left; }
+.list-row-main:disabled { color: var(--text-dim); opacity: 0.4; }
 
 /* 質問の選択肢（OptionList kind=radio|checkbox）。選択済みの背景はインラインで付くので、ここは hover とフォーカスだけ。 */
 .option-row-choice.is-operable:hover { background: var(--bg-hover); }
@@ -1210,6 +1233,13 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .md-content h4 { font-size: var(--font-base); margin-top: 1.1em; }
 .md-content p { margin: .8em 0; }
 .md-content > :first-child { margin-top: 0; }
+/* A drawing of text somebody is about to act on: the numbers of its lists are text, as they were written. */
+.md-content ol.md-written { padding-left: 0; list-style: none; }
+.md-written > li { display: flex; align-items: baseline; gap: var(--space-2); }
+.md-written > li > .md-num { flex-shrink: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.md-written > li > .md-item { flex: 1; min-width: 0; }
+.md-written > li > .md-item > :first-child { margin-top: 0; }
+.md-written > li > .md-item > :last-child { margin-bottom: 0; }
 .md-content > :last-child { margin-bottom: 0; }
 .md-content ul, .md-content ol { padding-left: 1.4em; margin: .8em 0; }
 .md-content li + li { margin-top: .35em; }
@@ -1267,6 +1297,9 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 @keyframes overlay-enter { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .overlay-panel { animation: none; } }
 
+/* A button that does not fit moves to the next row whole, instead of its words being broken. */
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+
 .text-file-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .transcript-bubble .md-content :not(pre) > code,
@@ -1284,7 +1317,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
    .raised-surface / .raised-hover mark the places whose background is set inline.
    :where() keeps this weak, so that .fixed-dark-surface below wins. */
 :root[data-bg-scope="app"] :where(
-  .raised-surface, .raised-hover:hover, .overlay-panel, .upload-conflicts, .storage-selection-bar,
+  .raised-surface, .raised-hover:hover, .next-tab:hover, .next-tab.is-active, .thread-conversation:hover, .thread-conversation.is-active, .overlay-panel, .upload-conflicts, .storage-selection-bar,
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
@@ -1296,7 +1329,8 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
   .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
-  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar) { --text-dim: var(--floating-text); }
+  .storage-row.is-drop-target, .storage-info-name, .md-copy-button, .action-closed-kind, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
+  .choice-button, .key-hints kbd, .action-group-head button:hover, .action-detail-foot) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
 :root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
@@ -1353,6 +1387,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .menu-item-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-item-shortcut { flex-shrink: 0; margin-left: var(--space-4); color: var(--text-dim); font: var(--font-sm) var(--font-mono); }
 .menu-item-check { display: inline-flex; flex-shrink: 0; color: var(--accent); }
+.menu-header { padding: var(--space-2) 14px var(--space-1); color: var(--text-dim); font-size: var(--font-sm); font-weight: 600; }
 .menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--hairline); }
 /* The footer takes the width of the items and never widens the menu. */
 .menu-footer {
@@ -1741,6 +1776,10 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .token-gate-label { display: block; font-size: var(--font-sm); color: var(--text-dim); margin: var(--space-2) 0 var(--space-1); }
 .token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
+.scope-unknown { display: flex; justify-content: center; padding: var(--space-6) var(--space-4); }
+.scope-unknown > * { max-width: 420px; }
+.scope-unknown-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.token-gate-unsent { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .token-gate-option { margin-top: var(--space-3); }
 .token-gate-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 

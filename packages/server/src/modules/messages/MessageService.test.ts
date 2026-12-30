@@ -36,7 +36,7 @@ beforeEach(() => {
 
 function makeSession(projectId = 1, title: string | null = null): { id: number; number: number } {
   const session = sessionsRepo.create({
-    projectId, serverName: 'local', taskId: null, harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
+    projectId, serverName: 'local', taskId: null, harness: 'claude', harnessSessionId: randomUUID(), cwd: '/tmp', configDir: null,
     model: null, effort: null, permissionMode: 'bypassPermissions',
   });
   if (title !== null) sessionsRepo.update(session.id, { title, model: null, effort: null, permissionMode: 'bypassPermissions' });
@@ -70,6 +70,15 @@ describe('peers', () => {
       { number: formatNumber(b.number), kind: 'chat', name: 'Beta', project: 'q', activity: 'running', harness: 'claude', wakes: true },
     ]);
     expect(off.id).toBeGreaterThan(0);
+  });
+
+  it('does not list the conversation of a workflow step', () => {
+    const a = makeSession(1, 'Alpha');
+    const step = makeSession(1, 'Step');
+    enable(a.id, step.id);
+    activity.set(step.id, 'running');
+    db.prepare('UPDATE sessions SET for_step = 1 WHERE id = ?').run(step.id);
+    expect(service.peers(a.id)).toEqual([]);
   });
 
   it('names a chat that has no title by its W-number, and gives nothing when this chat is off', () => {

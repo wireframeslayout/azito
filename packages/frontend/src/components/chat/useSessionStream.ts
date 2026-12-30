@@ -24,6 +24,13 @@ function createStreamStore() {
       latest = value;
       timer ??= setTimeout(show, SHOW_EVERY_MS);
     },
+    clear() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      latest = NOTHING;
+      shown = NOTHING;
+      for (const listener of listeners) listener();
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -43,7 +50,7 @@ export function useStreaming(store: StreamStore): Streaming {
  * screen learns of a turn a little late, and a message whose start is missed cannot be shown. What is missed otherwise (not stored)
  * shows up in the transcript. Read it with `useStreaming`, while a turn runs.
  */
-export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void): StreamStore {
+export function useSessionStream(sessionId: number, running: boolean, onRequests?: () => void, enabled = true): StreamStore {
   const [store] = useState(createStreamStore);
   const onRequestsRef = useRef(onRequests);
   onRequestsRef.current = onRequests;
@@ -51,18 +58,29 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
   // A turn that is over leaves nothing behind for the next one.
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running) store.update(() => NOTHING);
+    if (wasRunning.current && !running) store.clear();
     wasRunning.current = running;
   }, [running, store]);
 
+  const lastSessionId = useRef(sessionId);
   useEffect(() => {
+    if (lastSessionId.current !== sessionId) store.clear();
+    lastSessionId.current = sessionId;
+  }, [sessionId, store]);
+
+  useEffect(() => {
+    // Only for a tab of ours that is not shown: another tab of the browser is often looked at for a moment, and what was
+    // written so far could not be shown again until the message is over.
+    if (!enabled) return;
+    let stopped = false;
     let socket: WebSocket | null = null;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelOpening: (() => void) | null = null;
-    const retry = () => { timer = setTimeout(connect, RETRY_MS); };
+    const retry = () => { if (!stopped) timer = setTimeout(connect, RETRY_MS); };
     const attach = (opened: WebSocket) => {
       socket = opened;
       opened.onmessage = (message) => {
+        if (stopped) return;
         try {
           const data = JSON.parse(message.data as string) as { type?: string; event?: unknown };
           if (data.type === 'partial') store.update((current) => applyStreamEvent(current, data.event));
@@ -71,9 +89,10 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
         } catch { /* not ours */ }
       };
       // What was written while disconnected is not sent again: this message is left to the transcript.
-      opened.onclose = () => { store.update(() => NOTHING); retry(); };
+      opened.onclose = () => { store.clear(); retry(); };
     };
     function connect() {
+      if (stopped) return;
       cancelOpening = openSocket({ mode: 'session', sessionId: String(sessionId) }, {
         onSocket: attach,
         onFailure: (refused) => { if (!refused) retry(); },
@@ -81,12 +100,13 @@ export function useSessionStream(sessionId: number, running: boolean, onRequests
     }
     connect();
     return () => {
+      stopped = true;
       cancelOpening?.();
-      clearTimeout(timer);
-      if (socket) { socket.onclose = null; socket.close(); }
-      store.update(() => NOTHING);
+      if (timer !== undefined) clearTimeout(timer);
+      store.clear();
+      if (socket) { socket.onmessage = null; socket.onclose = null; socket.close(); }
     };
-  }, [sessionId, store]);
+  }, [sessionId, store, enabled]);
 
   return store;
 }

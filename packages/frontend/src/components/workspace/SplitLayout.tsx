@@ -25,9 +25,16 @@ export interface SplitLayoutProps {
   /** Reports the pane body placeholder element for rect-sync-based content overlay (used by a later task). */
   onPaneBodyRef?: (paneId: string, el: HTMLDivElement | null, detachingEl?: HTMLDivElement | null) => void;
   minPanePx?: number;
+  /** The least height of a pane where it differs from the least width. */
+  minPaneHeightPx?: number;
+  /** The places a tab can be dropped on a pane; any other counts as `center`. All of them when left out. */
+  dropZones?: readonly DropZone[] | ((paneId: string) => readonly DropZone[]);
+  /** Names the splitter, which then is a `separator` moved by the arrow keys too. */
+  splitterLabel?: string;
 }
 
-const SPLITTER_PX = 4;
+export const SPLITTER_PX = 4;
+const KEY_STEP = 0.02;
 const DEFAULT_MIN_PANE_PX = 160;
 
 /**
@@ -48,6 +55,9 @@ export function SplitLayout({
   onDrop,
   onPaneBodyRef,
   minPanePx = DEFAULT_MIN_PANE_PX,
+  minPaneHeightPx = minPanePx,
+  dropZones,
+  splitterLabel,
 }: SplitLayoutProps): React.JSX.Element {
   const panes = useMemo(() => listPanes(root), [root]);
   const paneIds = useMemo(() => new Set(panes.map((p) => p.id)), [panes]);
@@ -67,6 +77,7 @@ export function SplitLayout({
           onFocusPane={onFocusPane}
           onDrop={onDrop}
           onPaneBodyRef={onPaneBodyRef}
+          dropZones={typeof dropZones === 'function' ? dropZones(node.id) : dropZones}
         />
       );
     }
@@ -75,8 +86,9 @@ export function SplitLayout({
         key={splitPath || 'root'}
         node={node}
         splitPath={splitPath}
-        minPanePx={minPanePx}
+        minPanePx={node.dir === 'row' ? minPanePx : minPaneHeightPx}
         onResize={onResize}
+        splitterLabel={splitterLabel}
       >
         {renderNode(node.a, `${splitPath}a`)}
         {renderNode(node.b, `${splitPath}b`)}
@@ -92,10 +104,11 @@ interface SplitContainerProps {
   splitPath: string;
   minPanePx: number;
   onResize: (splitPath: string, ratio: number) => void;
+  splitterLabel?: string;
   children: [React.ReactNode, React.ReactNode];
 }
 
-function SplitContainer({ node, splitPath, minPanePx, onResize, children }: SplitContainerProps): React.JSX.Element {
+function SplitContainer({ node, splitPath, minPanePx, onResize, splitterLabel, children }: SplitContainerProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const originRef = useRef(0);
   const containerPxRef = useRef(0);
@@ -112,14 +125,37 @@ function SplitContainer({ node, splitPath, minPanePx, onResize, children }: Spli
     setDragging(true);
   };
 
+  const resizeTo = (containerPx: number, raw: number) => {
+    const minAPx = subtreeMinSizePx(node.a, node.dir, minPanePx, SPLITTER_PX);
+    const minBPx = subtreeMinSizePx(node.b, node.dir, minPanePx, SPLITTER_PX);
+    onResize(splitPath, clampRatioForMinSizes(containerPx, SPLITTER_PX, minAPx, minBPx, raw));
+  };
+
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
     const clientPos = node.dir === 'row' ? e.clientX : e.clientY;
-    const raw = (clientPos - originRef.current) / containerPxRef.current;
-    const minAPx = subtreeMinSizePx(node.a, node.dir, minPanePx, SPLITTER_PX);
-    const minBPx = subtreeMinSizePx(node.b, node.dir, minPanePx, SPLITTER_PX);
-    const clamped = clampRatioForMinSizes(containerPxRef.current, SPLITTER_PX, minAPx, minBPx, raw);
-    onResize(splitPath, clamped);
+    resizeTo(containerPxRef.current, (clientPos - originRef.current) / containerPxRef.current);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const [less, more] = node.dir === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+    const step = e.key === less ? -KEY_STEP : e.key === more ? KEY_STEP : 0;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (step === 0 || e.altKey || e.ctrlKey || e.metaKey || !rect) return;
+    e.preventDefault();
+    resizeTo(node.dir === 'row' ? rect.width : rect.height, node.ratio + step);
+  };
+
+  const separator: React.HTMLAttributes<HTMLDivElement> = splitterLabel === undefined ? {} : {
+    className: 'split-separator',
+    role: 'separator',
+    tabIndex: 0,
+    'aria-label': splitterLabel,
+    'aria-orientation': node.dir === 'row' ? 'vertical' : 'horizontal',
+    'aria-valuenow': Math.round(node.ratio * 100),
+    'aria-valuemin': 15,
+    'aria-valuemax': 85,
+    onKeyDown,
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -139,6 +175,7 @@ function SplitContainer({ node, splitPath, minPanePx, onResize, children }: Spli
         {childA}
       </div>
       <div
+        {...separator}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

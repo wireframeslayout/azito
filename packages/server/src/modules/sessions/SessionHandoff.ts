@@ -6,8 +6,10 @@ import { chatWindowName } from '../../shared/resourceNames';
 import type { CliCertainty } from './unreportedConversation';
 import { asRecorded, conversationKey, forkOf, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
+import { conversationHarness, hasTerminal, terminalOf } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { ConversationTools } from './ConversationTools';
+import type { UnseenHandback } from './unseenHandback';
 import type { HandoffRecords } from './handoffRecords';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
@@ -25,10 +27,13 @@ export interface SessionHandoffDeps {
   delivery: SessionDelivery;
   terminal: ISessionTerminal;
   server(name: string): ServerConfig | null;
+  /** Whether an application control setting of the hub's own machine refuses to run its misao (asked of Windows now). */
+  appControlBlocksMisao(): Promise<boolean>;
   conversationExists(server: ServerConfig, session: Session): Promise<boolean>;
   tools: Pick<ConversationTools, 'handedBack' | 'cliAlive'>;
   claudeFolder: ClaudeFolderOf;
   records: HandoffRecords;
+  unseen: UnseenHandback;
   /** Whether what is recorded of the CLI's conversation may be gone on with. */
   cliCertain: CliCertainty;
   changed(sessionId: number): void;
@@ -63,7 +68,7 @@ export function seenToken(harnessSessionId: string, configDir: string | null): s
 const START_SLACK_MS = 5000;
 
 /** What of a conversation an agreement to end is about. */
-type EndedSession = Pick<Session, 'generation' | 'cliSessionId' | 'cliConfigDir'>;
+type EndedSession = Pick<Session, 'harness' | 'generation' | 'cliSessionId' | 'cliConfigDir'>;
 
 const aboutOf = (session: EndedSession, window: TerminalWindow): string =>
   createHash('sha256').update(JSON.stringify([session.generation, window.windowId, session.cliSessionId, session.cliConfigDir])).digest('hex').slice(0, 32);
@@ -84,11 +89,12 @@ function wasAgreed(token: string | null, session: EndedSession, window: Terminal
     && window.claudes.every(({ pid, startMs }) => agreed.some(([p, start]) => p === pid && Math.abs(start - startMs) <= START_SLACK_MS));
 }
 
-/** What stops ending the conversation's `claude` in this window: another one there, or no agreement to what runs. */
+/** What stops ending the conversation's CLI in this window: another one there, or no agreement to what runs. */
 export function assertMayEnd(session: EndedSession, window: TerminalWindow, back: Pick<BackToChat, 'end' | 'endSeen'>): void {
   const details = { windowId: window.windowId, processes: window.others, running: runningToken(session, window) };
   if (window.otherClaude) {
-    throw new SessionError(409, 'terminal_occupied', 'Another claude runs in the CLI window: end it there first', details);
+    const { programName } = conversationHarness(session.harness).processes;
+    throw new SessionError(409, 'terminal_occupied', `Another ${programName} runs in the CLI window: end it there first`, details);
   }
   const agreed = back.end && wasAgreed(back.endSeen, session, window);
   if (!agreed && (window.claudes.length > 0 || window.others.length > 0)) {
@@ -143,11 +149,13 @@ export class SessionHandoff {
     return this.deps.delivery.exclusive(sessionId, async () => {
       this.deps.runners.assertNotBlocked();
       const session = this.require(sessionId);
+      // Refused before the conversation changes hands.
+      terminalOf(session.harness);
       const server = this.serverOf(session);
       let scheduled = false;
       if (session.owner === 'cli') {
         const bound = await this.bind(session, server);
-        const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, this.idsOf(bound));
+        const open = bound.windowId === null ? null : await this.deps.terminal.find(server, bound.windowId, bound.harness, this.idsOf(bound));
         if (open) return { windowId: open.windowId };
       } else {
         await this.deps.delivery.catchUp(session);
@@ -171,9 +179,15 @@ export class SessionHandoff {
     return this.deps.delivery.exclusive(sessionId, async () => {
       let session = this.require(sessionId);
       if (session.owner === 'chat') return;
+      if (!hasTerminal(session.harness)) {
+        await this.deps.unseen.assertNothingLeft(session, this.serverOf(session));
+        return this.deps.unseen.handBack(sessionId);
+      }
+      // Before the window is touched: what follows reads the conversation as its harness keeps it.
+      const terminal = terminalOf(session.harness);
       const server = this.serverOf(session);
       session = await this.bind(session, server);
-      const { folder } = await this.deps.claudeFolder(server);
+      const { folder } = await terminal.folderOf(this.deps, server);
       // Asked before anything is ended.
       let certain = await this.deps.cliCertain(server, session);
       session = this.require(sessionId);
@@ -263,7 +277,7 @@ export class SessionHandoff {
     const resume = resumesConversation(current, await this.deps.conversationExists(server, current));
     if (resume) this.deps.sessions.markSeen(sessionId, current);
     // Not when its window is made again: what the CLI wrote before that is its doing too.
-    if (current.owner === 'chat') this.deps.sessions.setCliRecordOffset(sessionId, resume ? await this.deps.records.end(server, current) : 0);
+    if (current.owner === 'chat') this.deps.sessions.setCliRecordOffset(sessionId, resume ? await this.deps.records.end(server, current) : 0, current);
     // The gate may have closed while the runner ended.
     this.deps.runners.assertNotBlocked();
     const name = `${chatWindowName(sessionId)}-${this.require(sessionId).generation}`;
@@ -296,7 +310,7 @@ export class SessionHandoff {
       this.deps.tools.handedBack(sessionId);
       this.deps.changed(sessionId);
       this.deps.warn(`[sessions] conversation ${sessionId}: it could not be opened in a CLI window: ${reasonOf(err)}`);
-      if (err instanceof MuxDriverUnavailableError && err.reason === 'app_control_blocked') throw new SessionError(502, 'app_control_blocked', err.message);
+      if (err instanceof MuxDriverUnavailableError) throw await this.muxRefusal(server, err);
       if (err instanceof SessionError) throw err; // it says why in words for the user
       throw new SessionError(502, 'terminal_failed', 'The CLI window could not be opened (see the hub log)');
     } finally {
@@ -308,13 +322,30 @@ export class SessionHandoff {
   }
 
   /**
+   * Why the window could not be made. That Windows refuses the program is often known only by asking: a daemon that does not
+   * answer says the same whatever stopped it.
+   */
+  private async muxRefusal(server: ServerConfig, err: MuxDriverUnavailableError): Promise<SessionError> {
+    let blocked = err.reason === 'app_control_blocked';
+    if (!blocked && err.kind === 'misao' && server.type === 'local') {
+      blocked = await this.deps.appControlBlocksMisao().catch((probe: unknown) => {
+        this.deps.warn(`[sessions] whether Windows refuses to run misao could not be told: ${reasonOf(probe)}`);
+        return false;
+      });
+    }
+    return blocked
+      ? new SessionError(502, 'app_control_blocked', new MuxDriverUnavailableError(err.kind, 'app_control_blocked').message)
+      : new SessionError(502, 'mux_unavailable', err.message);
+  }
+
+  /**
    * What started the CLI may end a moment after it (cmd.exe after a `.cmd` shim on Windows): where nothing else ran in the
    * window, it is given that moment before the window is taken to be in use.
    */
   private async lookAfterEnding(server: ServerConfig, session: Session, before: TerminalWindow): Promise<TerminalWindow | null> {
     const deadline = Date.now() + LEFTOVER_WAIT_MS;
     for (;;) {
-      const after = await this.deps.terminal.find(server, before.windowId, this.idsOf(session));
+      const after = await this.deps.terminal.find(server, before.windowId, session.harness, this.idsOf(session));
       if (!after || after.others.length === 0 || before.others.length > 0 || Date.now() >= deadline) return after;
       await new Promise((resolve) => setTimeout(resolve, LEFTOVER_LOOK_MS));
     }
@@ -325,12 +356,12 @@ export class SessionHandoff {
    * conversation's is never ended.
    */
   private async leaveWindow(server: ServerConfig, session: Session, back: BackToChat): Promise<void> {
-    const window = await this.deps.terminal.find(server, session.windowId!, this.idsOf(session));
+    const window = await this.deps.terminal.find(server, session.windowId!, session.harness, this.idsOf(session));
     if (!window) return;
     assertMayEnd(session, window, back);
     if (window.claudes.length > 0) {
       back.ending?.();
-      await this.deps.terminal.end(server, window.claudes, this.idsOf(session));
+      await this.deps.terminal.end(server, session.harness, window.claudes, this.idsOf(session));
     }
     const after = window.claudes.length > 0 ? await this.lookAfterEnding(server, session, window) : window;
     if (after && after.others.length === 0 && after.claudes.length === 0) {

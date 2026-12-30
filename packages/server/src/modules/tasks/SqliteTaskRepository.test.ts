@@ -73,7 +73,7 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   });
 
   it('the first call consumes the pending approval and clears the bookkeeping fields', () => {
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(true);
     const task = repo.findById(taskId);
@@ -87,9 +87,21 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
     expect(task?.status).toBe('pending_approval');
   });
 
+  it('persists a decision answer id on its run and consumes a plan rejection only once', () => {
+    const run = repo.currentRun(taskId);
+    repo.updateRun(run, { decisionAnswerId: 'answer-1' });
+    expect(db.prepare('SELECT decision_answer_id FROM runs WHERE id = ?').get(run.runId)).toEqual({ decision_answer_id: 'answer-1' });
+
+    repo.updateStatus(run, 'phase_review');
+    repo.updateRun(run, { planMarkdown: 'plan' });
+    expect(repo.rejectPlan(run, 'plan', 'answer-2')).toBe(true);
+    expect(repo.rejectPlan(run, 'plan', 'answer-2')).toBe(false);
+    expect(db.prepare('SELECT status, decision_answer_id FROM runs WHERE id = ?').get(run.runId)).toEqual({ status: 'failed', decision_answer_id: 'answer-2' });
+  });
+
   it('a SECOND call for the same task (double-submitted approval) is rejected — the compare-and-clear affects zero rows', () => {
-    const first = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
-    const second = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'should-not-apply' });
+    const first = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), executionApprovedFingerprintHash: 'abc123' });
+    const second = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), executionApprovedFingerprintHash: 'should-not-apply' });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -99,8 +111,8 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   });
 
   it('a double-submitted DENIAL is likewise rejected on the second call', () => {
-    const first = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'failed' });
-    const second = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'archived' });
+    const first = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), status: 'failed' });
+    const second = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), status: 'archived' });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -111,7 +123,7 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   it('does nothing when the task is not pending_approval (already resolved, or never blocked)', () => {
     repo.updateStatus(repo.currentRun(taskId), 'open');
 
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(false);
     expect(repo.findById(taskId)?.executionApprovedFingerprintHash).toBeNull();
@@ -120,7 +132,7 @@ describe('SqliteTaskRepository.consumePendingApproval (Issue #328 ninth-round re
   it('does nothing when pendingOperation is already NULL (nothing left to consume)', () => {
     repo.updateRun(repo.currentRun(taskId), { pendingOperation: null, pendingOperationWindowId: null, pendingOperationPriorStatus: null });
 
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { executionApprovedFingerprintHash: 'abc123' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), executionApprovedFingerprintHash: 'abc123' });
 
     expect(consumed).toBe(false);
   });
@@ -545,7 +557,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'failed' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), status: 'failed' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
@@ -558,7 +570,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const secret = token.split('.')[3];
     expect(tokenRepo.verify(taskId, secret)).toBe(true);
 
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'archived' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), status: 'archived' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(false);
@@ -570,7 +582,7 @@ describe('SqliteTaskRepository token-revoking-status revocation (Issue #28 revie
     const { token } = tokenRepo.issue(taskId, 1);
     const secret = token.split('.')[3];
 
-    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { status: 'running' });
+    const consumed = repo.consumePendingApproval(repo.currentRun(taskId), { approvalRound: repo.approvalRound(repo.currentRun(taskId)), status: 'running' });
 
     expect(consumed).toBe(true);
     expect(tokenRepo.verify(taskId, secret)).toBe(true);

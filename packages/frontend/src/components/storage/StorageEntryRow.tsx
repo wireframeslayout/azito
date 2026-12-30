@@ -2,6 +2,7 @@ import type { HTMLAttributes, MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlobUrl } from '../../hooks/useBlobUrl';
 import { longPressStyle } from '../../hooks/useLongPress';
+import { pressValue } from '../../hooks/usePressGuard';
 import { formatSizeCompact } from '../../utils/formatSize';
 import { formatRelativeTime } from '../../utils/time';
 import { fileIconFor } from '../files/fileIconFor';
@@ -40,7 +41,7 @@ export function StorageEntryRow({ entry, rawPath, isSelected, isOpen, isTabStop,
   const className = ['storage-row row-hover', isSelected && 'row-selected', isOpen && 'is-open', isSelecting && 'is-selecting', isDropTarget && 'is-drop-target', isDragged && 'is-dragged'].filter(Boolean).join(' ');
   return (
     <div {...gestures} role="row" aria-selected={isSelected} aria-current={isOpen || undefined} aria-label={describeEntry(entry, t)} title={mobile ? undefined : entryTooltip(entry, t, i18n.language)}
-      data-path={entry.path} tabIndex={isTabStop ? 0 : -1} className={className} style={longPressStyle}
+      data-path={entry.path} data-press={pressValue('entry', entry.path)} tabIndex={isTabStop ? 0 : -1} className={className} style={longPressStyle}
       onFocus={onFocus} onClick={onPress}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onMenu(event.clientX, event.clientY); }}>
       <span role="gridcell" className="storage-row-lead">

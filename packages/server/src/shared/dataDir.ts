@@ -15,6 +15,8 @@ export interface DataPaths {
   sidekicks: string;
   /** The wiki's git repository. */
   wiki: string;
+  /** Workflow definitions of the global layer; each project's layer is under `workflows/projects/<id>/`. */
+  workflows: string;
   updateState: string;
   updateLog: string;
   updateChannel: string;
@@ -49,6 +51,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
       browserProfile: path.join(dir, 'browser-profile'),
       sidekicks,
       wiki: path.join(dir, 'wiki'),
+      workflows: path.join(dir, 'workflows'),
       updateState: path.join(dir, 'update-state.json'),
       updateLog: path.join(dir, 'update.log'),
       updateChannel: path.join(dir, 'update-channel.json'),
@@ -78,6 +81,7 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
       browserProfile: path.join(dir, 'browser-profile'),
       sidekicks,
       wiki: path.join(dir, 'wiki'),
+      workflows: path.join(dir, 'workflows'),
       updateState: path.join(dir, 'update-state.json'),
       updateLog: path.join(dir, 'update.log'),
       updateChannel: path.join(dir, 'update-channel.json'),
@@ -101,10 +105,19 @@ export function resolveDataDir(guard: SecretFileGuard): DataPaths {
     browserProfile: path.join(dataSubdir, 'browser-profile'),
     sidekicks,
     wiki: path.join(dataSubdir, 'wiki'),
+    workflows: path.join(dataSubdir, 'workflows'),
     updateState: path.join(dataSubdir, 'update-state.json'),
     updateLog: path.join(dataSubdir, 'update.log'),
     updateChannel: path.join(dataSubdir, 'update-channel.json'),
   };
+}
+
+/**
+ * Where AZITO's own workflow definitions live (`harness/workflows` of the source checkout or the hub bundle). Resolved
+ * when the hub starts, not in DataPaths: in release mode the data paths never point into the versioned bundle folder.
+ */
+export function resolveBuiltinWorkflowsDir(): string {
+  return path.join(resolveRoot(), 'harness', 'workflows');
 }
 
 export interface LegacyPaths {

@@ -6,6 +6,27 @@ import type { TaskPromptVars } from '../sidekicks/ITaskPromptVarsResolver';
 import { loadPromptModules } from './PromptModuleLoader';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
 
+/** The parts of the pushing phase's prompt that depend on whether a PR is made, and where to. */
+export function pushPromptTexts(
+  task: { skipPr: boolean; targetBranch: string | null; baseBranch: string | null },
+  defaultBranch: string | null,
+): { targetBranch: string; pushTaskDescription: string; pushRules: string; pushOutput: string } {
+  return {
+    targetBranch: task.targetBranch
+      ? `- PR target branch: ${task.targetBranch} (if this branch does not exist, create it from ${task.baseBranch || defaultBranch || 'main'} before creating the PR)`
+      : '',
+    pushTaskDescription: task.skipPr
+      ? 'Push the implementation. Do NOT create a new Pull Request.\nOnly commit and push the changes. If a PR already exists for this branch, update its title and body to reflect the changes.'
+      : 'Push the implementation and create a Pull Request.',
+    pushRules: task.skipPr
+      ? ''
+      : '- PR title should concisely describe the task\n- PR body should include a summary of changes and test results',
+    pushOutput: task.skipPr
+      ? 'Report the branch name that was pushed.'
+      : 'Report the PR URL.',
+  };
+}
+
 /**
  * Builds the task/project/unit prompt-template vars for a given task.
  * Single source shared by RenderSkillPromptUseCase (phase-prompt skill render),
@@ -73,18 +94,7 @@ export function resolveTaskPromptVars(
       title: task.title,
       description: task.description ?? '',
       plan: task.planMarkdown ?? '',
-      targetBranch: task.targetBranch
-        ? `- PR target branch: ${task.targetBranch} (if this branch does not exist, create it from ${task.baseBranch || project.defaultBranch || 'main'} before creating the PR)`
-        : '',
-      pushTaskDescription: task.skipPr
-        ? 'Push the implementation. Do NOT create a new Pull Request.\nOnly commit and push the changes. If a PR already exists for this branch, update its title and body to reflect the changes.'
-        : 'Push the implementation and create a Pull Request.',
-      pushRules: task.skipPr
-        ? ''
-        : '- PR title should concisely describe the task\n- PR body should include a summary of changes and test results',
-      pushOutput: task.skipPr
-        ? 'Report the branch name that was pushed.'
-        : 'Report the PR URL.',
+      ...pushPromptTexts(task, project.defaultBranch),
       // See this function's doc comment above for `resolvedGitProvider`
       // (the distribution-aware value an upper-tier caller may pass in) —
       // falls back to `repositories[0]` for callers that can't resolve it.

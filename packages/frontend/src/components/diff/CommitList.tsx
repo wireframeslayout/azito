@@ -16,11 +16,12 @@ interface CommitListProps {
   serverName: string;
   path: string;
   baseBranch?: string;
+  worktree?: boolean;
   selectedHash: string | null;
   onSelectCommit: (hash: string) => void;
 }
 
-export default function CommitList({ serverName, path, baseBranch, selectedHash, onSelectCommit }: CommitListProps) {
+export default function CommitList({ serverName, path, baseBranch, worktree, selectedHash, onSelectCommit }: CommitListProps) {
   const { t } = useTranslation('git');
   const [commits, setCommits] = useState<GitCommit[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +34,7 @@ export default function CommitList({ serverName, path, baseBranch, selectedHash,
 
     const params = new URLSearchParams({ path });
     if (baseBranch) params.set('base', baseBranch);
+    if (worktree) params.set('worktree', '1');
 
     callApiAt('GET /api/servers/:name/git/commits', `/servers/${serverName}/git/commits?${params.toString()}`)
       .then((res) => {
@@ -41,7 +43,7 @@ export default function CommitList({ serverName, path, baseBranch, selectedHash,
       })
       .catch((err) => setError(err instanceof Error ? err.message : t('diff.errors.loadCommitsFailed')))
       .finally(() => setLoading(false));
-  }, [serverName, path, baseBranch]);
+  }, [serverName, path, baseBranch, worktree]);
 
   if (loading) return <LoadingState />;
 

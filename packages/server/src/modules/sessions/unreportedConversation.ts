@@ -6,6 +6,7 @@ import { AGENT_LIST_MAX_LIMIT } from '../transcripts/sources/agentTranscriptProt
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { IWindowRepository } from '../windows/Window';
 import type { ClaudeFolderOf } from './claudeFolder';
+import { conversationHarness, terminalOf } from './harness/conversationHarnesses';
 import type { Session } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { asRecorded } from './startMode';
@@ -31,7 +32,7 @@ const wasWritten = (session: Pick<Session, 'seenConversations'>, harnessSessionI
 );
 
 /** What of a conversation is looked at: one not written down yet can be asked about too. */
-export type AskedSession = Pick<Session, 'id' | 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'configDir' | 'cwd' | 'windowId' | 'seenConversations'>;
+export type AskedSession = Pick<Session, 'id' | 'harness' | 'cliOpened' | 'cliSessionId' | 'cliConfigDir' | 'configDir' | 'cwd' | 'windowId' | 'seenConversations'>;
 
 /** True when the CLI may be in a conversation it did not report, or when that cannot be told. */
 export function unreportedConversation(deps: UnreportedDeps): (server: ServerConfig, session: AskedSession) => Promise<boolean> {
@@ -39,8 +40,8 @@ export function unreportedConversation(deps: UnreportedDeps): (server: ServerCon
     // With nothing recorded it is not known anyway.
     if (!session.cliOpened || session.cliSessionId === null || session.cliConfigDir === null) return false;
     try {
-      const configDir = asRecorded(session, session.cliConfigDir, (await deps.claudeFolder(server)).folder);
-      const source = deps.transcriptSourceProvider.forConversation(server, configDir);
+      const configDir = asRecorded(session, session.cliConfigDir, (await terminalOf(session.harness).folderOf(deps, server)).folder);
+      const source = deps.transcriptSourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, configDir);
       if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
       const known = new Set([
         ...deps.sessions.knownConversationIds(server.name),

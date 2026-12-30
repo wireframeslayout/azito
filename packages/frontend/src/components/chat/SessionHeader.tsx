@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
 import type { ContextMenuItem } from '../ContextMenu';
+import { WindowIdChip } from '../ui/WindowIdChip';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
 import { ChatTitle } from './ChatTitle';
@@ -23,14 +24,21 @@ interface SessionHeaderProps {
   messagesButton: ReactNode;
   messagingItem: ContextMenuItem | null;
   menuRef: RefObject<HTMLDivElement | null>;
+  /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
+  threadTitle?: string;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
+  const Heading = threadTitle === undefined ? 'h2' : 'h3';
   return (
     <header className="chat-header">
-      <h2 className="chat-title"><ChatTitle title={session.title} number={session.number} /></h2>
+      <Heading className="chat-title" data-chat-focus-fallback tabIndex={-1}>
+        {session.title === threadTitle
+          ? <WindowIdChip id={session.number} title={t('numberLabel')} />
+          : <ChatTitle title={session.title} number={session.number} />}
+      </Heading>
       {conversations.length > 0 && (
         <FormSelect className="chat-conversations" aria-label={t('conversations.label')} value={shown} onChange={(e) => onShow(e.target.value)}>
           <option value={session.harnessSessionId}>{t('conversations.current')}</option>
@@ -51,7 +59,7 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
               items={[
                 { label: t('settings'), onClick: onSettings },
                 ...(messagingItem ? [messagingItem] : []),
-                { label: t('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff !== 'to_cli' },
+                { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
               ]}
             >
               <Icon name="more" size={16} />

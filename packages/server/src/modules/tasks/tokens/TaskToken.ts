@@ -39,6 +39,13 @@ export interface ITaskTokenRepository {
   revokeAllForTask(taskId: number, reason: string): number;
 
   /**
+   * Revokes the active tokens that belong to the legacy execution side of `taskId`: tokens whose `run_id` is null or
+   * belongs to a `legacy` run. Tokens minted for a `steps` run are left active, because destroying a legacy window is not
+   * destroying the new execution's window. Returns the number of rows revoked.
+   */
+  revokeLegacyForTask(taskId: number, reason: string): number;
+
+  /**
    * Revokes exactly one token row by id, leaving every other (possibly
    * newer) active generation for the same task untouched. Used to roll back
    * a SPECIFIC window-generation issuance that failed (Issue #28 third-party

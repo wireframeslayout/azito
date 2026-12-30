@@ -1,10 +1,16 @@
 // Which processes count as a conversation's claude, and which of them may be ended.
+import { spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProcessEntry } from '../../../shared/os/processList';
+import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { RUNNER_FILES } from '../../../shared/sessionRunner/sessionFiles';
+import { holdConversationLock } from '../../../runner/conversationLock';
+import { processesOf } from '../harness/conversationHarnesses';
 import { RunnerDirectory } from './RunnerDirectory';
+import { claudeProcesses } from './harness/claudeHostHarness';
 import { processInspector, type ProcessInfo } from './processInspect';
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -37,6 +43,7 @@ const directory = (platform: NodeJS.Platform = 'linux') => new RunnerDirectory({
   listProcesses: async () => processes,
   inspect: async (pids) => new Map(pids.map((pid) => [pid, infos.get(pid)!])),
   conversationIds: () => [ID],
+  harnessesOf: () => [claudeProcesses],
 });
 
 function file(name: string, content: string): void {
@@ -121,11 +128,30 @@ describe('a process whose command line cannot be read', () => {
   });
 });
 
+describe('a conversation of an unknown harness', () => {
+  const unknown = () => new RunnerDirectory({
+    root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [ID], harnessesOf: () => processesOf('other'),
+    listProcesses: async () => processes,
+    inspect: async (pids) => new Map(pids.map((pid) => [pid, infos.get(pid)!])),
+  });
+
+  it('is open where any program names it', async () => {
+    add(60, `other-program --resume=${ID}`, { name: 'other-program' });
+    await expect(unknown().whatRuns(1)).resolves.toMatchObject({ confirmable: false, reason: expect.stringContaining('pid 60') });
+  });
+
+  it('cannot be told about any unreadable program while a start is unaccounted for', async () => {
+    file('1/runner-1.json', JSON.stringify({ pid: null, startMs: null, claudePid: null, claudeStartMs: null, pending: true }));
+    add(61, '', { name: 'other-program', owner: 'unknown' });
+    await expect(unknown().whatRuns(1)).resolves.toMatchObject({ confirmable: true });
+  });
+});
+
 describe('what cannot be checked', () => {
   it('rejects, and is never "nothing is there"', async () => {
     file('1/runner-1.json', JSON.stringify({ pid: 10, startMs: START, claudePid: 20, claudeStartMs: START }));
     const unreachable = new RunnerDirectory({
-      root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [ID],
+      root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [ID], harnessesOf: () => [claudeProcesses],
       listProcesses: async () => { throw new Error('unreachable'); },
       inspect: async () => new Map(),
     });
@@ -215,5 +241,73 @@ describe('what a runner recorded', () => {
     await expect(directory().whatRuns(1)).resolves.toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fs.readFileSync(path.join(root, 'g2-1', '1', 'runner-1.json'), 'utf8')).unverified).toBe(true);
+  });
+});
+
+describe('a conversation whose row is gone', () => {
+  it('has the processes its runner recorded ended all the same', async () => {
+    // Its own group, as a runner starts claude.
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    try {
+      file('1/runner-1.json', JSON.stringify({ pid: null, startMs: null, claudePid: child.pid, claudeStartMs: START }));
+      add(child.pid!, 'claude -p');
+      const orphaned = new RunnerDirectory({
+        root, dbGeneration: 2, platform: 'linux', uid: 1000, conversationIds: () => [], harnessesOf: () => processesOf(undefined),
+        listProcesses: async () => processes,
+        inspect: async () => new Map(),
+      });
+      await expect(orphaned.endOrphans(1)).resolves.toBe(true);
+      await exited;
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+});
+
+describe('the numbers named of a runner that holds the conversation', () => {
+  const UNCONFIRMED = 'its runner is running (which of the processes are its own could not be confirmed, so no number is named)';
+  const record = { pid: 60, startMs: START, claudePid: 61, claudeStartMs: START };
+  let lock: Awaited<ReturnType<typeof holdConversationLock>>;
+
+  beforeEach(async () => {
+    file('1/runner-1.json', JSON.stringify(record));
+    lock = await holdConversationLock(path.join(root, 'g2-1', RUNNER_FILES.lock), 1000);
+  });
+  afterEach(() => lock.close());
+
+  const reason = async () => (await directory(resolveCurrentHostEnv().platform).whatRuns(1))!.reason;
+
+  it('are those that are still the processes it recorded', async () => {
+    add(60, 'runner');
+    add(61, 'claude');
+    await expect(reason()).resolves.toBe('its runner is running (pid 60, 61)');
+  });
+
+  it('leave out one whose number another process has now', async () => {
+    add(60, 'runner');
+    add(61, 'something else', {}, 1, START + 30_000);
+    await expect(reason()).resolves.toBe('its runner is running (pid 60)');
+  });
+
+  it('leave out what is another user\'s, or whose owner cannot be told', async () => {
+    add(60, 'runner', { owner: 'other' });
+    add(61, 'claude', { owner: 'unknown' });
+    await expect(reason()).resolves.toBe(UNCONFIRMED);
+  });
+
+  it('are none when every number was given to another process', async () => {
+    add(60, 'something else', {}, 1, START + 30_000);
+    add(61, 'something else', {}, 1, START + 30_000);
+    await expect(reason()).resolves.toBe(UNCONFIRMED);
+  });
+
+  it('are none when the processes cannot be listed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unlistable = new RunnerDirectory({
+      root, dbGeneration: 2, platform: resolveCurrentHostEnv().platform, uid: 1000, listProcesses: async () => { throw new Error('no list'); },
+      inspect: async () => new Map(), conversationIds: () => [ID], harnessesOf: () => [claudeProcesses],
+    });
+    await expect(unlistable.whatRuns(1)).resolves.toMatchObject({ reason: UNCONFIRMED });
   });
 });

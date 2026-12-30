@@ -32,7 +32,10 @@ const server = {
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
-    id: 7, projectId: 1, unitId: 10, serverName: null, title: 'T', description: null, status: 'in_progress', currentPhase: null,
+    id: 7, projectId: 1, unitId: 10, serverName: null, title: 'T', description: null, status: 'in_progress',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'in_progress'),
+    currentPhase: null,
     selfReviewCount: 0, priority: 0, tmuxWindow: null, selfReviewMaxAttempts: null, requirePlanApproval: false, source: 'local',
     sourceRef: null, worktreePath: null, worktreeBranch: null, baseBranch: 'main', targetBranch: null, skipPr: false, workingDirectory: null,
     branch: null, planMarkdown: null, pendingQuestions: null, changedFiles: null, summaryJson: null, prUrl: null, agentSessionId: null,
@@ -118,6 +121,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       '',
       { exists: async () => true },
       { check: async () => ({ status: 'resume' }) } as never,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as never,
     );
   });
 

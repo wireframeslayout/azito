@@ -4,11 +4,13 @@
 import { formatWindowId } from '@azito/shared';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { ServerConfig } from '../servers/Server';
+import type { ThreadConversations } from '../threads/ThreadConversations';
 import { TranscriptAgentOutdatedError } from '../transcripts/sources/AgentTranscriptSource';
 import type { BackgroundTasks, TranscriptSource } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
 import type { VisibleInput } from '../transcripts/chatInputGuard';
 import type { ClaudeReport, IWindowRepository, Window } from '../windows/Window';
+import { addToThread } from './addToThread';
 import type { ClaudeFolderOf } from './claudeFolder';
 import { SessionError, type PermissionMode, type Session } from './Session';
 import { assertMayEnd, followCli, type BackToChat, type SessionHandoff } from './SessionHandoff';
@@ -16,10 +18,15 @@ import { FIRST_GENERATION, type SqliteSessionRepository } from './SqliteSessionR
 import { asRecorded, conversationKey } from './startMode';
 import { lastMessageOf } from './lastMessage';
 import { assertTrusted, type StartLocationPolicy } from './StartLocationPolicy';
+import type { ConversationHarness } from './harness/ConversationHarness';
+import { claudeHarness } from './harness/claudeHarness';
 import { HubStoppingError } from './stopGate';
 import type { AskedSession } from './unreportedConversation';
 import { assertCliIdle, START_SLACK_MS } from './terminal/cliBusy';
 import type { InspectedClaude, ISessionTerminal, WindowInspection } from './terminal/ISessionTerminal';
+
+/** Only a Claude Code window can be moved: what is read of its terminal is Claude Code's. */
+const WINDOW_HARNESS: ConversationHarness = claudeHarness;
 
 export interface AdoptWindowDeps {
   sessions: SqliteSessionRepository;
@@ -27,7 +34,8 @@ export interface AdoptWindowDeps {
   server(name: string): ServerConfig | null;
   terminal: Pick<ISessionTerminal, 'inspect' | 'find'>;
   locations: Pick<StartLocationPolicy, 'resolve'>;
-  conversationExists(server: ServerConfig, conversation: Pick<Session, 'configDir' | 'harnessSessionId'>): Promise<boolean>;
+  threads: Pick<ThreadConversations, 'add' | 'takeBack'>;
+  conversationExists(server: ServerConfig, conversation: Pick<Session, 'harness' | 'configDir' | 'harnessSessionId'>): Promise<boolean>;
   transcriptSourceProvider: TranscriptSourceProvider;
   claudeFolder: ClaudeFolderOf;
   /** The hub's own configuration folder setting, which a new chat on this machine is written down with. */
@@ -36,7 +44,7 @@ export interface AdoptWindowDeps {
   /** Whether a conversation about to be written down is the one the window's CLI is in. */
   cliCertain(server: ServerConfig, session: AskedSession): Promise<boolean>;
   assertNotBlocked(): void;
-  assertServerReady(server: ServerConfig): Promise<void>;
+  assertServerReady(server: ServerConfig, harness: ConversationHarness): Promise<void>;
   /** A question the hub knows to be waiting in the window. */
   hasPendingQuestion(windowId: number): boolean;
   mutex: KeyedMutex;
@@ -147,7 +155,7 @@ export class AdoptWindow {
     } catch (err) {
       // A stopping hub writes nothing: the next one finds it as a conversation the CLI has.
       if (err instanceof HubStoppingError) throw err;
-      if (!ended) this.deps.sessions.remove(session.id);
+      if (!ended) this.deps.threads.takeBack(session.id, () => this.deps.sessions.remove(session.id));
       this.deps.changed(session.id);
       if (!ended) throw err;
       throw this.keptRefusal(session.id, err);
@@ -162,23 +170,25 @@ export class AdoptWindow {
   private async assertGoesOn({ window, server, conversationId, reportedDir, configDir, cwd }: Movable, request: MoveRequest): Promise<void> {
     // As the row will be written (`createInCli`).
     const written = {
-      id: 0, generation: FIRST_GENERATION, cliOpened: true, cliSessionId: conversationId, cliConfigDir: reportedDir,
+      id: 0, harness: WINDOW_HARNESS.name, generation: FIRST_GENERATION, cliOpened: true, cliSessionId: conversationId, cliConfigDir: reportedDir,
       harnessSessionId: conversationId, configDir, cwd, windowId: window.id, seenConversations: [conversationKey(conversationId, configDir)],
     };
     const certain = await this.deps.cliCertain(server, written);
     followCli(written, request, (await this.deps.claudeFolder(server)).folder, certain);
-    const running = await this.deps.terminal.find(server, window.id, [conversationId]);
+    const running = await this.deps.terminal.find(server, window.id, WINDOW_HARNESS.name, [conversationId]);
     if (running) assertMayEnd(written, running, request);
   }
 
   private writeDown(found: Movable, { projectId, permissionMode }: MoveRequest): Session {
     const { window, server, conversationId, reportedDir, configDir, cwd } = found;
-    const session = this.deps.sessions.createInCli(
-      { taskId: null, projectId, serverName: server.name, harnessSessionId: conversationId, cwd, configDir, model: window.workerModel, effort: null, permissionMode },
-      { windowId: window.id, configDir: reportedDir, title: window.labelSource === 'user' ? window.label : null },
-    );
-    if (!session) throw taken(this.deps.sessions.findByConversation(server.name, conversationId)!);
-    return session;
+    return addToThread(this.deps.threads, { threadId: null, projectId, forStep: false }, (threadId) => {
+      const session = this.deps.sessions.createInCli(
+        { taskId: threadId, projectId, serverName: server.name, harness: WINDOW_HARNESS.name, harnessSessionId: conversationId, cwd, configDir, model: window.workerModel, effort: null, permissionMode },
+        { windowId: window.id, configDir: reportedDir, title: window.labelSource === 'user' ? window.label : null },
+      );
+      if (!session) throw taken(this.deps.sessions.findByConversation(server.name, conversationId)!);
+      return session;
+    });
   }
 
   private keptRefusal(sessionId: number, err: unknown): SessionError {
@@ -260,7 +270,7 @@ export class AdoptWindow {
   private async check(windowId: number, projectId: number): Promise<Movable> {
     const { window, server } = this.window(windowId, projectId);
     const open = this.deps.sessions.isCliWindow(windowId);
-    await this.deps.assertServerReady(server);
+    await this.deps.assertServerReady(server, WINDOW_HARNESS);
     const inspection = await this.inspect(server, windowId);
     const { conversationId, reportedDir, reportedSinceMs } = this.conversationOf(window, inspection);
     const existing = this.deps.sessions.findByConversation(server.name, conversationId);
@@ -273,7 +283,7 @@ export class AdoptWindow {
     if (server.type === 'agent' && configDir !== null) throw new SessionError(409, 'config_dir_unsupported', 'A conversation kept in another folder on this server cannot be moved');
     const source = this.deps.transcriptSourceProvider.forServer(server, configDir)?.find((each) => each.agentType === 'claude');
     if (!source) throw new SessionError(409, 'unsupported_server', 'The conversations of this server cannot be read');
-    const written = await this.deps.conversationExists(server, { configDir, harnessSessionId: conversationId });
+    const written = await this.deps.conversationExists(server, { harness: WINDOW_HARNESS.name, configDir, harnessSessionId: conversationId });
     const recorded = written ? (await source.getSessionCwd(conversationId))?.cwd : null;
     if (!recorded) throw new SessionError(409, 'conversation_missing', 'The record of the conversation was not found');
     const location = await this.deps.locations.resolve(projectId, server.name, recorded);

@@ -18,6 +18,10 @@
     "recentEvents": "{{count}}件のイベント"
   },
   "appearance": {
+    "screen": "画面",
+    "screenDescription": "作業画面の枠を選びます。このブラウザーに保存され、すぐに切り替わります。新しい画面は作成中で、タスク・チャット・端末などはまだ開けません。",
+    "screenCurrent": "いまの画面",
+    "screenNext": "新しい画面（作成中）",
     "preview": "プレビュー",
     "previewDescription": "変更はすべてのターミナルに即時反映されます。",
     "designMode": "意匠",

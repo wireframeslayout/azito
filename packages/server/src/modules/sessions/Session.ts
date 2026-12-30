@@ -1,8 +1,16 @@
-export type PermissionMode = 'bypassPermissions' | 'default';
-export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+import type { Effort, PermissionMode } from '@azito/contract';
+
+export type { Effort, PermissionMode };
 export type SessionOwner = 'chat' | 'cli' | 'none';
 
 export type WindowState = 'cli_opening' | 'cli_window_gone' | null;
+
+/** What the latest turn of `claude` came to, its own turns included. `reply`: the start of what it answered. */
+export interface LastResult {
+  end: 'completed' | 'interrupted' | 'failed' | 'broken';
+  reason: string | null;
+  reply: string;
+}
 
 /** Where `title` came from: the first line of the first message, a title Claude made, or the user. Null is as `user`. */
 export type TitleSource = 'first_message' | 'generated' | 'user';
@@ -22,6 +30,8 @@ export interface ForkSource {
   target: string;
   /** The first turn was seen to have gone on from that reply. */
   verified: boolean;
+  /** An earlier version started it as an empty conversation: nothing was taken over, and nothing is left to check. */
+  notCarried?: true;
 }
 
 /**
@@ -34,10 +44,18 @@ export interface Session {
   id: number;
   /** The W-number shared with windows; never changed or reused. */
   number: number;
+  /** Made for a workflow step: not in the lists of conversations, and opened by its number only. */
+  forStep: boolean;
+  /** A step that is not to change files: its `claude` is not given the tools that write them. */
+  noFileTools: boolean;
+  lastResult: LastResult | null;
+  /** Its process was ended with schedules a resume brings back: no further workflow step goes on with it. */
+  schedulesLeft: boolean;
   taskId: number | null;
   projectId: number;
   serverName: string;
-  harness: 'claude';
+  /** A name in `harness/conversationHarnesses`; a later version may have written one this version does not have. */
+  harness: string;
   harnessSessionId: string;
   cwd: string;
   /** `CLAUDE_CONFIG_DIR` of the conversation; null: the harness's default. */
@@ -112,13 +130,14 @@ export type TurnNotice =
   /** The agent was started for this message without the hub's tools (the wiki). */
   | { kind: 'tools_unavailable'; reason: 'hub_address_local' | 'hub_unreachable' | 'agent_outdated' | 'failed' };
 
-export type TurnKind = 'typed' | 'notice';
+export type TurnKind = 'typed' | 'notice' | 'step' | 'answer';
 
 export interface SessionTurn {
   id: number;
   sessionId: number;
   commandId: string;
-  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. */
+  /** `typed`: a message a person sent. `notice`: a notice delivered from another conversation. `step`: what a workflow step asks.
+   * `answer`: the user's answer to a confirmation or to-do, put into words by the hub. */
   kind: TurnKind;
   state: TurnState;
   reason: string | null;

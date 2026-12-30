@@ -82,11 +82,23 @@ export interface FirewallDiagnosis {
   networkCategory: string | null;
 }
 
+export interface HeldAnswerUpdatedPayload {
+  id: string;
+  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
+  itemId: string;
+  state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed';
+}
+
 export type NotificationEvent =
   | { type: 'server:firewall'; payload: { serverName: string; diagnosis: FirewallDiagnosis } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
+  | { type: 'thread-note:updated'; payload: { threadId: number; version: number } }
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
+  | { type: 'thread-references:updated'; payload: { threadId: number } }
+  | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
+  | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
+  | { type: 'thread:updated'; payload: { threadId: number } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }
@@ -97,6 +109,7 @@ export type NotificationEvent =
   | { type: 'browser:opened'; payload: BrowserOpenedPayload }
   | { type: 'supervisor:ready'; payload: { serverName: string; target: string; taskId?: number } }
   | { type: 'subagents:updated'; payload: { windowId: number; sessionId: string } }
+  | { type: 'waiting-items:updated'; payload: Record<string, never> }
   | { type: 'workspace:refresh'; payload: Record<string, never> };
 
 export interface SessionWaitingPayload {

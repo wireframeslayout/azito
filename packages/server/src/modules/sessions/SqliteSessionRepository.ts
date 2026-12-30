@@ -2,18 +2,25 @@ import { conversationKey } from './startMode';
 import { moveLedgerNumber } from '../../shared/db/conversationNumber';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { takeWindowNumber } from '../../shared/db/windowNumber';
-import type { Effort, ForkSource, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
+import type { Effort, ForkSource, LastResult, PermissionMode, Session, SessionOwner, TitleSource, WindowState } from './Session';
+
+export type SessionPlace = Pick<Session, 'id' | 'taskId' | 'archivedAt'>;
 
 export interface NewSession {
   taskId: number | null;
   projectId: number;
   serverName: string;
+  harness: string;
   harnessSessionId: string;
   cwd: string;
   configDir: string | null;
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** For a workflow step, under this name. */
+  step?: { title: string; writes: boolean };
+  /** The sender's ID of the request and what it asked for. */
+  createRequest?: { id: string; asked: string };
 }
 
 export interface NewFork {
@@ -38,7 +45,7 @@ interface SessionRow {
   task_id: number | null;
   project_id: number;
   server_name: string;
-  harness: 'claude';
+  harness: string;
   harness_session_id: string;
   cwd: string;
   config_dir: string | null;
@@ -54,6 +61,7 @@ interface SessionRow {
   cli_window: string | null;
   cli_opened: number;
   cli_record_offset: number | null;
+  cli_record_conversation: string | null;
   schedules_unknown: number;
   switching: string | null;
   seen_conversations: string | null;
@@ -66,18 +74,37 @@ interface SessionRow {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  for_step: number;
+  no_file_tools: number;
+  schedules_left: number;
+  last_result: string | null;
+}
+
+/** The place is in one conversation's record: of another one (`/clear` under an earlier version), nothing was read. */
+function cliRecordOffsetOf(row: SessionRow): number | null {
+  if (row.cli_record_offset === null) return null;
+  return row.cli_record_conversation === conversationKey(row.harness_session_id, row.config_dir) ? row.cli_record_offset : 0;
 }
 
 function toSession(row: SessionRow): Session {
   if (row.number == null) throw new Error(`Session ${row.id} has no number`);
   return {
-    id: row.id, number: row.number, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
+    id: row.id, number: row.number, forStep: row.for_step === 1, noFileTools: row.no_file_tools === 1, schedulesLeft: row.schedules_left === 1, lastResult: row.last_result ? (JSON.parse(row.last_result) as LastResult) : null, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
-    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, cliRecordOffset: row.cli_record_offset, schedulesUnknown: row.schedules_unknown === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
+    windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, cliRecordOffset: cliRecordOffsetOf(row), schedulesUnknown: row.schedules_unknown === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
     title: row.title, titleSource: row.title_source, problem: row.problem, forkedFromSessionId: row.forked_from_session_id, forkSource: row.fork_source ? (JSON.parse(row.fork_source) as ForkSource) : null, messagingEnabled: row.messaging_enabled === 1, createdAt: row.created_at, updatedAt: row.updated_at, archivedAt: row.archived_at,
   };
 }
+
+/**
+ * What finding a conversation's processes takes. Readable from a row an older version wrote, which has no number yet
+ * (`azito rollback` reads the database without completing it).
+ */
+export type SessionIdentity = Pick<Session, 'id' | 'serverName' | 'harness' | 'harnessSessionId' | 'cliSessionId' | 'runnerInstance'>;
+
+const IDENTITY_COLUMNS = `id, server_name AS serverName, harness, harness_session_id AS harnessSessionId,
+  cli_session_id AS cliSessionId, runner_instance AS runnerInstance`;
 
 /** The turn of ownership a new row is in (the column's default). */
 export const FIRST_GENERATION = 1;
@@ -89,15 +116,24 @@ export class SqliteSessionRepository {
     return this.db.transaction(() => {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
-        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode)
-        VALUES (@number, @taskId, @projectId, @serverName, 'claude', @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode)
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, no_file_tools, title, create_request_id, create_request)
+        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @noFileTools, @title, @requestId, @request)
       `).run({
-        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName,
+        number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName, harness: data.harness,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
+        forStep: data.step ? 1 : 0, noFileTools: data.step && !data.step.writes ? 1 : 0, title: data.step?.title ?? null,
+        requestId: data.createRequest?.id ?? null, request: data.createRequest?.asked ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
     })();
+  }
+
+  /** The conversation this request made, and what it asked for. */
+  findByCreateRequest(requestId: string): { session: Session; asked: string } | null {
+    const row = this.db.prepare('SELECT * FROM sessions WHERE create_request_id = ?').get(requestId) as
+      (SessionRow & { create_request: string }) | undefined;
+    return row ? { session: toSession(row), asked: row.create_request } : null;
   }
 
   /**
@@ -174,9 +210,21 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('true')) WHERE id = ? AND fork_source IS NOT NULL").run(id);
   }
 
+  /** Nothing of the source is in the fork: it goes on as it is. */
+  markForkNotCarried(id: number): void {
+    this.db.prepare("UPDATE sessions SET fork_source = json_set(fork_source, '$.verified', json('true'), '$.notCarried', json('true')) WHERE id = ? AND fork_source IS NOT NULL").run(id);
+  }
+
   find(id: number): Session | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
     return row ? toSession(row) : null;
+  }
+
+  /** Where each of these conversations is, in one query; one that is not there is left out. */
+  placesOf(ids: number[]): Map<number, SessionPlace> {
+    const rows = this.db.prepare('SELECT id, task_id, archived_at FROM sessions WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as Array<{ id: number; task_id: number | null; archived_at: string | null }>;
+    return new Map(rows.map((row) => [row.id, { id: row.id, taskId: row.task_id, archivedAt: row.archived_at }]));
   }
 
   list(filter: { projectId?: number; archived: boolean }): Session[] {
@@ -212,8 +260,10 @@ export class SqliteSessionRepository {
     `).run(owner, cliWindow, id);
   }
 
-  setCliRecordOffset(id: number, offset: number | null): void {
-    this.db.prepare('UPDATE sessions SET cli_record_offset = ? WHERE id = ?').run(offset, id);
+  /** `conversation`: whose record `offset` is a place in. */
+  setCliRecordOffset(id: number, offset: number | null, conversation: Pick<Session, 'harnessSessionId' | 'configDir'>): void {
+    this.db.prepare('UPDATE sessions SET cli_record_offset = ?, cli_record_conversation = ? WHERE id = ?')
+      .run(offset, conversationKey(conversation.harnessSessionId, conversation.configDir), id);
   }
 
   setSchedulesUnknown(id: number, unknown: boolean): void {
@@ -314,6 +364,16 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
   }
 
+  /** Archived because its thread was: it comes back when the thread does. */
+  archiveWithThread(id: number): void {
+    this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE id = ?").run(id);
+  }
+
+  /** The conversations of a thread that are not archived, steps' included. */
+  openOfThread(threadId: number): Session[] {
+    return (this.db.prepare('SELECT * FROM sessions WHERE task_id = ? AND archived_at IS NULL ORDER BY id').all(threadId) as SessionRow[]).map(toSession);
+  }
+
   /**
    * The conversation goes on under another ID (and, from a terminal, maybe in another configuration folder): the row follows
    * it and the old pair is kept. False: another row has it. `cli_record_offset` was of the record left behind: it goes
@@ -337,6 +397,20 @@ export class SqliteSessionRepository {
     }
   }
 
+  /**
+   * Lists a conversation with the earlier ones without going on with it (one a CLI had moved to). Nothing where it is
+   * the current one, or is another chat's.
+   */
+  keepConversation(id: number, harnessSessionId: string, configDir: string | null): void {
+    this.db.prepare(`
+      INSERT INTO session_conversations (session_id, harness_session_id, config_dir)
+      SELECT s.id, @conversation, @configDir FROM sessions s WHERE s.id = @id AND s.harness_session_id != @conversation
+        AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id != s.id AND o.server_name = s.server_name AND o.harness = s.harness
+          AND IFNULL(o.config_dir, '') = IFNULL(@configDir, '') AND o.harness_session_id = @conversation)
+      ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
+    `).run({ id, conversation: harnessSessionId, configDir });
+  }
+
   /** The same conversation is kept in another configuration folder now. False: another row has that pair. */
   moveConfigDir(id: number, configDir: string | null): boolean {
     try {
@@ -358,13 +432,34 @@ export class SqliteSessionRepository {
     this.db.prepare('UPDATE sessions SET seen_conversations = ? WHERE id = ?').run(JSON.stringify([...session.seenConversations, key]), id);
   }
 
+  markSchedulesLeft(id: number): void {
+    this.db.prepare('UPDATE sessions SET schedules_left = 1 WHERE id = ?').run(id);
+  }
+
+  setNoFileTools(id: number, noFileTools: boolean): void {
+    this.db.prepare('UPDATE sessions SET no_file_tools = ? WHERE id = ?').run(noFileTools ? 1 : 0, id);
+  }
+
+  setLastResult(id: number, result: LastResult): void {
+    this.db.prepare('UPDATE sessions SET last_result = ? WHERE id = ?').run(JSON.stringify(result), id);
+  }
+
   setProblem(id: number, problem: NonNullable<Session['problem']>): void {
     this.db.prepare("UPDATE sessions SET problem = ?, updated_at = datetime('now') WHERE id = ?").run(problem, id);
   }
 
+  identity(id: number): SessionIdentity | null {
+    return (this.db.prepare(`SELECT ${IDENTITY_COLUMNS} FROM sessions WHERE id = ?`).get(id) as SessionIdentity | undefined) ?? null;
+  }
+
+  /** The conversations that are not archived. */
+  openIdentities(): SessionIdentity[] {
+    return this.db.prepare(`SELECT ${IDENTITY_COLUMNS} FROM sessions WHERE archived_at IS NULL ORDER BY id`).all() as SessionIdentity[];
+  }
+
   /** Every harness ID the conversation has had, the current one first. Empty when the row is gone. */
   conversationIds(id: number): string[] {
-    const current = this.find(id)?.harnessSessionId;
+    const current = this.identity(id)?.harnessSessionId;
     return current === undefined ? [] : [current, ...this.conversations(id).map((c) => c.harnessSessionId)];
   }
 

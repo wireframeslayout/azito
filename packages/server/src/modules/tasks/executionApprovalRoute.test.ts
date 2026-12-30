@@ -1,4 +1,5 @@
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
+import { withThreadArchive } from './testing/threadArchiveRoute';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { applyMigrations } from '../../shared/db/Database';
 import Database from 'better-sqlite3';
@@ -14,6 +15,8 @@ import { checkExecutionGate } from './execution/ExecutionGate';
 import { resolveInputPolicy } from '../projects/ProjectServer';
 import { buildRespawnManifestInput } from '../windows/WindowRespawnService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { ThreadError } from '../threads/Thread';
+import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
 
 // GET /api/tasks/:id/execution-approval (Issue #51) — the browser-facing
 // read API for what the untrusted-input execution gate blocked and what a
@@ -31,6 +34,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Imported issue task',
     description: 'Attacker-controlled body from GitHub issue #42',
     status: 'pending_approval',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'pending_approval'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -85,6 +90,8 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       touch: vi.fn(),
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
+      findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),
@@ -157,6 +164,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     windowRepo: {
       findByTaskIds: vi.fn(() => new Map()),
       add: vi.fn(() => 100),
+      findChatNumber: vi.fn(() => null),
       adoptForTask: vi.fn(),
       findAll: vi.fn(() => []),
       findById: vi.fn(() => undefined),
@@ -212,6 +220,9 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    threadGate: {} as TasksRouteOptions['threadGate'],
+    threadConversations: { adoptLoose: () => 0 },
   };
 }
 
@@ -279,7 +290,7 @@ function currentFingerprintFor(opts: WithTaskKeyedRepo<TasksRouteOptions>, task:
 describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
   it('404s when the task does not exist', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(null)));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(null))));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/999/execution-approval' });
@@ -288,7 +299,7 @@ describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
 
   it('404s when the task exists but is not pending_approval', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeTask({ status: 'open' }))));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeTask({ status: 'open' })))));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -297,7 +308,7 @@ describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
 
   it('returns the resolved execution context and secret NAMES (never values) for a pending_approval task', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeTask())));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeTask()))));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -345,7 +356,7 @@ describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
     opts.projectServerRepo.find = vi.fn(() => ({ projectId: 10, serverName: 'test-server', workingDirectory: '/work', branch: 'main', tmuxSession: 'azito', inputPolicy: 'allow' as const, distributeCode: false, distributionRepositoryId: null }));
     // serverRepo default (from makeOpts) has isolationIntent: false -> 'not_isolated'.
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -371,7 +382,7 @@ describe('GET /api/tasks/:id/execution-approval (Issue #51)', () => {
     }));
     opts.scopedAuthEnabled = true;
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -434,7 +445,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 
   it('404s when the task does not exist', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(null)));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(null))));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/999/approve-execution', payload: { approved: true, fingerprint: 'whatever' } });
@@ -444,7 +455,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
   it('400s an approval with no fingerprint — the whole point of fix 1 is that approval must be tied to a specific manifest', async () => {
     const task = makeTask({ pendingOperation: 'execute' });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(task)));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(task))));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true } });
@@ -456,7 +467,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -476,7 +487,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -500,7 +511,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     // manifest fingerprints (title reaches the worker's prompt).
     opts.taskRepo.findById = vi.fn((id: number) => (id === task.id ? { ...task, title: 'Rewritten by someone else' } : null));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint: staleFingerprint } });
@@ -521,7 +532,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     // is genuinely unresolvable.
     opts.projectRepo.findById = vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: null, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: false } });
@@ -547,7 +558,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     opts.projectRepo.findById = vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: null, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' }));
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -557,13 +568,43 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     expect(getTask().pendingOperation).toBeNull();
   });
 
+  it("approving a 'restore' of a child whose parent is archived does not run it or mark the child failed", async () => {
+    const task = makeTask({ unitId: null, pendingOperation: 'restore', pendingOperationPriorStatus: 'archived' });
+    const { opts, getTask } = makeStatefulOpts(task);
+    opts.projectRepo.findById = vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: null, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' }));
+    const thread = (id: number, parentId: number | null, archivedAt: string | null) => ({
+      id, title: 't', projectId: 10, parentId, mainSessionId: null,
+      archivedAt, archivedWithParent: false, createdAt: '', updatedAt: '',
+    });
+    const threadRepo = {
+      find: vi.fn((id: number) => (id === 1 ? thread(1, 2, null) : id === 2 ? thread(2, null, '2026-01-01T00:00:00Z') : null)),
+    } as unknown as NonNullable<Parameters<typeof withThreadArchive>[1]>;
+    const fingerprint = currentFingerprint(opts, task);
+    const wired = withThreadArchive(withRunKeys(opts), threadRepo);
+    // The gate now lives in TaskRestoreService.restore itself; this mock stands in for that gate.
+    const restoreInner = vi.fn(async () => ({ tmuxTarget: 'azito:task-1.1', worktreePath: null }));
+    (wired.taskRestoreService as unknown as { restore: (t: Task) => Promise<unknown> }).restore = (t: Task) =>
+      wired.threadGate.withActive(t.id, () => restoreInner());
+    const app = Fastify();
+    await app.register(tasksRoutes, wired);
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(restoreInner).not.toHaveBeenCalled();
+    expect(getTask().status).toBe('archived');
+    expect(getTask().pendingOperation).toBeNull();
+  });
+
   it("a task whose Unit cannot be resolved is rejected with 409 (not silently consumed) when approving an 'execute' — that operation genuinely cannot dispatch without a Unit", async () => {
     const task = makeTask({ unitId: null, pendingOperation: 'execute' });
     const { opts, getTask } = makeStatefulOpts(task);
     opts.projectRepo.findById = vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: null, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' }));
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -591,7 +632,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const opts = makeOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -607,7 +648,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     // The base fixture's consumePendingApproval already returns false —
     // simulating the losing side of a concurrent approval.
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -621,13 +662,13 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const task = makeTask({ pendingOperation: 'execute' });
     const opts = makeOpts(task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: false } });
 
     expect(res.statusCode).toBe(409);
-    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { status: 'failed' });
+    expect(opts.taskRepo.consumePendingApproval).toHaveBeenCalledWith(1, { approvalRound: 0, status: 'failed', decisionAnswerId: null });
     expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'status_change', { status: 'execution_denied' });
   });
 
@@ -653,7 +694,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
       if (type === 'command' && content?.type === 'execution_approved') callOrder.push('logRepo.append(execution_approved)');
     });
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -667,7 +708,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint, origin: 'mission_prompt' } });
@@ -681,7 +722,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -702,7 +743,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -720,7 +761,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     opts.windowRepo.findById = vi.fn((id: number) => (id === 5 ? respawnWindow : undefined)) as unknown as TasksRouteOptions['windowRepo']['findById'];
     const fingerprint = currentFingerprint(opts, task, respawnWindow);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -746,7 +787,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     opts.windowRepo.findById = vi.fn((id: number) => (id === 5 ? respawnWindow : undefined)) as unknown as TasksRouteOptions['windowRepo']['findById'];
     const fingerprint = currentFingerprint(opts, task, respawnWindow);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -765,7 +806,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     // already consumed. Now resolvePendingApprovalManifest() throws before
     // any state is mutated.
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint: 'irrelevant-manifest-cannot-be-resolved' } });
@@ -783,7 +824,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -801,7 +842,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -824,7 +865,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     }) as unknown as TasksRouteOptions['taskRestoreService']['restore'];
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -839,7 +880,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -861,7 +902,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -879,7 +920,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const fingerprint = currentFingerprint(opts, task);
     (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('worktree boom'));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -899,6 +940,39 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     }));
   });
 
+  it('keeps the archived status and records the refusal when an approved execute() finds the thread archived', async () => {
+    const task = makeTask({ pendingOperation: 'execute' });
+    const { opts, getTask } = makeStatefulOpts(task);
+    const fingerprint = currentFingerprint(opts, task);
+    (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      (opts.taskRepo.updateStatus as unknown as (id: number, status: string) => void)(1, 'archived');
+      throw new ThreadError('thread_archived', 'Thread 1 is archived; restore the thread first');
+    });
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(getTask().status).toBe('archived');
+    expect(opts.taskRepo.updateStatus).not.toHaveBeenCalledWith(1, 'failed');
+    expect(opts.logRepo.append).not.toHaveBeenCalledWith(1, 20, 'command', expect.objectContaining({ type: 'approved_operation_failed' }));
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', {
+      status: 'archived',
+      operation: 'execute',
+      reason: 'thread_archived',
+      message: 'Thread 1 is archived; restore the thread first',
+    });
+    expect(opts.executeTaskUseCase.events.emit).toHaveBeenCalledWith('log', expect.objectContaining({
+      taskId: 1,
+      unitId: 20,
+      type: 'status_change',
+      content: expect.objectContaining({ status: 'archived', operation: 'execute', reason: 'thread_archived' }),
+    }));
+  });
+
   it('writes the failure of an approved execute() on the run that execution used, not on the one that was approved', async () => {
     const task = makeTask({ pendingOperation: 'execute' });
     const { opts } = makeStatefulOpts(task);
@@ -907,7 +981,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockRejectedValueOnce(failedInRun(new Error('pane gone'), executionRun));
     const append = vi.fn(() => true);
     const app = Fastify();
-    await app.register(tasksRoutes, { ...withRunKeys(opts), logRepo: { append } as unknown as TasksRouteOptions['logRepo'] });
+    await app.register(tasksRoutes, { ...withThreadArchive(withRunKeys(opts)), logRepo: { append } as unknown as TasksRouteOptions['logRepo'] });
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -922,7 +996,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const fingerprint = currentFingerprint(opts, task);
     (opts.executeTaskUseCase.execute as ReturnType<typeof vi.fn>).mockRejectedValueOnce(failedInRun(new Error('pane gone'), { taskId: 1, runId: 17 }, { recorded: true }));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -960,7 +1034,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
       opts.taskRestoreService.restore = vi.fn(() => new Promise(() => {})) as unknown as TasksRouteOptions['taskRestoreService']['restore'];
       const fingerprint = currentFingerprint(opts, task);
       const app = Fastify();
-      await app.register(tasksRoutes, withRunKeys(opts));
+      await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
       await app.ready();
 
       const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -984,7 +1058,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
       opts.respawnService.respawn = vi.fn(() => new Promise(() => {})) as unknown as TasksRouteOptions['respawnService']['respawn'];
       const fingerprint = currentFingerprint(opts, task, respawnWindow);
       const app = Fastify();
-      await app.register(tasksRoutes, withRunKeys(opts));
+      await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
       await app.ready();
 
       const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1003,7 +1077,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
       const { opts, getTask } = makeStatefulOpts(task);
       const fingerprint = currentFingerprint(opts, task);
       const app = Fastify();
-      await app.register(tasksRoutes, withRunKeys(opts));
+      await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
       await app.ready();
 
       const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1020,7 +1094,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const fingerprint = currentFingerprint(opts, task);
     (opts.taskRestoreService.restore as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('worktree gone'));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1047,7 +1121,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1071,7 +1145,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1079,6 +1153,37 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(opts.executeTaskUseCase.followUp).toHaveBeenCalledWith(20, 1, 'Just a follow-up', { phaseNames: undefined });
+  });
+
+  it('approving a follow_up that was held while waiting for answers clears the questions and marks them submitted', async () => {
+    const questions = JSON.stringify([{ text: 'Which?', type: 'text' }]);
+    const task = makeTask({
+      pendingOperation: 'follow_up',
+      pendingOperationPriorStatus: 'waiting_input',
+      pendingQuestions: questions,
+      pendingFollowUpBody: 'Here are the answers to your questions: Q: Which?\nA: A',
+      pendingFollowUpPhases: null,
+    });
+    const { opts, getTask } = makeStatefulOpts(task);
+    let passed: FollowUpOptions | undefined;
+    (opts.executeTaskUseCase.followUp as ReturnType<typeof vi.fn>).mockImplementationOnce(async (_unitId: number, _taskId: number, _body: string, options?: FollowUpOptions) => {
+      passed = options;
+      options?.transition?.(getTask(), runOf(1));
+    });
+    const fingerprint = currentFingerprint(opts, task);
+    const app = Fastify();
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
+    await app.ready();
+
+    const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
+    await new Promise((r) => setImmediate(r));
+
+    expect(res.statusCode).toBe(200);
+    expect(passed).toMatchObject({ phaseNames: undefined, answersQuestion: true });
+    expect(typeof passed?.transition).toBe('function');
+    expect(getTask().pendingQuestions).toBeNull();
+    expect(getTask().status).toBe('running');
+    expect(opts.logRepo.append).toHaveBeenCalledWith(1, 20, 'status_change', expect.objectContaining({ status: 'answers_submitted' }));
   });
 
   it('denying a follow_up operation clears pending body and sets failed', async () => {
@@ -1090,7 +1195,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     });
     const { opts, getTask } = makeStatefulOpts(task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: false } });
@@ -1113,7 +1218,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1134,7 +1239,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprint(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1162,7 +1267,7 @@ describe('POST /api/tasks/:id/approve-execution (Issue #328 review)', () => {
 describe('GET fingerprint satisfies POST (Issue #328 fourteenth-round review — one operation at a time)', () => {
   async function approveWithGetFingerprint(opts: WithTaskKeyedRepo<TasksRouteOptions>): Promise<{ getRes: { statusCode: number }; postRes: { statusCode: number; json: () => Record<string, unknown> } }> {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const getRes = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -1225,7 +1330,7 @@ describe('GET fingerprint satisfies POST (Issue #328 fourteenth-round review —
     opts.projectServerRepo.findByProject = vi.fn(() => [projectServerAtB]);
 
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -1282,7 +1387,7 @@ describe('GET fingerprint satisfies POST (Issue #328 fourteenth-round review —
     const opts = makeOpts(task);
     // Default windowRepo.findById returns undefined.
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -1318,7 +1423,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
 
   it('GET returns a live manifest/fingerprint for a fresh open untrusted task (not just pending_approval ones)', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeOpenTask())));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeOpenTask()))));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -1332,7 +1437,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
 
   it('GET still 404s for a fresh open TRUSTED task — nothing to pre-approve', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeOpenTask({ inputTrust: 'trusted', source: 'local', sourceRef: null }))));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeOpenTask({ inputTrust: 'trusted', source: 'local', sourceRef: null })))));
     await app.ready();
 
     const res = await app.inject({ method: 'GET', url: '/api/tasks/1/execution-approval' });
@@ -1345,7 +1450,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprintFor(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1359,7 +1464,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
 
   it('POST 400s an approval with no fingerprint, same as the pending_approval path', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeOpenTask())));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeOpenTask()))));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true } });
@@ -1373,7 +1478,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const staleFingerprint = currentFingerprintFor(opts, task);
     opts.taskRepo.findById = vi.fn((id: number) => (id === task.id ? { ...task, title: 'Rewritten by someone else' } : null));
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint: staleFingerprint } });
@@ -1385,7 +1490,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
 
   it('POST 400s a denial for a fresh open task — there is no pending block to deny', async () => {
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(makeOpts(makeOpenTask())));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(makeOpts(makeOpenTask()))));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: false } });
@@ -1404,7 +1509,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const { opts, getTask } = makeStatefulOpts(task);
     const fingerprint = currentFingerprintFor(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
 
@@ -1418,7 +1523,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprintFor(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint } });
@@ -1431,7 +1536,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprintFor(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint, origin: 'mission_prompt' } });
@@ -1445,7 +1550,7 @@ describe('Creation-time pre-approval (task/328 follow-up)', () => {
     const { opts } = makeStatefulOpts(task);
     const fingerprint = currentFingerprintFor(opts, task);
     const app = Fastify();
-    await app.register(tasksRoutes, withRunKeys(opts));
+    await app.register(tasksRoutes, withThreadArchive(withRunKeys(opts)));
     await app.ready();
 
     const res = await app.inject({ method: 'POST', url: '/api/tasks/1/approve-execution', payload: { approved: true, fingerprint, origin: 'not-a-real-origin' } });
@@ -1467,7 +1572,7 @@ describe('an execution approval is given to a snapshot of the run (#787)', () =>
     taskRepo.recordExecutionGateBlock(taskRepo.currentRun(taskId), { pendingOperation: 'execute', priorStatus: 'open', manifestHash: 'none' });
 
     const stored = { unit: { ...unit }, sidekickBody: 'do the thing' };
-    const opts = withRunKeys(makeOpts(null));
+    const opts = withThreadArchive(withRunKeys(makeOpts(null)));
     opts.executeTaskUseCase = { ...opts.executeTaskUseCase, execute: vi.fn(async () => {}) } as unknown as TasksRouteOptions['executeTaskUseCase'];
     opts.unitRepo = { ...opts.unitRepo, findById: () => stored.unit };
     opts.sidekickLoader = {

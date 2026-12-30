@@ -1,5 +1,6 @@
 import { wordConversationHeld } from '../lib/conversationHeld';
 import i18n from 'i18next';
+import { isFromRolledBackHub, isHeld, passWrite, refusedAfterSending, whenHubRecovered } from './hubVersion';
 import { getUiToken, clearUiToken, isTaskToken, isClientToken } from './token';
 import { isOutOfReach, refusedKey } from './readScope';
 import { isOperatorRequiredError, reportIfOperatorRequired, ClientRefusedError, dispatchClientRefused } from './operatorRequired';
@@ -28,6 +29,24 @@ function assertWithinReach(path: string, method = 'GET'): void {
   throw new ClientRefusedError(i18n.t(`common:${refusedKey()}`));
 }
 
+const readHealth = (): Promise<Response> => fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+
+const isRead = (method: string): boolean => method === 'GET' || method === 'HEAD';
+
+/** The reads waiting for a rolled-back hub to come back, so that a screen that polls does not pile them up. */
+const waitingReads = new Map<string, Promise<unknown>>();
+
+/** A read that a rolled-back hub cannot answer: sent once more when the hub is back. A save is never sent again. */
+function readAfterRecovery<T>(key: string, signal: AbortSignal | null | undefined, again: () => Promise<T>): Promise<T> {
+  if (signal) return whenHubRecovered(signal).then(again);
+  let waiting = waitingReads.get(key) as Promise<T> | undefined;
+  if (!waiting) {
+    waiting = whenHubRecovered().then(() => { waitingReads.delete(key); return again(); });
+    waitingReads.set(key, waiting);
+  }
+  return waiting;
+}
+
 /** A 401: the token is dropped and the token prompt comes back, saying so when it was a device's. */
 function signOut(): void {
   clearUiToken(isClientToken(getUiToken()) ? { deviceRevoked: true } : undefined);
@@ -43,6 +62,12 @@ export async function api<T = unknown>(
   options?: RequestInit,
 ): Promise<T> {
   assertWithinReach(path, options?.method);
+  const method = options?.method ?? 'GET';
+  const later = () => readAfterRecovery(`api ${path}`, options?.signal, () => api<T>(path, options));
+  if (isHeld(path)) {
+    if (isRead(method)) return later();
+    await passWrite(path);
+  }
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -56,6 +81,10 @@ export async function api<T = unknown>(
   if (res.status === 401) {
     signOut();
     throw new Error('Unauthorized');
+  }
+  if (await isFromRolledBackHub(path, res, readHealth)) {
+    if (isRead(method)) return later();
+    throw refusedAfterSending(path);
   }
   const body = await res.json();
   throwIfRefused(res.status, body, options?.method);
@@ -78,6 +107,12 @@ export async function apiWithStatus<T = unknown>(
   options?: RequestInit,
 ): Promise<{ status: number; body: T; servedAt?: number }> {
   assertWithinReach(path, options?.method);
+  const method = options?.method ?? 'GET';
+  const later = () => readAfterRecovery(`apiWithStatus ${path}`, options?.signal, () => apiWithStatus<T>(path, options));
+  if (isHeld(path)) {
+    if (isRead(method)) return later();
+    await passWrite(path);
+  }
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -91,6 +126,10 @@ export async function apiWithStatus<T = unknown>(
   if (res.status === 401) {
     signOut();
     throw new Error('Unauthorized');
+  }
+  if (await isFromRolledBackHub(path, res, readHealth)) {
+    if (isRead(method)) return later();
+    throw refusedAfterSending(path);
   }
   const body = (await res.json()) as T;
   throwIfRefused(res.status, body, options?.method);
@@ -127,6 +166,7 @@ export async function uploadFile<T = unknown>(
   file: File,
 ): Promise<T> {
   assertWithinReach(path, 'POST');
+  if (isHeld(path)) await passWrite(path);
   const token = getUiToken();
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -160,6 +200,7 @@ export function postFormWithProgress<T>(
   } catch (err) {
     return Promise.reject(err);
   }
+  if (isHeld(path)) return passWrite(path).then(() => postFormWithProgress<T>(path, form, { onProgress, signal }));
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     const abort = () => request.abort();

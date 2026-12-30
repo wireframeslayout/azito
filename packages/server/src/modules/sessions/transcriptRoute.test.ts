@@ -99,7 +99,7 @@ afterEach(async () => {
 
 function conversation(configDir: string | null = null) {
   return sessions.create({
-    taskId: null, projectId: 1, serverName: 's', harnessSessionId: randomUUID(), cwd: '/work', configDir, model: null, effort: null, permissionMode: 'bypassPermissions',
+    taskId: null, projectId: 1, serverName: 's', harness: 'claude', harnessSessionId: randomUUID(), cwd: '/work', configDir, model: null, effort: null, permissionMode: 'bypassPermissions',
   });
 }
 

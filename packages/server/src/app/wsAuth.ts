@@ -45,9 +45,9 @@ function principalOfToken(token: string | null, deps: WsAuthDeps): Principal | n
 
 /**
  * Authenticates a `/ws` connection by its one-time `ticket` (or the older `token`) and keeps a client's socket where revocation can
- * reach it. Returns false after closing a refused one.
+ * reach it. Returns who was admitted, or null after closing a refused one.
  */
-export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDeps): boolean {
+export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDeps): Principal | null {
   const mode = url.searchParams.get('mode');
   const ticket = url.searchParams.get('ticket');
   const principal = ticket === null
@@ -55,8 +55,8 @@ export function admitWebSocket(socket: AdmittedSocket, url: URL, deps: WsAuthDep
     : deps.tickets.redeem(ticket, mode);
   if (!principal || !mayOpen(principal, mode)) {
     socket.close(1008, principal ? 'Forbidden' : 'Unauthorized');
-    return false;
+    return null;
   }
   if (principal.class === 'client') socket.on('close', deps.connections.add(principal.id!, () => cutSocket(socket)));
-  return true;
+  return principal;
 }

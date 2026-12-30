@@ -1,4 +1,5 @@
 import type { TransportFactory } from '../servers/transport/TransportFactory';
+import { mapWithConcurrency } from '../../shared/utils/mapWithConcurrency';
 import type { ServerConfig } from '../servers/Server';
 import { parseRemoteUrl, normalizeRemoteUrl, type ParsedRemote, type RepositoryProvider } from './parseRemoteUrl';
 import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
@@ -8,7 +9,7 @@ import type { HostPlatform } from '../../shared/os/hostEnv';
 import { isGitDirectoryName, normalizeGitPath } from './gitPath';
 import { CommandSpawnError, GitNotFoundError, type CommandResult } from '../../shared/exec/commandSpec';
 import { runGit } from './runGit';
-import { sanitizeDiscoveredRemoteUrl } from './sanitizeDiscoveredRemoteUrl';
+import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 
 export interface DiscoveredRemote {
   name: string;
@@ -208,20 +209,6 @@ function dedupeByAbsolutePath(repos: DiscoveredRepo[]): DiscoveredRepo[] {
     }
   }
   return [...byPath.values()];
-}
-
-/** Runs `fn` over `items` with at most `limit` in flight, keeping the results in the order of `items`. */
-async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 function toDiscoveredRepos(inspected: Array<{ toplevel: string; remoteLines: string[] } | null>, workingDirectory: string, platform: HostPlatform): DiscoveredRepo[] {

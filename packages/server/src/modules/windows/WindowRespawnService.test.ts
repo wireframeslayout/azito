@@ -8,6 +8,7 @@ import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'os';
 import * as path from 'path';
 import { WindowRespawnService, buildRespawnManifestInput } from './WindowRespawnService';
+import { RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from './DuplicateAgentSessionError';
 import type { ConversationProbe } from './ConversationProbe';
 import { ConversationCheckError } from '../agents/ConversationCheckError';
@@ -99,6 +100,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -204,6 +207,7 @@ function buildService(opts: {
 }) {
   const windowRepo: IWindowRepository = {
     add: vi.fn(() => 1),
+    findChatNumber: vi.fn(() => null),
     adoptForTask: vi.fn(),
     findAll: vi.fn(() => []),
     findById: vi.fn(() => opts.window),
@@ -361,6 +365,7 @@ function buildService(opts: {
     '',
     conversationProbe,
     daemonChecker as any,
+    { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
     undefined,
     // The post-launch verification waits (~3s twice): tests pass an immediate sleep unless one is injected.
     opts.verifySleep ?? (async () => {}),
@@ -465,6 +470,67 @@ describe('WindowRespawnService — prepares the host for a Claude worker (Bypass
 
     expect(prepareClaudeLaunch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(prepareClaudeLaunch).mock.invocationCallOrder[0]).toBeLessThan(tmux.openWindow.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('WindowRespawnService — a steps run is left alone', () => {
+  function win32Factory() {
+    return {
+      getTransport: vi.fn(() => ({})),
+      getFileOps: vi.fn(() => hostFiles),
+      hostProfileFor: vi.fn(() => ({ platform: 'win32' as const, arch: 'x64' as const })),
+    } as never;
+  }
+
+  it('resumeLegacySession refuses a steps task before continuing its run or touching the mux', async () => {
+    const task = makeTask({
+      id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted',
+      runEngine: 'steps', runStarted: true, status: 'running',
+    });
+    const { service, tmux, taskRepo, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7 }), task, unit: makeUnit({ id: 10 }),
+    });
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(tmux.resolvePane).not.toHaveBeenCalled();
+    expect(taskRepo.update).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
+  });
+
+  it('resumeLegacySession refuses a steps task on Windows instead of reporting the host unsupported', async () => {
+    const task = makeTask({
+      id: 7, unitId: 10, agentSessionId: 'sess-abc', inputTrust: 'trusted',
+      runEngine: 'steps', runStarted: true, status: 'running',
+    });
+    const { service, tmux, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7 }), task, unit: makeUnit({ id: 10 }), transportFactory: win32Factory(),
+    });
+
+    await expect(service.resumeLegacySession(7, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
+  });
+
+  it('respawn refuses a steps task before the host or window checks, so a Windows-only refusal cannot come first', async () => {
+    const task = makeTask({ id: 7, unitId: 10, runEngine: 'steps', runStarted: true, status: 'running' });
+    const paneLayout = { layout: '', panes: [{ index: 0, command: null, workingDirectory: null, title: null }] };
+    const { service, tmux, windowRepo, taskRepo, muxDriverRegistry } = buildService({
+      window: makeWindow({ taskId: 7, paneLayout: paneLayout as never }),
+      task,
+      unit: makeUnit({ id: 10 }),
+      transportFactory: win32Factory(),
+    });
+
+    await expect(service.respawn(1, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
+
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(windowRepo.update).not.toHaveBeenCalled();
+    expect(taskRepo.update).not.toHaveBeenCalled();
+    expect(muxDriverRegistry.resolve).not.toHaveBeenCalled();
   });
 });
 
@@ -1835,6 +1901,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
     let windowRow: Window = makeWindow({ id: 1, taskId: 1, ownerType: 'task', isPrimary: true, tmuxTarget: 'sess:win-0' });
     const windowRepo: IWindowRepository = {
       add: vi.fn(() => 1),
+      findChatNumber: vi.fn(() => null),
       adoptForTask: vi.fn(),
       findAll: vi.fn(() => []),
       findById: vi.fn(() => windowRow),
@@ -1965,6 +2032,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       '',
       { exists: vi.fn(async () => true) },
       { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
       undefined,
       async () => {},
     );
@@ -3310,6 +3378,7 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
   it('is started with the settings the conversation has when the window holds it: it does not lose its permission prompts', async () => {
     const held = {
       ids: ['abc'],
+      forStep: false,
       assertNotRunning: async () => {},
       launch: vi.fn(async () => ({ kind: 'program' as const, file: 'claude', args: [{ kind: 'flag' as const, text: '--resume' }, { kind: 'flag' as const, text: 'abc' }, { kind: 'flag' as const, text: '--permission-mode' }, { kind: 'flag' as const, text: 'default' }] })),
     };
@@ -3321,5 +3390,25 @@ describe('WindowRespawnService.respawn — a conversation in the ledger', () => 
 
     expect(sentCommands.join('\n')).toContain('claude --resume abc --permission-mode default');
     expect(sentCommands.join('\n')).not.toContain('--dangerously-skip-permissions');
+  });
+
+  it.each([
+    [true, ''],
+    [false, 'ui-token-fixture'],
+  ])('gives the window of a step\'s conversation no key to the hub (a step: %s)', async (forStep, key) => {
+    const held = {
+      ids: ['abc'],
+      forStep,
+      assertNotRunning: async () => {},
+      launch: async () => program('claude', ['--resume', 'abc']),
+    };
+    const conversations: IConversationGate = { assert: vi.fn(), launching: (_target, run) => run(held), windowStopped: vi.fn(), exclusiveForWindow: (_id, run) => run() };
+    const create = () => ({ supportsSession: true, conversationLogAgentType: null, buildRespawnLaunch: () => program('claude', ['--resume', 'abc']) });
+    const { service, tmux } = buildService({ window: window(), strategyFactory: { create, conversations } });
+
+    await service.respawn(1, makeServer());
+
+    const made = [...tmux.openWindow.mock.calls.map((call) => call[3]), ...tmux.openWorkspace.mock.calls.map((call) => call[2])];
+    expect(made).toEqual([expect.objectContaining({ extraEnv: expect.objectContaining({ AZITO_UI_TOKEN: key }) })]);
   });
 });

@@ -5,6 +5,9 @@ import type { ProjectServer } from '../../projects/ProjectServer';
 import { resolveEffectiveInputPolicy } from '../../projects/ProjectServer';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import { appendLogAndEmit } from './AppendLog';
+import { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
+
+export { ExecutionGateDeniedError, ExecutionGatePendingApprovalError } from './ExecutionGateErrors';
 
 /**
  * Execution gate for untrusted-origin tasks (Issue #328).
@@ -117,7 +120,7 @@ export function checkExecutionGate(
 
 /** What a gate is asked about: a new execution, or going on with a run the caller has fixed. */
 export type GateRequest =
-  | { operation: 'execute' }
+  | { operation: 'execute'; run: () => RunRef }
   | { operation: Exclude<NonNullable<Task['pendingOperation']>, 'execute'>; run: RunRef };
 
 /**
@@ -155,7 +158,7 @@ export type GateRequest =
  * needed in the first place.
  */
 export function reverifyExecutionGateInLock(
-  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun' | 'currentRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
+  deps: { taskRepo: Pick<ITaskRepository, 'recordExecutionGateBlock' | 'prepareRun'>; logRepo: IExecutionLogRepository; events: EventEmitter },
   task: Pick<Task, 'id' | 'status' | 'inputTrust' | 'executionApprovedFingerprintHash' | 'pendingOperation'>,
   unitId: number | null,
   request: GateRequest,
@@ -171,8 +174,8 @@ export function reverifyExecutionGateInLock(
 
   const effective = resolveEffectiveInputPolicy(projectServer, freshServer, scopedAuthEnabled);
   const { operation } = request;
-  // What is noted goes on the run the operation is for; an execution has none yet, so on the one the task shows.
-  const current = (): RunRef => (request.operation === 'execute' ? deps.taskRepo.currentRun(task.id) : request.run);
+  // What is noted goes on the run the operation is for; for an execution, on the run its caller picked for a refusal before a start.
+  const current = (): RunRef => (request.operation === 'execute' ? request.run() : request.run);
   if (unitId !== null && effective.allowDegradedReason) {
     appendLogAndEmit(deps.logRepo, deps.events, current(), unitId, 'command', {
       type: 'execution_policy_degraded',
@@ -210,22 +213,6 @@ export function reverifyExecutionGateInLock(
     throw new ExecutionGatePendingApprovalError(task.id);
   }
   throw new ExecutionGateDeniedError(task.id);
-}
-
-/** Thrown by execution entry points when checkExecutionGate() denies outright ('deny' policy). */
-export class ExecutionGateDeniedError extends Error {
-  constructor(taskId: number) {
-    super(`Task ${taskId}: execution denied by project server input policy (untrusted-origin task)`);
-    this.name = 'ExecutionGateDeniedError';
-  }
-}
-
-/** Thrown by execution entry points when checkExecutionGate() requires human approval. */
-export class ExecutionGatePendingApprovalError extends Error {
-  constructor(taskId: number) {
-    super(`Task ${taskId}: execution requires approval (untrusted-origin task) — see POST /api/tasks/:id/approve-execution`);
-    this.name = 'ExecutionGatePendingApprovalError';
-  }
 }
 
 /**

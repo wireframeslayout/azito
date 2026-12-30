@@ -13,10 +13,11 @@ import { ViewerBar } from '../preview/ViewerBar';
 import type { ViewerFile } from '../preview/viewerTypes';
 import type { FilesBackend, TextUnavailable } from './backend/FilesBackend';
 import { useTextFileDocument } from './useTextFileDocument';
+import { readMarkdownViewMode, writeMarkdownViewMode, type MarkdownViewMode as Mode } from './markdownViewMode';
+import { CopyTextButton } from './CopyTextButton';
 
 const CodeEditorView = lazy(() => import('../editor/CodeEditorView'));
 const EditorStatusBar = lazy(() => import('../editor/EditorStatusBar'));
-type Mode = 'source' | 'preview' | 'split';
 
 interface TextFileEditorProps {
   backend: FilesBackend;
@@ -32,10 +33,7 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
   const confirm = useConfirm();
   const keyboardVisible = useVirtualKeyboard();
   const insertRef = useRef<((text: string) => void) | null>(null);
-  const [mode, setMode] = useState<Mode>(() => {
-    const value = localStorage.getItem('azito-md-view-mode');
-    return value === 'source' || value === 'split' || value === 'preview' ? value : 'preview';
-  });
+  const [mode, setMode] = useState<Mode>(() => readMarkdownViewMode() ?? 'preview');
   const [vim, setVim] = useState(() => !mobile && localStorage.getItem('azito-editor-vim-mode') === 'true');
   const [vimDisplay, setVimDisplay] = useState('');
   const [cursor, setCursor] = useState({ line: initialLine ?? 1, col: 1 });
@@ -49,9 +47,10 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
     ...(!mobile ? [{ value: 'split' as const, label: t('explorer.splitView') }] : []),
     { value: 'preview', label: t('explorer.previewView') },
   ];
-  const selectMode = (value: Mode) => { setMode(value); localStorage.setItem('azito-md-view-mode', value); };
+  const selectMode = (value: Mode) => { setMode(value); writeMarkdownViewMode(value); };
   const showDiff = () => setDiff(doc.conflict?.kind === 'text' ? lineDiff(doc.conflict.content, doc.content) : null);
   const unavailableText = (value: TextUnavailable): string => t(`editor.unavailable.${value.code}`);
+  const conflictKey = doc.gone === 'lost' ? 'editor.goneLost' : doc.gone ? 'editor.gone' : 'editor.conflict';
   const canSave = doc.dirty && !doc.saving && doc.conflict === undefined;
   const save = () => { if (canSave) void doc.save(); };
   const restore = async () => {
@@ -72,13 +71,15 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
       <ViewerBar file={file} dirty={doc.dirty} details={details} menuItems={doc.document ? [restoreItem] : []}
         view={markdown ? { label: t('editor.viewMode'), options, value: currentMode, onChange: (value) => selectMode(value as Mode) } : undefined}
         actions={doc.dirty && <Button size="sm" variant="primary" disabled={!canSave} onClick={save} title={`${t('editor.save')} (Ctrl+S)`}>{doc.saving ? t('editor.saving') : t('editor.save')}</Button>} />
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{doc.conflict !== undefined ? t('editor.conflict') : doc.saving ? t('editor.saving') : doc.dirty ? t('editor.unsaved') : doc.saved ? t('editor.saved') : ''}</div>
-      {doc.conflict !== undefined && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }} sub={doc.conflict === null ? t('editor.latestUnavailable') : doc.conflict.kind === 'unavailable' ? unavailableText(doc.conflict) : undefined}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{doc.conflict !== undefined ? t(conflictKey) : doc.saving ? t('editor.saving') : doc.dirty ? t('editor.unsaved') : doc.saved ? t('editor.saved') : ''}</div>
+      {doc.conflict !== undefined && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }} sub={doc.gone ? undefined : doc.conflict === null ? t('editor.latestUnavailable') : doc.conflict.kind === 'unavailable' ? unavailableText(doc.conflict) : undefined}
         action={<div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-          <Button size="sm" onClick={showDiff}>{t('editor.diff')}</Button>
-          <Button size="sm" disabled={doc.saving} onClick={async () => { if (await confirm({ title: t('editor.discardConfirm'), confirmLabel: t('editor.reload'), danger: true })) void doc.reload(); }}>{t('editor.reload')}</Button>
-          <Button size="sm" variant="danger" disabled={doc.saving} onClick={() => void doc.save(true)}>{t('editor.overwrite')}</Button>
-        </div>}>{t('editor.conflict')}</Notice>}
+          {/* Nothing to compare with or to read again once the file is gone. */}
+          {!doc.gone && <Button size="sm" onClick={showDiff}>{t('editor.diff')}</Button>}
+          {!doc.gone && <Button size="sm" disabled={doc.saving} onClick={async () => { if (await confirm({ title: t('editor.discardConfirm'), confirmLabel: t('editor.reload'), danger: true })) void doc.reload(); }}>{t('editor.reload')}</Button>}
+          {doc.gone !== 'lost' && <Button size="sm" variant="danger" disabled={doc.saving} onClick={() => void doc.save(true)}>{t(doc.gone ? 'editor.recreate' : 'editor.overwrite')}</Button>}
+          {doc.gone === 'lost' && <CopyTextButton text={doc.content} />}
+        </div>}>{t(conflictKey)}</Notice>}
       {doc.unavailable && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }}
         action={<div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <Button size="sm" onClick={file.download}>{t('explorer.download')}</Button>

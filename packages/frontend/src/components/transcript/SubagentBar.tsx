@@ -19,7 +19,7 @@ export default function SubagentBar({ name, onBack, onPrevious, onNext, waiting 
     <div className="subagent-bar">
       <div className="subagent-bar-row">
         <Button size="sm" variant="ghost" onClick={onBack}><Icon name="arrow-left" size={14} /> {t('subagents.parent')}</Button>
-        <h3 className="subagent-bar-name" title={name}>{name}</h3>
+        <h3 className="subagent-bar-name" title={name} data-chat-focus-fallback tabIndex={-1}>{name}</h3>
         {/* `aria-disabled` rather than `disabled`: the focus stays on the button when the end is reached. */}
         <Button size="sm" variant="ghost" aria-label={t('subagents.previous')} title={t('subagents.previous')} aria-disabled={!onPrevious} onClick={onPrevious}><Icon name="chevron-left" size={14} /></Button>
         <Button size="sm" variant="ghost" aria-label={t('subagents.next')} title={t('subagents.next')} aria-disabled={!onNext} onClick={onNext}><Icon name="chevron-right" size={14} /></Button>

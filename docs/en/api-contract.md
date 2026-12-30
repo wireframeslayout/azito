@@ -6,6 +6,8 @@ Each HTTP route of the hub is written as one Zod definition in `packages/contrac
 
 `apiVersion` in `GET /api/health` goes up when a change breaks an existing use (adding routes or fields does not). `features` lists the names of capabilities added later (empty today). Both are constants in `packages/contract/src/index.ts`.
 
+Every `/api` answer carries `x-azito-version`, a header outside the contract (the `version` of `GET /api/health`, listed in CORS `Access-Control-Expose-Headers`). An open screen learns from it that the hub changed: after a rollback (an older version, or no header) it withholds answers and asks to reload; after an update it only shows a band. While rolled back it reads `/api/health` again (when something is pressed and every 30 seconds) and resumes once the hub is at the screen's version or newer (held reads are sent again, saves never). A missing header is not a rollback if `/api/health` reports the screen's version.
+
 ## What a "loose" contract means (moving an existing route)
 
 The contract describes what is accepted and answered today. A route without `validateInput` is not validated by it.

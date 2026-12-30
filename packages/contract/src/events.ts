@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { WebSocketDefinition } from './route';
 import { agentDescriptionFields, stopReasonSchema } from './routes/activity';
+import { heldAnswerSourceSchema, heldAnswerStateSchema } from './routes/heldAnswers';
 
 const event = <T extends string, P extends z.ZodType>(type: T, payload: P) => z.object({ type: z.literal(type), payload });
 
@@ -18,8 +19,10 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
       networkCategory: z.string().nullable(),
     }),
   })),
+  event('thread-references:updated', z.object({ threadId: z.number() })),
   event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
   event('sessions:updated', z.object({ serverName: z.string() })),
+  event('thread-note:updated', z.object({ threadId: z.number().int().positive(), version: z.number().int().positive() })),
   event('task:status', z.object({ taskId: z.number(), status: z.string(), title: z.string().optional(), projectId: z.number().optional(), reason: z.string().optional() })),
   event('phase:completed', z.object({ taskId: z.number(), unitId: z.number(), phase: z.string(), summary: z.record(z.string(), z.unknown()).nullable() })),
   event('window:created', z.object(windowFields)),
@@ -31,6 +34,10 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('browser:opened', z.object({ serverName: z.string(), groupId: z.string(), tabId: z.string(), url: z.string().nullable(), taskId: z.number().optional(), label: z.string().optional() })),
   event('agent-session:updated', z.object({ sessionId: z.number() })),
   event('agent-session:waiting', z.object({ sessionId: z.number(), number: z.number(), projectId: z.number(), serverName: z.string(), title: z.string().nullable(), kind: z.enum(['question', 'permission']) })),
+  event('action:updated', z.object({ actionId: z.number(), threadId: z.number() })),
+  event('thread:updated', z.object({ threadId: z.number() })),
+  event('held-answer:updated', z.object({ id: z.string(), source: heldAnswerSourceSchema, itemId: z.string(), state: heldAnswerStateSchema })),
+  event('waiting-items:updated', z.object({})),
   event('workspace:refresh', z.object({})),
 ]);
 

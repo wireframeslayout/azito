@@ -42,10 +42,10 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   }), options);
 
   registerRoute(fastify, 'POST /api/sessions', async (request, reply) => answer(reply, async () => {
-    const { projectId, serverName, cwd, taskId, model, effort, permissionMode } = request.body;
+    const { projectId, serverName, cwd, taskId, model, effort, permissionMode, requestId } = request.body;
     const session = await sessionService.create({
       projectId, serverName, cwd: cwd ?? null, taskId: taskId ?? null, model: model ?? null, effort: effort ?? null,
-      permissionMode: permissionMode ?? 'bypassPermissions',
+      permissionMode: permissionMode ?? 'bypassPermissions', requestId,
     });
     void reply.status(201);
     return session;
@@ -115,7 +115,7 @@ const sessionRoutes: FastifyPluginCallback<SessionRouteOptions> = (fastify, { se
   registerRoute(fastify, 'POST /api/sessions/:id/interrupt', async (request, reply) => answer(reply, () => sessionService.interrupt(Number(request.params.id))), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/requests/:requestId/answer', async (request, reply) => answer(reply, () => (
-    sessionService.answer(Number(request.params.id), Number(request.params.requestId), request.body)
+    sessionService.answer(Number(request.params.id), Number(request.params.requestId), request.body, null)
   )), options);
 
   registerRoute(fastify, 'POST /api/sessions/:id/confirm-stopped', async (request, reply) => answer(reply, () => (

@@ -42,12 +42,15 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
   background: transparent !important; border: none !important; box-shadow: none !important; outline: none !important;
 }
 .chat-new-choice select:disabled { cursor: not-allowed; opacity: 0.6; }
+.chat-new [aria-disabled="true"] .chat-new-choice select { cursor: not-allowed; opacity: 0.6; }
 .chat-new-choice select option { background: var(--bg-solid); color: var(--text); }
 /* The warning colour alone is too light to read on a light theme: mixed with the text colour it keeps its hue. */
 .chat-new-choice.is-warning, .chat-status-warning { color: color-mix(in srgb, var(--warning) 55%, var(--text)) !important; }
 .chat-new-choice.is-warning { background: var(--warning-a08); border-color: var(--warning-a35); }
 .chat-new-chip-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-new-fixed { color: var(--text-dim); background: transparent; }
+/* It tells where the focus is (`placeRef`): it is no box of the row. */
+.chat-new-place { display: contents; }
 .chat-new-cancel { margin-left: auto; background: transparent; color: var(--text-dim); }
 @media (max-width: 768px) {
   .chat-new { padding-top: 0; }
@@ -135,3 +138,4 @@ button.chat-new-chip:focus-visible, .chat-new-choice:focus-within { outline: 2px
 .fork-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-3); }
 @media (max-width: 768px) { .fork-actions .btn { min-height: var(--touch-target); } }
 .fork-unsent { display: block; margin-top: var(--space-1); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.chat-new-sending { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text); }

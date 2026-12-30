@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,6 +29,7 @@ const profile = toHostProfile(hostEnv.platform, hostEnv.arch);
 const transport = new LocalTransport({ bin: 'tmux', baseArgs: [] } as never, 'http://hub', hostEnv, TaskTempFiles.fromHostEnv(hostEnv), profile);
 const factory = { getTransport: () => transport } as unknown as TransportFactory;
 const server = { name: 'local', type: 'local' } as unknown as ServerConfig;
+const isWindows = process.platform === 'win32';
 
 let root: string;
 let repo: string;
@@ -91,6 +93,62 @@ describe('git read paths with a real git', () => {
     expect(initialCommit).not.toBe(hash);
   });
 
+  it.skipIf(isWindows)('does not start repository diff, textconv, filter or fsmonitor programs in any diff scope', async () => {
+    const marker = join(root, 'launched');
+    const hook = join(root, 'hook.sh');
+    writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`);
+    execFileSync('chmod', ['+x', hook]);
+    const config = (...args: string[]): void => { execFileSync('git', ['config', ...args], { cwd: repo }); };
+    const assertBlocked = async (configure: () => void, baseline: string[]) => {
+      for (const key of ['core.fsmonitor', 'diff.external', 'diff.evil.command', 'diff.evil.textconv', 'filter.evil.clean', 'filter.evil.smudge', 'filter.evil.process', 'filter.evil.required']) {
+        try { execFileSync('git', ['config', '--unset-all', key], { cwd: repo, stdio: 'ignore' }); } catch { /* no prior value */ }
+      }
+      configure();
+      rmSync(marker, { force: true });
+      spawnSync('git', [...baseline], { cwd: repo, stdio: 'ignore' });
+      expect(existsSync(marker)).toBe(true);
+      rmSync(marker, { force: true });
+
+      await diffService.getDiff(server, repo, 'main', undefined, { scope: 'uncommitted' });
+      await diffService.getDiff(server, repo, 'main', undefined, { scope: 'base', includeUncommitted: false });
+      await diffService.getDiff(server, repo, 'main', initialCommit, { scope: 'commit' });
+      expect(existsSync(marker)).toBe(false);
+    };
+
+    await assertBlocked(() => config('core.fsmonitor', hook), ['status', '--porcelain']);
+    await assertBlocked(() => config('diff.external', hook), ['diff', '--ext-diff', 'HEAD']);
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt diff=evil\n');
+      config('diff.evil.command', hook);
+    }, ['diff', '--ext-diff', 'HEAD']);
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt diff=evil\n');
+      config('diff.evil.textconv', hook);
+    }, ['diff', '--textconv', 'HEAD']);
+    for (const key of ['clean', 'process'] as const) {
+      await assertBlocked(() => {
+        writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n');
+        config(`filter.evil.${key}`, hook);
+        config('filter.evil.required', 'true');
+        writeFileSync(join(repo, 'a.txt'), 'changed for filter\n');
+      }, ['diff', 'HEAD']);
+    }
+    await assertBlocked(() => {
+      writeFileSync(join(repo, '.gitattributes'), '*.txt filter=evil\n');
+      config('filter.evil.smudge', hook);
+      config('filter.evil.required', 'true');
+      rmSync(join(repo, 'a.txt'), { force: true });
+    }, ['checkout', '--', 'a.txt']);
+  });
+
+  it('does not change the index while reading a diff', async () => {
+    const index = join(repo, '.git', 'index');
+    const before = { sha256: createHash('sha256').update(readFileSync(index)).digest('hex'), mtimeMs: statSync(index).mtimeMs };
+    await diffService.getDiff(server, repo, 'main', undefined, { scope: 'uncommitted' });
+    expect(createHash('sha256').update(readFileSync(index)).digest('hex')).toBe(before.sha256);
+    expect(statSync(index).mtimeMs).toBe(before.mtimeMs);
+  });
+
   it('lists branches with the command the branches route runs, in a working directory with a space and Japanese', async () => {
     const result = await transport.run(buildCommandSpec('git', ['branch', '-a', '--format=%(refname:short)'], { cwd: repo }));
     expect(result.exitCode).toBe(0);
@@ -124,5 +182,26 @@ describe('git read paths with a real git', () => {
     expect(main?.relativePath).toBe('my repo 日本語');
     // the worktree under .worktrees has a `.git` file and is found too
     expect(repos.map((r) => r.relativePath)).toContain(join('my repo 日本語', '.worktrees', 'task-7'));
+  });
+});
+
+describe('counting the changes of a working tree with a real git', () => {
+  it('does not start the filter program the repository configures', async () => {
+    const spied = join(root, 'spied');
+    mkdirSync(spied);
+    git(spied, 'init', '-q', '-b', 'main');
+    writeFileSync(join(spied, '.gitattributes'), '*.txt filter=spy\n');
+    writeFileSync(join(spied, 'a.txt'), 'one\n');
+    git(spied, 'add', '.');
+    git(spied, 'commit', '-q', '-m', 'first');
+    // Leaves a file beside the repository when it runs.
+    git(spied, 'config', 'filter.spy.clean', 'tee ../filter-ran');
+    writeFileSync(join(spied, 'a.txt'), 'two\n');
+    git(spied, 'status', '--porcelain');
+    expect(existsSync(join(root, 'filter-ran'))).toBe(true);
+    rmSync(join(root, 'filter-ran'));
+
+    await expect(new GitDiffService(factory).countChanges(server, spied)).resolves.toBe(1);
+    expect(existsSync(join(root, 'filter-ran'))).toBe(false);
   });
 });

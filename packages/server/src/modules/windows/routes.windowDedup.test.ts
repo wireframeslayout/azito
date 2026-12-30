@@ -38,14 +38,19 @@ async function setup(defaultMux: 'tmux' | 'misao' = 'misao', has: { tmux: string
   await app.register(windowsRoutes, {
     windowRepo: repo,
     projectRepo: { findById: () => ({ id: projectId }) },
-    taskRepo: { findById: () => ({ id: taskId }) },
+    taskRepo: {
+      findById: () => {
+        const current = db.prepare('SELECT engine FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT 1').get(taskId) as { engine?: string } | undefined;
+        return { id: taskId, runEngine: current?.engine ?? 'legacy' };
+      },
+    },
     serverRepo: { findByName: () => ({ name: 'local-misao', type: 'local', defaultMux }) },
     muxDriverRegistry: registry,
     sessionCaptureService: { scheduleInitialScan: vi.fn() },
   } as never);
   await app.ready();
   const post = (url: string, payload: Record<string, unknown>) => app.inject({ method: 'POST', url, payload: { server_name: 'local-misao', ...payload } });
-  return { repo, projectId, taskId, post };
+  return { repo, projectId, taskId, db, post };
 }
 
 describe('window registration routes share one row per physical misao window (real repository)', () => {
@@ -151,5 +156,25 @@ describe('registration without a ref on a tmux server', () => {
     expect(project.statusCode).toBe(200);
     expect(task.statusCode).toBe(200);
     expect(repo.findByServerAndTarget('local-misao', 'sess:other')).toBeDefined();
+  });
+
+  it('gives a window attached during a steps run no run, and keeps the run of one attached before', async () => {
+    const { taskId, db, post } = await setup('tmux');
+    db.prepare('INSERT INTO runs (task_id, number) VALUES (?, 1)').run(taskId);
+    const legacy = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:user-window' });
+    expect(legacy.statusCode).toBe(200);
+    const legacyWindowId = legacy.json().id as number;
+    const legacyRun = db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId);
+    expect(legacyRun).toMatchObject({ run_id: expect.any(Number) });
+
+    db.prepare("INSERT INTO runs (task_id, number, engine) VALUES (?, 2, 'steps')").run(taskId);
+    const existing = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:user-window' });
+    expect(existing.statusCode).toBe(200);
+    expect(existing.json()).toMatchObject({ ok: true, id: legacyWindowId });
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(legacyWindowId)).toEqual(legacyRun);
+
+    const fresh = await post(`/api/tasks/${taskId}/windows`, { tmux_target: 'sess:another-window' });
+    expect(fresh.statusCode).toBe(200);
+    expect(db.prepare('SELECT run_id FROM windows WHERE id = ?').get(fresh.json().id)).toEqual({ run_id: null });
   });
 });

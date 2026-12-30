@@ -32,6 +32,7 @@ export const EXECUTION_ROUTES: Readonly<Record<string, StartsWork>> = {
   'POST /api/transcripts/:sessionId/input': always,
   'POST /api/sessions/:id/turns': always,
   'POST /api/sessions/:id/requests/:requestId/answer': always,
+  'POST /api/held-answers': always,
   'POST /api/sessions/:id/turns/:turnId/resolve': (body) => body.action === 'continue',
   'POST /api/servers/:name/mux/workspaces': withLaunch,
   'POST /api/servers/:name/mux/workspaces/:workspace/windows': withLaunch,

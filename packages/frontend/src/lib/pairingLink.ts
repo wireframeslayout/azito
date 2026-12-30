@@ -17,6 +17,11 @@ export function openedPairingCode(): string {
   return taken;
 }
 
+/** A code that arrived later: kept, so that it is still offered when what showed it is replaced. */
+export function keepPairingCode(code: string): void {
+  taken = code;
+}
+
 /** Used or dismissed: it is not offered again. */
 export function discardPairingCode(): void {
   taken = '';

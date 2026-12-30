@@ -97,13 +97,35 @@ import * as m098 from './migrations/098_session_cli';
 import * as m099 from './migrations/099_push_subscription_client';
 import * as m100 from './migrations/100_session_number';
 import * as m101 from './migrations/101_conversation_messages';
+import * as m102 from './migrations/102_threads';
+import * as m103 from './migrations/103_execution_profiles';
 import * as m104 from './migrations/104_session_title_source';
+import * as m105 from './migrations/105_thread_archive';
 import * as m106 from './migrations/106_conversation_messages_notified_via';
+import * as m107 from './migrations/107_run_engine';
 import * as m108 from './migrations/108_server_max_chats';
 import * as m109 from './migrations/109_session_fork';
+import * as m110 from './migrations/110_run_steps';
+import * as m111 from './migrations/111_run_step_report';
 import * as m112 from './migrations/112_session_windows';
+import * as m113 from './migrations/113_run_step_message';
 import * as m114 from './migrations/114_session_schedule_handoff';
 import * as m115 from './migrations/115_window_claude_report';
+import * as m116 from './migrations/116_thread_conversations';
+import * as m117 from './migrations/117_thread_conversation_archive';
+import * as m118 from './migrations/118_thread_references';
+import * as m119 from './migrations/119_thread_notes';
+import * as m120 from './migrations/120_actions';
+import * as m121 from './migrations/121_held_answers';
+import * as m122 from './migrations/122_run_step_choice';
+import * as m123 from './migrations/123_answer_ids';
+import * as m124 from './migrations/124_action_delivery';
+import * as m125 from './migrations/125_session_create_request';
+import * as m126 from './migrations/126_step_decision';
+import * as m127 from './migrations/127_thread_reference_artifact';
+import * as m128 from './migrations/128_approval_round';
+import * as m129 from './migrations/129_read_only_steps';
+import * as m130 from './migrations/130_cli_record_conversation';
 
 // ─── Migration runner ───
 
@@ -114,7 +136,7 @@ interface Migration {
 }
 
 // 084-088 are numbers the v0.13.0 RC (development branch) already applied with other meanings: a DB that ran an RC skips them as applied. The next migration here uses 089.
-const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089, m090, m091, m092, m093, m094, m095, m096, m098, m099, m100, m101, m104, m106, m108, m109, m112, m114, m115];
+const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089, m090, m091, m092, m093, m094, m095, m096, m098, m099, m100, m101, m102, m103, m104, m105, m106, m107, m108, m109, m110, m111, m112, m113, m114, m115, m116, m117, m118, m119, m120, m121, m122, m123, m124, m125, m126, m127, m128, m129, m130];
 
 // Migrations that rebuild a table referenced by other tables' FOREIGN KEY constraints (via
 // RENAME + CREATE + copy + DROP) need `foreign_keys` off and `legacy_alter_table` on for the
@@ -123,7 +145,7 @@ const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008,
 // fires the configured ON DELETE action against every row as soon as the original table is
 // renamed away. Both pragmas are no-ops if toggled inside an active transaction, so they must
 // be set before `db.transaction()` begins.
-const MIGRATIONS_REQUIRING_TABLE_REBUILD = new Set([36, 37, 42, 46, 68]);
+const MIGRATIONS_REQUIRING_TABLE_REBUILD = new Set([36, 37, 42, 46, 68, 102]);
 
 export interface OpenDatabaseOptions {
   /**

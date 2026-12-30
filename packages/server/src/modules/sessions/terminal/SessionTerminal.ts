@@ -1,5 +1,5 @@
 import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle } from '@azito/shared';
-import type { EnsureClaudeTrustResult } from '../../agents/claude/ensureClaudeTrust';
+import { ISOLATION_MASKED_ENV } from '../../../shared/auth/isolationMaskedEnv';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -18,8 +18,9 @@ import type { IWindowRepository, Window } from '../../windows/Window';
 import type { Session } from '../Session';
 import { HubStoppingError, type StopGate } from '../stopGate';
 import type { ClaudeFolderOf } from '../claudeFolder';
+import type { HarnessTerminal } from '../harness/ConversationHarness';
+import { conversationHarness, terminalOf } from '../harness/conversationHarnesses';
 import { endProcesses } from '../host/endProcesses';
-import { buildCliLaunch } from './cliLaunch';
 import type { CliToolsFor } from './cliTools';
 import { claudesInWindow, windowProcesses } from './windowProcesses';
 import { WindowLeftError, type ISessionTerminal, type TerminalWindow, type WindowInspection } from './ISessionTerminal';
@@ -33,8 +34,8 @@ export interface SessionTerminalDeps {
   uiTokenEnv(server: ServerConfig): Record<string, string>;
   claudeCommand: string[];
   claudeFolder: ClaudeFolderOf;
-  /** Has the folder accepted in the file the CLI reads (`ensureClaudeTrust`). */
-  trustFolder(server: ServerConfig, folder: string, configDir: string | null): Promise<EnsureClaudeTrustResult>;
+  /** Has the folder accepted in the file the CLI reads (the harness's `trustFolder`). */
+  trustFolder(terminal: HarnessTerminal, server: ServerConfig, folder: string, configDir: string | null): ReturnType<HarnessTerminal['trustFolder']>;
   cliTools: CliToolsFor;
   warn(message: string): void;
   /** A window was made or closed: the screens list them again. */
@@ -49,16 +50,17 @@ export class SessionTerminal implements ISessionTerminal {
   constructor(private readonly deps: SessionTerminalDeps, private readonly gate: StopGate) {}
 
   async open(session: Session, server: ServerConfig, resume: boolean, name: string, opened: (windowId: number) => void): Promise<void> {
-    const folder = await this.deps.claudeFolder(server);
+    const terminal = terminalOf(session.harness);
+    const folder = await terminal.folderOf(this.deps, server);
     const profile = this.deps.transportFactory.hostProfileFor(server);
-    const launch = buildCliLaunch(session, resume, this.deps.claudeCommand, await this.deps.cliTools(session), folder, {
+    const launch = terminal.launch(session, resume, this.deps.claudeCommand, await this.deps.cliTools(session), folder, {
       platform: profile?.platform ?? null, serverType: server.type, ownerType: 'project',
     });
-    await this.acceptFolder(server, session.cwd, session.configDir ?? folder.named);
+    await this.acceptFolder(terminal, server, session.cwd, session.configDir ?? folder.named);
     const files = () => this.gate.object(this.transport(server).files());
     // A Windows host starts it as the window's first pane; any other types it into the window's shell (#371).
     const program = workerStartsAsProgram(profile) ? await programFor(launch, session.cwd, files, (spec) => this.transport(server).run(spec)) : null;
-    const created = await this.createWindow(server, name, program);
+    const created = await this.createWindow(session, server, name, program);
     const driver = this.driver(created.server);
     const ref = created.ref!;
     let windowId: number | null = null;
@@ -86,24 +88,26 @@ export class SessionTerminal implements ISessionTerminal {
   }
 
   /**
-   * The person has answered for this folder (a conversation is opened in no other), but in the hub: the interactive `claude`
+   * The person has answered for this folder (a conversation is opened in no other), but in the hub: the interactive CLI
    * reads its own file and would ask again. Where that cannot be written, it asks in the window.
    */
-  private async acceptFolder(server: ServerConfig, folder: string, configDir: string | null): Promise<void> {
+  private async acceptFolder(terminal: HarnessTerminal, server: ServerConfig, folder: string, configDir: string | null): Promise<void> {
     const failed = (reason: string): void => this.deps.warn(`[sessions] ${server.name}: the CLI may ask again whether the folder is trusted: ${reason}`);
     try {
-      const result = await this.deps.trustFolder(server, folder, configDir);
+      const result = await this.deps.trustFolder(terminal, server, folder, configDir);
       if (result.action === 'failed') failed(result.reason);
     } catch (err) {
       failed(err instanceof Error ? err.message : String(err));
     }
   }
 
-  private async createWindow(server: ServerConfig, name: string, program: PaneProgram | null) {
+  private async createWindow(session: Session, server: ServerConfig, name: string, program: PaneProgram | null) {
     const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
+    // Also the window's own shell, and what is typed into it later, of a step's conversation.
+    const keys = (fresh: ServerConfig): Record<string, string> => ({ ...this.deps.uiTokenEnv(fresh), ...(session.forStep && ISOLATION_MASKED_ENV) });
     let asked = false;
     try {
-      return await createPlainWindow(this.deps.uiTokenEnv, lock, server, async (fresh, env) => {
+      return await createPlainWindow(keys, lock, server, async (fresh, env) => {
         const driver = this.driver(fresh);
         const options = { extraEnv: env, exactName: true, ...(program ? { program } : {}) };
         // A server may have two muxes, each with its own workspace of this name: the new window goes to the default one.
@@ -126,8 +130,7 @@ export class SessionTerminal implements ISessionTerminal {
   /** False only when the mux answers that it has no window of this name. */
   private async mayBeThere(server: ServerConfig, name: string): Promise<boolean> {
     try {
-      return (await this.driver(server).listWorkspacesStrict(server))
-        .some((workspace) => workspace.name === chatWorkspaceName && workspace.windows.some((window) => window.name === name));
+      return await this.findNamed(server, name) !== null;
     } catch (err) {
       if (err instanceof HubStoppingError) throw err;
       this.deps.warn(`[sessions] the CLI window ${name} could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
@@ -135,11 +138,16 @@ export class SessionTerminal implements ISessionTerminal {
     }
   }
 
-  async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
+  private async findNamed(server: ServerConfig, name: string) {
     // In whichever mux it was made: the default may have been changed since.
     const [found] = (await this.driver(server).listWorkspacesStrict(server))
       .filter((workspace) => workspace.name === chatWorkspaceName)
       .flatMap((workspace) => workspace.windows.filter((window) => window.name === name).map((window) => ({ window, kind: workspace.kind ?? 'tmux' })));
+    return found ?? null;
+  }
+
+  async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
+    const found = await this.findNamed(server, name);
     if (!found) return null;
     const ref = found.window.ref ?? { kind: found.kind, workspace: chatWorkspaceName, window: found.window.name };
     const windowId = this.addRow(session, server, ref);
@@ -147,16 +155,23 @@ export class SessionTerminal implements ISessionTerminal {
     return windowId;
   }
 
+  async mayStillBeOpen(server: ServerConfig, windowId: number | null, name: string | null): Promise<boolean> {
+    const row = windowId === null ? null : this.deps.windowRepo.findById(windowId);
+    if (row && await this.driver(server).windowExists(server, refOf(row))) return true;
+    return name !== null && await this.findNamed(server, name) !== null;
+  }
+
   async exists(server: ServerConfig, windowId: number): Promise<boolean> {
     const window = this.deps.windowRepo.findById(windowId);
     return window !== undefined && window !== null && !window.sleeping && this.driver(server).windowExists(server, refOf(window));
   }
 
-  async find(server: ServerConfig, windowId: number, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
+  async find(server: ServerConfig, windowId: number, harness: string, conversationIds: readonly string[]): Promise<TerminalWindow | null> {
     const panes = await this.panesOf(server, windowId);
     if (!panes) return null;
     const processes = await this.transport(server).listProcesses();
-    return { windowId, ...windowProcesses(this.platform(server), processes, panes.map((pane) => pane.pid), new Set(conversationIds)) };
+    const pids = panes.map((pane) => pane.pid);
+    return { windowId, ...windowProcesses(this.platform(server), processes, pids, new Set(conversationIds), conversationHarness(harness).processes) };
   }
 
   async inspect(server: ServerConfig, windowId: number): Promise<WindowInspection | null> {
@@ -199,11 +214,11 @@ export class SessionTerminal implements ISessionTerminal {
     return this.deps.transportFactory.hostProfileFor(server)?.platform ?? 'linux';
   }
 
-  async end(server: ServerConfig, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void> {
+  async end(server: ServerConfig, harness: string, processes: readonly ProcessId[], conversationIds: readonly string[]): Promise<void> {
     if (server.type === 'agent') {
       const { status, body } = await this.deps.transportFactory.getAgentTransport(server)
-        .runnerCall('end-claudes', { conversationIds: [...conversationIds], processes: [...processes] });
-      if (status !== 200) throw new Error((body as { error?: string }).error ?? `The claude in the window could not be ended (${status})`);
+        .runnerCall('end-claudes', { harness, conversationIds: [...conversationIds], processes: [...processes] });
+      if (status !== 200) throw new Error((body as { error?: string }).error ?? `The CLI in the window could not be ended (${status})`);
       return;
     }
     if (server.type !== 'local') throw new Error(`Processes on ${server.name} cannot be ended from here`);
@@ -242,7 +257,7 @@ export class SessionTerminal implements ISessionTerminal {
     const windowId = this.deps.windowRepo.add({
       ownerType: 'project', projectId: session.projectId, taskId: null, serverName: server.name,
       tmuxTarget: muxWindowTarget(ref), muxRef: ref, label: session.title ?? `chat ${session.id}`, isPrimary: false,
-      windowType: 'agent', workerType: 'claude', workerModel: session.model, agentSessionId: session.harnessSessionId,
+      windowType: 'agent', workerType: terminalOf(session.harness).workerType, workerModel: session.model, agentSessionId: session.harnessSessionId,
       launchCommand: null, workingDirectory: session.cwd, paneLayout: null, sleeping: false,
     });
     // Named after the chat, as a name a person gave: the title a shell or the CLI puts on the pane does not replace it.

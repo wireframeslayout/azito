@@ -14,9 +14,12 @@ import { LoadingState, TabBar, Button, EmptyState, IconButton } from '../compone
 import type { TabItem } from '../components/ui';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { useTabPersistence, type PersistedTab } from '../hooks/useTabPersistence';
+import { useRestoredTaskTabTitles } from '../hooks/useRestoredTaskTabTitles';
+import { useReportUnsavedWork } from '../components/frame/unsavedWork';
 import { useTerminalTargetOpener } from '../hooks/useTerminalTargetOpener';
 import { useServerPathApi } from '../hooks/useServerPath';
 import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
+import { isBrowserCapable } from '../lib/browserServers';
 import { useBrowserKeepalive } from '../hooks/useBrowserKeepalive';
 import { useBrowserGroups } from '../hooks/useBrowserGroups';
 import { useBrailleSpinner } from '../hooks/useBrailleSpinner';
@@ -71,6 +74,7 @@ import { GlobalFocusProvider, useGlobalFocus } from '../hooks/useGlobalFocus';
 import { parseTerminalTabId, terminalRefDisplayLabel, type TerminalRef } from '../lib/terminalRef';
 import { resolveWindowTitle, formatWindowTitleLine, parseMuxRef, tmuxTargetFromMuxRef } from '@azito/shared';
 import { activityKey } from '../lib/finishedWindows';
+import { taskWindowEntries } from '../lib/windowTask';
 import { buildWindowIndex } from '../lib/windowDisplay';
 import { findTaskByTarget as findTaskByTargetLib } from '../lib/findTaskByTarget';
 import { describeUnsupportedOs, isUnsupportedOsAnswer } from '../lib/hostFeature';
@@ -124,6 +128,8 @@ function WorkspaceInner() {
   }), [confirm, t]);
   const { tabs, activeTabId, setActiveTabId, connectPane: connectPaneRaw, connectTarget: connectTargetRaw, migrateSavedTabs, closeTab, retargetTabs: retargetTabsRaw, retargetTabPane: retargetTabPaneRaw, openFile: openFileRaw, openUnit: openUnitRaw, openTask: openTaskRaw, openTaskForm: openTaskFormRaw, openUnitForm, openSidekickForm, openIssue: openIssueRaw, openIssueList: openIssueListRaw, openServer: _openServerTab, openBrowser, updateBrowserActiveTab, openStorageFile: openStorageFileRaw, openDiff: openDiffRaw, openProjectTasks, openChat, renameTab, openSettings: openSettingsRaw, togglePin, setTabDirty } = useTabPersistence(undefined, { confirmDiscard: confirmDiscardDirtyTabs });
 
+  useReportUnsavedWork(tabs);
+
   const openServer = useCallback((serverName: string) => {
     navigate(paths.server(serverName, 'overview'));
   }, [navigate]);
@@ -152,21 +158,13 @@ function WorkspaceInner() {
   const browserCapableServers = useMemo(() => {
     const projectServerNames = new Set(projectServers.map((ps) => ps.serverName));
     return servers
-      .filter((s) => (s.type === 'local' || s.type === 'agent') && projectServerNames.has(s.name))
+      .filter((s) => isBrowserCapable(s) && projectServerNames.has(s.name))
       .map((s) => s.name);
   }, [servers, projectServers]);
   const { groups: browserGroups, errors: browserErrors, refresh: refreshBrowserGroups, loaded: browserGroupsLoaded } = useBrowserGroups(browserCapableServers);
 
-  const taskWindows = useMemo(() => {
-    const entries: Array<{ tmuxTarget: string; taskId: number; serverName: string }> = [];
-    for (const t of allTasks) {
-      if (!t.windows) continue;
-      for (const w of t.windows) {
-        entries.push({ tmuxTarget: w.tmuxTarget, taskId: t.id, serverName: w.serverName });
-      }
-    }
-    return entries;
-  }, [allTasks]);
+  useRestoredTaskTabTitles(tabs, allTasks, renameTab);
+  const taskWindows = useMemo(() => taskWindowEntries(allTasks), [allTasks]);
 
   // SP の M1 メニュー「オブジェクト」行に表示する総件数（Issue #69 T1）。ObjectsSidebar 本体と
   // 同じ buildObjectSections を、同じ入力（プロジェクトスコープの windows/tasks）で呼び出す
@@ -182,7 +180,7 @@ function WorkspaceInner() {
     return buildObjectSections(project.windows, taskWindows, taskOwnedWindows, browserGroups, browserCapableServers, chats.filter((c) => c.projectId === project.id)).totalCount;
   }, [project, tasks, taskWindows, browserGroups, browserCapableServers, chats]);
 
-  const projectSettings = useProjectSettings(parseInt(id || '0', 10), tabs, closeTab);
+  const projectSettings = useProjectSettings(id ? parseInt(id, 10) : null, tabs, closeTab);
 
   const mobile = useIsMobile();
   // SP チップ行の常設化（Issue #69 T8b）: Layout の常設スロットへポータルする。

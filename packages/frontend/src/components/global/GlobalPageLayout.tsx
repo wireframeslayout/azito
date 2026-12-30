@@ -2,6 +2,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { paths, matchWorkspacePath } from '../../paths';
 import { Icon } from '../ui/Icon';
+import { useFrame } from '../frame/FrameProvider';
+import { readNextProjectId } from '../frame/next/nextFrameStorage';
 
 interface GlobalPageLayoutProps {
   title: string;
@@ -14,9 +16,15 @@ interface GlobalPageLayoutProps {
 export default function GlobalPageLayout({ title, children, actions, backLabel, onBack }: GlobalPageLayoutProps) {
   const navigate = useNavigate();
   const { t } = useTranslation('common');
+  const { frame } = useFrame();
 
   const handleBack = () => {
     if (onBack) { onBack(); return; }
+    if (frame === 'next') {
+      const nextProjectId = readNextProjectId();
+      navigate(nextProjectId ? paths.workspace(nextProjectId) : paths.root());
+      return;
+    }
     const stored = localStorage.getItem('workspace-active-project');
     const wsMatch = matchWorkspacePath(window.location.pathname);
     const projectId = wsMatch?.id ?? stored ?? '1';

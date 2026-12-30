@@ -32,7 +32,7 @@ function addAsOlder(harnessSessionId: string, windowId: number | null): number {
 }
 
 it('numbers the chats an older version made after a rollback, so that the list can be read again', () => {
-  const newChat = { taskId: null, projectId: 1, serverName: 'local', cwd: '/w', configDir: null, model: null, effort: null, permissionMode: 'default' as const };
+  const newChat = { taskId: null, projectId: 1, serverName: 'local', harness: 'claude', cwd: '/w', configDir: null, model: null, effort: null, permissionMode: 'default' as const };
   const kept = new SqliteSessionRepository(db).create({ ...newChat, harnessSessionId: 'kept' });
   const windowId = Number(db.prepare("INSERT INTO windows (owner_type, project_id, server_name, tmux_target) VALUES ('project', 1, 'local', 'w:1')").run().lastInsertRowid);
   const first = addAsOlder('a', windowId);

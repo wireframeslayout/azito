@@ -1,4 +1,4 @@
-// A conversation on an agent server is opened in the CLI and taken back, with nothing of the mux stood in for: a real misao
+// A conversation on an agent server is opened in the CLI and taken back, and one a terminal window has is moved into the chat, with nothing of the mux stood in for: a real misao
 // daemon, a real agent process in front of it, the hub's own MisaoMuxClient through the agent's relay, and the real terminal
 // side of the conversation. Only `claude` is a stand-in (a script that says what it was started with and stays). On Windows
 // this is the path of a Windows agent (the CLI is the first pane of its window); elsewhere the line is typed into a shell.
@@ -50,6 +50,8 @@ const TOKEN = crypto.randomBytes(16).toString('hex');
 
 const CLI = `
 const fs = require('fs');
+// An idle Claude Code: what a move reads off the screen before it ends anything.
+process.stdout.write('\\x1b[2J\\x1b[H' + ['──────────────────────', '> ', '──────────────────────', '  ? for shortcuts'].join('\\r\\n'));
 fs.appendFileSync(process.env.AZITO_TEST_CLI_LOG || __dirname + '/starts.log', JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR || null }) + '\\n');
 setInterval(() => {}, 1000);
 `;
@@ -171,7 +173,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
         uiTokenEnv: () => ({}),
         claudeCommand,
         claudeFolder: claudeFolders(transportFactory, null),
-        trustFolder: (target, folder, configDir) => ensureClaudeTrust(transportFactory.getTransport(target), folder, configDir),
+        trustFolder: (_terminal, target, folder, configDir) => ensureClaudeTrust(transportFactory.getTransport(target), folder, configDir),
         cliTools: (conversation) => cliToolsFiles({
           tools, root: path.join(fixture.dataDir, 'sessions'), dbGeneration: CURRENT_GENERATION, guard,
           warn: (message) => warnings.push(message),
@@ -294,5 +296,66 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('a conversation on an agent server an
     await until(() => !isAlive(starts().at(-1)!.pid), 'the CLI to end', 30_000);
     expect(view()).toMatchObject({ owner: 'chat', windowId: null });
     await vi.waitFor(async () => expect(await windowThere(windowId)).toBe(false), { timeout: 30_000, interval: 300 });
+  });
+
+  /** A window the user made on the agent, with `claude` started in it as a person does. */
+  async function userWindow(conversationId: string): Promise<number> {
+    const server = serverRow();
+    const driver = registry.resolve(server);
+    const name = `user-${conversationId.slice(0, 8)}`;
+    const argv = [...claudeCommand, '--resume', conversationId];
+    const program = WINDOWS ? { argv, cwd: fixture.project, cols: 120, rows: 40 } : null;
+    const created = await driver.openWorkspace(server, 'work', { windowName: name, exactName: true, ...(program ? { program } : {}) });
+    const ref = created.ref!;
+    const rows = new SqliteWindowRepository(db);
+    const windowId = rows.add({
+      ownerType: 'project', projectId: 1, taskId: null, serverName: server.name, tmuxTarget: `work:${ref.window}`, muxRef: ref,
+      label: null, isPrimary: false, windowType: 'agent', workerType: 'claude', workerModel: null, agentSessionId: conversationId,
+      launchCommand: null, workingDirectory: fixture.project, paneLayout: null, sleeping: false,
+    });
+    const pane = await driver.resolvePane(server, ref, 1);
+    if (!program) {
+      const line = `cd '${fixture.project}' && ${argv.map((word) => `'${word}'`).join(' ')}`;
+      await driver.sendKeysToHandle(server, pane, [line, 'Enter']);
+    }
+    // As the hook of the harness does.
+    rows.recordClaudeReport(windowId, { pane, sessionId: conversationId, configDir: path.join(home, '.claude'), atMs: Date.now() });
+    return windowId;
+  }
+
+  it('moves the conversation of a terminal window into a chat, opens it in the CLI and takes it back', async () => {
+    const conversationId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    fs.writeFileSync(path.join(fixture.fakeStore, `${conversationId}.jsonl`), [
+      { type: 'user', uuid: crypto.randomUUID(), cwd: fixture.project, sessionId: conversationId, timestamp: at, message: { role: 'user', content: 'hello' } },
+      { type: 'assistant', uuid: crypto.randomUUID(), cwd: fixture.project, sessionId: conversationId, timestamp: at, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'hi' }] } },
+    ].map((line) => JSON.stringify(line)).join('\n') + '\n');
+    const before = starts().length;
+    const cli = () => starts().slice(before).filter((start) => start.argv.includes(conversationId));
+    const windowId = await userWindow(conversationId);
+    await until(() => cli().length === 1, `the claude of the user's window (${warnings.join(' / ')})`, 60_000);
+    const typed = cli()[0].pid;
+
+    // The screen may lag behind the process that drew it.
+    await vi.waitFor(async () => expect((await sessions.adoption.preview(windowId, 1)).refusal).toBeNull(), { timeout: 30_000, interval: 500 });
+    const move = (endSeen: string | null) => sessions.adoption.move(windowId, {
+      projectId: 1, permissionMode: 'bypassPermissions', end: endSeen !== null, endSeen, conversation: null, seen: null, draft: null,
+    });
+    const refused = await move(null).then(() => null, (err: { code: string; details: { running: string } }) => err);
+    expect(refused).toMatchObject({ code: 'terminal_running' });
+    const moved = await move(refused!.details.running);
+    await until(() => !isAlive(typed), 'the claude of the window to end', 30_000);
+    const chat = () => sessions.service.detail(moved).session;
+    expect(chat()).toMatchObject({ owner: 'chat', windowId: null, harnessSessionId: conversationId });
+
+    const opened = await sessions.handoff.toTerminal(moved, false);
+    await until(() => cli().filter((start) => isAlive(start.pid)).length === 1, 'the CLI of the chat', 60_000);
+    expect(chat()).toMatchObject({ owner: 'cli', windowId: opened.windowId });
+
+    const back = (endSeen: string | null) => sessions.handoff.toChat(moved, { end: true, endSeen, conversation: 'chat', seen: null });
+    await back(null).catch((err: { details: { running: string } }) => back(err.details.running));
+    await until(() => cli().every((start) => !isAlive(start.pid)), 'the CLI to end', 30_000);
+    expect(chat()).toMatchObject({ owner: 'chat', windowId: null });
+    await vi.waitFor(async () => expect(await windowThere(opened.windowId)).toBe(false), { timeout: 30_000, interval: 300 });
   });
 });

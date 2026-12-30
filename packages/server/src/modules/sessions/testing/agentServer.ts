@@ -36,6 +36,14 @@ export interface TestAgent {
   runnerCommand: string[];
   /** What the hub reaches the agent through. */
   network: FaultyNetwork;
+  /** Answer as an agent from before harness names: it has no `harness-home`. */
+  predatesHarnessNames: boolean;
+  /** Start what it is asked to, and lose the answer on the way. */
+  losesLaunchReply: boolean;
+  /** Answer `end-orphans` as an agent that does not have the harness. */
+  refusesEndOrphans: boolean;
+  /** How many starts it was asked for. */
+  launches: number;
 }
 
 /** Starts the agent of a fixture and registers it in the fixture's database. */
@@ -44,7 +52,7 @@ export async function startTestAgent(fixture: Fixture, runnerCommand: string[]):
   const guard = createSecretFileGuard(hostEnv.platform, process.env);
   const token = randomBytes(16).toString('hex');
   const app = Fastify({ forceCloseConnections: true });
-  const agent = { app, runnerCommand } as unknown as TestAgent;
+  const agent = { app, runnerCommand, predatesHarnessNames: false, losesLaunchReply: false, refusesEndOrphans: false, launches: 0 } as unknown as TestAgent;
   const run = runHostOf(hostEnv);
   await app.register(websocket);
   // For `/api/run` (git), registered as agent/main.ts does it.
@@ -54,6 +62,16 @@ export async function startTestAgent(fixture: Fixture, runnerCommand: string[]):
   });
   app.addHook('onRequest', agentAuthHook((header) => header === `Bearer ${token}`));
   await app.register(hostRoutes, { host: { platform: hostEnv.platform, arch: hostEnv.arch, shell: '/bin/sh', homeDir: fixture.root, tmpDir: hostEnv.tmpDir, execPath: process.execPath } });
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.url === '/api/runners/launch') agent.launches += 1;
+    if (agent.predatesHarnessNames && request.url === '/api/runners/harness-home') return reply.status(404).send({ error: 'Not Found' });
+    if (agent.refusesEndOrphans && request.url === '/api/runners/end-orphans') {
+      return reply.status(409).send({ error: 'This agent cannot run conversations of the harness "other"', code: 'harness_unsupported' });
+    }
+  });
+  app.addHook('onSend', async (request) => {
+    if (agent.losesLaunchReply && request.url === '/api/runners/launch') request.raw.socket.destroy();
+  });
   await app.register(fileOpsRoutes, { ops: new LocalFileOps(localFileOpsHost(hostEnv)) });
   await app.register(processRoutes, { listProcesses: () => listProcessesWith(hostEnv.platform, (spec) => runCommandSpec(spec, run)) });
   const runners = new AgentRunners({

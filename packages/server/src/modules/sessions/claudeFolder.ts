@@ -30,6 +30,15 @@ export function claudeFolders(transportFactory: TransportFactory, localConfigDir
   };
 }
 
+/** The folder a conversation is kept under on a server; `configDir`: the one the conversation names. */
+export async function claudeHomeOf(
+  transportFactory: TransportFactory, claudeFolder: ClaudeFolderOf, server: ServerConfig, configDir: string | null,
+): Promise<string> {
+  // An agent server's own environment may name the folder: what is started there is given the same one.
+  const named = configDir ?? (server.type === 'agent' ? (await claudeFolder(server)).named : null);
+  return named ?? hostPathFor(transportFactory.getTransport(server).files().platform).join(await transportFactory.hostHomeDir(server), '.claude');
+}
+
 /** What the agent's own environment names (`CLAUDE_CONFIG_DIR`); null for the default folder. */
 export async function agentClaudeConfigDir(transportFactory: TransportFactory, server: ServerConfig): Promise<string | null> {
   return (await agentClaudeHome(transportFactory, server)).configDir;

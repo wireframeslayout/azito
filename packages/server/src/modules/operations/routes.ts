@@ -3,6 +3,7 @@ import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import type { IWindowRepository } from '../windows/Window';
 import type { SupervisorRegistry } from '../supervisors/SupervisorRegistry';
 import type { AgentActivityMonitor } from './AgentActivityMonitor';
+import { visibleActivity, type TaskTitles } from '../tasks/visibleTo';
 import { buildActivityDiagnostics } from './activityDiagnostics';
 import type { PaneHandleResolver } from './PaneHandleResolver';
 import { registerRoute } from '../../shared/http/registerRoute';
@@ -14,6 +15,7 @@ export interface OperationsRouteOptions {
   agentActivityMonitor: AgentActivityMonitor;
   supervisorRegistry: SupervisorRegistry;
   windowRepo: IWindowRepository;
+  taskRepo: TaskTitles;
   paneHandleResolver?: PaneHandleResolver;
 }
 
@@ -33,7 +35,7 @@ export interface RunningOperation {
 // ExecuteTaskUseCase's in-memory runningExecutions map.
 
 const operationsRoutes: FastifyPluginCallback<OperationsRouteOptions> = (fastify, opts, done) => {
-  const { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver } = opts;
+  const { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver } = opts;
 
   // ── GET /api/operations ── currently running executions (unitId + taskId + tmux target)
   registerRoute(fastify, 'GET /api/operations', async () => {
@@ -49,7 +51,9 @@ const operationsRoutes: FastifyPluginCallback<OperationsRouteOptions> = (fastify
   });
 
   // ── GET /api/agent-activity ── snapshot of currently running agents (operation runs + manual agent windows)
-  registerRoute(fastify, 'GET /api/agent-activity', async () => agentActivityMonitor.snapshot());
+  registerRoute(fastify, 'GET /api/agent-activity', async (request) => (
+    agentActivityMonitor.snapshot().map((entry) => visibleActivity(request.principal, taskRepo, windowRepo, entry))
+  ));
 
   // ── GET /api/debug/activity ── read-only Tier attribution for the activity
   // diagnostics panel (Settings → System). Answers "which tier actually decided

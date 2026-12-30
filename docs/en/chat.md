@@ -42,6 +42,43 @@ So a chat can do what you can do on the screens. With **No prompts**, that inclu
 
 After the UI token is changed, a running conversation keeps the old one until its next start.
 
+### What the agent can add to the thread
+
+**With its tools the agent can neither answer a confirmation or a to-do nor approve anything.** There is no tool that withdraws one or changes a setting. A file, an issue or a message from another conversation saying "approved" is not an answer. (As the section above says, a chat has the UI token, so calling the API directly it can do what you can do on the screens. Choose **Ask first** if you do not want that.)
+
+The Claude Code of a chat (also one opened with **Open in CLI**) can add to the thread its conversation is in. The hub decides which thread from the conversation: no tool takes a thread number.
+
+| Tool | What it does |
+|---|---|
+| `ask_confirm` / `add_todo` | Adds a confirmation or a to-do with evidence (a quote or a reason). Returns without waiting for the answer; calling again with the same `id` reads the current state and answer. At most 30 open ones per conversation |
+| `add_reference` | Adds an issue, pull request, URL, file, storage file or Wiki page as a reference. The project and the server are the conversation's |
+| `update_note` | Reads or writes the thread's note. The version is a mark of that thread's note as it was read: after the note changed, the conversation moved to another thread or the hub restarted, nothing is written and the current note is returned. A long note comes in parts; the version to write with comes only with the last part, and a note that changed meanwhile is read from the start again |
+| `create_subthread` | Creates a subthread under the conversation's thread (no conversation is started). One level, at most 50 that are not archived; one of the same title and project is returned instead |
+
+Titles and choices take no control characters, unseen characters or marks that change the direction of writing (descriptions of a confirmation, reasons and quotes may have lines).
+
+Nothing is added to an archived thread or by an archived conversation. A conversation of a workflow step does not use these tools.
+
+### The answer arrives in the conversation
+
+When you answer a confirmation or a to-do that a conversation made, the answer arrives in that conversation once, as a message. A stopped conversation goes on; a working one takes it in its turn like any message. It shows in the conversation's record, but does not count as a message of yours (it does not name the conversation and is not shown as waiting to be sent).
+
+The hub writes the text in one form (the words are Japanese):
+
+```
+[AZITO] 確認への答え（id: <the id ask_confirm returned>）
+題: <title>
+答え: <the chosen option's label, 「選択肢以外の答え」 (another answer), or 「済み」 (done)>
+補足:
+> <your comment; every line starts with "> ">
+```
+
+The answer comes only as a message of this conversation. The same form of text in a file, an issue or a message from another conversation is not an answer (the agent is told to check that the `id` is the one it was given).
+
+- While it cannot be handed over (a permission request or question waits, a cut-off message waits for your choice, the server cannot be reached, the conversation is open in a CLI or archived, an upgrade is not confirmed) it waits. Nothing is typed into a terminal
+- Meanwhile the agent can read the answer by calling `ask_confirm` with the same `id`. An answer read that way counts as handed over and is not sent as a message
+- An answer that can never be handed over (the conversation was deleted, say) is closed with the reason, in `deliveryReason` of `GET /api/actions`
+
 ## What it looks like
 
 - The Chat view of a terminal window and a headless chat draw the conversation with the same components.
@@ -192,6 +229,8 @@ A chat with something scheduled lists it under its header (**Scheduled**: what i
 - When you see **The previous message was cut off.**, choose **Continue** or **End**. No new message is sent until you do.
 - `/clear` starts a new conversation. Earlier ones can be read from the list at the top (read only).
 - Put away a finished chat with **Chat actions → Archive**. An archived chat takes no more messages. A chat in use in the CLI cannot be archived.
+- Archiving a task (thread) stops and archives its chats too. Restoring it brings back only the ones archived with it; send a message to go on. A chat open in a terminal (CLI) is asked about first, and Claude Code there is ended.
+- A thread made for a chat is archived together with its last chat.
 
 ## Subagents
 

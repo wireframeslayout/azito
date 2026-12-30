@@ -6,8 +6,12 @@ import { SessionError } from '../modules/sessions/Session';
 import { ConversationHeldError } from '../modules/agents/ConversationGate';
 import { ConversationCheckError } from '../modules/agents/ConversationCheckError';
 import { GitNotFoundError } from '../shared/exec/commandSpec';
+import { WorktreeError } from '../modules/git/GitDiffService';
 import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
+import { RunEngineUnsupportedError, RUN_ENGINE_UNSUPPORTED_CODE } from '../modules/runs/runEngine';
 import { WikiError } from '../modules/wiki/wikiTypes';
+import { ExecutionProfileError } from '../modules/profiles/ExecutionProfile';
+import { StepRequestOutdatedError } from '../modules/workflows/steps/errors';
 
 export interface AppErrorResponse {
   status: number;
@@ -17,6 +21,8 @@ export interface AppErrorResponse {
 /** Maps domain errors that have a dedicated HTTP answer; null means "use the default error handler". */
 export function mapAppError(err: unknown): AppErrorResponse | null {
   if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
+  if (err instanceof RunEngineUnsupportedError) return { status: 409, body: { error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE } };
+  if (err instanceof StepRequestOutdatedError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof LocalNetworkPermissionError) return { status: 503, body: { error: err.message, code: err.code, detail: err.detail } };
   if (err instanceof MuxDriverUnavailableError) {
     return { status: 503, body: { error: 'mux_driver_unavailable', kind: err.kind, reason: err.reason } };
@@ -43,6 +49,8 @@ export function mapAppError(err: unknown): AppErrorResponse | null {
     // Same shape as the host-OS reasons above: the reason (with how to install Git for Windows) in `error`, `git_not_found` in `code`.
     return { status: 501, body: { error: err.message, code: 'git_not_found' } };
   }
+  if (err instanceof WorktreeError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof WikiError) return { status: err.status, body: { error: err.message, code: err.code } };
+  if (err instanceof ExecutionProfileError) return { status: err.status, body: { error: err.message, code: err.code, ...err.details } };
   return null;
 }

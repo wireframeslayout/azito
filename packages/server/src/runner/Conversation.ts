@@ -1,10 +1,15 @@
 import { randomUUID } from 'crypto';
-import { backgroundTasksOf, controlErrorLine, controlResponseLine, denyResponse, isTitleAnswer, isToolRequest, readClaudeEvent, requestIdOf, wakeupSourceOf, type ClaudeEvent } from '../shared/sessionRunner/records';
-import { hasSchedules, type OutputRecord, type ReceiptOutcome, type RunnerCommand, type RunnerWork } from '../shared/sessionRunner/protocol';
+import { denyResponse, type HarnessEvent, type HarnessReader } from '../shared/sessionRunner/harness/HarnessEvents';
+import { NO_WORK, hasSchedules, type OutputRecord, type ReceiptOutcome, type RunnerCommand, type RunnerWork } from '../shared/sessionRunner/protocol';
 import type { ScheduleState, ScheduleTracker } from '../shared/sessionRunner/scheduleTracker';
 import type { CommandLedger } from './CommandLedger';
 import type { OutputLog } from './OutputLog';
-import type { ClaudeExit, ClaudeProcess } from './ClaudeProcess';
+import type { HarnessDriver, HarnessExit } from './harness/HarnessDriver';
+
+export interface ScheduleKeeping {
+  tracker: ScheduleTracker;
+  save(state: ScheduleState): void;
+}
 
 export const NO_HUB_MESSAGE = 'AZITO is not there to answer this, so it was refused. Do not retry; end your turn and say what you needed.';
 
@@ -27,13 +32,13 @@ export interface ConversationListener {
   work(work: RunnerWork): void;
 }
 
-/** What one `claude` is doing: unfinished messages, unanswered requests, turns of its own, background tasks and schedules. */
+/** What one harness is doing: unfinished messages, unanswered requests, turns of its own, background tasks and schedules. */
 export class Conversation {
   private readonly openCommands = new Set<string>();
   /** The messages the turn being worked on has taken. None during a turn of its own. */
   private readonly started = new Set<string>();
   private selfTurn: string | null = null;
-  /** The ID `claude` announced the turn of a schedule under: its end ends that turn, also without a `result`. */
+  /** The ID the harness announced the turn of a schedule under: its end ends that turn, also without a `result`. */
   private scheduledTurn: string | null = null;
   private background: RunnerWork['background'] = [];
   private readonly openRequests = new Map<string, Record<string, unknown>>();
@@ -42,7 +47,7 @@ export class Conversation {
   /** Requests whose answer is being written now. */
   private readonly responding = new Set<string>();
   private readonly inFlight = new Map<string, Promise<Receipt>>();
-  private claude: ClaudeProcess | null = null;
+  private driver: HarnessDriver | null = null;
   private listener: ConversationListener | null = null;
   /** No hub for too long: requests are refused and the runner ends when the current message does. */
   private draining = false;
@@ -52,13 +57,14 @@ export class Conversation {
   constructor(
     private readonly ledger: CommandLedger,
     private readonly output: OutputLog,
-    private readonly schedules: ScheduleTracker,
-    private readonly saveSchedules: (state: ScheduleState) => void,
+    private readonly reader: HarnessReader,
+    /** Null: a harness without schedules. */
+    private readonly schedules: ScheduleKeeping | null,
     private readonly steps: CommandSteps = {},
   ) {}
 
-  attach(claude: ClaudeProcess): void {
-    this.claude = claude;
+  attach(driver: HarnessDriver): void {
+    this.driver = driver;
   }
 
   listen(listener: ConversationListener | null): void {
@@ -70,13 +76,13 @@ export class Conversation {
     return this.selfTurn !== null || this.openCommands.size > 0 || this.openRequests.size > 0 || this.inFlight.size > 0;
   }
 
-  /** Anything that ending `claude` would cut off. */
+  /** Anything that ending the harness would cut off. */
   get busy(): boolean {
     return this.working || this.background.length > 0;
   }
 
   get work(): RunnerWork {
-    const { schedules, unknown } = this.schedules.state;
+    const { schedules, unknown } = this.schedules?.tracker.state ?? NO_WORK_SCHEDULES;
     return { selfTurn: this.selfTurn, background: this.background, schedules, schedulesUnknown: unknown };
   }
 
@@ -89,7 +95,7 @@ export class Conversation {
    * `unknownMs` after the last thing that happened. `now`: by `performance.now()`.
    */
   hasWork(now: number, unknownMs: number): boolean {
-    const { schedules, unknown, unconfirmed } = this.schedules.state;
+    const { schedules, unknown, unconfirmed } = this.schedules?.tracker.state ?? NO_WORK_SCHEDULES;
     return this.background.length > 0 || schedules.some((schedule) => !unconfirmed.includes(schedule.id))
       || (unknown && now - this.lastActivity < unknownMs);
   }
@@ -97,7 +103,7 @@ export class Conversation {
   /** Time has passed. `now`: epoch ms. */
   expireSchedules(now: number): void {
     const before = JSON.stringify(this.work);
-    this.changeSchedules(() => this.schedules.expire(now));
+    this.changeSchedules((tracker) => tracker.expire(now));
     if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
   }
 
@@ -106,45 +112,48 @@ export class Conversation {
   }
 
   onLine(data: Record<string, unknown>): void {
+    const events = this.reader.events(data);
     // The answer to a title request is no work: it must not keep an idle runner alive.
-    if (!isTitleAnswer(data)) this.lastActivity = performance.now();
+    if (!events.some((event) => event.kind === 'title')) this.lastActivity = performance.now();
     // Text in progress is only for a hub that is watching: the transcript holds the whole message.
-    if (data.type === 'stream_event') {
-      this.listener?.partial(data);
+    const partial = eventOf(events, 'partial');
+    if (partial) {
+      this.listener?.partial(partial.data);
       return;
     }
     const before = JSON.stringify(this.work);
-    this.changeSchedules(() => this.schedules.read(data, Date.now()));
-    this.takeModeAnswer(data);
-    this.track(data, readClaudeEvent(data));
-    const requestId = requestIdOf(data);
-    if (requestId && !isToolRequest(data)) return void this.claude?.write(controlErrorLine(requestId)).catch(() => undefined);
-    if (requestId) this.openRequests.set(requestId, data);
-    if (data.type === 'control_cancel_request' && typeof data.request_id === 'string') this.openRequests.delete(data.request_id);
+    this.changeSchedules((tracker) => tracker.read(data, Date.now()));
+    this.track(events);
+    const unanswerable = eventOf(events, 'unanswerable');
+    if (unanswerable) return void this.driver?.decline?.(unanswerable.requestId).catch(() => undefined);
+    const request = eventOf(events, 'request');
+    if (request) this.openRequests.set(request.requestId, data);
+    const cancelled = eventOf(events, 'request_cancelled');
+    if (cancelled) this.openRequests.delete(cancelled.requestId);
     this.emit('claude', data);
     if (JSON.stringify(this.work) !== before) this.listener?.work(this.work);
-    if (requestId && this.draining) void this.refuse(requestId);
+    if (request && this.draining) void this.refuse(request.requestId);
   }
 
-  /** Asks `claude` to name the conversation from `text`. Best effort: it is not work, and writing is not waited for. */
+  /** Asks the harness to name the conversation from `text`. Best effort: it is not work, and writing is not waited for. */
   title(requestId: string, text: string): void {
-    if (!this.claude?.takesInput) return;
-    void this.claude.write(titleRequestLine(requestId, text)).catch(() => undefined);
+    if (!this.driver?.takesInput) return;
+    void this.driver.title?.(requestId, text).catch(() => undefined);
   }
 
   /**
-   * Asks `claude` to follow another permission mode; resolves when it has answered, with why not, or null. A late answer
-   * still resolves it: what `claude` did is what counts.
+   * Asks the harness to follow another permission mode; resolves when it has answered, with why not, or null. A late answer
+   * still resolves it: what the harness did is what counts.
    */
   setPermissionMode(id: string, mode: string): Promise<string | null> {
-    const claude = this.claude;
-    if (!claude?.takesInput) return Promise.resolve('claude has ended');
+    const driver = this.driver;
+    if (!driver?.takesInput) return Promise.resolve('claude has ended');
+    if (!driver.setPermissionMode) return Promise.resolve('the permission mode cannot be changed');
     const requestId = `mode:${id}`;
     this.lastActivity = performance.now();
     return new Promise((resolve) => {
       this.modeChanges.set(requestId, resolve);
-      claude.write({ type: 'control_request', request_id: requestId, request: { subtype: 'set_permission_mode', mode } })
-        .catch((err: unknown) => this.endModeChange(requestId, String(err)));
+      driver.setPermissionMode!(requestId, mode).catch((err: unknown) => this.endModeChange(requestId, String(err)));
     });
   }
 
@@ -154,17 +163,18 @@ export class Conversation {
   }
 
   /** `instance`: which start of the runner saw it, written with the end. */
-  onExit(exit: ClaudeExit & { instance?: number }): void {
+  onExit(exit: HarnessExit & { instance?: number }): void {
     const cut = this.background.map((task) => task.description);
+    const inOwnTurn = this.selfTurn !== null;
     this.openCommands.clear();
     this.openRequests.clear();
     this.started.clear();
     this.selfTurn = null;
     this.background = [];
     // Not saved: a later runner reads what was scheduled when it ended.
-    this.schedules.clear();
+    this.schedules?.tracker.clear();
     for (const requestId of [...this.modeChanges.keys()]) this.endModeChange(requestId, 'claude has ended');
-    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}) });
+    this.emit('runner', { type: 'claude_exit', ...exit, ...(cut.length > 0 ? { background: cut } : {}), ...(inOwnTurn ? { selfTurn: true } : {}) });
     this.listener?.work(this.work);
   }
 
@@ -176,16 +186,16 @@ export class Conversation {
     if (phase === 'delivered') return Promise.resolve({ outcome: 'delivered' });
     if (phase === 'accepted') return Promise.resolve({ outcome: 'unknown', reason: 'the runner ended while it was delivering this' });
     // One being ended is still a process: a message written to it then could not be told as delivered or not.
-    if (!this.claude?.takesInput) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
+    if (!this.driver?.takesInput) return Promise.resolve({ outcome: 'rejected', reason: 'claude has ended' });
     // An interrupt that arrives late must not stop something else.
     if (command.kind === 'interrupt' && !this.isRunning(command.target)) return Promise.resolve({ outcome: 'rejected', reason: 'target_finished' });
-    const delivery = this.deliver(command, this.claude).finally(() => this.inFlight.delete(command.id));
+    const delivery = this.deliver(command, this.driver).finally(() => this.inFlight.delete(command.id));
     this.inFlight.set(command.id, delivery);
     return delivery;
   }
 
   /**
-   * Gives claude the answer to a request, once: the ID is written down first, and the hub is told with a record when claude
+   * Gives the harness the answer to a request, once: the ID is written down first, and the hub is told with a record when it
    * has it (again when asked again), or that the request is not waiting any more.
    */
   async respond(requestId: string, response: Record<string, unknown>): Promise<void> {
@@ -193,7 +203,7 @@ export class Conversation {
     const key = `response:${requestId}`;
     const phase = this.ledger.phase(key);
     if (phase === 'delivered') return this.emit('runner', { type: 'request_answered', request_id: requestId });
-    if (!this.openRequests.has(requestId) || !this.claude?.alive) {
+    if (!this.openRequests.has(requestId) || !this.driver?.alive || !this.driver.respond) {
       return this.emit('runner', { type: 'request_gone', request_id: requestId, reason: phase === 'accepted' ? 'delivery_unknown' : 'not_waiting' });
     }
     this.openRequests.delete(requestId);
@@ -201,7 +211,7 @@ export class Conversation {
     this.lastActivity = performance.now();
     try {
       this.ledger.record(key, 'accepted');
-      await this.claude.write(controlResponseLine(requestId, response));
+      await this.driver.respond(requestId, response);
       this.ledger.record(key, 'delivered');
       this.emit('runner', { type: 'request_answered', request_id: requestId });
     } catch {
@@ -216,25 +226,23 @@ export class Conversation {
     if (on) for (const id of [...this.openRequests.keys()]) void this.refuse(id);
   }
 
-  /** No hub is there to ask: claude is told so, and the hub learns why the request ended when it is back. */
+  /** No hub is there to ask: the harness is told so, and the hub learns why the request ended when it is back. */
   private async refuse(requestId: string): Promise<void> {
-    if (!this.openRequests.delete(requestId) || !this.claude?.alive) return;
+    if (!this.openRequests.delete(requestId) || !this.driver?.alive) return;
     this.emit('runner', { type: 'request_gone', request_id: requestId, reason: 'no_hub' });
-    await this.claude.write(controlResponseLine(requestId, denyResponse(NO_HUB_MESSAGE))).catch(() => undefined);
+    await this.driver.respond?.(requestId, denyResponse(NO_HUB_MESSAGE)).catch(() => undefined);
   }
 
-  private async deliver(command: RunnerCommand, claude: ClaudeProcess): Promise<Receipt> {
+  private async deliver(command: RunnerCommand, driver: HarnessDriver): Promise<Receipt> {
     this.steps.beforeAccept?.();
     this.ledger.record(command.id, 'accepted');
     this.steps.accepted?.();
     this.lastActivity = performance.now();
     if (command.kind === 'user') this.openCommands.add(command.id);
     try {
-      await claude.write(claudeLine(command));
+      await driver.deliver(command);
     } catch (err) {
       this.openCommands.delete(command.id);
-      // A failed write means claude is ending: its exit (with what it said) is reported before this receipt.
-      await claude.closed;
       return { outcome: 'unknown', reason: String(err) };
     }
     this.steps.written?.();
@@ -247,31 +255,31 @@ export class Conversation {
     return target === this.selfTurn || this.openCommands.has(target);
   }
 
-  private track(data: Record<string, unknown>, event: ClaudeEvent): void {
-    // The turn of a schedule is announced under an ID of its own: no message of ours.
-    const scheduled = wakeupSourceOf(data) !== null;
-    for (const id of event.commandIds) {
-      if (event.started && !scheduled) this.started.add(id);
-      if (!event.end) continue;
-      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
-      this.openCommands.delete(id);
-      if (data.type === 'command_lifecycle') this.started.delete(id);
-    }
+  private track(events: HarnessEvent[]): void {
+    const commands = eventOf(events, 'commands');
+    const began = eventOf(events, 'turn_began');
+    if (commands) this.trackCommands(commands, Boolean(began?.schedule));
     // A turn that begins with no message of ours is one the agent started by itself.
-    if ((scheduled || (data.type === 'system' && data.subtype === 'init')) && this.started.size === 0) {
+    if (began && this.started.size === 0) {
       this.selfTurn ??= `self-${randomUUID()}`;
-      if (scheduled) this.scheduledTurn = event.commandIds[0] ?? null;
-      this.changeSchedules(() => this.schedules.selfTurnStarted(Date.now()));
+      if (began.schedule) this.scheduledTurn = began.schedule.turnId;
+      this.changeSchedules((tracker) => tracker.selfTurnStarted(Date.now()));
     }
-    if (data.type === 'result') this.selfTurn = null;
-    this.background = backgroundTasksOf(data) ?? this.background;
+    if (eventOf(events, 'turn_ended')) this.selfTurn = null;
+    this.background = eventOf(events, 'background')?.tasks ?? this.background;
+    const mode = eventOf(events, 'mode_answer');
+    if (mode) this.endModeChange(mode.requestId, mode.refused);
   }
 
-  private takeModeAnswer(data: Record<string, unknown>): void {
-    if (data.type !== 'control_response') return;
-    const answer = data.response as { subtype?: unknown; request_id?: unknown; error?: unknown } | null | undefined;
-    if (typeof answer?.request_id !== 'string') return;
-    this.endModeChange(answer.request_id, answer.subtype === 'success' ? null : String(answer.error ?? 'refused'));
+  /** `scheduled`: the line is of the turn of a schedule, announced under an ID of its own: no message of ours. */
+  private trackCommands({ ids, started, end, released }: Extract<HarnessEvent, { kind: 'commands' }>, scheduled: boolean): void {
+    for (const id of ids) {
+      if (started && !scheduled) this.started.add(id);
+      if (!end) continue;
+      if (id === this.scheduledTurn) this.selfTurn = this.scheduledTurn = null;
+      this.openCommands.delete(id);
+      if (released) this.started.delete(id);
+    }
   }
 
   private endModeChange(requestId: string, refused: string | null): void {
@@ -279,10 +287,12 @@ export class Conversation {
     this.modeChanges.delete(requestId);
   }
 
-  private changeSchedules(change: () => void): void {
-    const before = JSON.stringify(this.schedules.state);
-    change();
-    if (JSON.stringify(this.schedules.state) !== before) this.saveSchedules(this.schedules.state);
+  private changeSchedules(change: (tracker: ScheduleTracker) => void): void {
+    if (!this.schedules) return;
+    const { tracker, save } = this.schedules;
+    const before = JSON.stringify(tracker.state);
+    change(tracker);
+    if (JSON.stringify(tracker.state) !== before) save(tracker.state);
   }
 
   private emit(source: OutputRecord['source'], data: Record<string, unknown>): void {
@@ -291,20 +301,8 @@ export class Conversation {
   }
 }
 
-const TITLE_DESCRIPTION_LIMIT = 2000;
+const NO_WORK_SCHEDULES = { schedules: NO_WORK.schedules, unknown: false, unconfirmed: [] as string[] };
 
-function titleRequestLine(requestId: string, text: string): Record<string, unknown> {
-  return {
-    type: 'control_request',
-    request_id: `title:${requestId}`,
-    request: { subtype: 'generate_session_title', description: [...text].slice(0, TITLE_DESCRIPTION_LIMIT).join(''), persist: false },
-  };
-}
-
-function claudeLine(command: RunnerCommand): Record<string, unknown> {
-  if (command.kind === 'interrupt') return { type: 'control_request', request_id: command.id, request: { subtype: 'interrupt' } };
-  if (command.kind === 'stop_task') {
-    return { type: 'control_request', request_id: command.id, request: { subtype: 'stop_task', task_id: command.taskId } };
-  }
-  return { type: 'user', uuid: command.id, message: { role: 'user', content: [{ type: 'text', text: command.text }] } };
+function eventOf<K extends HarnessEvent['kind']>(events: HarnessEvent[], kind: K): Extract<HarnessEvent, { kind: K }> | undefined {
+  return events.find((event): event is Extract<HarnessEvent, { kind: K }> => event.kind === kind);
 }

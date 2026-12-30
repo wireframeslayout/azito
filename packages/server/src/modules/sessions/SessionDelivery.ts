@@ -5,6 +5,7 @@ import { AgentUnreachableError } from '../servers/transport/AgentUnreachableErro
 import { HubStoppingError } from './stopGate';
 import { RunnerUnreachableError, type Receipt } from './host/RunnerLink';
 import type { SessionRequests } from './requests/SessionRequests';
+import { findConversationHarness } from './harness/conversationHarnesses';
 import { SessionError, type Session, type SessionCommand, type SessionProblem } from './Session';
 import { RunnerBusyError, type LiveRunner, type SessionRunners } from './SessionRunners';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
@@ -117,6 +118,8 @@ export class SessionDelivery {
    * order it was accepted, before anything new is sent.
    */
   async catchUp(session: Session): Promise<void> {
+    // What a harness this version does not have left is not read or decided: a version that has it takes it up as it was.
+    if (!findConversationHarness(session.harness)) return;
     // Attach even when nothing is pending: a runner that hears from no hub ends itself.
     const live = await this.deps.runners.attach(session);
     if (this.deps.runners.isClosing) return;
@@ -125,7 +128,10 @@ export class SessionDelivery {
       if (session.runnerInstance > 0 && await this.deps.host.isRunning(session.id)) return;
       // What the runner left unread is taken in even when no message is open (background work it cut off, say).
       if (await this.deps.runners.drainFile(session)) this.deps.changed(session.id);
-      if (await this.settleOrphans(session)) this.deps.changed(session.id);
+      const answered = await this.settleOrphans(session);
+      // Said even when nothing was open: a turn of its own or background work may have gone with the process.
+      const lost = this.deps.runners.settleLost(session.id);
+      if (answered || lost) this.deps.changed(session.id);
     }
     const forkProblem = await this.deps.forkPoints.stopIfWrong(session.id);
     if (forkProblem) return this.endWrongFork(session.id, forkProblem);

@@ -1,4 +1,4 @@
-import { formatWindowId, formatWindowTitleLine, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
+import { formatWindowId, formatWindowTitleLine, HUB_VERSION_HEADER, isSameWindowTarget, resolveWindowTitle } from '@azito/shared';
 import type { SupervisorRegisteredEvent } from '../modules/supervisors/SupervisorRegistry';
 import { windowKindOf } from '../modules/tmux/windowIdentity';
 // ─── Fastify instance assembly ───
@@ -20,7 +20,8 @@ import fs from 'fs';
 import path from 'path';
 import type { WebSocket } from 'ws';
 
-import { resolveRoot } from '../shared/releaseInfo';
+import { getHubVersion, resolveRoot } from '../shared/releaseInfo';
+import { addHubVersionHeader } from '../shared/http/hubVersionHeader';
 import type { Wiring } from './wiring';
 
 import type { ServerConfig } from '../modules/servers/Server';
@@ -31,6 +32,10 @@ import operationsRoutes from '../modules/operations/routes';
 import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
+import { visibleEvent } from '../modules/tasks/visibleTo';
+import threadNoteRoutes from '../modules/threads/notes/routes';
+import threadActivityRoutes from '../modules/threads/activity/routes';
+import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
 import phasePromptsRoutes from '../modules/prompt/routes';
 import storageRoutes, { fileBrowseRoutes } from '../modules/files/routes';
@@ -57,6 +62,12 @@ import { workerStartsAsProgram } from '../shared/os/hostFeature';
 import resourceGuardRoutes from '../modules/servers/resources/routes';
 import gitRoutes from '../modules/git/routes';
 import wikiRoutes from '../modules/wiki/routes';
+import workflowsRoutes from '../modules/workflows/routes';
+import profilesRoutes from '../modules/profiles/routes';
+import { ExecutionProfileService } from '../modules/profiles/ExecutionProfileService';
+import actionRoutes from '../modules/actions/routes';
+import heldAnswerRoutes from '../modules/held-answers/routes';
+import waitingItemRoutes from '../modules/waiting-items/routes';
 import sidekicksRoutes from '../modules/sidekicks/routes';
 import inputCandidateRoutes from '../modules/input-candidates/routes';
 import supervisorsRoutes from '../modules/supervisors/routes';
@@ -90,6 +101,10 @@ import { handleTerminalConnection } from '../modules/tmux/ws/terminalHandler';
 import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
+import threadRoutes from '../modules/threads/routes';
+import threadReferenceRoutes from '../modules/threads/references/routes';
+import threadChangeRoutes from '../modules/threads/changes/routes';
+import threadArtifactRoutes from '../modules/threads/artifacts/routes';
 import sessionBrowseRoutes from '../modules/sessions/browseRoutes';
 import subagentRoutes from '../modules/sessions/subagentRoutes';
 import { StartFolders } from '../modules/sessions/StartFolders';
@@ -130,17 +145,17 @@ export interface ServerHandles {
 
 export async function buildServer(app: FastifyInstance, wiring: Wiring, port: number): Promise<ServerHandles> {
   const {
-    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, taskTokenRepo, logRepo,
+    serverRepo, serverAliasRepo, windowRepo, projectRepo, projectServerRepo, unitRepo, taskRepo, threadRepo, taskTokenRepo, logRepo,
     projectSecretRepo, storageSettingsRepo, storageStatusService, pushSubRepo, agentWatchRepo, resourceGuardSettingsRepo, resourceGuard,
     tmuxClient, transportFactory, worktreeServiceFactory, gitProvider, storageClient,
     agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, muxDriverRegistry,
-    executeTaskUseCase, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
+    executeTaskUseCase, threadArchiveService, threadViews, threadGate, agentActivityMonitor, interactionMonitor, paneHandleResolver, windowRespawnService, windowSleepService, taskRestoreService, sessionStrategyFactory, sessionCaptureService, usageService,
     transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     pushService, vapidKeys, notificationBus, sidekickPackageService, sidekickPackageLoader,
     sidekickSyncService, unitTypeLoader, agentSignalService, supervisorRegistry, agentTurnRepo, turnSignalHub,
     browserSessionManager, browserGroupRepo, deployModeDetector, systemUpdateService, channelResolver, confirmationGate, auditLogService,
     originationService, scopedAuthEnabled, taskPaneEnvironmentService,
-    clientService, clientConnections, pairingService, wsTickets,
+    clientService, clientConnections, pairingService, wsTickets, workflowLoader,
   } = wiring;
 
   // ─── Webhook token ───
@@ -367,7 +382,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
 
   const allowedOrigins = (process.env.AZITO_ALLOWED_ORIGINS ?? 'http://localhost:5173,http://localhost:3001')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  await app.register(cors, { origin: allowedOrigins, credentials: false });
+  await app.register(cors, { origin: allowedOrigins, credentials: false, exposedHeaders: [HUB_VERSION_HEADER] });
+  addHubVersionHeader(app, getHubVersion());
   await app.register(websocket);
   await app.register(multipart, { limits: { fileSize: 52_428_800 } });
   // Responses are served over Tailscale, often from mobile networks where the
@@ -614,15 +630,23 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
   await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
-  await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, paneHandleResolver });
+  await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
   await app.register(clientRoutes, { clientService });
   await app.register(pairingRoutes, { pairingService });
   await app.register(wsTicketRoute, { tickets: wsTickets });
   await app.register(runsRoutes, { runRepo: wiring.runRepo, taskExists: (id) => taskRepo.findById(id) !== null });
+  await app.register(threadReferenceRoutes, {
+    referenceRepo: wiring.threadReferenceRepo,
+    changed: (threadId) => notificationBus.emit({ type: 'thread-references:updated', payload: { threadId } }),
+  });
+  await app.register(threadActivityRoutes, {
+    activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
+  });
+  await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles,
+    taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.
@@ -633,6 +657,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       });
     },
   });
+  await app.register(threadChangeRoutes, { threadRepo, threadChanges: wiring.threadChanges });
+  await app.register(threadNoteRoutes, { notes: wiring.threadNoteService });
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,
@@ -653,8 +679,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   const searchLocations = new RememberedLocations(new StartLocationPolicy({ serverRepo, projectServerRepo, transportFactory, worktreeServiceFactory }));
   await app.register(windowFileRoutes, { windowRepo, folders: { ...wiring.windowFolderDeps, locations: searchLocations }, searchService: fileSearchService });
   await app.register(wikiRoutes, { wiki: wiring.wiki });
+  await app.register(workflowsRoutes, { loader: workflowLoader });
+  await app.register(profilesRoutes, { service: new ExecutionProfileService(wiring.executionProfileRepo) });
+  await app.register(actionRoutes, { actionService: wiring.actionService });
   // Settles what the last run left unfinished; not awaited, so that the wiki never delays the start. It does not throw.
   void wiring.wiki.init();
+  await app.register(heldAnswerRoutes, { heldAnswerService: wiring.heldAnswers });
+  await app.register(waitingItemRoutes, { waitingItems: wiring.waitingItems });
   await app.register(providersRoutes, { providerRepo: wiring.providerRepo });
   const renderSkillPromptUseCase = new RenderSkillPromptUseCase(
     taskRepo,
@@ -728,6 +759,13 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     scopedAuthEnabled,
   });
   await app.register(sessionRoutes, { sessionService: wiring.sessions.service, handoff: wiring.sessions.handoff, adoption: wiring.sessions.adoption, forks: wiring.sessions.forks, transcript: wiring.sessions.transcript });
+  await app.register(threadRoutes, {
+    threadArchiveService,
+    threadRepo,
+    threadViews,
+    sessionService: wiring.sessions.service,
+    notificationBus,
+  });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -744,8 +782,17 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     auditLogService,
     resolveServerName: (name) => serverAliasRepo.resolve(name),
   });
+  // Before every `onClose` (they run last registered first, so the wiki's would come before one here): a held answer that
+  // fails because of the stop is not returned, but sent at the next start.
+  app.addHook('preClose', async () => {
+    wiring.heldAnswers.stop();
+    wiring.actionDelivery.stop();
+  });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
+    // Before the conversations: what stopping them makes fail is not written on a step.
+    wiring.stepExecution.close();
+    wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();
   });
   await app.register(inputCandidateRoutes, {
@@ -808,7 +855,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         return;
       }
       const wsUrl = new URL(request.url, 'http://localhost');
-      if (!admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets })) return;
+      const principal = admitWebSocket(socket, wsUrl, { verifyUiToken, clients: clientService, connections: clientConnections, tickets: wsTickets });
+      if (!principal) return;
 
       const serverName = wsUrl.searchParams.get('server');
       const target = wsUrl.searchParams.get('target');
@@ -817,7 +865,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
       const rows = parseInt(wsUrl.searchParams.get('rows') || '40', 10);
 
       if (mode === 'events') {
-        handleNotificationStream(socket, notificationBus);
+        handleNotificationStream(socket, notificationBus, (event) => visibleEvent(principal, taskRepo, windowRepo, event));
         return;
       }
 

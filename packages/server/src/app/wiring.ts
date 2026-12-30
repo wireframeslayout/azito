@@ -11,8 +11,29 @@ import { isLaunchdHub } from '../modules/servers/launchdHub';
 import { execFileSync } from 'child_process';
 import { hkdfSync } from 'node:crypto';
 import { getDistributionInfo } from '../shared/distributionInfo';
+import { ActionDelivery } from '../modules/actions/ActionDelivery';
+import { ActionService } from '../modules/actions/ActionService';
+import { ConversationThreadTools } from '../modules/threads/ConversationThreadTools';
+import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
+import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
+import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
+import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { runStepSource } from '../modules/held-answers/sources/runStepSource';
+import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
+import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
+import { runDecisionSource } from '../modules/held-answers/sources/runDecisionSource';
+import { executionApprovalSource } from '../modules/held-answers/sources/executionApprovalSource';
+import { SqliteWaitingNamesRepository } from '../modules/waiting-items/SqliteWaitingNamesRepository';
+import { WaitingItems } from '../modules/waiting-items/WaitingItems';
+import { WaitingItemsWatcher } from '../modules/waiting-items/WaitingItemsWatcher';
+import { SqliteActionRepository } from '../modules/actions/SqliteActionRepository';
 import { createWikiModule, type WikiModule } from '../modules/wiki/createWikiModule';
 import { createMcpModule, type McpModule } from '../modules/mcp/createMcpModule';
+import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
+import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
+import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
+import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
 import { ClaudeSocketWaker } from '../modules/messages/ClaudeSocketWaker';
@@ -37,7 +58,7 @@ import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import { HubGitSupport } from '../modules/git/HubGitSupport';
 import * as path from 'path';
 import type { SqliteDatabase } from '../shared/db/Database';
-import type { DataPaths } from '../shared/dataDir';
+import { resolveBuiltinWorkflowsDir, type DataPaths } from '../shared/dataDir';
 import type { ServerConfig } from '../modules/servers/Server';
 import { uiTokenEnvForServer } from '../shared/auth/uiTokenEnv';
 import { hubUrlForServer } from '../modules/tmux/hubPaneEnv';
@@ -65,7 +86,6 @@ import { ConversationGate } from '../modules/sessions/ConversationGate';
 import { CURRENT_GENERATION } from '../shared/db/generation/generations';
 import { cliToolsFiles, type CliToolsFor } from '../modules/sessions/terminal/cliTools';
 import { conversationFiles } from '../modules/sessions/conversationExists';
-import { ensureClaudeTrust } from '../modules/agents/claude/ensureClaudeTrust';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
@@ -114,8 +134,25 @@ import { SqliteServerAliasRepository } from '../modules/servers/SqliteServerAlia
 import { SqliteProjectRepository } from '../modules/projects/SqliteProjectRepository';
 import { SqliteProviderRepository } from '../modules/llm/SqliteProviderRepository';
 import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
+import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
+import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
+import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
+import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
+import { ThreadConversations } from '../modules/threads/ThreadConversations';
+import { SqliteThreadNoteRepository } from '../modules/threads/notes/SqliteThreadNoteRepository';
+import { SqliteThreadActivityRepository } from '../modules/threads/activity/SqliteThreadActivityRepository';
+import { ThreadArchiveService } from '../modules/threads/ThreadArchiveService';
+import { SqliteThreadViewRepository } from '../modules/threads/SqliteThreadViewRepository';
+import { ThreadViews } from '../modules/threads/ThreadViews';
+import { ThreadChanges } from '../modules/threads/changes/ThreadChanges';
+import { SqliteThreadPlaceRepository } from '../modules/threads/changes/SqliteThreadPlaceRepository';
+import { GitDiffService } from '../modules/git/GitDiffService';
+import { ThreadGate } from '../modules/threads/ThreadGate';
 import { SqliteRunRepository } from '../modules/runs/SqliteRunRepository';
+import { SqliteThreadReferenceRepository } from '../modules/threads/references/SqliteThreadReferenceRepository';
+import { SqliteThreadArtifactRepository } from '../modules/threads/artifacts/SqliteThreadArtifactRepository';
+import { ThreadArtifacts } from '../modules/threads/artifacts/ThreadArtifacts';
 import { SqliteTaskTokenRepository } from '../modules/tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteExecutionLogRepository } from '../modules/tasks/SqliteExecutionLogRepository';
 import { SqliteProjectServerRepository } from '../modules/projects/SqliteProjectServerRepository';
@@ -149,6 +186,7 @@ import { SidekickPackageLoader } from '../modules/sidekicks/SidekickPackageLoade
 import { SidekickPackageService } from '../modules/sidekicks/SidekickPackageService';
 import { SidekickSyncService } from '../modules/sidekicks/SidekickSyncService';
 import { UnitTypeLoader } from '../modules/sidekicks/UnitTypeLoader';
+import { WorkflowLoader } from '../modules/workflows/WorkflowLoader';
 import { ChatCommandLoader } from '../modules/chat-commands/ChatCommandLoader';
 import { SupervisorRegistry } from '../modules/supervisors/SupervisorRegistry';
 import { SqliteSupervisorLaunchRepository } from '../modules/supervisors/SupervisorLaunchRepository';
@@ -224,6 +262,8 @@ export interface SharedInfra {
   sidekickPackageService: SidekickPackageService;
   sidekickSyncService: SidekickSyncService;
   unitTypeLoader: UnitTypeLoader;
+  /** Workflow definitions (TOML) of the builtin, global and project layers. */
+  workflowLoader: WorkflowLoader;
   chatCommandLoader: ChatCommandLoader;
   turnSignalHub: TurnSignalHub;
   supervisorRegistry: SupervisorRegistry;
@@ -251,8 +291,14 @@ export interface Repositories {
   projectRepo: SqliteProjectRepository;
   providerRepo: SqliteProviderRepository;
   unitRepo: SqliteUnitRepository;
+  executionProfileRepo: SqliteExecutionProfileRepository;
   taskRepo: SqliteTaskRepository;
+  threadRepo: SqliteThreadRepository;
+  threadConversations: ThreadConversations;
+  threadNoteRepo: SqliteThreadNoteRepository;
+  threadActivityRepo: SqliteThreadActivityRepository;
   runRepo: SqliteRunRepository;
+  threadReferenceRepo: SqliteThreadReferenceRepository;
   taskTokenRepo: SqliteTaskTokenRepository;
   logRepo: SqliteExecutionLogRepository;
   projectServerRepo: SqliteProjectServerRepository;
@@ -310,6 +356,8 @@ export interface ApplicationServices {
   wsTickets: WsTicketStore;
   /** Issue #28 Phase A後半: the sole task-pane env builder — see TaskPaneEnvironmentService's own doc comment. */
   taskPaneEnvironmentService: TaskPaneEnvironmentService;
+  /** The one thread lock shared by every operation that starts work or changes a thread's archive state. */
+  threadGate: ThreadGate;
   /** Input suggestions of a conversation or window: harness catalog with an overlay of the command definitions. */
   inputCandidateService: InputCandidateService;
   /** Turns a conversation or a window into the server, folder and harness the input candidates are asked from. */
@@ -351,12 +399,18 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** Records an agent server's OS / architecture from the agent's own report (after install / update, and when reached with none recorded). */
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
+  threadArchiveService: ThreadArchiveService;
+  threadViews: ThreadViews;
+  /** One for the hub: it holds what was counted a moment ago. */
+  threadChanges: ThreadChanges;
+  threadArtifacts: ThreadArtifacts;
   agentActivityMonitor: AgentActivityMonitor;
   interactionMonitor: InteractionMonitor;
   paneHandleResolver: PaneHandleResolver;
   resourceGuard: ResourceGuard;
   /** Headless conversations (their runners are separate processes that outlive the hub). */
   sessions: Sessions;
+  stepExecution: StepExecution;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -366,6 +420,12 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   harnessPrefix: string;
   /** The wiki's services; the routes and (later) MCP share them. */
   wiki: WikiModule;
+  actionService: ActionService;
+  actionDelivery: ActionDelivery;
+  threadNoteService: ThreadNoteService;
+  heldAnswers: HeldAnswerService;
+  waitingItems: WaitingItems;
+  waitingItemsWatcher: WaitingItemsWatcher;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -414,6 +474,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
   const sidekickPackageService = new SidekickPackageService(sidekickPackageLoader, dataPaths.sidekicks);
   const sidekickSyncService = new SidekickSyncService();
   const unitTypeLoader = new UnitTypeLoader();
+  const workflowLoader = new WorkflowLoader({ builtin: resolveBuiltinWorkflowsDir(), global: dataPaths.workflows });
   // ユーザー層は sidekicks と同じ起点（AZITO_DATA_DIR/data ディレクトリ直下）に置く単一 JSON ファイル
   // （Issue #338 フェーズC、設定駆動コマンドパレット）。
   const chatCommandLoader = new ChatCommandLoader(undefined, path.join(dataPaths.dir, 'chat-commands.json'));
@@ -463,6 +524,7 @@ function buildSharedInfra(agentBundler: AgentBundler, publicUrl: string, localUr
     sidekickPackageService,
     sidekickSyncService,
     unitTypeLoader,
+    workflowLoader,
     chatCommandLoader,
     turnSignalHub,
     supervisorRegistry,
@@ -479,9 +541,15 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
   const projectRepo = new SqliteProjectRepository(db, windowRepo);
   const providerRepo = new SqliteProviderRepository(db);
   const unitRepo = new SqliteUnitRepository(db);
+  const executionProfileRepo = new SqliteExecutionProfileRepository(db);
   const taskTokenRepo = new SqliteTaskTokenRepository(db);
   const taskRepo = new SqliteTaskRepository(db, taskTokenRepo);
+  const threadRepo = new SqliteThreadRepository(db);
+  const threadConversations = new ThreadConversations(db);
+  const threadNoteRepo = new SqliteThreadNoteRepository(db);
+  const threadActivityRepo = new SqliteThreadActivityRepository(db);
   const runRepo = new SqliteRunRepository(db);
+  const threadReferenceRepo = new SqliteThreadReferenceRepository(db);
   const logRepo = new SqliteExecutionLogRepository(db);
   const projectServerRepo = new SqliteProjectServerRepository(db);
   const projectSecretRepo = new SqliteProjectSecretRepository(db);
@@ -505,8 +573,14 @@ function buildRepositories(db: SqliteDatabase, hubHost: HostProfile | null): Rep
     projectRepo,
     providerRepo,
     unitRepo,
+    executionProfileRepo,
     taskRepo,
+    threadRepo,
+    threadConversations,
+    threadNoteRepo,
+    threadActivityRepo,
     runRepo,
+    threadReferenceRepo,
     taskTokenRepo,
     logRepo,
     projectServerRepo,
@@ -620,7 +694,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   };
   const conversationGate = new ConversationGate({
     sessions: repos.headlessConversations, mutex: infra.sessionMutex, claudeCommand: ['claude'],
-    claudeFolder: (serverName) => claudeFolder(serverOf(serverName)),
+    folder: (terminal, serverName) => terminal.folderOf({ claudeFolder }, serverOf(serverName)),
     terminalTarget: (serverName) => {
       const server = serverOf(serverName);
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? null, serverType: server.type, ownerType: 'project' };
@@ -652,7 +726,8 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // and the follow-up restarts (ExecuteTaskUseCase). Task restore does not need it: restore only restarts the worker
   // on a program host (win32), where the check is skipped deliberately.
   const daemonSessionChecker = new DaemonSessionChecker(infra.transportFactory);
-  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, sessionCaptureService);
+  const threadGate = new ThreadGate(repos.threadRepo, new KeyedMutex());
+  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, sessionCaptureService);
   const windowSleepService = new WindowSleepService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.serverRepo);
   const taskRestoreService = new TaskRestoreService({
     taskRepo: repos.taskRepo,
@@ -677,6 +752,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     fetchDistributionService,
     distributionStateRepo,
     hubGitIdentity,
+    threadGate,
   });
   // windowSessionResolver / windowActivityStatusService: shared by transcriptsRoutes
   // (session resolution), windowsRoutes (GET /api/windows/activity-status, diagnostics)
@@ -711,6 +787,7 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
     sessionStrategyFactory, sessionCaptureService, daemonSessionChecker, transcriptSourceProvider, windowSessionResolver, windowActivityStatusService,
     windowRespawnService, windowSleepService, taskRestoreService, usageService, agentSignalService, taskEvents,
     originationService, taskPaneEnvironmentService, clientService, clientConnections, pairingService, wsTickets,
+    threadGate,
     inputCandidateService, inputCandidateResolver, windowFolderDeps,
   };
 }
@@ -781,6 +858,7 @@ function buildExecuteTaskUseCase(
     hubGitIdentity,
     localAgentHomesFromEnv(process.env),
     appServices.daemonSessionChecker,
+    appServices.threadGate,
   );
 }
 
@@ -1010,6 +1088,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
   const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  // Made after what it lists; the wiki, made first, tells it through this.
+  let waitingItemsWatcher: WaitingItemsWatcher | null = null;
   const wiki = createWikiModule({
     db,
     files: new WikiFiles(dataPaths.wiki),
@@ -1018,6 +1098,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     env: process.env,
     projects: repos.projectRepo,
     log: { warn: (m) => console.warn(m) },
+    changed: () => waitingItemsWatcher?.touch(),
   });
 
   const messageRepo = new SqliteMessageRepository(db);
@@ -1039,10 +1120,32 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     chatActivity: (sessionId) => sessions.service.summary(sessionId).activity,
   });
 
+  const actionService = new ActionService(new SqliteActionRepository(db), repos.threadRepo, (action) => {
+    infra.notificationBus.emit({ type: 'action:updated', payload: { actionId: action.id, threadId: action.threadId } });
+  });
+
+  const threadNoteService = new ThreadNoteService(repos.threadNoteRepo, infra.notificationBus);
+  const conversationThreadTools = new ConversationThreadTools({
+    findSession: (id) => repos.headlessConversations.find(id),
+    servers: repos.serverRepo,
+    threads: repos.threadRepo,
+    // The archive service is made below; asked only when an agent creates a subthread.
+    archive: { underParent: (parentId, work) => threadArchiveService.underParent(parentId, work) },
+    actions: actionService,
+    // The delivery is made below; asked only when an agent reads an answer.
+    answers: { handOver: (actionId) => actionDelivery.handOver(actionId) },
+    references: repos.threadReferenceRepo,
+    notes: threadNoteService,
+    notificationBus: infra.notificationBus,
+  });
+
   const mcp = createMcpModule({
     db,
     wiki,
     messages: messageService,
+    threads: conversationThreadTools,
+    // The conversations are made below; asked only when an agent reports.
+    steps: stepToolServices(new StepReports(new SqliteStepSessionRepository(db), new SqliteStepsRunStore(db)), (sessionId) => sessions.service.catchUp(sessionId)),
     serverRepo: repos.serverRepo,
     // Not `localUrl` (the hooks' 127.0.0.1): a hub bound to a Tailscale address is not listening there.
     hubAddress: () => ownHubUrl(listeningAddress(), Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).map((i) => i.address)),
@@ -1067,12 +1170,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       return { platform: infra.transportFactory.hostProfileFor(server)?.platform ?? 'linux', env: server.type === 'local' ? process.env : {} };
     },
   });
+  // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
+  repos.threadConversations.adoptLoose();
   const sessions = createSessions({
     db,
     windows: repos.windowRepo,
     // Made further below; asked only when a window is moved.
     hasPendingQuestion: (windowId) => interactionMonitor.hasNamedQuestion(windowId),
     cliStarts,
+    // Made further below; asked only when a CLI window could not be made.
+    appControlBlocksMisao: () => systemUpdateModule.misaoService.isBlockedByAppControl(),
     dataDir: dataPaths.dir,
     hostEnv,
     env: process.env,
@@ -1096,7 +1203,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       uiTokenEnv: (server) => uiTokenEnvForServer(uiToken, server),
       claudeCommand: ['claude'],
       claudeFolder: claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir),
-      trustFolder: (server, folder, configDir) => ensureClaudeTrust(infra.transportFactory.getTransport(server), folder, configDir),
+      trustFolder: (terminal, server, folder, configDir) => terminal.trustFolder(infra.transportFactory.getTransport(server), folder, configDir),
       cliTools,
       warn: (message) => console.warn(message),
       windowsChanged: (serverName) => {
@@ -1120,12 +1227,30 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     worktreeServiceFactory: infra.worktreeServiceFactory,
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
-    taskBelongsTo: (taskId, projectId) => repos.taskRepo.findById(taskId)?.projectId === projectId,
+    threads: repos.threadConversations,
+    threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
+    answerContinued: (from, to) => actionService.answerContinued(from, to),
     notify: (sessionId) => infra.notificationBus.emit({ type: 'agent-session:updated', payload: { sessionId } }),
     tools: mcp.tools,
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
+  });
+  const stepExecution = createStepExecution({
+    db,
+    sessions,
+    taskRepo: repos.taskRepo,
+    serverRepo: repos.serverRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    contentExtractor: infra.contentExtractor,
+    git: new GitDiffService(infra.transportFactory),
+    hubGitIdentity,
+    localHomes: localAgentHomesFromEnv(process.env),
+    dataDir: dataPaths.dir,
+    warn: (message) => console.warn(message),
+    timing: DEFAULT_STEP_TIMING,
+    changed: () => waitingItemsWatcher?.touch(),
   });
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
@@ -1177,14 +1302,114 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   messageDispatcher = messageDispatcherInstance;
   sessions.events.subscribe((sessionId) => messageDispatcherInstance.conversationChanged(sessionId));
+
+  const actionDelivery = new ActionDelivery({
+    actions: actionService,
+    sessions: sessions.service,
+    isWaitingForUser: (sessionId) => sessions.requests.isWaitingForUser(sessionId),
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    warn: (message) => console.warn(message),
+  });
+  sessions.events.subscribe((sessionId) => actionDelivery.conversationChanged(sessionId));
+  infra.notificationBus.on(({ type }) => {
+    if (type === 'action:updated') void actionDelivery.kick();
+  });
+
   const paneHandleResolver = new PaneHandleResolver(infra.muxDriverRegistry, repos.windowRepo, repos.serverRepo);
   const interactionMonitor = new InteractionMonitor(repos.windowRepo, paneHandleResolver);
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
+  const taskCleanupService = new TaskCleanupService({
+    serverRepo: repos.serverRepo,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    transportFactory: infra.transportFactory,
+    projectServerRepo: repos.projectServerRepo,
+    projectRepo: repos.projectRepo,
+    muxDriverRegistry: infra.muxDriverRegistry,
+    windowRepo: repos.windowRepo,
+    logRepo: repos.logRepo,
+    taskTempFiles: infra.taskTempFiles,
+  });
+  const taskThreadRunCloser = new TaskThreadRunCloser({
+    taskRepo: repos.taskRepo,
+    taskCleanupService,
+    executeTaskUseCase,
+    windowRepo: repos.windowRepo,
+    projectRepo: repos.projectRepo,
+    logRepo: repos.logRepo,
+    auditLog: repos.auditLogService,
+    log: { warn: (message) => console.warn(message) },
+  });
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const answerSources = {
+    action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
+    session_request: sessionRequestSource({
+      requests: sessions.requests, service: sessions.service, sessions: repos.headlessConversations, warn: (message) => console.warn(message),
+    }),
+    wiki_proposal: wikiProposalSource({ wiki, sessions: repos.headlessConversations, warn: (message) => console.warn(message) }),
+    run_decision: runDecisionSource({
+      db, taskRepo: repos.taskRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
+      projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, logRepo: repos.logRepo,
+      executeTaskUseCase, warn: (message) => console.warn(message),
+    }),
+    execution_approval: executionApprovalSource({
+      db, taskRepo: repos.taskRepo, logRepo: repos.logRepo, unitRepo: repos.unitRepo, projectRepo: repos.projectRepo,
+      projectServerRepo: repos.projectServerRepo, serverRepo: repos.serverRepo, projectSecretRepo: repos.projectSecretRepo,
+      unitTypeLoader: infra.unitTypeLoader, sidekickLoader: infra.sidekickPackageLoader, windowRepo: repos.windowRepo,
+      respawnService: appServices.windowRespawnService, executeTaskUseCase, taskRestoreService: appServices.taskRestoreService,
+      threadArchiveService, auditLog: repos.auditLogService, transportFactory: infra.transportFactory, scopedAuthEnabled,
+      warn: (message) => console.warn(message),
+    }),
+    run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
+  };
+  const heldAnswers = new HeldAnswerService({
+    repo: new SqliteHeldAnswerRepository(db),
+    sources: answerSources,
+    blocked,
+    clock: systemClock,
+    delayMs: SEND_DELAY_MS,
+    changed: ({ id, source, itemId, state }) => {
+      infra.notificationBus.emit({ type: 'held-answer:updated', payload: { id, source, itemId, state } });
+    },
+    warn: (message) => console.warn(message),
+  });
+  const waitingItems = new WaitingItems({
+    sources: answerSources,
+    names: new SqliteWaitingNamesRepository(db),
+    held: () => heldAnswers.list(),
+    warn: (message) => console.warn(message),
+  });
+  const watcher = new WaitingItemsWatcher({
+    items: waitingItems,
+    changed: () => infra.notificationBus.emit({ type: 'waiting-items:updated', payload: {} }),
+    clock: systemClock,
+    warn: (message) => console.warn(message),
+  });
+  watcher.start();
+  waitingItemsWatcher = watcher;
+  infra.notificationBus.on(({ type }) => {
+    if (type === 'action:updated' || type === 'agent-session:updated' || type === 'thread:updated' || type === 'task:status') watcher.touch();
+  });
+  const threadViews = new ThreadViews(new SqliteThreadViewRepository(db), (sessionIds) => sessions.service.activitiesOf(sessionIds));
+  const threadChanges = new ThreadChanges({
+    places: new SqliteThreadPlaceRepository(db),
+    servers: repos.serverRepo,
+    git: new GitDiffService(infra.transportFactory),
+  });
+  const threadArtifacts = new ThreadArtifacts(
+    new SqliteThreadArtifactRepository(db),
+    (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
+  );
   const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     wiki,
+    actionService,
+    actionDelivery,
+    threadNoteService,
+    heldAnswers,
+    waitingItems,
+    waitingItemsWatcher,
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
@@ -1208,11 +1433,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     agentHostRecorder,
     ...appServices,
     executeTaskUseCase,
+    threadArchiveService,
+    threadViews,
+    threadChanges,
+    threadArtifacts,
     agentActivityMonitor,
     interactionMonitor,
     paneHandleResolver,
     resourceGuard,
     sessions,
+    stepExecution,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

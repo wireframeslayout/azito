@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../../hooks/useToast';
-import type { Confirmations } from './ProposalDetailView';
+import type { Confirmations } from './ProposalReview';
 import { messageOf, wikiCall } from './wikiApi';
 import { pageKey, type Proposal } from './wikiTypes';
 

@@ -139,18 +139,28 @@ export class WorkerWaiter {
    * the file is not there, or it is empty. A file that is there but cannot be read (permission, too large, an unreachable
    * agent) is thrown, not reported as "no output".
    */
-  async readPhaseOutputFile(
-    server: ServerConfig,
-    outputFilePath: string,
-  ): Promise<string | null> {
-    const files = this.transportFactory.getFileOps(server);
-    let content: string;
+  /** The output as it is now, leaving the file on the host: null when there is none or it is empty. */
+  async peekPhaseOutputFile(server: ServerConfig, outputFilePath: string): Promise<string | null> {
+    return (await this.loadPhaseOutput(server, outputFilePath)) || null;
+  }
+
+  private async loadPhaseOutput(server: ServerConfig, outputFilePath: string): Promise<string | null> {
     try {
-      content = (await files.read(outputFilePath, { maxBytes: PHASE_OUTPUT_MAX_BYTES })).data.toString('utf-8').trim();
+      const files = this.transportFactory.getFileOps(server);
+      return (await files.read(outputFilePath, { maxBytes: PHASE_OUTPUT_MAX_BYTES })).data.toString('utf-8').trim();
     } catch (err) {
       if (err instanceof FileOpsError && err.code === 'NOT_FOUND') return null;
       throw err;
     }
+  }
+
+  async readPhaseOutputFile(
+    server: ServerConfig,
+    outputFilePath: string,
+  ): Promise<string | null> {
+    const content = await this.loadPhaseOutput(server, outputFilePath);
+    if (content === null) return null;
+    const files = this.transportFactory.getFileOps(server);
     // The content is already in hand, so a failed removal does not fail the phase; it is logged, as the file stays on the host
     // (TaskCleanupService removes a task's temp files for a local server only).
     await files.remove(outputFilePath).catch((err: unknown) => {

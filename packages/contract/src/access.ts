@@ -61,9 +61,34 @@ export const routeAccess = {
   'POST /api/ws-ticket': { who: 'operator', always: 'in-handler', client: { operation: 'ws.ticket' } },
   // agent-activity
   'GET /api/agent-activity': readable,
+  // actions (confirmations and to-dos)
+  'GET /api/actions': operatorAlways,
+  'GET /api/actions/:id': operatorAlways,
+  'POST /api/threads/:id/actions': operatorAlways,
+  'PATCH /api/actions/:id': operatorAlways,
+  'POST /api/actions/:id/withdraw': operatorAlways,
+
+  // held answers
+  'POST /api/held-answers': operatorAlways,
+  'GET /api/held-answers': operatorAlways,
+  'POST /api/held-answers/:id/cancel': operatorAlways,
+  'POST /api/held-answers/:id/dismiss': operatorAlways,
+
+  // what waits for the user
+  'GET /api/waiting-items': operatorAlways,
+  'GET /api/waiting-items/:source/:itemId': operatorAlways,
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
+  'GET /api/threads': operatorAlways,
+  'GET /api/threads/:id': operatorAlways,
+  'GET /api/threads/:id/changes': operatorAlways,
+  'GET /api/threads/:id/activity': operatorAlways,
   'POST /api/sessions': operatorAlways,
+  'POST /api/threads': operatorAlways,
+  'POST /api/threads/:id/archive': operatorAlways,
+  'POST /api/threads/:id/conversations': operatorAlways,
+  'POST /api/threads/:id/subthreads': operatorAlways,
+  'POST /api/threads/:id/unarchive': operatorAlways,
   'POST /api/sessions/trust': operatorAlways,
   'GET /api/sessions/:id': operatorAlways,
   'GET /api/sessions/:id/subagents': operatorAlways,
@@ -71,6 +96,7 @@ export const routeAccess = {
   'GET /api/sessions/:id/transcript': operatorAlways,
   'GET /api/sessions/:id/media-url': operatorAlways,
   'PATCH /api/sessions/:id': operatorAlways,
+  'PATCH /api/threads/:id': operatorAlways,
   'POST /api/sessions/:id/turns': operatorAlways,
   'POST /api/sessions/:id/terminal': operatorAlways,
   'POST /api/sessions/:id/forks': operatorAlways,
@@ -277,6 +303,11 @@ export const routeAccess = {
   'PUT /api/settings/resource-guard': operator,
   // what the screen of a headless conversation looks up and attaches
   'GET /api/sessions/start-folders': operatorAlways,
+  'GET /api/threads/:id/note': operatorAlways,
+  'GET /api/threads/:id/note/versions': operatorAlways,
+  'GET /api/threads/:id/note/versions/:version': operatorAlways,
+  'PUT /api/threads/:id/note': operatorAlways,
+  'GET /api/threads/:id/artifacts': operatorAlways,
   'GET /api/sessions/:id/files': operatorAlways,
   'POST /api/sessions/:id/attachments': operatorAlways,
   // sidekicks
@@ -322,6 +353,11 @@ export const routeAccess = {
   'GET /api/tasks/:id/runs': { who: 'operator', read: true, task: { operation: 'tasks.detail', conditional: true } },
   'GET /api/tasks/:id/windows': readable,
   'POST /api/tasks/:id/windows': operator,
+  // thread references
+  'GET /api/threads/:id/references': operatorAlways,
+  'POST /api/threads/:id/references': operatorAlways,
+  'DELETE /api/threads/:id/references/:referenceId': operatorAlways,
+  'PATCH /api/threads/:id/references/:referenceId': operatorAlways,
   // transcripts
   'GET /api/transcripts': operator,
   'GET /api/transcripts/:agent/:id': operator,
@@ -404,4 +440,12 @@ export const routeAccess = {
   'POST /api/wiki/operations/:id/revert': operatorAlways,
   'GET /api/wiki/settings': operatorAlways,
   'PUT /api/wiki/settings': operatorAlways,
+  // execution-profiles
+  'GET /api/execution-profiles': operatorAlways,
+  'POST /api/execution-profiles': operatorAlways,
+  'PUT /api/execution-profiles/:name': operatorAlways,
+  'DELETE /api/execution-profiles/:name': operatorAlways,
+  // workflows
+  'GET /api/workflows': operatorAlways,
+  'GET /api/workflows/:name': operatorAlways,
 } as const satisfies Record<AccessKey, RouteAccess>;

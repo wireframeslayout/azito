@@ -3,15 +3,14 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { resolveDataDir, type DataPaths } from '../shared/dataDir';
 import { CURRENT_GENERATION, generationDbPath } from '../shared/db/generation/generations';
-import { readRecord } from '../shared/db/generation/record';
 import { LockHolder } from '../shared/db/generation/lockHolder';
 import { acquireRunLock } from '../shared/db/generation/runLock';
-import { targetDatabaseProblem } from '../shared/db/generation/targetDatabase';
+import { generationOfInstalled, targetDatabaseProblem } from '../shared/db/generation/targetDatabase';
 import { initSecretBox } from '../shared/crypto/SecretBox';
 import { resolveHubHostProfile, HostProfileError } from '../shared/os/hostProfile';
 import { TaskTempFiles } from '../shared/os/taskTempFiles';
 import { openDoctorMux } from './doctorMuxRegistry';
-import { SqliteServerRepository } from '../modules/servers/SqliteServerRepository';
+import { connectionServers } from '../modules/servers/connectionServers';
 import { SqliteWindowRepository } from '../modules/windows/SqliteWindowRepository';
 import { agentProcessSource, databaseSources, findActiveWork, type ActiveWorkSource } from '../modules/system/generation/activeWork';
 import { agentWindowsOf } from '../modules/system/generation/agentWindows';
@@ -28,12 +27,15 @@ import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
 import { resolveHubInstallPaths } from '../modules/system/hubInstall';
+import { isReleaseTag } from '../modules/system/hubVersion';
+import { UpdateStateManager } from '../modules/system/UpdateStateManager';
 import { createHubLock, underHubLock } from '../modules/system/hubLock';
 import { readHubPointer, writeHubPointer } from '../modules/system/hubPointer';
 import { createServiceManager } from '../modules/system/createServiceManager';
 import { HUB_SERVICE, runCommand, type ServiceManager } from '../modules/system/serviceManager';
 import { resolveWindowsHub, runOnWindows, type ServiceCommandContext } from '../modules/system/windowsHubOperations';
-import { runRollback, type RollbackHost } from '../modules/system/generation/rollback';
+import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
+import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
@@ -57,6 +59,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     uid: process.getuid?.() ?? 0,
     listProcesses: () => listProcessesWith(host.platform, (spec) => runCommandSpec(spec, runHostOf(host))),
     conversationIds: (id) => sessions.conversationIds(id),
+    harnessesOf: (id) => processesOf(sessions.identity(id)?.harness),
     inspect: processInspector(host.platform, process.getuid?.() ?? 0, (spec) => runCommandSpec(spec, runHostOf(host))),
   });
   const hubHost = resolveHubHostProfile(host);
@@ -65,7 +68,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
     local,
     accepted,
     sessions,
-    serverRepo: new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost),
+    serverRepo: connectionServers(db, hubHost instanceof HostProfileError ? null : hubHost),
     transportFactory: new TransportFactory('', host, TaskTempFiles.fromHostEnv(host), hubHost),
     hubId,
     records: agentRecords(paths.dir, hubId),
@@ -73,7 +76,7 @@ function runnersOf(paths: DataPaths, host: HostEnv, db: Database.Database, accep
   });
 }
 
-async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<void> {
+export async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<void> {
   initSecretBox(paths.masterKey, guard);
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return;
@@ -86,7 +89,7 @@ async function stopIdleRunners(paths: DataPaths, host: HostEnv, guard: SecretFil
 }
 
 /** What is still running or waiting, from the database and from the panes themselves. The database is only read. */
-async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
+export async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuard, accepted: ReadonlySet<string>): Promise<string[]> {
   const file = generationDbPath(paths.db, CURRENT_GENERATION);
   if (!fs.existsSync(file)) return [];
   initSecretBox(paths.masterKey, guard);
@@ -94,7 +97,7 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
   const mux = await openDoctorMux(host, TaskTempFiles.fromHostEnv(host));
   try {
     const hubHost = resolveHubHostProfile(host);
-    const servers = new SqliteServerRepository(db, hubHost instanceof HostProfileError ? null : hubHost);
+    const servers = connectionServers(db, hubHost instanceof HostProfileError ? null : hubHost);
     const windows = new SqliteWindowRepository(db);
     const sources: ActiveWorkSource[] = [
       ...databaseSources(db),
@@ -104,18 +107,6 @@ async function activeWork(paths: DataPaths, host: HostEnv, guard: SecretFileGuar
     return await findActiveWork(sources);
   } finally {
     mux.close();
-    db.close();
-  }
-}
-
-/** The version the in-app update came from, when it was that update that brought this one in. */
-function upgradedFrom(dbPath: string): string | undefined {
-  const file = generationDbPath(dbPath, CURRENT_GENERATION);
-  if (!fs.existsSync(file)) return undefined;
-  const db = new Database(file, { readonly: true });
-  try {
-    return readRecord(db)?.updateRun?.fromVersion;
-  } finally {
     db.close();
   }
 }
@@ -144,14 +135,24 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
   return { stop: () => runOnWindows('stop', manager, hub, context), start: () => runOnWindows('start', manager, hub, context).then(() => true) };
 }
 
-function versionPointer(host: HostEnv, hubDir: string): Pick<RollbackHost, 'currentVersion' | 'switchTo'> {
+interface VersionPointer extends Pick<RollbackHost, 'currentVersion' | 'switchTo'> {
+  /** When `current` / `current.txt` was last written. */
+  switchedAtMs(): number;
+}
+
+function versionPointer(host: HostEnv, hubDir: string): VersionPointer {
   if (host.platform === 'win32') {
     const pointer = path.join(hubDir, 'current.txt');
-    return { currentVersion: () => readHubPointer(pointer), switchTo: async (version) => writeHubPointer(pointer, version) };
+    return {
+      currentVersion: () => readHubPointer(pointer),
+      switchedAtMs: () => fs.lstatSync(pointer).mtimeMs,
+      switchTo: async (version) => writeHubPointer(pointer, version),
+    };
   }
   const link = path.join(hubDir, 'current');
   return {
     currentVersion: () => path.basename(fs.readlinkSync(link)),
+    switchedAtMs: () => fs.lstatSync(link).mtimeMs,
     async switchTo(version) {
       fs.rmSync(`${link}.tmp`, { force: true });
       fs.symlinkSync(path.join(hubDir, version), `${link}.tmp`);
@@ -163,9 +164,14 @@ function versionPointer(host: HostEnv, hubDir: string): Pick<RollbackHost, 'curr
 function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: ServiceCommandContext, hubDir: string, accepted: ReadonlySet<string>): RollbackHost {
   const paths = resolveDataDir(guard);
   const service = serviceControl(host, context);
+  const { currentVersion, switchTo } = versionPointer(host, hubDir);
+  const isInstalled = (version: string): boolean => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs'));
   return {
-    ...versionPointer(host, hubDir),
-    isInstalled: (version) => fs.existsSync(path.join(hubDir, version, 'azito-hub.cjs')),
+    currentVersion,
+    switchTo,
+    isInstalled,
+    installedVersions: () => fs.readdirSync(hubDir).filter((name) => isReleaseTag(name) && isInstalled(name)).sort(),
+    usesSameDatabase: (a, b) => generationOfInstalled(path.join(hubDir, a)) === generationOfInstalled(path.join(hubDir, b)),
     databaseProblem: (version, read) => targetDatabaseProblem(paths.db, path.join(hubDir, version), read),
     activeWork: () => activeWork(paths, host, guard, accepted),
     stopRunners: () => stopIdleRunners(paths, host, guard, accepted),
@@ -186,6 +192,14 @@ function createRollbackHost(host: HostEnv, guard: SecretFileGuard, context: Serv
     },
     log: (message) => console.log(message),
   };
+}
+
+/** The version the in-app update came from, when its record still says where this hub was before. */
+function updatedFrom(host: HostEnv, guard: SecretFileGuard, hubDir: string): string | undefined {
+  const paths = resolveDataDir(guard);
+  const pointer = versionPointer(host, hubDir);
+  const states = new UpdateStateManager(paths.updateState, paths.updateLog, guard);
+  return states.previousVersionOf(pointer.currentVersion(), pointer.switchedAtMs()) ?? undefined;
 }
 
 function parseArgs(argv: string[]): { to: string | undefined; yes: boolean; accepted: Set<string> } | null {
@@ -214,8 +228,7 @@ export async function rollbackCommand(argv: string[], host: HostEnv, guard: Secr
     }
     const { hubDir } = resolveHubInstallPaths({ platform: host.platform, bundleRoot: context.bundleRoot });
     const rollback = createRollbackHost(host, guard, context, hubDir, args.accepted);
-    const paths = resolveDataDir(guard);
-    const to = args.to ?? (rollback.readState() ? undefined : upgradedFrom(paths.db));
+    const to = args.to ?? (unfinishedRollback(rollback) ? undefined : updatedFrom(host, guard, hubDir));
     const run = (): Promise<void> => runRollback(rollback, to);
     // Windows: one at a time with `azito service` and the in-app update.
     if (host.platform === 'win32') await underHubLock(createHubLock(hubDir, guard, host.systemRoot!), run);

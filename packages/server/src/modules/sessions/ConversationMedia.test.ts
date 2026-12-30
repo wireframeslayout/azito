@@ -34,7 +34,7 @@ let serverType: ServerConfig['type'];
 let reach: 'up' | 'old';
 
 const newSession = (): NewSession => ({
-  projectId: 1, taskId: null, serverName: 's', cwd: '/work', harnessSessionId: randomUUID(), configDir: null,
+  projectId: 1, taskId: null, serverName: 's', cwd: '/work', harness: 'claude', harnessSessionId: randomUUID(), configDir: null,
   model: null, effort: null, permissionMode: 'bypassPermissions',
 });
 

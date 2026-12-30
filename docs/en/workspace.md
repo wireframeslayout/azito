@@ -29,6 +29,252 @@ runs of a Unit) are global resources shared across all projects, not something b
 project. They aren't part of the per-project sidebar — open them as tabs in the main area from the top
 **Units** / **Sidekicks** / **Operations** navigation links.
 
+## Switching screens (the new screen, in progress)
+
+Settings → Appearance → "Screen" chooses the outermost frame of the workspace: "Current screen" (the default) or "New screen (in progress)". It switches without a reload and is saved in that browser only (another tab of the same browser changes when it is reloaded). If the browser cannot save it, the choice lasts until the next reload.
+
+- With unsaved file edits or an open input form, you are asked first, with their names. Half-typed input inside panels may be lost too.
+- Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
+- Each screen remembers its own selected project.
+- The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
+- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
+- When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### New thread (the new screen)
+
+"New thread" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
+
+- "Across projects" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
+- No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.
+- The project you last made a thread in is chosen to begin with. Model, effort and permissions are shared with "New chat".
+- What you wrote stays when you switch or close the tab or reload, and is cleared once sent.
+- While it is being sent, the text and the choices cannot be changed. If it cannot be made, you can write again.
+- If it is made while you look at another tab (or after the tab is closed), the selection stays, your first message is sent right away and a notice offers "Open". If the message could not be sent, the notice says so and you can send it again after opening.
+- A tab closed while sending and opened again shows "Sending…" until it is done, and then the reason if it failed (with the tab left closed, a notice says it).
+- If the connection is lost before the answer, sending again uses the same thread, also after closing the tab or reloading, as long as the destination and the text are the same. Changing either makes another thread.
+- Read-only devices are not offered it.
+
+### The thread list (the new screen)
+
+The sidebar lists the threads of every project, the one that moved last first (a parent rises when a subthread or a conversation of it moves).
+
+- A thread's row has two lines: the title (the number if it has none) and the project's name ("Cross-project" if it has none). Subthreads are nested one level under their parent and name their project only when it differs from the parent's.
+- A thread with two or more active conversations opens into a row for each (title and `W-<number>`, with "CLI" for one open in a terminal).
+- Pressing a row opens the thread's tab; a conversation's row opens that conversation in it.
+- At first the newest 7 are shown, plus every thread that waits for you, is working or has a new reply, and the one you are looking at. "N more" adds 50 at a time.
+- One mark stands at the right end, in this order of priority. A closed row adds up its subthreads.
+  - A warning: a conversation that failed or cannot be reached, or a failed run (a row with only this is not kept beyond the 7)
+  - A number: unanswered confirmations and to-dos, and the conversations, runs and terminals that wait for an answer
+  - A spinner: a conversation or a window of the thread is working
+  - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
+- While the mouse is over the list, while something is pressed and while you move with the arrow keys, no row moves (order, rows added or removed, open or closed; titles and marks stay current). A row that left keeps its place and cannot be pressed; the changes are applied once you leave. Opening or closing a row and "N more" take effect at once when you press them. Opening a row ends the hold of the arrow keys, and a mouse left still for 3 seconds has the changes applied once. While rows are held, the mark of a new subthread is shown on its parent, and what waits for you under "N more" is shown on that row.
+- The sheet of a narrow screen keeps its height from a press until you let go.
+- In the sidebar (the sheet included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
+- While the mouse or the arrow keys are left where they are, each change is applied 3 seconds after it comes.
+- If something else shifts the list during a press, what opens is the row you pressed; nothing opens if it is gone.
+- With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.
+- Which rows are open is saved in the browser.
+- The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".
+- A read-only device is not shown the list.
+
+#### The menu of a row
+
+- A thread row opens a menu by right click, long press, Shift+F10 (or the menu key) and the "⋯" that appears over the row: Open, Rename, Copy link, Archive. They do what the thread's header menu does. Where a finger is the pointer the "⋯" is always shown, and on a narrow screen the menu is a bottom sheet.
+- A conversation row offers only Open; the conversation's own operations are in its header.
+- Rows do not move while the menu is open, and it acts on the thread it was opened for. If that thread is gone, the reason is shown above the list.
+- If the focus was on a row that has been archived, it moves to a near row.
+
+#### The archive
+
+- "⋯" of the "Threads" heading → "View archive" opens it in a tab: 50 at a time, the most recently active first, with title, project and the time of archiving. "Show more" reads the next ones.
+- Pressing a row opens the thread as it is, archived. "Restore" takes it off the list and back into the sidebar; if it cannot be restored the row stays and the reason is shown.
+- Rows do not move while a finger, the mouse or the keys are at them. A restored row stays in its place saying "Restored" and cannot be pressed (one that left for another reason says "No longer listed"); the list closes up when the mouse leaves it, or after about 3 seconds without a touch.
+- A subthread archived with its parent says "Archived with its parent" and offers "Open parent" instead of "Restore".
+- What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
+- A read-only device is shown nothing, and reads nothing.
+
+### Thread tabs (the new screen)
+
+A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.
+
+- Rename (1–200 characters; a renamed thread no longer follows a conversation's title)
+- New subthread (not inside a subthread)
+- Open this conversation first (when there are two or more active conversations)
+- Copy link and, for a subthread, "Open parent thread"
+- Archive / Restore (see [Tasks](tasks.md))
+
+- The row under the heading switches between conversations (Left / Right / Home / End move, Enter opens). Coming back keeps what you had written, the attachments, a half-answered question card and the scroll position. Archived conversations are read from the menu at the end of the row.
+- The "+" at the end of the row adds a conversation; what you write is sent as its first message. Until it is made or cancelled, what you wrote stays while you look at another conversation. A thread without a project asks for the project first.
+- A thread with no conversation shows the form for starting one from the beginning.
+- Before archiving, you are shown which thread it is (number and title), the unanswered confirmations and to-dos (subthreads included), the number of subthreads archived with it and the conversations at work. Conversations that have to be stopped are listed and confirmed once more; stopping one that is open in a terminal (CLI) ends Claude Code there. A read of the thread unanswered for 10 seconds is given up; when archiving or restoring goes unanswered for long, the state is read again.
+- An archived thread offers no new conversation, subthread or rename; "Restore" stands where you would write. Restore the parent first for a subthread of an archived parent.
+- The tab opens with the conversation you last chose in it; otherwise the thread's first conversation, then the most recently updated one.
+- `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
+- A read-only device is not shown the content, and the tab is named by the number alone.
+
+### Activity (the new screen)
+
+The button left of "⋯" in a thread's header shows what the thread made, what it refers to and its note, the changed files, what is in progress and the history. Pressing the button again, pressing outside or Escape closes it. At 768px and below it is a sheet. A device that only reads does not get it.
+
+- Each section folds at its heading; the browser remembers which are folded.
+- "Pin to the right" ("Open as a tab" where the panes cannot be split) puts the same into a tab inside the thread. There the history is split by day and older entries can be loaded.
+- Rows do not move while one is pressed or a mouse is over the panel (what waited is shown once it rests for 3 seconds).
+- Changed files are counted per place. Pressing a place opens its diff tab; a cleaned-up worktree, a place that cannot be reached, and a comparison with the base that has untracked files are not pressable and say why.
+- The rows of a note and of a wiki page cannot be pressed in the activity.
+- "Show all" under "References and note" opens the tab below.
+
+### References and note (the new screen)
+
+What a thread uses (issues, pull requests, files, storage, wiki pages, threads, windows and URLs) in the order it was added, with the note below. There is one tab per thread.
+
+- Pressing a row opens what it points at. One that cannot be opened is not pressable and says why (there is no screen for a wiki page yet).
+- "Add reference" takes a URL (issues and pull requests are told apart), `#number` (a thread), `W-number`, a wiki page or a thread. The same target is not added twice. What was not sent stays until the page is reloaded.
+- The menu of a row renames it, marks it as made here or takes the mark off, and removes it after asking. The issue and run pull requests that were added automatically cannot be removed.
+- An archived thread can only be read.
+- Rows do not move while one is pressed, a mouse is over the list, a menu is open or the keyboard is on the list. One removed elsewhere keeps its place and cannot be pressed.
+
+#### Writing the note
+
+- "Edit" writes it in place, with "Write", "Preview" and "Side by side" (where the pane is wide).
+- Save with "Save" or Ctrl+S (Cmd+S on a Mac). Nothing is saved on its own, and each save is one version. The limit is 100,000 characters; the number left is shown from 5,000 down.
+- While something is unsaved the tab is marked, and you are asked before closing the tab, leaving the page, changing the screen or stopping the edit.
+- When another device or a chat saved first, yours is not saved. Compare the two and choose "Save mine" or "Load theirs". "Save mine" replaces only the version you were shown.
+- An update while you are writing leaves your text and says so. With nothing unsaved, the new note is taken.
+- "Earlier versions" lists what is kept (the latest 20, and the last one a person wrote) with who and when. Press one to compare it with the current note. "Restore this version" only puts it into the field; you save it. If the note was updated after you compared, saving asks you about the difference instead of replacing it.
+- An archived thread cannot be edited (its versions can be read). If a thread is archived or removed while you write, your text stays: use "Copy text".
+- Tab indents. Press Esc, then Tab, to leave the field.
+
+## Actions (new screen)
+
+What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.
+
+- Switch with "Confirm N", "To-do N" and "Closed" at the top. A [to-do](#to-dos) is read in the detail and marked as done there. [Closed](#closed) lists the confirmations and to-dos that are over.
+- Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
+- One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
+- Pressing a title, or `Enter`, opens the [detail](#the-detail).
+- When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
+- Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
+- What cannot be undone, and what has no choices for a list, offers "Open". It is answered in the detail.
+- "Undo" of a row and of the detail takes no press for half a second after the answer is sent off, so that a double press does not take it back.
+- "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
+- A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
+- Choices not sent yet are kept in this browser, over a reload too.
+- While something is chosen or the list is being worked on, rows do not move: an answered one stays in place and new ones are added below.
+
+### Splitting the tabs (the new screen)
+
+"Split right" at the end of the tab row moves the selected tab to a pane on the right (with two or more tabs). There are at most two panes, left and right. Moving, splitting, merging and resizing keep what you had written, the attachments, unsaved edits and the scroll position.
+
+- Move a tab to the other pane by dragging it onto the row or the content, or with "Move right" / "Move left" in its menu (right-click, Shift+F10 or long press). While there is one pane, dropping onto the left or right edge of the content splits it on that side.
+- A pane with no tabs left goes away. "Stop splitting", at the end of the right row, puts the tabs into one row, left before right.
+- What you open goes to the pane you touched last; what is already open is selected where it is. Only the selected tab of the pane touched last counts as watched: a reply in a conversation shown in the other pane stays unconfirmed in Active Windows until you touch that pane.
+- Drag the divider, or move it with the left and right arrow keys. A pane is never narrower than 300px.
+- When the content is narrower than 604px (phones included), the tabs are shown in one row and cannot be split; the panes come back when it is wide again.
+- The panes, order, selections, divider and pane touched last are saved in this browser. A version without panes opens all the tabs in one row.
+- With the keyboard, ArrowDown on a tab goes into its content. No key goes straight back from the content to its row: Shift+Tab goes backwards (when split, the order is left row, divider, right row, left content, right content).
+
+### Tabs and panes inside a thread (the new screen)
+
+The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
+
+- "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
+- "Files" and "Storage" open the same kind of tab (only what it starts with differs): a list on the left, the chosen file on the right. See "Files and storage inside a thread" below.
+- "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
+- "Browser" opens a browser of a server of the thread's project in a tab (for a thread without a project, of the projects its subthreads and conversations work in). Choose one that is already open (an agent's too) or a new page; with one usable server and none open, it opens at once. Closing the tab ("×" or Delete) does not close the browser on the server: it only stops saying the browser is in use, and the server closes it after about 5 minutes unless another screen, device or agent is using it (until then it can be opened again from the list; an agent server lists none). To close it at once, choose "Close the browser too" in the tab's menu (right-click, long press or Shift+F10). You are asked first, and it stops for everyone else using it. One browser is shown in only one place on the screen; the others offer "Show here". A tab that is hidden, or behind a global page such as Settings, disconnects and connects again when shown (what was being typed in the URL bar is kept, its history is not).
+- What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
+- An archived thread and a read-only device have no "+".
+- Where the screen is narrow, there is a tab row and the thread has one conversation, the conversation row is left out.
+- There are at most three panes, side by side and stacked. A pane is never smaller than 300px wide and 160px high; where one does not fit, it cannot be split. Moving, splitting, closing and reordering work as for the tabs above, with "Split down", "Move down" and "Move up" added.
+- A thread or the list of actions opened from inside opens in the tabs above.
+- Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
+- An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
+- When the content is narrow they are shown in one row, as above.
+
+### Files and storage inside a thread
+
+- The head of the tab holds, from the left, the button for the list, the project and "Folder | Storage". Choose among the thread's projects or any other; the server and working tree are chosen above the list.
+- It starts at the server and folder of the thread's main conversation, or without one at the working directory of the project's first server.
+- The list does what the sidebar of the current screen does (create, rename, delete, upload, search, refresh, diff).
+- Moving to another file, project, server, working tree or face with an unsaved edit asks first.
+- Deleting the open file in the list shows "This file is not there"; renaming it opens the new name. With an edit nothing is switched for you, and a notice says what happened. Saving a deleted file says it will be made again before it does.
+- Outside the project's working directory files can be read but not saved, created or searched. A refusal shows the reason and "Go to the working directory"; the edit stays.
+- The place, the chosen file, and whether and how wide the list is shown are kept per tab in this browser. Contents are not.
+- Under 560px of tab width, either the list or the file is shown; the button at the top left goes back to the list.
+
+### Git and diff inside a thread
+
+- Open them with "Git" and "Diff" of "+". The head chooses the project, server and working tree; the first place is chosen as for files.
+- "Git" shows the branch, the merge base, the pull request, the changed files and the commits. The merge base is that of the thread's latest run when it was in the same place, else the branch of the project's server. With neither, it says "Not set" and lists uncommitted changes only.
+- New files git does not track yet are listed with "New (untracked)"; pressing one opens the diff of the uncommitted changes. The "Diff" tab's comparison with the merge base includes them too.
+- When the chosen working tree was removed, the tab says so and offers to choose another (a folder left behind is not read as the repository around it). A folder under a repository that holds tracked files is read as part of it; with none, the tab says it cannot tell which it is.
+- Pressing a changed file opens the diff at that file (an open one is read again and moved there); pressing a commit opens its diff.
+- Only a pull request of this repository's own branch is shown (an open one first, then the newest, among the 100 last updated). One from a fork is not.
+- "Git" reads when it is opened, when a conversation or run of the thread ends, and on "Reload". While not seen it does not read; it reads once when seen again. "Diff" does not read again by itself: press "Reload" on it, or open it again from "Git".
+- Up to 300 changed files are listed; the rest are counted.
+- Not available on a read-only device.
+
+### The detail
+
+Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.
+
+- Beside the list, the detail follows the row you are on. **Being shown is not being opened.** What cannot be undone, and what is answered only once opened, cannot be answered until you press "Open" or `Enter` and the content has been read. This is not saved: after a reload it is opened again.
+- When the content changes after it was opened, the changed fields are named and it is no longer opened. What you chose and wrote stays, but nothing is sent until you choose again. An item that is opened first is read once more just before it is sent.
+- After a change, what you choose again is what reads otherwise: a question's text, kind or choices. What you wrote stays; words for a question that changed or is gone stand under "What you wrote before" (not sent; you can copy them; the newest 10). A question that moved to another place keeps its answer. Adding to a note or an instruction chooses nothing.
+- When the content changes while you are pressing a button, nothing is chosen or sent, and you are told.
+- Text written by an agent is shown as it was written. Only headings, lists, tables, code, quotes, rules, `**bold**` and the plainest `[words](address)` link are decorated; everything else stays text (`*`, `~~`, `_`, links with a title or nested brackets, images, HTML, character references). Line ends inside a paragraph are kept, and a numbered list shows the numbers written. A link names its destination where its words do not; the language of a code block, and the cells beyond a table are shown too. The drawing is compared with the source character by character, and where one is missing it says so; a table that goes on to the right says that too; "Show the source" always has all of it.
+- At the top: the thread, the number of the conversation that asked (press it to open), and when it was asked.
+- A confirmation shows its body, what stops without an answer, the reason and the quotes. **A quote was copied by an agent; the hub has not compared it with the source.** Pictures are not loaded and stand as written, and characters that are invisible or change the reading order are shown as their codes.
+- Questions and permissions of conversations, wiki proposals, plan approvals and questions, execution approvals, and confirmations and questions of workflow runs are answered here too.
+- "Send" sends this one item. It can be taken back for 5 seconds, as in the list.
+
+### To-dos
+
+Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing to do".
+
+- Each code block has a "Copy" button. What is copied is the text as it was written (tabs, spaces and line ends stay, inside lists too). A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
+- The boxes of the steps (`- [ ]`) are your own memo. They are kept in this browser only (numbers, not the words), are sent neither to the hub nor to the agent, and are no condition of "Mark as done". They are cleared when the content changes.
+- "Mark as done" takes an optional word. One at a time; there is no way to mark several. A row or a key cannot mark a to-do as done.
+- It can be taken back for 5 seconds. Then it is delivered to the agent of the conversation that asked. A to-do that did not come from a conversation is only recorded.
+- A to-do that cannot be undone is opened and read before it can be marked. If the content changes while the button is pressed, nothing is sent.
+- "Ask a question" opens the conversation the to-do came from. It is not shown where there is none or it is archived.
+
+### Closed
+
+The confirmations and to-dos that are over, withdrawn ones too: the 100 answered last, newest first. In a thread's list, those of the thread and its sub-threads. Questions of conversations, wiki proposals and run approvals are not listed.
+
+- Each says when, what was answered, whether it reached the agent and, if not, why. A conversation in use in the CLI says it is waiting for that.
+- "Delivered" is said only where it is known that the conversation took it. Otherwise it says it could not be confirmed, with a button that opens the conversation.
+
+### Notes with an answer
+
+- On a confirmation that an agent registered, press **Note** or `N` to open a field of up to 10,000 characters. The note goes with the choice you send. You can also send the note without a choice; such a row counts as chosen.
+- Other kinds of items, and items that have to be opened first, have no field.
+- A note you are writing stays when you move between rows, switch tabs or panes, or reload. The note of an answer you took back, or that came back, stays too.
+- A choice you made is not dropped just because its item left the list.
+- A note is deleted only when you leave its field empty, when its answer has been delivered, or when the item is closed. It survives archiving and restoring the thread, and working on the same item in another tab of the browser.
+- A note sent by itself is not sent if the item changed after you began it. Check the item and press **Keep the note for what it says now**.
+
+### Choose the rest as suggested
+
+- **Choose the rest as suggested** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
+- It never chooses what cannot be undone, what has to be opened first, an item without a suggestion, one with a held answer, or one that changed and needs choosing again.
+- **Undo choosing** takes away only what that press chose; rows you changed afterwards stay. In a thread's list it works inside that list only.
+
+### Answering with the keyboard
+
+The keys work while you are on a row of the list (not in a text field, while an input method is composing, or while a dialog or menu is open).
+
+| Key | Action |
+|---|---|
+| `↑` `↓` | Previous / next row (closed groups are skipped) |
+| `1`–`6` | Choose that row's option, counted from the left; press again to take it away. You stay on the row |
+| `N` | Open the note field and move to it |
+| `Enter` | Open the details |
+| `Ctrl+Enter` (`⌘Enter` on a Mac) | Send what is chosen (you can take it back for 5 seconds) |
+| `Esc` | From the note field back to the row; the text stays |
+
+A number on a row that has to be opened first says "Open it to answer".
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.

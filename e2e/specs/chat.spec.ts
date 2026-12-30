@@ -327,6 +327,103 @@ test('shows an attached picture in the conversation, without its path, and enlar
   await expect(dialog).toHaveCount(0);
 });
 
+test('keeps an enlarged image open when a pending message enters the record after reload', async ({ page }) => {
+  test.setTimeout(120_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('list', { name: '添付' }).getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('list', { name: '添付' }).getByRole('img', { name: 'shot.png' })).toBeVisible();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このセッションにはまだメッセージがありません')).toBeVisible();
+
+  let releaseTranscript!: () => void;
+  const transcriptGate = new Promise<void>((resolve) => { releaseTranscript = resolve; });
+  let holdTranscript = false;
+  await page.route('**/api/sessions/*/transcript?*', async (route) => {
+    if (holdTranscript) await transcriptGate;
+    await route.continue();
+  });
+
+  holdTranscript = true;
+  await say(page, 'を見て');
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ turns: Array<{ state: string }> }>(`/sessions/${chat.id}`);
+    return detail.turns.some((turn) => turn.state === 'accepted' || turn.state === 'running');
+  }, { timeout: 30_000 }).toBe(true);
+  const tile = log.getByRole('button', { name: 'shot.png を拡大' });
+  try {
+    await expect(tile).toBeVisible();
+    const pendingTile = await tile.elementHandle();
+    await tile.click();
+    const dialog = page.getByRole('dialog', { name: 'shot.png' });
+    await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+
+    holdTranscript = false;
+    releaseTranscript();
+    await expect.poll(() => pendingTile!.evaluate((element) => element.isConnected)).toBe(false);
+    await expect(log.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    const updatedTile = log.getByRole('button', { name: 'shot.png を拡大' });
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(updatedTile).toBeFocused();
+  } finally {
+    holdTranscript = false;
+    releaseTranscript();
+  }
+});
+
+test('returns focus to the image tile when its pending message is recorded after the lightbox closes', async ({ page }) => {
+  test.setTimeout(120_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const chat = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, chat.id);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('list', { name: '添付' }).getByRole('img', { name: 'shot.png' })).toBeVisible();
+  await page.reload();
+  const log = page.getByRole('region', { name: '会話ログ' });
+  await expect(log.getByText('このセッションにはまだメッセージがありません')).toBeVisible();
+
+  let releaseTranscript!: () => void;
+  const transcriptGate = new Promise<void>((resolve) => { releaseTranscript = resolve; });
+  let holdTranscript = false;
+  await page.route('**/api/sessions/*/transcript?*', async (route) => {
+    if (holdTranscript) await transcriptGate;
+    await route.continue();
+  });
+  holdTranscript = true;
+  await say(page, 'を見て');
+  await expect.poll(async () => {
+    const detail = await hub.harness.api<{ turns: Array<{ state: string }> }>(`/sessions/${chat.id}`);
+    return detail.turns.some((turn) => turn.state === 'accepted' || turn.state === 'running');
+  }, { timeout: 30_000 }).toBe(true);
+  const tile = log.getByRole('button', { name: 'shot.png を拡大' });
+  try {
+    await expect(tile).toBeVisible();
+    const pendingTile = await tile.elementHandle();
+    await tile.click();
+    const dialog = page.getByRole('dialog', { name: 'shot.png' });
+    await expect(dialog.getByRole('img', { name: 'shot.png' })).toBeVisible();
+    await dialog.getByRole('button', { name: '閉じる' }).click();
+    await expect(dialog).toHaveCount(0);
+    // Claude may take seconds to start: the record comes long after the lightbox closed.
+    await page.waitForTimeout(2_000);
+    await expect(tile).toBeFocused();
+
+    holdTranscript = false;
+    releaseTranscript();
+    await expect.poll(() => pendingTile!.evaluate((element) => element.isConnected)).toBe(false);
+    await expect(log.getByRole('button', { name: 'shot.png を拡大' })).toBeFocused();
+  } finally {
+    holdTranscript = false;
+    releaseTranscript();
+  }
+});
+
 test('names another chat with @, sends its number and draws it as a token, also at 320px', async ({ page }) => {
   test.setTimeout(90_000);
   await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
@@ -493,4 +590,70 @@ test('shows a message between two chats as a row in both, also at the narrowest 
   };
   expect(Math.abs(await middle('.tool-run-chevron') - await middle('.message-row-title'))).toBeLessThan(4);
   expect(await middle('.message-state') - await middle('.message-row-title')).toBeGreaterThan(8);
+});
+
+test('gives the answer of a confirmation back to the chat that asked, which goes on', async ({ page }) => {
+  test.setTimeout(90_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const created = await hub.harness.api<{ id: number }>('/sessions', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local' }) });
+  await open(page, created.id);
+  await say(page, 'こんにちは');
+  await expect(page.getByText('done', { exact: true })).toHaveCount(1);
+  const { session } = await hub.harness.api<{ session: { harnessSessionId: string } }>(`/sessions/${created.id}`);
+  const asked = await hub.mcpTool(session.harnessSessionId, 'ask_confirm', {
+    title: 'Which way', irreversible: false, evidence: [{ type: 'reason', text: 'why' }], options: [{ id: 'a', label: 'Left' }, { id: 'b', label: 'Right' }],
+  });
+  const { id } = JSON.parse(asked.text) as { id: string };
+  const action = (await hub.harness.api<{ id: number; requestId: string; rev: number }[]>('/actions?state=open')).find((item) => item.requestId === id)!;
+  await hub.harness.api('/held-answers', {
+    method: 'POST',
+    body: JSON.stringify({ id: randomUUID(), source: 'action', itemId: String(action.id), rev: String(action.rev), answer: { action: 'choose', optionId: 'b' } }),
+  });
+  // Sent 5 seconds later; the chat then goes on with it.
+  await expect(page.getByText(`[AZITO] 確認への答え（id: ${id}）`)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('done', { exact: true })).toHaveCount(2);
+});
+
+test('a permission chosen on the screen of actions reaches the chat: once, and for the rest of the chat', async ({ page }) => {
+  test.setTimeout(120_000);
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  const { id } = await hub.harness.api<{ id: number }>('/sessions', {
+    method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', permissionMode: 'default' }),
+  });
+  const chat = () => hub.harness.api<{ requests: { state: string }[]; turns: { state: string }[]; session: { number: number } }>(`/sessions/${id}`);
+  const send = (text: string) => hub.harness.api(`/sessions/${id}/turns`, { method: 'POST', body: JSON.stringify({ id: randomUUID(), text }) });
+  const open = async () => (await chat()).requests.filter((request) => request.state === 'open').length;
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: /^アクション/ }).click();
+
+  /** Opens the one permission request of this chat in the detail, chooses and sends. */
+  const allow = async (choice: string) => {
+    await page.locator('.action-row', { hasText: 'Bash' }).getByRole('button', { name: '開く', exact: true }).click();
+    const detail = page.getByRole('region', { name: '詳細' });
+    await expect(detail.getByRole('button', { name: `会話 W-${(await chat()).session.number} を開く` })).toBeVisible();
+    await detail.getByRole('radio', { name: choice }).click();
+    await detail.getByRole('button', { name: '送る' }).click();
+    // Sent 5 seconds later; the request is then delivered to claude.
+    await expect.poll(open, { timeout: 30_000 }).toBe(0);
+    await expect.poll(async () => (await chat()).requests.at(-1)!.state, { timeout: 30_000 }).toBe('delivered');
+  };
+
+  await send('permit:once-only');
+  await allow('1 回だけ');
+  // Once: the same command is asked about again.
+  await send('permit:once-only');
+  await expect.poll(open).toBe(1);
+  await allow('この会話の間');
+  // For the rest of the chat: the same command runs without being asked about.
+  await expect.poll(async () => (await chat()).turns.at(-1)!.state).toBe('completed');
+  const asked = (await chat()).requests.length;
+  await send('permit:once-only');
+  await expect.poll(async () => (await chat()).turns.map((turn) => turn.state)).toEqual(['completed', 'completed', 'completed']);
+  expect((await chat()).requests.length).toBe(asked);
 });

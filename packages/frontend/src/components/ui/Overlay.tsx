@@ -18,7 +18,7 @@ interface OverlayProps {
   closeDisabled?: boolean;
   busy?: boolean;
   toggleAction?: HotkeyAction;
-  fallbackFocusTo?: HTMLElement | null;
+  fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null);
   maxWidth?: number | string;
   maxHeight?: string;
   style?: CSSProperties;

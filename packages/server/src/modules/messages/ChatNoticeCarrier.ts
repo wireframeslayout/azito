@@ -36,9 +36,8 @@ export class ChatNoticeCarrier implements NoticeCarrier {
         this.deps.warn(`[messages] notice for message ${message.id} to W-${message.toNumber} not sent now: ${reason}`);
         return { outcome: 'later', reason };
       }
-      if (err.code === 'archived' || err.code === 'session_not_found') {
-        return { outcome: 'failed', reason: err.code === 'archived' ? 'archived' : 'conversation_not_found' };
-      }
+      if (err.code === 'session_not_found') return { outcome: 'failed', reason: 'conversation_not_found' };
+      if (err.code === 'archived' || err.code === 'harness_unsupported') return { outcome: 'failed', reason: err.code };
       return { outcome: 'later', reason: err.code };
     }
   }

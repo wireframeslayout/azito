@@ -76,6 +76,8 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Test task',
     description: null,
     status: 'open',
+    runEngine: overrides.runEngine ?? 'legacy',
+    runStarted: overrides.runStarted ?? !['open', 'pending_approval'].includes(overrides.status ?? 'open'),
     currentPhase: null,
     selfReviewCount: 0,
     priority: 0,
@@ -291,11 +293,14 @@ function buildUseCase(opts: {
     findById: vi.fn(() => opts.task),
     create: vi.fn(() => 1),
     update: vi.fn(),
-    updateStatus: vi.fn(),
+    // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+    updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') opts.task.status = status; }),
     updateCurrentPhase: vi.fn(),
     touch: vi.fn(),
     delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false),
+    findDecisionAnswerId: vi.fn(() => null),
+    approvalRound: vi.fn(() => 0),
     // Mirrors SqliteTaskRepository's guard: only succeeds while no block is
     // already outstanding (opts.task is the same object reference `findById`
     // above always returns, so mutating it here is visible to the next call â€”
@@ -529,6 +534,7 @@ function buildUseCase(opts: {
     { claudeConfigDir: null, codexHome: null },
     // Issue #639: the default answers that no daemon holds any conversation, so follow-ups keep the plain resume launch.
     (opts.daemonChecker as any) ?? { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
   );
 
   return { useCase, primaryWindowWaker, sessionStrategyFactory, taskRepo, windowRepo, logRepo, tmux, supervisorRegistry, worktreeServiceFactory, transportFactory, unitRepo, projectRepo, projectServerRepo, serverRepo, projectSecretRepo, unitTypeLoader, sidekickLoader, paneEnvService, gitProvider, daemonChecker: opts.daemonChecker };
@@ -1767,11 +1773,14 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       findById: vi.fn(() => task),
       create: vi.fn(() => 1),
       update: vi.fn(),
-      updateStatus: vi.fn(),
+      // A follow-up takes the task and reads back later whether it is still its own (the real table keeps the status per run).
+      updateStatus: vi.fn((_taskId: number, status: Task['status']) => { if (status === 'in_progress') task.status = status; }),
       updateCurrentPhase: vi.fn(),
       touch: vi.fn(),
       delete: vi.fn(),
       consumePendingApproval: vi.fn(() => false),
+      findDecisionAnswerId: vi.fn(() => null),
+      approvalRound: vi.fn(() => 0),
       recordExecutionGateBlock: vi.fn(() => true),
       preApproveExecution: vi.fn(() => true),
       countChildren: vi.fn(() => 0),
@@ -1938,6 +1947,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
     null,
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
     );
 
     await useCase.followUp(42, 1, 'please continue');
@@ -3185,6 +3195,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
     null,
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' })) } as any,
+    { withActive: (_id: number, work: () => unknown) => work() } as any,
     );
 
     // execute() itself resolves once setup (session/window/worktree

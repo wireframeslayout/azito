@@ -1,3 +1,4 @@
+import { generateTaskSlug } from './generateTaskSlug';
 import type { ITaskRepository, Task } from '../Task';
 import type { RunRef } from '../../runs/Run';
 import type { LogType } from '../ExecutionLog';
@@ -16,14 +17,14 @@ import { resolveWorktreeCreateBaseBranch } from './TaskExecutionEnv';
 
 /** What a task's worktree step needs from the use case that runs it (the collaborators, not the use case itself). */
 export interface TaskWorktreeDeps {
-  taskRepo: Pick<ITaskRepository, 'update' | 'updateRun'>;
+  taskRepo: Pick<ITaskRepository, 'findOwnTitle' | 'update' | 'updateRun'>;
   contentExtractor: IContentExtractor;
   transportFactory: TransportFactory;
   worktreeServiceFactory: WorktreeServiceFactory;
   hubGitIdentity: GitIdentity | null;
   /** Where the hub's own machine keeps codex's config (`CODEX_HOME`); resolved once at the composition root. */
   localHomes: LocalAgentHomes;
-  appendLog(run: RunRef, unitId: number, type: LogType, content: unknown): void;
+  appendLog(run: RunRef, unitId: number | null, type: LogType, content: unknown): void;
 }
 
 export interface TaskWorktreeRequest {
@@ -31,7 +32,8 @@ export interface TaskWorktreeRequest {
   run: RunRef;
   server: ServerConfig;
   task: Pick<Task, 'id' | 'title' | 'branch' | 'worktreePath' | 'worktreeBranch'>;
-  unitId: number;
+  /** Null for a workflow step, which no Unit runs. */
+  unitId: number | null;
   workerType: string | null;
   /** The directory the worktree is made from (the task's working directory). */
   workingDir: string;
@@ -77,7 +79,7 @@ export async function createTaskWorktree(
 
   let wt: WorktreeInfo;
   try {
-    const slug = request.slug ?? await deps.contentExtractor.generateSlug(task.title);
+    const slug = request.slug ?? await generateTaskSlug(taskRepo, deps.contentExtractor, task);
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;
@@ -108,6 +110,14 @@ export async function createTaskWorktree(
     }
   }
 
+  await recordTaskWorktree(deps, request, wt);
+  return wt;
+}
+
+/** What follows once the worktree is there and known to be inside the project: it is saved and made ready to work in. */
+export async function recordTaskWorktree(deps: TaskWorktreeDeps, request: TaskWorktreeRequest, wt: WorktreeInfo): Promise<void> {
+  const { server, task, unitId, workingDir, baseBranch } = request;
+  const { taskRepo } = deps;
   // `task.branch` is not written: it is hashed into the execution-gate fingerprint (`branches.work`), and writing the resolved branch
   // back would change the fingerprint the approval was granted under. `worktreeBranch` is the field for the branch the system resolved.
   if (wt.keptAside !== undefined) deps.appendLog(request.run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
@@ -120,10 +130,9 @@ export async function createTaskWorktree(
   if (request.workerType === 'claude') await registerClaudeTrust(deps, server, request.run, unitId, workingDir, wt.path);
   // codex looks the directory it runs in up first, so the worktree is what to register (the project's directory is not needed for it).
   if (request.workerType === 'codex') await registerCodexTrust(deps, server, request.run, unitId, wt.path);
-  return wt;
 }
 
-async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
+async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, worktreePath: string): Promise<void> {
   try {
     const identityResult = await ensureGitIdentity(deps.transportFactory.getTransport(server), worktreePath, deps.hubGitIdentity);
     if (identityResult.action === 'applied') {
@@ -136,13 +145,13 @@ async function applyGitIdentity(deps: TaskWorktreeDeps, server: ServerConfig, ru
   }
 }
 
-async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, workingDir: string, worktreePath: string): Promise<void> {
+async function registerClaudeTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, workingDir: string, worktreePath: string): Promise<void> {
   // (A POSIX host keeps registering the project's directory only.)
   const directories = deps.transportFactory.getFileOps(server).platform === 'win32' ? [workingDir, worktreePath] : [workingDir];
   for (const directory of directories) await registerClaudeTrustFor(deps, server, run, unitId, directory);
 }
 
-async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, directory: string): Promise<void> {
+async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, directory: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolvedWorkingDir = await transport.files().realpath(directory);
@@ -159,7 +168,7 @@ async function registerClaudeTrustFor(deps: TaskWorktreeDeps, server: ServerConf
   }
 }
 
-async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number, worktreePath: string): Promise<void> {
+async function registerCodexTrust(deps: TaskWorktreeDeps, server: ServerConfig, run: RunRef, unitId: number | null, worktreePath: string): Promise<void> {
   try {
     const transport = deps.transportFactory.getTransport(server);
     const resolved = await transport.files().realpath(worktreePath);

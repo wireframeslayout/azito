@@ -50,6 +50,7 @@ function ensureSpinnerKeyframes(): void {
 interface TerminalContainerProps {
   serverName: string;
   target: string;
+  isVisible?: boolean;
   terminalRef?: TerminalRef;
   /** The tab was opened by target string only: connect with `target=` and let the server resolve the window. */
   resolveOnServer?: boolean;
@@ -102,7 +103,7 @@ interface TerminalContainerProps {
   onViewModeChange?: (mode: WindowViewMode) => void;
 }
 
-export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, leading, trailing, isAgent, viewMode: viewModeProp, onViewModeChange }: TerminalContainerProps) {
+export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, leading, trailing, isAgent, isVisible, viewMode: viewModeProp, onViewModeChange }: TerminalContainerProps) {
   // Tabs opened through connectPane carry a TerminalRef and a `w<id>` placeholder target;
   // everything below that still keys off a tmux target (window-exists check, status dropdown,
   // pane-loading-state fallback) needs the real `<session>:<window>.<pane>`, resolved from
@@ -439,6 +440,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         {viewMode === 'chat' && windowId !== null ? (
           <WindowChatPanel
             windowId={windowId}
+            isVisible={isVisible}
             subagentSlot={subagentSlot}
             serverName={serverName}
             viewMode={isMobile ? viewMode : undefined}

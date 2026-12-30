@@ -36,6 +36,11 @@ export function getReleaseInfo(basePath?: string): ReleaseInfo | null {
   }
 }
 
+/** What the hub calls its own version (`/api/health`, the version header). */
+export function getHubVersion(): string {
+  return getReleaseInfo()?.version ?? 'dev';
+}
+
 export function isReleaseMode(basePath?: string): boolean {
   return getReleaseInfo(basePath) !== null;
 }

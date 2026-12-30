@@ -122,6 +122,8 @@ export interface IWindowRepository {
   findById(id: number): Window | undefined;
   findByProject(projectId: number): Window[];
   findByTask(taskId: number): Window[];
+  /** The number of the chat whose CLI this window is or was, also once its row is gone; null when it was no chat's. */
+  findChatNumber(windowId: number): number | null;
   /** Batch form of findByTask — one query for many tasks, keyed by task id.
    *  Task ids with no windows are absent from the map. */
   findByTaskIds(taskIds: number[]): Map<number, Window[]>;

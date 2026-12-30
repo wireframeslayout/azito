@@ -71,6 +71,7 @@ async function userWindow(args: string | null, { report = true, before = '' } = 
   return windowId;
 }
 
+const threadRows = () => hub.db.prepare('SELECT id, project_id, title, thread_origin, main_session_id, archived_at FROM tasks').all();
 const request: MoveRequest = { projectId: 1, permissionMode: 'bypassPermissions', end: false, endSeen: null, conversation: null, seen: null, draft: null };
 const move = (windowId: number, over: Partial<MoveRequest> = {}) => adoption().move(windowId, { ...request, ...over });
 /** As the screen does it: ends what the refusal listed. */
@@ -92,6 +93,13 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     expect(hub.sessions.service.detail(id).session).toMatchObject({ owner: 'chat', harnessSessionId: conversation, cwd: fixture.project, title: 'mine' });
     expect(terminal.live()).toEqual([]);
     expect(windows().findById(windowId)).toBeUndefined();
+  });
+
+  it('puts the chat into a thread of its own at once, titled as the chat is', async () => {
+    const id = await move(await userWindow(null));
+
+    const { task_id: threadId } = hub.db.prepare('SELECT task_id FROM sessions WHERE id = ?').get(id) as { task_id: number };
+    expect(threadRows()).toEqual([{ id: threadId, project_id: 1, title: 'mine', thread_origin: 'chat', main_session_id: id, archived_at: null }]);
   });
 
   it('keeps a window where something else runs, and ends only claude', async () => {
@@ -192,6 +200,7 @@ describe('moving a terminal window\'s conversation into a chat', () => {
     const id = await move(await userWindow(null));
 
     await expect(move(await userWindow(null))).rejects.toMatchObject({ code: 'conversation_taken', details: { sessionId: id } });
+    expect(threadRows()).toHaveLength(1);
   });
 
   it('keeps the conversation as the CLI\'s when it is refused after claude was ended', async () => {

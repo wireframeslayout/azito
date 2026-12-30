@@ -1,6 +1,7 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
-import type { RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import type { ThreadOrigin } from '../threads/Thread';
+import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
 
 export interface Task {
   id: number;
@@ -12,6 +13,10 @@ export interface Task {
   title: string;
   description: string | null;
   status: TaskStatus;
+  /** Which execution system the newest run of the task (a withdrawn one left out) runs on. A task with no run is `legacy`. */
+  runEngine: RunEngine;
+  /** Whether the newest run has begun. Tells a run that is waiting to be started from one that has ended; not part of an API response. */
+  runStarted: boolean;
   currentPhase: string | null;
   selfReviewCount: number;
   priority: number;
@@ -142,7 +147,9 @@ export interface Task {
    * - 'resume_await_plan_review' — ExecuteTaskUseCase.enforceExecutionGate,
    *                passed explicitly by POST /api/units/:id/approve-plan's
    *                pre-check (modules/units/routes.ts), both its
-   *                approved-with-feedback and rejected-with-feedback branches
+   *                approved-with-feedback and rejected-with-feedback branches,
+   *                and by resumeStateMachine() when it was given an expected
+   *                start (the approval's own resume)
    * - 'restore'  — TaskRestoreService.restore
    * - 'respawn'  — WindowRespawnService.enforceExecutionGate (respawn()
    *                entry); pendingOperationWindowId is set alongside this
@@ -319,6 +326,13 @@ export function validateTaskSourceFields(
   };
 }
 
+/** A row of `tasks` read without the project condition: a cross-project thread has no project. */
+export type ThreadTask = Omit<Task, 'projectId'> & {
+  projectId: number | null;
+  threadOrigin: ThreadOrigin | null;
+  hasRun: boolean;
+};
+
 /** The fields of a task that belong to one run of it. A `Task` shows the current run's; they are written through a `RunRef`. */
 export type RunStateField =
   | 'status' | 'currentPhase' | 'selfReviewCount' | 'tmuxWindow' | 'worktreePath' | 'worktreeBranch' | 'planMarkdown'
@@ -326,10 +340,22 @@ export type RunStateField =
   | 'executionApprovedFingerprintHash' | 'pendingOperation' | 'pendingOperationWindowId' | 'pendingOperationPriorStatus'
   | 'pendingFollowUpBody' | 'pendingFollowUpPhases';
 
-export type TaskRunUpdate = Partial<Pick<Task, RunStateField>>;
+/** A delivery identifier belongs to one run's decision, not to the task itself. */
+/** What consuming a pending approval writes; it happens only while the run is still at the wait `approvalRound`. */
+export interface PendingApprovalConsumption {
+  approvalRound: number;
+  status?: TaskStatus;
+  executionApprovedFingerprintHash?: string;
+  decisionAnswerId?: string | null;
+}
 
-/** What is asked of a task. Naming a run field here does not compile. */
-export type TaskRequestUpdate = Partial<Omit<Task, RunStateField>> & { [K in RunStateField]?: never };
+export type TaskRunUpdate = Partial<Pick<Task, RunStateField>> & { decisionAnswerId?: string | null };
+
+/** The fields of a task read from its run, not stored on the task: they are never written through the task repository. */
+type DerivedTaskField = 'runEngine' | 'runStarted';
+
+/** What is asked of a task. Naming a run field, or an engine, here does not compile. */
+export type TaskRequestUpdate = Partial<Omit<Task, RunStateField | DerivedTaskField>> & { [K in RunStateField | DerivedTaskField]?: never };
 
 export interface ITaskRepository {
   findAll(): Task[];
@@ -338,6 +364,10 @@ export interface ITaskRepository {
   findByStatus(status: TaskStatus): Task[];
   findAgentSessionIdsByServer(serverName: string): Set<string>;
   findById(id: number): Task | null;
+  /** A task or cross-project thread by id, without the project condition `findById` has. */
+  findThreadTask(id: number): ThreadTask | null;
+  /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  findOwnTitle(id: number): string | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;
   /** The task as the run a window was opened for shows it: not a later run's session. Null for a window of no run. */
@@ -352,10 +382,14 @@ export interface ITaskRepository {
   startRun(taskId: number, placement: RunPlacement): RunRef;
   recordSnapshot(run: RunRef, snapshot: RunSnapshot): number | null;
   approveSnapshot(run: RunRef, snapshotId: number): void;
-  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt'>): number;
+  create(data: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | DerivedTaskField>): number;
   update(id: number, data: TaskRequestUpdate): void;
   updateRun(run: RunRef, data: TaskRunUpdate): void;
+  /** Atomically rejects the plan that was read and records its delivery id. */
+  rejectPlan(run: RunRef, planMarkdown: string | null, answerId: string | null): boolean;
   updateStatus(run: RunRef, status: TaskStatus): void;
+  /** Updates the latest run's status when there is one; does not create a run. */
+  updateLatestRunStatus(taskId: number, status: TaskStatus): boolean;
   updateCurrentPhase(run: RunRef, phase: string | null): void;
   touch(run: RunRef): void;
   delete(id: number): void;
@@ -397,7 +431,11 @@ export interface ITaskRepository {
    * neither needs to clear an existing hash, so the type no longer offers a
    * capability ("pass null to clear") the implementation doesn't provide.
    */
-  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean;
+  consumePendingApproval(run: RunRef, fields: PendingApprovalConsumption): boolean;
+  /** Which wait for approval the run is at: counted up each time it begins one. */
+  approvalRound(run: RunRef): number;
+  /** The ID of the held answer that last decided something of the run. */
+  findDecisionAnswerId(run: RunRef): string | null;
   /**
    * Atomically records that the untrusted-input execution gate has blocked
    * `id` pending human approval (Issue #328 review round) — the compare-and-
@@ -642,4 +680,10 @@ export interface ITaskRepository {
     tokenId: number,
     extraFields?: { worktreePath: string | null; worktreeBranch: string | null },
   ): boolean;
+}
+
+/** Persistence boundary for decisions whose run transition and execution log must commit together. */
+export interface ITaskDecisionRepository {
+  recordDecisionTransition(run: RunRef, data: TaskRunUpdate, unitId: number, content: unknown): boolean;
+  rejectPlanWithLog(run: RunRef, planMarkdown: string | null, answerId: string | null, unitId: number): boolean;
 }

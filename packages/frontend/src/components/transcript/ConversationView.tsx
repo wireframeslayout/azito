@@ -44,9 +44,11 @@ interface ConversationViewProps {
   onChangeViewMode?: (mode: WindowViewMode) => void;
   /** A subagent's conversation shown over this one, which waits under it without being read. */
   cover?: ReactNode;
+  /** Whether the containing tab is drawn; omitted callers keep the existing behavior. */
+  isVisible?: boolean;
 }
 
-export default function ConversationView({ windowId, serverName, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, cover }: ConversationViewProps) {
+export default function ConversationView({ windowId, serverName, sessionId, agentType, paneId, agentDetected, slashCommandsVisibleInLog, viewMode, onChangeViewMode, cover, isVisible = true }: ConversationViewProps) {
   const { t } = useTranslation('transcript');
   // Memoized because its identity is the identity of the conversation: a new one reloads it.
   const source = useMemo((): TranscriptSource => ({
@@ -64,7 +66,7 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
     resetSubmission();
     resetEchoesRef.current();
   }, [resetSubmission]);
-  const feed = useTranscriptFeed(source, logRef, resetConversation, Boolean(cover));
+  const feed = useTranscriptFeed(source, logRef, resetConversation, Boolean(cover) || !isVisible);
   setQuestionRef.current = feed.setPendingQuestion;
   const { entries, prepended, loading, notFound, error, pendingInteraction, pendingQuestion, pendingContentIssue, readNow } = feed;
   const echoes = useWindowEchoes({
@@ -106,11 +108,14 @@ export default function ConversationView({ windowId, serverName, sessionId, agen
   return (
     <MediaScopeContext value={mediaScope}>
       <ChatSurface
+        conversationKey={`window:${windowId}:${agentType}:${sessionId}`}
+        isVisible={isVisible}
         log={{
           ref: logRef,
           mediaUnsupported: feed.mediaUnsupported,
           entries: shownEntries,
           provisional: echoes.provisional,
+          mediaMatches: echoes.mediaMatches,
           loading,
           notFound,
           error,

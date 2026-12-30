@@ -47,4 +47,37 @@ describe('the descendants of claude on Windows', () => {
     await subject.finish();
     expect(wasUnverified()).toBe(true);
   });
+
+  it('still ends what lived below the process before, once the harness runs another', async () => {
+    const running = [CLAUDE, process_(20, 10, 11_000)];
+    const { subject, ended } = tracker(running);
+    await subject.look();
+    running.splice(0, 1, process_(11, 1, 14_000)); // the process of the next turn; the one before is gone
+    subject.moveTo(11);
+    running.push(process_(22, 11, 15_000));
+    await subject.finish();
+    expect(ended.sort()).toEqual([20, 22]);
+  });
+
+  it('reads a list asked for before the change against the process of then', async () => {
+    const running = [CLAUDE, process_(20, 10, 11_000)];
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const { subject, ended } = tracker(running, {
+      list: async () => {
+        const listed = [...running]; // what is there when it is asked
+        if (calls++ === 0) await gate;
+        return listed.filter((p) => !ended.includes(p.pid));
+      },
+    });
+    const first = subject.look();
+    await new Promise((resolve) => setImmediate(resolve));
+    running.splice(0, 1, process_(11, 1, 14_000));
+    subject.moveTo(11);
+    release();
+    await first;
+    await subject.finish();
+    expect(ended).toEqual([20]);
+  });
 });

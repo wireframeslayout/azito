@@ -1,0 +1,36 @@
+.references-tab { flex: 1; height: 100%; min-width: 0; min-height: 0; overflow-y: auto; }
+.references-inner { display: flex; flex-direction: column; gap: var(--space-2); max-width: 860px; margin: 0 auto; padding: var(--space-3); }
+.references-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.references-title { margin: 0; font-size: var(--font-lg); }
+.references-subtitle { margin: 0; font-size: var(--font-base); }
+.references-inner .filter-field { margin: 0; }
+.references-list { list-style: none; margin: 0; padding: 0; }
+.reference-row { border-radius: var(--radius-md); }
+.reference-row.is-gone { opacity: 0.5; }
+.reference-title { display: block; white-space: normal; overflow-wrap: anywhere; }
+.reference-meta { display: block; overflow: hidden; text-overflow: ellipsis; }
+.reference-note { display: block; white-space: normal; overflow-wrap: anywhere; }
+.references-empty { margin: 0; padding: var(--space-2) var(--space-3); color: var(--text-dim); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.references-memo { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); min-width: 0; }
+.note-head, .note-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.note-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.note-status { color: var(--text-dim); font-size: var(--font-xs); }
+.note-notice-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.note-editor { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.note-panes { display: flex; gap: var(--space-2); height: clamp(16rem, 50vh, 36rem); min-width: 0; }
+.note-pane { flex: 1; min-width: 0; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-card); }
+.note-preview { overflow: auto; padding: var(--space-3); overflow-wrap: anywhere; }
+.note-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A fixed height: a version that arrives must not make the dialog or sheet grow and move the rows under a finger. */
+.note-history { height: 50vh; overflow-y: auto; }
+.note-diff-changed { display: block; color: var(--warning); font-size: var(--font-sm); }
+.note-version-meta { display: block; white-space: normal; overflow-wrap: anywhere; }
+.reference-note-by { margin: 0; color: var(--text-dim); font-size: var(--font-xs); overflow-wrap: anywhere; }
+.reference-note-body { min-width: 0; overflow-wrap: anywhere; }
+.reference-add { display: flex; flex-direction: column; gap: var(--space-2); }
+.reference-add .btn { align-self: flex-end; }
+.reference-hint, .reference-status { margin: 0; color: var(--text-dim); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.reference-error { margin: 0; color: var(--danger); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.reference-error:empty { display: none; }
+.reference-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.reference-picker { max-height: 40vh; overflow-y: auto; }

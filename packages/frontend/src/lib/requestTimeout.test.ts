@@ -16,3 +16,13 @@ it('clears its timer when the request settles', async () => {
   await expect(withRequestTimeout(async () => { throw new Error('down'); })).rejects.toThrow('down');
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('aborts when cancelled, and lets go of the canceller once the request settles', async () => {
+  const cancel = new AbortController();
+  const removed = vi.spyOn(cancel.signal, 'removeEventListener');
+  await withRequestTimeout(async () => 'ok', cancel.signal);
+  expect(removed).toHaveBeenCalledTimes(1);
+  const result = expect(withRequestTimeout(untilAborted, cancel.signal)).rejects.toThrow('aborted');
+  cancel.abort();
+  await result;
+});

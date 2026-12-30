@@ -1,11 +1,12 @@
 // What may be ended in a CLI window: only Claude Code itself, with the conversation on its command line.
 import { describe, expect, it } from 'vitest';
 import type { ProcessEntry } from '../../../shared/os/processList';
+import { claudeProcesses } from '../host/harness/claudeHostHarness';
 import { claudesInWindow, windowProcesses } from './windowProcesses';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const process_ = (pid: number, ppid: number, commandLine: string): ProcessEntry => ({ pid, ppid, startMs: 1000 + pid, executable: null, commandLine, rssBytes: null });
-const look = (...commands: string[]) => windowProcesses('linux', [process_(1, 0, '-bash'), ...commands.map((line, i) => process_(i + 2, 1, line))], [1], new Set([ID]));
+const look = (...commands: string[]) => windowProcesses('linux', [process_(1, 0, '-bash'), ...commands.map((line, i) => process_(i + 2, 1, line))], [1], new Set([ID]), claudeProcesses);
 
 describe('what may be ended', () => {
   it.each([

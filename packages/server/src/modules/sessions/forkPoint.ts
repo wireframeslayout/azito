@@ -1,6 +1,7 @@
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { ConversationSource, TranscriptEntry } from '../transcripts/sources/TranscriptSource';
 import type { TranscriptSourceProvider } from '../transcripts/sources/TranscriptSourceProvider';
+import { conversationHarness, findConversationHarness } from './harness/conversationHarnesses';
 import { FINISHED_TURN_STATES, type Session, type SessionProblem } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
@@ -20,7 +21,7 @@ export type ReadFork = (server: ServerConfig, session: Session, uuid: string, wh
 
 export function forkRecords(transcriptSourceProvider: TranscriptSourceProvider): ReadFork {
   return async (server, session, uuid, whole = false) => {
-    const source = transcriptSourceProvider.forConversation(server, session.configDir);
+    const source = transcriptSourceProvider.forConversation(server, conversationHarness(session.harness).records.agent, session.configDir);
     if (!source) throw new Error(`The conversation files of ${server.name} cannot be read`);
     return readBack(source, session.harnessSessionId, uuid, whole);
   };
@@ -61,7 +62,7 @@ export class ForkPoints {
   /** Whether a fork has a turn that ended since it was last read, and is not checked. Not before one: it is still being copied. */
   isDue(sessionId: number): boolean {
     const session = this.deps.sessions.find(sessionId);
-    if (!session || session.problem !== null || session.archivedAt !== null) return false;
+    if (!session || session.problem !== null || session.archivedAt !== null || !findConversationHarness(session.harness)) return false;
     const fork = forkOf(session);
     if (!fork || fork.verified) return false;
     return this.endedTurns(sessionId) > (this.read.get(sessionId) ?? 0);
@@ -93,16 +94,21 @@ export class ForkPoints {
   }
 
   /** Marks the fork checked when it is shown to be right. */
-  private async judge(server: ServerConfig, session: Session, { entries, at }: ReadBack): Promise<SessionProblem | null> {
+  private async judge(server: ServerConfig, session: Session, { entries, at, hasOlder }: ReadBack): Promise<SessionProblem | null> {
     if (at < 0) {
+      // A copy begins with the source's lines. A version that knows nothing of forks starts the ID as a new conversation.
+      const first = entries.find((entry) => SPOKEN.has(entry.type));
+      if (!hasOlder && first && this.isOwn(session, first)) {
+        this.deps.sessions.markForkNotCarried(session.id);
+        return null;
+      }
       // No turn that went through: it ended while the copy was being written.
       const completed = this.deps.turns.recent(session.id, 100).some((turn) => turn.state === 'completed');
       return completed ? 'fork_point_missing' : 'fork_incomplete';
     }
     const takenOver = new Set(entries.slice(0, at + 1).map((entry) => entry.uuid));
     const added = entries.slice(at + 1).filter((entry) => SPOKEN.has(entry.type) && !takenOver.has(entry.uuid));
-    // This conversation's own message or command (`/compact`).
-    const own = added.findIndex((entry) => (entry.type === 'user' || entry.type === 'command') && this.deps.turns.command(entry.uuid)?.sessionId === session.id);
+    const own = added.findIndex((entry) => this.isOwn(session, entry));
     // What stands before it may be Claude Code's own writing, or the source's next lines: only the source's record tells.
     const unknown = own < 0 ? added : added.slice(0, own);
     if (unknown.length > 0) {
@@ -113,6 +119,11 @@ export class ForkPoints {
     // Without one of its own yet, it is looked at again after the next turn.
     if (own >= 0) this.deps.sessions.markForkVerified(session.id);
     return null;
+  }
+
+  /** This conversation's own message or command (`/compact`). */
+  private isOwn(session: Session, entry: TranscriptEntry): boolean {
+    return (entry.type === 'user' || entry.type === 'command') && this.deps.turns.command(entry.uuid)?.sessionId === session.id;
   }
 
   /** Whether the source holds one of `uuids` after the reply forked from; null when that cannot be told, which stops nothing. */

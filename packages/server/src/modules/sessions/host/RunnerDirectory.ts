@@ -9,10 +9,12 @@ import type { OutputRecord, RunnerProcessRecord, RunnerWork } from '../../../sha
 import { RUNNER_FILES, runnerDir, runnerEndpoint, sessionDir, type RunnerDirRef } from '../../../shared/sessionRunner/sessionFiles';
 import type { ProcessEntry } from '../../../shared/os/processList';
 import { hangingFromDead, livingTree, type ProcessId } from '../../../shared/sessionRunner/processTree';
-import { isClaudeCommand, opensConversation, splitCommandLine } from './commandLine';
+import { splitCommandLine } from './commandLine';
+import type { HarnessProcesses } from './harness/HostHarness';
 import { isLocked } from './isLocked';
-import type { InspectProcesses, ProcessInfo } from './processInspect';
+import type { InspectProcesses } from './processInspect';
 import { RunnerLink, RunnerUnreachableError, type RunnerLinkHandlers, type Welcome } from './RunnerLink';
+import { replaceFile } from '../../../shared/fs/replaceFile';
 
 /** A runner that has not taken its lock this long after it was launched is not coming. */
 const STARTING_MS = 60_000;
@@ -30,8 +32,10 @@ export interface RunnerDirectoryOptions {
   uid: number;
   listProcesses(): Promise<ProcessEntry[]>;
   inspect: InspectProcesses;
-  /** Every harness conversation ID the conversation has had; `claude` carries one of them on its command line. */
+  /** Every harness conversation ID the conversation has had; its program carries one of them on its command line. */
   conversationIds(sessionId: number): string[];
+  /** The programs that may have the conversation open: its harness's, or every known one where that cannot be told. */
+  harnessesOf(sessionId: number): readonly HarnessProcesses[];
 }
 
 /** One start of a runner. */
@@ -74,9 +78,6 @@ export interface RunnerState {
 
 const IGNORE: RunnerLinkHandlers = { onRecord: () => {}, onPartial: () => {}, onSettings: () => {}, onWork: () => {}, onClose: () => {} };
 
-/** A process without a readable command line that may be claude (which is `node` when installed with npm). */
-const mayBeClaude = ({ name }: ProcessInfo): boolean => /^(claude|node)(\.exe)?$/i.test(name);
-
 /**
  * The runners of this machine as their files and processes show them: for the hub, and for commands run while the hub is
  * stopped (`azito rollback`). Nothing here starts one.
@@ -99,11 +100,11 @@ export class RunnerDirectory {
    */
   async whatRuns(sessionId: number): Promise<Running | null> {
     const running = (reason: string): Running => ({ reason, confirmable: false });
-    if (this.holdsRunner(sessionId)) return running('its runner is running');
+    if (this.holdsRunner(sessionId)) return running(`its runner is running${await this.namedPids(sessionId)}`);
     if (this.isStarting(sessionId)) return running('a runner is starting');
     const processes = await this.directory.listProcesses();
-    const [ours] = this.recorded(sessionId, processes);
-    if (ours !== undefined) return running(`a process AZITO started for it is still running (pid ${ours})`);
+    const ours = this.recorded(sessionId, processes);
+    if (ours.length > 0) return running(`a process AZITO started for it is still running (pid ${ours.join(', ')})`);
     const open = this.unconfirmed(sessionId);
     // What no confirmation covers is answered first.
     const unknown = await this.cannotBeTold(open, processes);
@@ -113,7 +114,8 @@ export class RunnerDirectory {
   }
 
   async isRunning(sessionId: number): Promise<boolean> {
-    return (await this.whatRuns(sessionId)) !== null;
+    // Asked often: a runner that holds its lock is told without reading what it recorded.
+    return this.holdsRunner(sessionId) || (await this.whatRuns(sessionId)) !== null;
   }
 
   async openElsewhere(sessionId: number): Promise<Running | null> {
@@ -264,7 +266,7 @@ export class RunnerDirectory {
   private writeChecked(sessionId: number, checked: Checked): void {
     const file = path.join(this.sessionDir(sessionId), CHECKED_FILE);
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(checked), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
+    replaceFile(`${file}.tmp`, file);
   }
 
   /** Who a runner recorded, with their start times as this machine's clock tells them now; no one of before it was restarted. */
@@ -322,27 +324,57 @@ export class RunnerDirectory {
     this.writeChecked(sessionId, { ...checked, verified: [...checked.verified, ...due.map((launch) => launch.key)] });
   }
 
-  /** A claude of this user with one of the conversation's IDs, or a process that may be one and cannot be looked into. */
+  /** A process of this user with one of the conversation's IDs open, or one that may be it and cannot be looked into. */
   private async othersHaveItOpen(sessionId: number, processes: ProcessEntry[], launches: Launch[]): Promise<Running | null> {
     const ids = new Set(this.directory.conversationIds(sessionId));
+    const harnesses = this.directory.harnessesOf(sessionId);
     // A process with no readable command line matters only while some launch of this conversation is unaccounted for:
     // otherwise any elevated program would stop every chat.
     const unaccounted = launches.filter(({ record }) => record.pending).map((launch) => launch.id);
-    const candidates = processes.map((p) => ({ pid: p.pid, argv: splitCommandLine(this.directory.platform, p.commandLine) }))
-      .filter(({ argv }) => (argv.length === 0 ? unaccounted.length > 0 : isClaudeCommand(argv) && opensConversation(argv, ids)));
+    const candidates = processes.flatMap<{ pid: number; programName: string | null }>((p) => {
+      const argv = splitCommandLine(this.directory.platform, p.commandLine);
+      if (argv.length === 0) return unaccounted.length > 0 ? [{ pid: p.pid, programName: null }] : [];
+      const opener = harnesses.find((harness) => harness.isCommand(argv) && harness.opensConversation(argv, ids));
+      return opener ? [{ pid: p.pid, programName: opener.programName }] : [];
+    });
     if (candidates.length === 0) return null;
     const infos = await this.directory.inspect(candidates.map((c) => c.pid));
-    // What is certainly another claude comes first: no confirmation covers it.
+    // What certainly has it open comes first: no confirmation covers it.
     const mine = candidates.filter((c) => { const info = infos.get(c.pid); return info !== undefined && info.owner !== 'other'; });
-    const open = mine.find((c) => c.argv.length > 0);
-    if (open) return { reason: `another claude has this conversation open (pid ${open.pid}): close it first`, confirmable: false };
-    const unreadable = mine.find((c) => mayBeClaude(infos.get(c.pid)!));
+    const open = mine.find((c) => c.programName !== null);
+    if (open) return { reason: `another ${open.programName} has this conversation open (pid ${open.pid}): close it first`, confirmable: false };
+    const unreadable = mine.find((c) => harnesses.some((harness) => harness.mayBe(infos.get(c.pid)!)));
     if (!unreadable) return null;
     return {
       reason: `cannot read the command line of process ${unreadable.pid} (${infos.get(unreadable.pid)!.name}), and an earlier start is unaccounted for: check it, then confirm`,
       confirmable: true,
       launches: unaccounted,
     };
+  }
+
+  /**
+   * The numbers of the latest start's runner and program, to be ended by hand: only those that are still the processes it
+   * recorded (the same start time) and this user's, as a number is given to another process later. Says so when none is.
+   */
+  private async namedPids(sessionId: number): Promise<string> {
+    const pids = await this.ownPids(sessionId).catch((err: unknown) => {
+      console.warn(`[sessions] conversation ${sessionId}: its processes could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    });
+    return pids.length > 0
+      ? ` (pid ${pids.join(', ')})`
+      : ' (which of the processes are its own could not be confirmed, so no number is named)';
+  }
+
+  private async ownPids(sessionId: number): Promise<number[]> {
+    const latest = this.records(sessionId).sort((a, b) => a.id.generation - b.id.generation || a.id.instance - b.id.instance).at(-1);
+    if (!latest) return [];
+    const { pid, startMs, descendants = [] } = latest.record;
+    const runner = pid !== null && startMs !== null ? [{ pid, startMs }] : [];
+    const roots = this.identities({ ...latest.record, descendants: [...runner, ...descendants] });
+    const pids = livingTree(await this.directory.listProcesses(), roots, START_TOLERANCE_MS).map((p) => p.pid);
+    const infos = await this.directory.inspect(pids);
+    return pids.filter((each) => infos.get(each)?.owner === 'mine').sort((a, b) => a - b);
   }
 
   private files(sessionId: number, name: RegExp): string[] {
