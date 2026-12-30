@@ -3,7 +3,7 @@ import type { TerminalPalette, TerminalThemeStore, ThemeDefinition, BackgroundSe
 import { loadStore, saveStore } from '../themes/defaults';
 import { PRESET_THEMES, findPreset } from '../themes/presets';
 import { buildGradientCss, buildOverlayCss } from '../themes/gradients';
-import { appTextColors, floatingTextColor } from '../themes/textColors';
+import { appTextColors, floatingTextColor, markdownLinkColor } from '../themes/textColors';
 import { loadImage, saveImage, deleteImage } from '../lib/imageStore';
 
 export interface BackdropRenderInfo {
@@ -186,8 +186,12 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     const floatingText = floatingTextColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent);
     if (floatingText) root.style.setProperty('--floating-text', floatingText);
     else root.style.removeProperty('--floating-text');
+    const linkColor = markdownLinkColor(resolvedTheme.palette.background, resolvedTheme.palette.foreground, accent);
+    if (linkColor) root.style.setProperty('--md-link', linkColor);
+    else root.style.removeProperty('--md-link');
     return () => {
       clear();
+      root.style.removeProperty('--md-link');
       root.style.removeProperty('--surface-accent');
     };
   }, [wsScope, resolvedTheme, store.global.design]);
