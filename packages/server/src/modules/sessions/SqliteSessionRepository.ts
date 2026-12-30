@@ -381,7 +381,8 @@ export class SqliteSessionRepository {
     this.db.prepare(`
       INSERT INTO session_conversations (session_id, harness_session_id, config_dir)
       SELECT s.id, @conversation, @configDir FROM sessions s WHERE s.id = @id AND s.harness_session_id != @conversation
-        AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id != s.id AND o.server_name = s.server_name AND o.harness_session_id = @conversation)
+        AND NOT EXISTS (SELECT 1 FROM sessions o WHERE o.id != s.id AND o.server_name = s.server_name AND o.harness = s.harness
+          AND IFNULL(o.config_dir, '') = IFNULL(@configDir, '') AND o.harness_session_id = @conversation)
       ON CONFLICT (session_id, harness_session_id) DO UPDATE SET config_dir = excluded.config_dir, ended_at = excluded.ended_at
     `).run({ id, conversation: harnessSessionId, configDir });
   }

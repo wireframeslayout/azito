@@ -116,6 +116,16 @@ describe('taking back a conversation whose CLI this version does not have', () =
     expect(service().detail(session).conversations.map((c) => c.harnessSessionId)).toEqual([theirs]);
   });
 
+  it.each([['another configuration folder', false, 1], ['the same one', true, 0]])('looks for another chat of it in %s', async (_name, same, kept) => {
+    await putBack();
+    await closeWindow();
+    const other = await newConversation(hub.sessions, fixture);
+    const theirs = moved();
+    hub.db.prepare("UPDATE sessions SET harness = 'other', harness_session_id = ?, config_dir = ? WHERE id = ?").run(theirs, same ? fixture.root : null, other);
+    await back();
+    expect(earlier()).toHaveLength(kept);
+  });
+
   it('lists nothing more where the CLI had not moved', async () => {
     await putBack();
     await closeWindow();
