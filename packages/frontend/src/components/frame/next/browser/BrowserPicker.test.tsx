@@ -87,3 +87,11 @@ it('says that the servers could not be read, and reads again', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reload' })); });
   expect(open).toHaveBeenCalled();
 });
+
+it('opens the row that was pressed although the click comes to another', async () => {
+  mocks.pages = { local: [{ id: 't1', group: 'first', clientCount: 0, url: 'http://first/' }] };
+  await mount();
+  fireEvent.pointerDown(screen.getByRole('button', { name: /first/ }), { pointerId: 1, pointerType: 'touch', isPrimary: true });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /New page/ })); });
+  expect(open).toHaveBeenCalledExactlyOnceWith('browser', { serverName: 'local', groupId: 'first' }, null, 'right');
+});

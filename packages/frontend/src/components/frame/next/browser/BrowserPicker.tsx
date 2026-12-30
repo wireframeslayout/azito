@@ -79,7 +79,6 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
   const { t } = useTranslation('workspace');
   const { groups, errors, refresh, loaded } = useBrowserGroups(usable);
   const { still, handlers: hold } = useHeldStill();
-  const guard = usePressGuard(() => {});
   const rows = useKeptPlaces<Row, { id: string; rows: Row[] }>(usable.map((serverName) => ({
     id: serverName,
     rows: [
@@ -93,6 +92,13 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
     ],
   })), still, String(thread.id));
 
+  const pick = ({ serverName, group }: Row) => choose(serverName, group ? group.groupId : newBrowserGroupId());
+  // A row that grows the list moves the whole dialog under the finger: what was pressed is still what is meant.
+  const guard = usePressGuard((_, pressedKey) => {
+    const pressed = rows.flatMap((server) => server.rows).find((candidate) => candidate.key === pressedKey && !candidate.gone);
+    if (pressed) pick(pressed);
+  });
+
   const direct = loaded && usable.length === 1 && !groups[usable[0]] && !errors[usable[0]];
   const opened = useRef(false);
   useEffect(() => {
@@ -104,21 +110,24 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
   if (!loaded) return isSlow ? <PickerDialog onClose={onClose}><LoadingState /></PickerDialog> : null;
   if (direct) return null;
 
-  const row = ({ key, gone, serverName, group }: Row) => (
-    <ListRow
-      key={key}
-      size="sm"
-      icon={<Icon name={group ? 'browser' : 'plus'} size={14} />}
-      title={group ? group.url ?? t('frame.next.browser.picker.blank') : t('frame.next.browser.picker.newPage')}
-      description={gone
-        ? t('frame.next.browser.picker.gone')
-        : group && t('frame.next.browser.picker.pages', { count: group.pageCount })}
-      chips={group && isAgentBrowserGroup(group.groupId) && <Chip>{t('frame.next.browser.picker.agent')}</Chip>}
-      disabled={gone}
-      buttonProps={{ 'data-press': pressValue('open', key) }}
-      onClick={() => choose(serverName, group ? group.groupId : newBrowserGroupId())}
-    />
-  );
+  const row = (entry: Row) => {
+    const { key, gone, group } = entry;
+    return (
+      <ListRow
+        key={key}
+        size="sm"
+        icon={<Icon name={group ? 'browser' : 'plus'} size={14} />}
+        title={group ? group.url ?? t('frame.next.browser.picker.blank') : t('frame.next.browser.picker.newPage')}
+        description={gone
+          ? t('frame.next.browser.picker.gone')
+          : group && t('frame.next.browser.picker.pages', { count: group.pageCount })}
+        chips={group && isAgentBrowserGroup(group.groupId) && <Chip>{t('frame.next.browser.picker.agent')}</Chip>}
+        disabled={gone}
+        buttonProps={{ 'data-press': pressValue('open', key) }}
+        onClick={() => pick(entry)}
+      />
+    );
+  };
 
   return (
     <PickerDialog onClose={onClose}>
