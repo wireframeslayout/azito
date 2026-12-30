@@ -10,7 +10,7 @@ import { Button, EmptyState, FilterField, LoadingState, Notice } from '../../ui'
 import { Icon } from '../../ui/Icon';
 import { ThreadActivityContext, type ActivityHost } from '../activity/threadActivityContext';
 import AddReferenceDialog from './AddReferenceDialog';
-import NoteView from './NoteView';
+import NoteSection from './NoteSection';
 import { referenceErrorText, type ReferenceErrorCode } from './referenceErrors';
 import { referenceName } from './referenceKinds';
 import ReferenceList, { type ReferenceActions } from './ReferenceList';
@@ -47,6 +47,16 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
   /** Said in the live region; `seq` says the same words again. */
   const [said, setSaid] = useState<{ text: string; failed: boolean; seq: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  // One mark for the tab: what either of them holds keeps it up.
+  const [renameDirty, setRenameDirty] = useState(false);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const unsaved = renameDirty || noteDirty;
+  useEffect(() => {
+    if (!unsaved) return;
+    setDirty(true);
+    return () => setDirty(false);
+    // The callback is made anew at every render.
+  }, [unsaved]);
   const addButton = useRef<HTMLButtonElement>(null);
   const { references, error } = store;
   const archived = !!host.detail.data && host.detail.data.archivedAt !== null;
@@ -155,11 +165,11 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
         </div>
         {references && references.length > 0 && <FilterField label={t('threadReferences.filter')} value={query} onChange={setQuery} />}
         {list()}
-        <NoteView host={host} isVisible={isVisible} />
+        <NoteSection host={host} isVisible={isVisible} onDirtyChange={setNoteDirty} />
       </div>
       {adding && <AddReferenceDialog threadId={host.threadId} archived={archived} add={store.add} onAdded={onAdded} onClose={() => setAdding(false)} />}
       {renaming && (
-        <RenameReferenceDialog reference={renaming} archived={archived} update={store.update} setDirty={setDirty}
+        <RenameReferenceDialog reference={renaming} archived={archived} update={store.update} setDirty={setRenameDirty}
           gone={renamedGone}
           onClose={closeRename}
         />
