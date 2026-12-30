@@ -269,6 +269,24 @@ describe('the keyboard', () => {
     expect(sent()).toEqual(['\x1b']);
   });
 
+  it('says that a press lets the person type, only where the keyboard was held back, until the terminal is pressed', async () => {
+    await atTheTerminal();
+    expect(screen.queryByText('Press to type')).not.toBeInTheDocument();
+    await type('r');
+    await answered();
+    expect(screen.getByText('Press to type')).toBeInTheDocument();
+    await act(async () => { terminalTextarea(0).focus(); });
+    expect(screen.queryByText('Press to type')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of it to a person who is typing elsewhere', async () => {
+    await atTheTerminal();
+    screen.getByRole('textbox', { name: 'chat' }).focus();
+    await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'a' }); });
+    await answered();
+    expect(screen.queryByText('Press to type')).not.toBeInTheDocument();
+  });
+
   it('goes to the terminal that was asked for with "Show here"', async () => {
     await mount([{ data: byNumber(1), isVisible: true }, { data: byNumber(2), isVisible: true }]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show here' })); });

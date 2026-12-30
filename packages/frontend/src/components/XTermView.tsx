@@ -1,6 +1,6 @@
 import { shouldHandleTerminalKey } from '../lib/hotkeys/terminalDispatch';
 import { useHotkeyDispatch } from '../hooks/useHotkeys';
-import { useCallback, useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useTmuxTouchScroll } from '../hooks/useTmuxTouchScroll';
@@ -9,6 +9,7 @@ import { useSupervisedLoadingOverlay } from '../hooks/useSupervisedLoadingOverla
 import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
 import { Spinner } from './ui/Spinner';
+import { Chip } from './ui/Chip';
 import { useTerminalTheme } from '../hooks/useTerminalTheme';
 import { createOsc52Extractor } from '../utils/osc52';
 import { openSocket } from '../api/wsUrl';
@@ -43,6 +44,7 @@ const STABLE_CONNECTION_MS = 5000;
 // open は成立してもデータが永久に来ず、useSupervisedLoadingOverlay の「接続中…」スピナーが
 // 無期限に回り続ける。初回接続に限りこのタイムアウトで打ち切り、明示的なエラー状態へ遷移させる。
 const CONNECT_DATA_TIMEOUT_MS = 10000;
+const INPUT_HINT_MS = 4000;
 
 async function writeClipboard(
   text: string,
@@ -100,6 +102,13 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const takesFocusRef = useRef(takesFocus);
   takesFocusRef.current = takesFocus;
   const hadFocusRef = useRef(false);
+  /** The keyboard was held back from the person at the terminal: what to do about it is said for a moment. */
+  const [isHeldBack, setHeldBack] = useState(false);
+  useEffect(() => {
+    if (!isHeldBack) return;
+    const timer = setTimeout(() => setHeldBack(false), INPUT_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [isHeldBack]);
   /** Asked before something is put in by hand: false while the connection still holds input, which is then left out. */
   const putInRef = useRef<() => boolean>(() => true);
   const termRef = useRef<any>(null);
@@ -359,7 +368,9 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           hadFocusRef.current = false;
           if (typedEarly) {
             typedEarly = false;
-            if (terminalContainer!.contains(document.activeElement)) terminal.blur();
+            const hasKeyboard = terminalContainer!.contains(document.activeElement);
+            setHeldBack(hasKeyboard || hadFocus || takesFocusRef.current!(terminalContainer!));
+            if (hasKeyboard) terminal.blur();
           } else if (hadFocus || takesFocusRef.current!(terminalContainer!)) {
             terminal.focus();
           }
@@ -400,6 +411,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           };
           ws.onclose = (e) => {
             answered = false;
+            setHeldBack(false);
             clearTimeout(connectDataTimerRef.current);
             if (disposed) return;
             if (connectTimedOut && counter.isFirstAttempt()) return;
@@ -471,8 +483,14 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
       <TerminalBackdrop variant="terminal" />
       {/* The space around the rows is outside of what is measured: the fit addon counts the padding of the terminal's own parent as room for rows. */}
       <div style={{ flex: 1, minHeight: 0, padding: 4, position: 'relative', zIndex: 1 }}>
-        <div ref={containerRef} tabIndex={0} style={{ height: '100%', overflow: 'hidden', outline: 'none' }} />
+        <div ref={containerRef} tabIndex={0} onFocus={() => setHeldBack(false)} style={{ height: '100%', overflow: 'hidden', outline: 'none' }} />
       </div>
+      {takesFocus && (
+        // Over the terminal, and no obstacle to the press it asks for.
+        <div role="status" style={{ position: 'absolute', left: 0, right: 0, bottom: 'var(--space-3)', display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 4 }}>
+          {isHeldBack && <Chip className="raised-surface" style={{ color: 'var(--text)', background: 'var(--bg-elevated)' }}>{t('terminal.pressToType')}</Chip>}
+        </div>
+      )}
       {loadingOverlay.mounted && (
         <div
           role="status"

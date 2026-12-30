@@ -202,6 +202,7 @@
     "launchingCodex": "Codex を起動中…",
     "launchingAgent": "エージェントを起動中…",
     "clipboardFailed": "コピー失敗: HTTPS でないためクリップボード API が使えません",
+    "pressToType": "押すと入力できます",
     "connecting": "接続中…",
     "launchTimeout": "起動がタイムアウトしました",
     "supervisedMonitoring": "エージェントの起動を監視中…",
