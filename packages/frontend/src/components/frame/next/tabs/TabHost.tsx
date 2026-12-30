@@ -88,10 +88,12 @@ interface TabHostProps {
   hasRow: boolean;
   /** Set for tabs inside a tab: whether that one is seen. */
   nested?: { isVisible: boolean };
+  /** A global page stands over the tabs: none of them is seen. */
+  covered?: boolean;
 }
 
 /** The content of the tabs, laid over the panes: it stays where it is in the page when a tab changes pane. */
-export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow, nested }: TabHostProps) {
+export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow, nested, covered = false }: TabHostProps) {
   const shown = panes.flatMap((pane) => (pane.activeTabId === null ? [] : [pane.activeTabId]));
   const drawn = useDrawnTabs(tabs.items, shown);
   const lastRect = useLastRects();
@@ -125,7 +127,7 @@ export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow,
               pointerEvents: isVisible && !isDragging ? 'auto' : 'none',
             }}
           >
-            <TabContent item={item} isVisible={isVisible && (nested?.isVisible ?? true)} tabs={tabs} />
+            <TabContent item={item} isVisible={isVisible && !covered && (nested?.isVisible ?? true)} tabs={tabs} />
           </div>
         );
       })}

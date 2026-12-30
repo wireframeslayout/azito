@@ -22,6 +22,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },
   'new-chat': { threadId: 612 },
+  browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
   files: { id: 'a1', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts', listWidth: 300 },
 };
 /** Kinds whose data may be empty. */
@@ -108,6 +109,33 @@ describe('what this version cannot read', () => {
     const state = openTab(loadTabs(TABS_KEY).state, { key: entry.id, kind: 'file', data: { serverName: 'local', path: '/a', line: 4 }, title: 'a' });
     saveTabs(TABS_KEY, { state, envelope: {} });
     expect(stored().tabs).toEqual([{ ...entry, data: { ...entry.data, line: 4 } }]);
+  });
+});
+
+describe('the tab of a browser', () => {
+  it('is named by its page, or "Browser" when the page has no title', () => {
+    const { title } = kindFor({ kind: 'browser' });
+    const context = { t: ((key: string) => key) as never, chats: [], threads: [] };
+    expect(title(SAMPLES.browser as never, 'Docs', context)).toBe('Docs');
+    expect(title(SAMPLES.browser as never, '', context)).toBe('workspace:frame.next.browser.title');
+  });
+
+  it('is left as it was by a version that does not know the kind', () => {
+    const key = idOf('browser');
+    const state = openTab(EMPTY, { key, kind: 'browser', data: SAMPLES.browser, title: 'Docs' });
+    saveTabs(TABS_KEY, { state, envelope: {} });
+    const written = stored().tabs;
+    const kinds = TAB_KINDS as Partial<typeof TAB_KINDS>;
+    const browser = kinds.browser!;
+    delete kinds.browser;
+    try {
+      const older = loadTabs(TABS_KEY);
+      expect(older.state.tabs).toMatchObject([{ status: 'unknown', key }]);
+      saveTabs(TABS_KEY, { state: openTab(older.state, { key: 'chat:2', kind: 'chat', data: SAMPLES.chat, title: null }), envelope: older.envelope });
+      expect(stored().tabs[0]).toEqual(written[0]);
+    } finally {
+      kinds.browser = browser;
+    }
   });
 });
 
