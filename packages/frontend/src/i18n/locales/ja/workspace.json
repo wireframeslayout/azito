@@ -973,7 +973,8 @@
     "open": "開く",
     "notSent": "スレッドを作りましたが、まだ送れていません。開くと送り直せます。",
     "failed": "スレッドを作れませんでした: {{reason}}",
-    "issueReference": "イシュー参照"
+    "issueReference": "イシュー参照",
+    "removeIssueReference": "イシュー参照を外す"
   },
   "threadActivity": {
     "title": "アクティビティ",

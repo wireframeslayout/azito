@@ -10,6 +10,7 @@
     "searchPlaceholder": "Search issues...",
     "pullSearchPlaceholder": "Search loaded pull requests...",
     "pullSearchLoaded": "Searching pull requests loaded so far. Load more to include additional results.",
+    "noMatchingLoaded": "No match in what has been loaded",
     "noMatching": "No matching issues",
     "noIssues": "No issues found",
     "viewTask": "View Task",

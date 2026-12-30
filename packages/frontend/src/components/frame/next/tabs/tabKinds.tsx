@@ -35,10 +35,6 @@ const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
 const flag: Guard = (value) => typeof value === 'boolean';
 const source: Guard = (value) => value === 'folder' || value === 'storage';
-const issueReference: Guard = (value) => {
-  const saved = asRecord(value);
-  return !!saved && text(saved.title) && (text(saved.url) || ((saved.provider === 'github' || saved.provider === 'gitlab') && text(saved.ref)));
-};
 const place: Guard = (value) => {
   const saved = asRecord(value);
   return !!saved && count(saved.projectId) && optional(text)(saved.serverName) && optional(text)(saved.root) && optional(flag)(saved.outside);
@@ -176,7 +172,7 @@ function parseProject(value: unknown): TabData['project'] | null {
   let files = parseFiles(saved.files);
   // A folder of another project is not of this one, nor is the file chosen in it.
   if (files?.place && files.place.projectId !== projectId) {
-    files = { source: files.source, ...(files.listHidden !== undefined && { listHidden: files.listHidden }), ...(files.listWidth !== undefined && { listWidth: files.listWidth }) };
+    files = { source: files.source, listHidden: files.listHidden, listWidth: files.listWidth };
   }
   const git = parseProjectGit(saved.git);
   const repositoriesRecord = asRecord(saved.repositories);
@@ -211,16 +207,11 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
   return (
     <ReadScopeGate>
       <NewThread
-        requestNonce={data.requestNonce}
-        clearIssueReference={data.clearIssueReference}
         projectId={data.projectId}
         serverName={data.serverName}
         cwd={data.cwd}
-        issueReference={data.issueReference}
         isVisible={isVisible}
         onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined })}
-        onReferenceTaken={() => setData({ issueReference: undefined, clearIssueReference: false })}
-        onReferenceRemoved={() => setData({ issueReference: undefined, clearIssueReference: true })}
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;
@@ -476,7 +467,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'thread',
   },
   'new-thread': {
-    parse: shape<TabData['new-thread']>({ requestNonce: optional(count), clearIssueReference: optional(flag), projectId: optional(count), serverName: optional(text), cwd: optional(text), issueReference: optional(issueReference) }),
+    parse: shape<TabData['new-thread']>({ projectId: optional(count), serverName: optional(text), cwd: optional(text) }),
     idOf: () => NEW_THREAD_TAB,
     watchedId: () => NEW_THREAD_TAB,
     threadOf: () => null,

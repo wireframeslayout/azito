@@ -1,153 +1,292 @@
-import { test, expect } from '../fixtures/test';
+// A project's repositories: issues and pull requests from a fake API (nothing is asked of a real forge), and threads started
+// from an issue through a real hub and a scripted `claude`.
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
+test.describe.configure({ timeout: 150_000 });
 
-test('a repository issue opens a removable thread reference on a 390px touch screen', async ({ app, harness }) => {
-  await app.setViewportSize({ width: 390, height: 800 });
-  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
-  const projectId = await harness.createProject('e2e-project-repositories');
-  const root = process.cwd();
-  await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: root }) });
-  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: root }) });
-  await harness.api(`/projects/${projectId}/repositories`, {
-    method: 'POST',
-    body: JSON.stringify({ url: 'https://gitlab.example.test/acme/repo', provider: 'gitlab', owner: 'acme', repo_name: 'repo' }),
+let hub: ChatHub;
+test.beforeAll(async () => { hub = await startChatHub(); });
+test.afterAll(async () => { await hub.stop(); });
+
+interface Listed { id: number; title: string; projectId: number | null }
+interface Reference { kind: string; title: string; target: { url?: string | null; ref?: string } }
+const threads = async () => (await hub.harness.api<{ threads: Listed[] }>('/threads')).threads;
+const referencesOf = (id: number) => hub.harness.api<Reference[]>(`/threads/${id}/references`);
+const issueUrl = (number: number) => `https://github.com/acme/repo/issues/${number}`;
+const ISSUE = 'E2E issue';
+
+async function folderOf(projectId: number, name: string): Promise<void> {
+  const dir = path.join(hub.harness.rootDir, name);
+  fs.mkdirSync(dir, { recursive: true });
+  await hub.harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: dir }) });
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: dir }) });
+}
+
+async function project(name: string, repositoryUrl = 'https://github.com/acme/repo', provider = 'github'): Promise<number> {
+  const id = await hub.harness.createProject(name);
+  await folderOf(id, name);
+  await hub.harness.api(`/projects/${id}/repositories`, {
+    method: 'POST', body: JSON.stringify({ url: repositoryUrl, provider, owner: 'acme', repo_name: 'repo' }),
   });
+  return id;
+}
+
+const issueOf = (number: number, title: string, htmlUrl: string) => ({
+  number, title, body: 'Issue details', state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' },
+  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl,
+});
+
+/** The forge's side of a project's repository. */
+async function fakeForge(page: Page, projectId: number, issues = [issueOf(12, ISSUE, issueUrl(12))]): Promise<void> {
+  await page.route(`**/api/projects/${projectId}/remote-issues?*`, (route) => route.fulfill({ json: { issues, hasMore: false } }));
+  await page.route(`**/api/projects/${projectId}/remote-issues/*?*`, (route) => {
+    const number = Number(new URL(route.request().url()).pathname.split('/').pop());
+    return route.fulfill({ json: issues.find((issue) => issue.number === number) });
+  });
+}
+
+async function signIn(page: Page): Promise<void> {
+  await page.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+}
+
+const box = (page: Page) => page.getByRole('textbox', { name: '最初の発言' });
+const reference = (page: Page) => page.getByRole('group', { name: 'イシュー参照' });
+const sidebarNew = (page: Page) => page.getByRole('complementary').getByRole('button', { name: '新しいスレッド' });
+const closeNew = (page: Page) => page.getByRole('button', { name: '新しいスレッド を閉じる' }).click();
+
+async function openProject(page: Page, name: string): Promise<void> {
+  await page.goto(`${hub.harness.baseUrl}/projects`);
+  await page.getByText(name, { exact: true }).filter({ visible: true }).last().click();
+}
+
+async function openIssue(page: Page, number = 12): Promise<void> {
+  await page.getByRole('tab', { name: 'リポジトリ' }).click();
+  await page.locator(`[data-project-issue="${number}"]`).click();
+  await expect(page.getByText('Issue details')).toBeVisible();
+}
+
+/** From the project's list of issues to the form of a new thread. */
+async function startFromIssue(page: Page, name: string): Promise<void> {
+  await signIn(page);
+  await openProject(page, name);
+  await openIssue(page);
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await expect(reference(page)).toContainText(`acme/repo#12 · ${ISSUE}`);
+}
+
+/** The thread a send made: the one that was not there before. */
+async function send(page: Page, before: readonly Listed[]): Promise<Listed> {
+  await page.getByRole('button', { name: '開始' }).click();
+  const added = async () => (await threads()).filter((thread) => !before.some((old) => old.id === thread.id));
+  await expect.poll(async () => (await added()).length).toBe(1);
+  await expect.poll(async () => (await added())[0].title).not.toBe('');
+  return (await added())[0];
+}
+
+async function expectIssueThread(thread: Listed): Promise<void> {
+  expect(thread.title).toBe(ISSUE);
+  expect(await referencesOf(thread.id)).toMatchObject([{ kind: 'issue', title: ISSUE, target: { url: issueUrl(12), ref: 'acme/repo#12' } }]);
+}
+
+async function expectPlainThread(thread: Listed, text: string): Promise<void> {
+  await expect.poll(async () => (await threads()).find((item) => item.id === thread.id)?.title).toBe(text);
+  expect(await referencesOf(thread.id)).toEqual([]);
+}
+
+test('a reference taken off stays off through a reload', async ({ page }) => {
+  const id = await project('repo-removed');
+  await fakeForge(page, id);
+  await startFromIssue(page, 'repo-removed');
+  await reference(page).getByRole('button', { name: 'イシュー参照を外す' }).click();
+  await expect(box(page)).toBeFocused();
+  await box(page).fill('removed then written');
+  await page.reload();
+  await expect(box(page)).toHaveValue('removed then written');
+  await expect(reference(page)).toHaveCount(0);
+  await expectPlainThread(await send(page, await threads()), 'removed then written');
+});
+
+test('"start here" of another project leaves the issue behind and keeps the text', async ({ page }) => {
+  const id = await project('repo-from');
+  const other = await project('repo-there');
+  await fakeForge(page, id);
+  await startFromIssue(page, 'repo-from');
+  await box(page).fill('written before moving');
+  await openProject(page, 'repo-there');
+  await page.getByRole('button', { name: 'この場所でスレッドを始める' }).click();
+  await expect(box(page)).toHaveValue('written before moving');
+  await expect(reference(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'プロジェクト', exact: true })).toHaveValue(String(other));
+  const thread = await send(page, await threads());
+  expect(thread.projectId).toBe(other);
+  await expectPlainThread(thread, 'written before moving');
+});
+
+test('cancelled, a new thread has no issue', async ({ page }) => {
+  const id = await project('repo-cancel');
+  await fakeForge(page, id);
+  await startFromIssue(page, 'repo-cancel');
+  await page.getByRole('button', { name: 'キャンセル' }).click();
+  await expect(box(page)).toHaveCount(0);
+  await sidebarNew(page).click();
+  await expect(reference(page)).toHaveCount(0);
+  await box(page).fill('after cancel');
+  await expectPlainThread(await send(page, await threads()), 'after cancel');
+});
+
+test("the sidebar's new thread leaves the issue behind and keeps the text", async ({ page }) => {
+  const id = await project('repo-sidebar');
+  await fakeForge(page, id);
+  await startFromIssue(page, 'repo-sidebar');
+  await box(page).fill('kept by the sidebar');
+  await sidebarNew(page).click();
+  await expect(box(page)).toHaveValue('kept by the sidebar');
+  await expect(reference(page)).toHaveCount(0);
+  await expectPlainThread(await send(page, await threads()), 'kept by the sidebar');
+});
+
+test('closed, opened from the issue again and reloaded, the thread gets the issue', async ({ page }) => {
+  const id = await project('repo-reopen');
+  await fakeForge(page, id);
+  await startFromIssue(page, 'repo-reopen');
+  await box(page).fill('written then closed');
+  await closeNew(page);
+  await openProject(page, 'repo-reopen');
+  await openIssue(page);
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await expect(box(page)).toHaveValue('written then closed');
+  await page.getByRole('tab', { name: 'repo-reopen' }).click();
+  await page.getByRole('tab', { name: '新しいスレッド' }).click();
+  await page.reload();
+  await expect(box(page)).toHaveValue('written then closed');
+  await expect(reference(page)).toContainText('acme/repo#12');
+  await expectIssueThread(await send(page, await threads()));
+});
+
+test('a lost answer makes one thread, which the issue then opens inside the screen', async ({ page }) => {
+  const id = await project('repo-lost');
+  await fakeForge(page, id, [issueOf(12, ISSUE, issueUrl(12))]);
+  await startFromIssue(page, 'repo-lost');
+  await box(page).fill('only once');
+  let lose = true;
+  await page.route('**/api/threads', async (route) => {
+    if (route.request().method() !== 'POST' || !lose) return route.continue();
+    const answer = await route.fetch();
+    if (answer.status() !== 201) return route.fulfill({ response: answer });
+    lose = false;
+    return route.abort();
+  });
+  const before = await threads();
+  await page.getByRole('button', { name: '開始' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '作れたか分かりません' })).toBeVisible();
+  await page.reload();
+  await expect(box(page)).toHaveValue('only once');
+  await expect(reference(page)).toContainText('acme/repo#12');
+  const made = await send(page, before);
+  await expectIssueThread(made);
+
+  // Something is written for the next one; the issue's thread is then opened from the issue, without loading the page anew.
+  await sidebarNew(page).click();
+  await box(page).fill('left in the other tab');
+  await page.evaluate(() => { (window as unknown as { stayed: boolean }).stayed = true; });
+  await page.getByRole('tab', { name: 'repo-lost' }).click();
+  await openIssue(page);
+  await page.getByRole('button', { name: `スレッドを開く: ${ISSUE}` }).click();
+  await expect(page.locator('[id^="next-tabpanel-thread"]').filter({ visible: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
+  await page.getByRole('tab', { name: '新しいスレッド' }).click();
+  await expect(box(page)).toHaveValue('left in the other tab');
+  await expect(reference(page)).toHaveCount(0);
+  // The thread lists the reference as an issue.
+  await page.getByRole('tab', { name: new RegExp(ISSUE) }).first().click();
+  expect(await referencesOf(made.id)).toMatchObject([{ kind: 'issue' }]);
+});
+
+test('a GitLab work item starts a thread with a URL reference, found again from the issue', async ({ page }) => {
+  const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
+  const title = '😀'.repeat(140);
+  const id = await project('repo-work-item', 'https://gitlab.example.test/acme/repo', 'gitlab');
+  await fakeForge(page, id, [issueOf(12, title, url)]);
+  await signIn(page);
+  await openProject(page, 'repo-work-item');
+  await openIssue(page);
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await box(page).fill('work item');
+  const thread = await send(page, await threads());
+  expect(thread.title).toBe('😀'.repeat(100));
+  expect(await referencesOf(thread.id)).toMatchObject([{ kind: 'url', target: { url }, title: '😀'.repeat(100) }]);
+  await page.getByRole('tab', { name: 'repo-work-item' }).click();
+  await expect(page.getByRole('button', { name: /^スレッドを開く: / })).toBeVisible();
+});
+
+test('on a 390px screen: lists that fail, scroll and are returned to', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  const id = await project('repo-narrow');
+  const issues = Array.from({ length: 30 }, (_, index) => issueOf(index + 1, `issue ${index + 1}`, issueUrl(index + 1)));
   let rejectMore = true;
-  await app.route(`**/api/projects/${projectId}/remote-issues?*`, (route) => {
-    const page = new URL(route.request().url()).searchParams.get('page');
-    if (page === '2' && rejectMore) return route.fulfill({ status: 400, json: { error: 'continuation rejected' } });
-    return route.fulfill({ json: {
-      issues: page === '2' ? [] : [{ number: 12, title: 'E2E issue', body: 'Issue details', state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: 'https://gitlab.example.test/acme/repo/-/work_items/12' }],
-      hasMore: page !== '2',
-    } });
+  await page.route(`**/api/projects/${id}/remote-issues?*`, (route) => {
+    const next = new URL(route.request().url()).searchParams.get('page') === '2';
+    if (next && rejectMore) return route.fulfill({ status: 400, json: { error: 'continuation rejected' } });
+    return route.fulfill({ json: { issues: next ? [] : issues, hasMore: !next } });
   });
-  await app.route(`**/api/projects/${projectId}/remote-pulls?*`, (route) => route.fulfill({ json: {
-    pullRequests: [{ number: 17, title: 'E2E pull request title', state: 'open', draft: false, labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: 'https://gitlab.example.test/acme/repo/-/merge_requests/17' }], hasMore: false,
-  } }));
   let rejectDetail = true;
-  await app.route(`**/api/projects/${projectId}/remote-issues/12?*`, (route) => rejectDetail
+  await page.route(`**/api/projects/${id}/remote-issues/30?*`, (route) => rejectDetail
     ? route.fulfill({ status: 502, json: { error: 'upstream unavailable' } })
-    : route.fulfill({ json: {
-      number: 12, title: 'E2E issue', body: 'Issue details', state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: 'https://gitlab.example.test/acme/repo/-/work_items/12',
-    } }));
-
-  await app.goto(`${harness.baseUrl}/projects`);
-  await app.getByText('e2e-project-repositories', { exact: true }).click();
-  let projectReads = 0;
-  let serverReads = 0;
-  await app.route(`**/api/projects/${projectId}`, async (route) => { projectReads++; await route.continue(); });
-  await app.route(`**/api/projects/${projectId}/servers`, async (route) => { serverReads++; await route.continue(); });
-  await app.getByRole('tab', { name: 'リポジトリ' }).click();
-  await expect.poll(() => projectReads).toBe(1);
-  await expect.poll(() => serverReads).toBeLessThanOrEqual(2);
-  await app.getByRole('button', { name: /プル|pull/i }).click();
-  const pullTitle = app.getByText('E2E pull request title');
+    : route.fulfill({ json: issues[29] }));
+  await page.route(`**/api/projects/${id}/remote-pulls?*`, (route) => route.fulfill({ json: {
+    pullRequests: [{ ...issueOf(17, 'E2E pull request title', 'https://github.com/acme/repo/pull/17'), draft: false, headBranch: 'topic', baseBranch: 'main' }], hasMore: false,
+  } }));
+  await signIn(page);
+  await openProject(page, 'repo-narrow');
+  await page.getByRole('tab', { name: 'リポジトリ' }).click();
+  await page.getByRole('button', { name: 'プルリクエスト' }).click();
+  const pullTitle = page.getByText('E2E pull request title');
   await expect(pullTitle).toBeVisible();
-  await expect.poll(() => pullTitle.evaluate((element) => {
+  expect(await pullTitle.evaluate((element) => {
     const expected = document.createElement('span');
     expected.style.color = 'var(--text)';
     document.body.append(expected);
-    const expectedColor = getComputedStyle(expected).color;
+    const color = getComputedStyle(expected).color;
     expected.remove();
-    return getComputedStyle(element).color === expectedColor;
+    return getComputedStyle(element).color === color;
   })).toBe(true);
-  await app.getByRole('button', { name: /issue|イシュー/i }).click();
-  await app.getByRole('button', { name: 'さらに読み込む' }).click();
-  const continuationError = app.getByRole('alert').filter({ hasText: 'continuation rejected' });
-  await expect(continuationError).toBeVisible();
-  await expect(app.getByRole('button', { name: 'さらに読み込む' })).toBeVisible();
+  await page.getByRole('button', { name: 'Issues', exact: true }).click();
+  await expect(page.locator('[data-project-issue="30"]')).toHaveCount(1);
+  // The list scrolls inside the section: its last rows can be reached by the wheel.
+  await page.locator('[data-project-issue="1"]').hover();
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 2000);
+    const rect = await page.locator('[data-project-issue="30"]').boundingBox();
+    return rect !== null && rect.y + rect.height <= 700;
+  }).toBe(true);
+  await page.getByRole('button', { name: 'さらに読み込む' }).click();
+  const failed = page.getByRole('alert').filter({ hasText: 'continuation rejected' });
+  await expect(failed).toBeVisible();
+  await expect(page.getByRole('button', { name: 'さらに読み込む' })).toBeVisible();
   rejectMore = false;
-  await continuationError.getByRole('button').click();
-  await expect(continuationError).toHaveCount(0);
-  const search = app.getByPlaceholder('Issueを検索...');
+  await failed.getByRole('button').click();
+  await expect(failed).toHaveCount(0);
+  const search = page.getByPlaceholder('Issueを検索...');
   await search.fill('retain this filter');
-  await app.getByText('E2E issue').click();
-  const detailError = app.getByRole('alert').filter({ hasText: 'upstream unavailable' });
-  await expect(detailError).toBeVisible();
+  await page.locator('[data-project-issue="30"]').click();
+  const detailFailed = page.getByRole('alert').filter({ hasText: 'upstream unavailable' });
+  await expect(detailFailed).toBeVisible();
   rejectDetail = false;
-  await detailError.getByRole('button').click();
-  await expect(app.getByText('Issue details')).toBeVisible();
-  await app.locator('[data-issue-back]').click();
+  await detailFailed.getByRole('button').click();
+  await expect(page.getByText('Issue details')).toBeVisible();
+  await page.locator('[data-issue-back]').click();
   await expect(search).toHaveValue('retain this filter');
-  await app.getByText('E2E issue').click();
-  await expect(app.getByText('Issue details')).toBeVisible();
-  await app.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toBeVisible();
-  const text = app.getByRole('textbox', { name: '最初の発言' });
-  await text.fill('draft across issue tab changes');
-  await app.getByRole('tab', { name: 'e2e-project-repositories' }).click();
-  await app.getByRole('tab', { name: '新しいスレッド' }).click();
-  await expect(text).toHaveValue('draft across issue tab changes');
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toBeVisible();
-  await app.reload();
-  await expect(text).toHaveValue('draft across issue tab changes');
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toBeVisible();
-  await app.setViewportSize({ width: 1280, height: 800 });
-  await app.getByRole('button', { name: '新しいスレッド を閉じる' }).click();
-  await app.getByRole('complementary').getByRole('button', { name: '新しいスレッド' }).click();
-  await expect(text).toHaveValue('draft across issue tab changes');
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toHaveCount(0);
-  await app.getByRole('tab', { name: 'e2e-project-repositories' }).click();
-  await app.locator('[data-project-issue="12"]').click();
-  await app.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
-  await expect(text).toHaveValue('draft across issue tab changes');
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toBeVisible();
-  await app.setViewportSize({ width: 390, height: 800 });
-  await app.getByRole('button', { name: '削除' }).click();
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toHaveCount(0);
-  await text.fill('send without issue');
-  let lose = true;
-  await app.route('**/api/threads', async (route) => {
-    if (route.request().method() !== 'POST' || !lose) return route.continue();
-    const response = await route.fetch();
-    if (response.status() === 201) { lose = false; return route.abort(); }
-    return route.fulfill({ response });
-  });
-  await app.getByRole('button', { name: '開始' }).click();
-  await expect(app.getByRole('alert').filter({ hasText: '作れたか分かりません' })).toBeVisible();
-  const threadCountAfterLostReply = (await harness.api<{ threads: unknown[] }>('/threads')).threads.length;
-  await app.reload();
-  await expect(text).toHaveValue('send without issue');
-  await expect(app.getByText(/acme\/repo#12.*E2E issue/)).toHaveCount(0);
-  await app.getByRole('button', { name: '開始' }).click();
-  await expect.poll(async () => (await harness.api<{ threads: unknown[] }>('/threads')).threads.length).toBe(threadCountAfterLostReply);
-  await expect.poll(() => app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
-
-test('a GitLab work item URL starts a thread and is saved as a URL reference', async ({ app, harness }) => {
-  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
-  const projectId = await harness.createProject('e2e-gitlab-work-item');
-  const root = process.cwd();
-  await harness.api(`/projects/${projectId}/servers/local`, { method: 'PUT', body: JSON.stringify({ working_directory: root }) });
-  await harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId, serverName: 'local', path: root }) });
-  const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
-  const issueTitle = '😀'.repeat(140);
-  await harness.api(`/projects/${projectId}/repositories`, { method: 'POST', body: JSON.stringify({ url: 'https://gitlab.example.test/acme/repo', provider: 'gitlab', owner: 'acme', repo_name: 'repo' }) });
-  await app.route(`**/api/projects/${projectId}/remote-issues?*`, (route) => route.fulfill({ json: {
-    issues: [{ number: 12, title: issueTitle, body: null, state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: url }], hasMore: false,
-  } }));
-  await app.route(`**/api/projects/${projectId}/remote-issues/12?*`, (route) => route.fulfill({ json: {
-    number: 12, title: issueTitle, body: null, state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', htmlUrl: url,
-  } }));
-  let submitted: { issueReference?: { url?: string; title?: string } } | undefined;
-  await app.route('**/api/threads', async (route) => {
-    if (route.request().method() === 'POST') submitted = route.request().postDataJSON();
-    return route.continue();
-  });
-  await app.goto(`${harness.baseUrl}/projects`);
-  await app.getByText('e2e-gitlab-work-item', { exact: true }).click();
-  await app.getByRole('tab', { name: 'リポジトリ' }).click();
-  await app.locator('[data-project-issue="12"]').click();
-  await app.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
-  await app.getByRole('textbox', { name: '最初の発言' }).fill('start GitLab work item');
-  const start = app.getByRole('button', { name: '開始' });
-  await expect(start).toBeEnabled();
-  await start.click();
-  await expect.poll(() => submitted?.issueReference?.url).toBe(url);
-  await expect.poll(() => submitted?.issueReference?.title?.length).toBeLessThanOrEqual(200);
-  await expect.poll(async () => (await harness.api<{ threads: Array<{ id: number; title: string }> }>('/threads')).threads.find((thread) => thread.title.startsWith('😀'))?.id).toBeTruthy();
-  const thread = (await harness.api<{ threads: Array<{ id: number; title: string }> }>('/threads')).threads.find((item) => item.title.startsWith('😀'))!;
-  const references = await harness.api<Array<{ kind: string; target: { url?: string } }>>(`/threads/${thread.id}/references`);
-  expect(references).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'url', target: { url } })]));
+  await page.locator('[data-project-issue="30"]').click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await expect(reference(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

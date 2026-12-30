@@ -126,7 +126,8 @@ export default function IssueListPanel({
       setPendingSearch('');
       setRetryPage(null);
     } catch (err: unknown) {
-      if (id === request.current) setLoadError((err as Error).message);
+      // The rows read before stay usable.
+      if (id === request.current) { setLoadError((err as Error).message); setPendingSearch(''); }
     } finally {
       if (id === request.current) setLoading(false);
     }
@@ -309,7 +310,7 @@ export default function IssueListPanel({
         ) : (
           <>
             {matchingPullRequests.length === 0 && !loading && (
-              <EmptyState title={search.trim() ? t('issues.noMatching') : t('issues.noPullRequests')} />
+              <EmptyState title={search.trim() ? t(hasMore ? 'issues.noMatchingLoaded' : 'issues.noMatching') : t('issues.noPullRequests')} />
             )}
             {matchingPullRequests.map(({ key, pullRequest: pr }) => (
               <a key={key} data-press={pressValue('open-pull', key, projectId, repository.id)} href={isWebUrl(pr.htmlUrl) ? pr.htmlUrl : undefined} target="_blank" rel="noopener noreferrer"

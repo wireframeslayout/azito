@@ -57032,31 +57032,9 @@
         "summary": "Threads that have a reference to an issue.",
         "parameters": [
           {
-            "name": "provider",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "github",
-                "gitlab"
-              ]
-            }
-          },
-          {
-            "name": "ref",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
-          },
-          {
             "name": "url",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string",
               "maxLength": 2048,

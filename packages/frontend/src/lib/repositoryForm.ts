@@ -35,7 +35,7 @@ export function repositoryUrlForForm(value: string | null): string {
   if (!value) return '';
   if (URL.canParse(value)) {
     const url = new URL(value);
-    if (!['http:', 'https:', 'ssh:'].includes(url.protocol)) return '';
+    if (!['http:', 'https:', 'ssh:', 'git:'].includes(url.protocol)) return '';
     url.username = '';
     url.password = '';
     url.search = '';

@@ -973,7 +973,8 @@
     "open": "Open",
     "notSent": "The thread was made, but your message has not been sent. Open it to send it again.",
     "failed": "The thread could not be made: {{reason}}",
-    "issueReference": "Issue reference"
+    "issueReference": "Issue reference",
+    "removeIssueReference": "Remove the issue reference"
   },
   "threadActivity": {
     "title": "Activity",

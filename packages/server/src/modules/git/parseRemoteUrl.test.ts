@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseRemoteUrl, normalizeRemoteUrl } from './parseRemoteUrl';
+import { normalizeRemoteUrl } from '@azito/shared';
+import { parseRemoteUrl } from './parseRemoteUrl';
 
 describe('parseRemoteUrl', () => {
   it('parses GitHub HTTPS URL', () => {

@@ -11,7 +11,7 @@ interface RemoteIssue { number: number; title: string; body: string | null; stat
 
 export default function IssueDetailPanel({
   projectId, repoId, owner, repo, issueNumber, onImportAsTask, onBackToList, linkedTask, onOpenTask,
-  issueProvider, onStartThread, onViewThread,
+  onStartThread, onViewThread, lookupKey,
 }: {
   projectId: number;
   repoId: number;
@@ -19,9 +19,11 @@ export default function IssueDetailPanel({
   repo: string;
   issueNumber: number;
   onImportAsTask?: (issue: RemoteIssue) => void;
-  issueProvider?: 'github' | 'gitlab';
   onStartThread?: (issue: RemoteIssue) => void;
+  /** Absent where a thread cannot be opened: the threads of the issue are then not asked for. */
   onViewThread?: (thread: { id: number; title: string }) => void;
+  /** A new value asks for the threads of the issue again. */
+  lookupKey?: number;
   onBackToList?: () => void;
   linkedTask?: { id: number; title: string } | null;
   onOpenTask?: (taskId: number, title: string) => void;
@@ -49,12 +51,12 @@ export default function IssueDetailPanel({
       .finally(() => { if (id === request.current) setLoading(false); });
   }, [projectId, repoId, issueNumber, retry]);
 
+  const lookupUrl = onViewThread ? issue?.htmlUrl : undefined;
+  useEffect(() => { setLinkedThreads([]); }, [lookupUrl]);
   useEffect(() => {
-    if (!issue) return;
-    let active = true;
-    setLinkedThreads([]);
-    const lookupUrl = issue?.htmlUrl;
     if (!lookupUrl) return;
+    let active = true;
+    // A lookup that fails only leaves the buttons out.
     callApiAt('GET /api/threads/by-issue', `/threads/by-issue?url=${encodeURIComponent(lookupUrl)}`)
       .then(async (response) => {
         const failure = await failureOf(Promise.resolve(response));
@@ -62,7 +64,7 @@ export default function IssueDetailPanel({
       })
       .catch(() => { if (active) setLinkedThreads([]); });
     return () => { active = false; };
-  }, [issueProvider, owner, repo, issueNumber, issue?.htmlUrl]);
+  }, [lookupUrl, lookupKey]);
 
   if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
   if (error || !issue) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice></div>;
@@ -101,13 +103,6 @@ export default function IssueDetailPanel({
                 {t('issues.startThread')}
               </button>
             )}
-            {linkedThreads.map((thread) => (
-              onViewThread &&
-              <button key={thread.id} type="button" onClick={() => onViewThread?.(thread)} className="raised-surface"
-                style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, textDecoration: 'none' }}>
-                {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}{thread.archived ? ` · ${t('issues.archivedThread')}` : ''}
-              </button>
-            ))}
             {linkedTask && onOpenTask ? (
               <button className="raised-surface" onClick={() => onOpenTask(linkedTask.id, linkedTask.title)}
                 style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
@@ -121,6 +116,16 @@ export default function IssueDetailPanel({
             ) : null}
           </div>
         </div>
+        {/* A row of their own: they arrive later, and must not move what is already there to be pressed. */}
+        {onViewThread && linkedThreads.length > 0 && (
+          <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginTop: 'var(--space-2)' }}>
+            {linkedThreads.map((thread) => (
+              <Button key={thread.id} type="button" size="sm" onClick={() => onViewThread(thread)}>
+                {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}{thread.archived ? ` · ${t('issues.archivedThread')}` : ''}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Labels */}

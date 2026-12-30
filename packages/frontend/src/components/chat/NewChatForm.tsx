@@ -65,22 +65,15 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
   const [cwd, setCwd] = useState(savedPlace?.cwd ?? '');
   const [settings, setSettings] = useState<AgentSettings>(() => saved?.settings ?? loadChatDefaults());
   // What is written before there is a conversation is kept.
-  const [message, setWritten] = useState(() => draftKey === 'new-thread' ? saved?.message ?? loadDraft(draftKey) : loadDraft(draftKey));
+  const [message, setWritten] = useState(() => loadDraft(draftKey));
   /** There is something of this draft to keep the choices with. */
   const [touched, setTouched] = useState(() => saved !== null || message !== '');
   const setMessage = (text: string) => {
     setWritten(text);
-    if (draftKey === 'new-thread') {
-      const current = loadDraftChoices(draftKey);
-      if (text === '') saveDraftChoices(draftKey, current && (current.issueReference || current.title)
-        ? { ...current, message: undefined } : null);
-      else saveDraftChoices(draftKey, { projectId: current?.projectId ?? projectId, serverName: current?.serverName ?? selectedServer,
-        cwd: current?.cwd ?? cwd, settings: current?.settings ?? settings, issueReference: current?.issueReference,
-        title: current?.title, message: text });
-    } else saveDraft(draftKey, text);
+    saveDraft(draftKey, text);
     setTouched(text !== '');
     // Nothing of what was written is left behind in what is kept for it.
-    if (text !== '' || (draftKey === 'new-thread' && loadDraftChoices(draftKey)?.issueReference)) return;
+    if (text !== '') return;
     keep(null);
     saveDraftChoices(draftKey, null);
   };
@@ -137,12 +130,8 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
     && (!askedRow || (askedPlace.cwd !== undefined && askedPlace.cwd !== askedRow.workingDirectory
       && !start.folders.some((folder) => folder.cwd === askedPlace.cwd)));
   useEffect(() => {
-    if (touched && selectedCwd !== undefined) {
-      const current = loadDraftChoices(draftKey);
-      saveDraftChoices(draftKey, { ...current, projectId, serverName: start.serverName, cwd: selectedCwd, settings,
-        ...(draftKey === 'new-thread' ? { message } : {}) });
-    }
-  }, [touched, draftKey, projectId, start.serverName, selectedCwd, settings, message]);
+    if (touched && selectedCwd !== undefined) saveDraftChoices(draftKey, { projectId, serverName: start.serverName, cwd: selectedCwd, settings });
+  }, [touched, draftKey, projectId, start.serverName, selectedCwd, settings]);
   // Sent or emptied in another tab of the browser: a form that still holds that text does not send it again.
   const written = useRef(message);
   written.current = message;

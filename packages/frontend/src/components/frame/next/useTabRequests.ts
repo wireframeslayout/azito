@@ -6,6 +6,7 @@ import { useChatSessions } from '../../../hooks/useChatSessions';
 import { useToast } from '../../../hooks/useToast';
 import { paths, projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
+import { takeNewThreadRequest } from '../../threads/newThreadDraft';
 import type { ThreadDetail } from '../../threads/threadTypes';
 import { chatRequestFromLocation, newThreadRequestFromLocation, projectPageFromLocation, requestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import { panelDomId } from './tabs/domIds';
@@ -77,7 +78,10 @@ export function useTabRequests(open: OpenTab): void {
     if (newThread) {
       latest.current += 1;
       navigate(taken, { replace: true, state: {} });
-      open('new-thread', { ...newThread, requestNonce: latest.current, clearIssueReference: newThread.issueReference === undefined });
+      // The issue goes into the draft now; the tab is not told of it, so selecting or restoring the tab changes nothing.
+      takeNewThreadRequest(newThread);
+      const { issueReference: _taken, ...place } = newThread;
+      open('new-thread', place);
       // Also when the tab was there already. One being drawn takes the focus by itself once its text box is there.
       focusWhenUsable(() => document.getElementById(panelDomId('', NEW_THREAD_TAB))?.querySelector('textarea'));
       return;

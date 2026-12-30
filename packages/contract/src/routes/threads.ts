@@ -85,8 +85,7 @@ export const threadRouteContract = {
   },
   'GET /api/threads/by-issue': {
     summary: 'Threads that have a reference to an issue.',
-    query: z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional() })
-      .refine((value) => !!value.url || (!!value.provider && !!value.ref)),
+    query: z.object({ url: z.string().url().max(2048) }),
     response: z.object({ threads: z.array(z.object({ id: z.number(), title: z.string(), archived: z.boolean() })) }),
     errors: { 400: invalidRequestSchema, 500: apiErrorSchema }, validateInput: true,
   },

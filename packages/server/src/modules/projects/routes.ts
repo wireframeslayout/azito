@@ -30,7 +30,7 @@ import type { ServerIsolationLock } from '../servers/ServerIsolationLock';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
-import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
+import { normalizeRemoteUrl, repositoryIdentityChanged } from '@azito/shared';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
@@ -322,9 +322,10 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     const previous = project.repositories.find((repo) => repo.id === rid)!;
     const nextUrl = body.url?.trim() ?? previous.url;
     const nextProvider = body.provider ?? previous.provider;
-    const identityPartChanged = (next: string | undefined, current: string | null) => next !== undefined && next.trim() !== (current ?? '').trim();
-    const remoteChanged = normalizeRemoteUrl(nextUrl) !== normalizeRemoteUrl(previous.url) || nextProvider !== previous.provider
-      || identityPartChanged(body.owner, previous.owner) || identityPartChanged(body.repo_name, previous.repoName);
+    const remoteChanged = repositoryIdentityChanged(previous, {
+      url: nextUrl, provider: nextProvider,
+      owner: body.owner ?? previous.owner, repoName: body.repo_name ?? previous.repoName,
+    });
     const metadata = {
       url: body.url?.trim(), name: body.name, provider: body.provider,
       owner: body.owner, repoName: body.repo_name,

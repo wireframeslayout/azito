@@ -6,7 +6,9 @@ import { useConfirm } from '../../../../hooks/useConfirm';
 import { useToast } from '../../../../hooks/useToast';
 import { failureOf } from '../../../../lib/failureReason';
 import { okBody } from '../git/gitOverview';
+import { useSeenAgain } from '../../../../hooks/useSeenAgain';
 import { useOpenNewThread } from '../useOpenNewThread';
+import { useOpenThread } from '../useOpenThread';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { repoDisplayName } from '../../../../lib/gitProvider';
 import { repositoryUrlForForm } from '../../../../lib/repositoryForm';
@@ -33,6 +35,10 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const openNewThread = useOpenNewThread();
+  const openThread = useOpenThread();
+  /** Threads of the open issue may have been made while the section was out of sight. */
+  const [seen, setSeen] = useState(0);
+  useSeenAgain(isVisible, () => setSeen((nth) => nth + 1));
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [servers, setServers] = useState<Array<{ serverName: string; workingDirectory: string | null }>>([]);
   const [loading, setLoading] = useState(true);
@@ -105,6 +111,11 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
     for (const server of servers) if (server.workingDirectory && !discovery[server.serverName]) void discover(server.serverName);
   }, [isVisible, servers, discovery, discover]);
 
+  const select = useCallback((repositoryId: number) => {
+    setIssue(null);
+    setDataRef.current({ repositories: { repositoryId } });
+  }, []);
+
   const register = useCallback(async (candidate: Candidate) => {
     const remote = candidate.remote;
     try {
@@ -114,12 +125,12 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
       const failure = await failureOf(Promise.resolve(result));
       if (failure) throw new Error(failure);
       await refresh();
-      setData({ repositories: { repositoryId: result.id } });
+      select(result.id);
       await discover(candidate.serverName);
     } catch (error) {
       showToast(t('common:errors.saveFailed', { error: (error as Error).message }));
     }
-  }, [projectId, refresh, setData, discover, showToast, t]);
+  }, [projectId, refresh, select, discover, showToast, t]);
 
   const remove = async (repo: Repository) => {
     const accepted = await confirm({ title: t('repo.removeConfirmTitle'), message: t('repo.removeConfirmMessage'), danger: true });
@@ -132,13 +143,7 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
 
   const repositoryName = (repo: Repository) => repo.name || (repo.owner && repo.repoName ? `${repo.owner}/${repo.repoName}` : repoDisplayName(repositoryUrlForForm(repo.url)) || t('repo.repository'));
   const startIssue = (selectedRepo: Repository, selectedIssue: Issue) => {
-    const owner = selectedRepo.owner;
-    const repoName = selectedRepo.repoName;
-    const provider = selectedRepo.provider;
-    if (!selectedIssue.htmlUrl) {
-      showToast(t('issues.loadFailed', { error: t('repo.repository') }));
-      return;
-    }
+    const { owner, repoName, provider } = selectedRepo;
     openNewThread({ projectId, issueReference: {
       url: selectedIssue.htmlUrl, title: selectedIssue.title,
       ...(owner && repoName && (provider === 'github' || provider === 'gitlab') ? { provider, ref: `${owner}/${repoName}#${selectedIssue.number}` } : {}),
@@ -156,7 +161,7 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
           <Button size="sm" aria-label={t('repo.addRepository')} onClick={() => setAddOpen(true)}><Icon name="plus" size={14} /></Button>
         </div>
         {repositories.length === 0 && <EmptyState title={t('repo.noRepositories')} />}
-        <ListRowGroup>{repositories.map((repo) => <ListRow key={repo.id} size="sm" title={repositoryName(repo)} selected={repo.id === selectedId} onClick={() => { setIssue(null); setData({ repositories: { repositoryId: repo.id } }); }} rightActions={<><Button size="sm" aria-label={`${t('common:actions.edit')} ${repositoryName(repo)}`} onClick={() => setEditing(repo)}><Icon name="edit" size={14} /></Button><Button size="sm" aria-label={`${t('common:actions.remove')} ${repositoryName(repo)}`} onClick={() => void remove(repo)}><Icon name="close" size={14} /></Button></>} />)}</ListRowGroup>
+        <ListRowGroup>{repositories.map((repo) => <ListRow key={repo.id} size="sm" title={repositoryName(repo)} selected={repo.id === selectedId} onClick={() => select(repo.id)} rightActions={<><Button size="sm" aria-label={`${t('common:actions.edit')} ${repositoryName(repo)}`} onClick={() => setEditing(repo)}><Icon name="edit" size={14} /></Button><Button size="sm" aria-label={`${t('common:actions.remove')} ${repositoryName(repo)}`} onClick={() => void remove(repo)}><Icon name="close" size={14} /></Button></>} />)}</ListRowGroup>
         <section className="project-repositories-discovered" aria-label={t('repo.discovered')}>
           <strong>{t('repo.discovered')}</strong>
           {servers.filter((server) => server.workingDirectory).map((server) => {
@@ -170,14 +175,14 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
         </section>
       </aside>
       <main className="project-repositories-content">
-        {selected && <div hidden={!!issue}>
+        {selected && <div className="project-repositories-list" hidden={!!issue}>
           <IssueListPanel key={`${selected.id}:${selected.url}:${selected.provider}:${selected.owner ?? ''}:${selected.repoName ?? ''}`} projectId={projectId} repository={{ id: selected.id, url: selected.url ?? '', name: selected.name ?? undefined, provider: selected.provider, owner: selected.owner ?? undefined, repoName: selected.repoName ?? undefined }} onOpenIssue={(item) => { setIssue({ number: item.number, title: item.title }); focusWhenUsable(() => document.querySelector<HTMLElement>('[data-issue-back]')); }} showImportAction={false} />
         </div>}
-        {issue && selected && <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} issueProvider={selected.provider === 'github' || selected.provider === 'gitlab' ? selected.provider : undefined} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} />}
+        {issue && selected && <IssueDetailPanel projectId={projectId} repoId={selected.id} owner={selected.owner ?? ''} repo={selected.repoName ?? ''} lookupKey={seen} issueNumber={issue.number} onBackToList={() => { setIssue(null); focusWhenUsable(() => document.querySelector<HTMLElement>(`[data-project-issue="${issue.number}"]`)); }} onStartThread={(item) => startIssue(selected, item)} onViewThread={(thread) => openThread({ threadId: thread.id, title: thread.title, focus: true })} />}
         {!selected && <EmptyState title={t('repo.noRepositories')} />}
       </main>
-      <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={(repositoryId) => { setAddOpen(false); void refresh().then(() => setData({ repositories: { repositoryId } })); }} onClose={() => setAddOpen(false)} />
-      {editing && <EditRepositoryModal open projectId={projectId} repository={editing} onSaved={() => { setEditing(null); void refresh(); }} onClose={() => setEditing(null)} />}
+      <AddRepositoryModal open={addOpen} projectId={projectId} onAdded={(repositoryId) => { setAddOpen(false); void refresh().then(() => select(repositoryId)); }} onClose={() => setAddOpen(false)} />
+      {editing && <EditRepositoryModal open projectId={projectId} repository={editing} onSaved={() => { setEditing(null); setIssue(null); void refresh(); }} onClose={() => setEditing(null)} />}
     </div>
   );
 }
