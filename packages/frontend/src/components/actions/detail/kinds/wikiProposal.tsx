@@ -2,7 +2,7 @@ import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { ProposalReview, type Confirmations } from '../../../settings/wiki/ProposalReview';
 import { ChoiceButtons, VisibleText } from '../../../ui';
-import { defineKind, type DetailProps } from '../kindTypes';
+import { defineKind, signature, type DetailProps } from '../kindTypes';
 
 type Proposal = RouteResponse<'GET /api/wiki/proposals/:id'>;
 type WikiDraft = { [K in keyof Confirmations]: Confirmations[K] } & { action?: 'apply' | 'reject' };
@@ -15,18 +15,18 @@ function draftOf({ action, acknowledgeSecrets, confirmUnseen }: WikiDraft): Wiki
   return Object.keys(next).length > 0 ? next : null;
 }
 
-function Content({ detail, draft, setDraft, disabled }: DetailProps<Proposal, WikiDraft>) {
+function Content({ detail, draft, setDraft, press, disabled }: DetailProps<Proposal, WikiDraft>) {
   return (
     <div className="wiki-stack">
       <p className="action-meta-line"><VisibleText text={detail.pageId} oneLine /></p>
-      <ProposalReview detail={detail} confirmations={draft ?? {}} disabled={disabled}
-        onConfirm={(confirmations) => setDraft(draftOf({ ...confirmations, action: draft?.action }))}
+      <ProposalReview detail={detail} confirmations={draft ?? {}} disabled={disabled} press={press}
+        onConfirm={(confirmations) => setDraft(draftOf({ ...confirmations, action: draft?.action }), [])}
       />
     </div>
   );
 }
 
-function Answer({ draft, setDraft, disabled }: DetailProps<Proposal, WikiDraft>) {
+function Answer({ draft, setDraft, holds, press, disabled }: DetailProps<Proposal, WikiDraft>) {
   const { t } = useTranslation('wiki');
   const { t: tw } = useTranslation('workspace');
   return (
@@ -34,12 +34,22 @@ function Answer({ draft, setDraft, disabled }: DetailProps<Proposal, WikiDraft>)
       ariaLabel={tw('actions.choices')}
       recommendedLabel={tw('actions.recommended')}
       options={[{ id: 'apply', label: t('proposal.apply') }, { id: 'reject', label: t('proposal.reject') }]}
-      value={draft?.action ?? null}
-      onChange={(action) => setDraft(draftOf({ ...draft, action: (action as WikiDraft['action']) ?? undefined }))}
+      value={holds('decision') ? draft?.action ?? null : null}
+      onChange={(action) => setDraft(draftOf({ ...draft, action: (action as WikiDraft['action']) ?? undefined }), ['decision'])}
+      pressValue={press}
       disabled={disabled}
     />
   );
 }
+
+const contentOf = ({ title, diff, unseenChanges, secretFindings, conflict, provenance, requiresUnseenConfirmation }: Proposal) => ({
+  title,
+  diff: JSON.stringify(diff),
+  unseen: JSON.stringify([requiresUnseenConfirmation, unseenChanges]),
+  secrets: JSON.stringify(secretFindings),
+  conflict,
+  provenance: JSON.stringify(provenance),
+});
 
 export const wikiProposalKind = defineKind<Proposal, WikiDraft>({
   Content,
@@ -51,13 +61,8 @@ export const wikiProposalKind = defineKind<Proposal, WikiDraft>({
       || (detail.requiresUnseenConfirmation && !draft.confirmUnseen);
     return unconfirmed ? 'confirmChecks' : null;
   },
-  contentOf: ({ title, diff, unseenChanges, secretFindings, conflict, provenance, requiresUnseenConfirmation }) => ({
-    title,
-    diff: JSON.stringify(diff),
-    unseen: JSON.stringify([requiresUnseenConfirmation, unseenChanges]),
-    secrets: JSON.stringify(secretFindings),
-    conflict,
-    provenance: JSON.stringify(provenance),
-  }),
+  contentOf,
+  parts: (detail, item) => ({ decision: signature(item.rev, contentOf(detail)) }),
+  used: (draft) => (draft.action ? ['decision'] : []),
   finalize: (draft) => (draft.action === 'reject' ? { action: 'reject' } : draft),
 });

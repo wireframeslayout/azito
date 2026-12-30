@@ -1,15 +1,15 @@
 import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
+import KeptText from '../KeptText';
 import QuoteCard from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
-import { defineKind, written, type DetailProps } from '../kindTypes';
+import { defineKind, signature, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { stepId: string }>;
-type StepDraft =
-  | { action: 'approve'; choice?: string }
-  | { action: 'reject'; comment: string }
-  | { action: 'answer'; text: string };
+/** The words and the evaluation stay beside whichever decision is chosen; only what belongs to it is sent. */
+type Verdict = { action: 'approve' | 'reject'; choice?: string; comment?: string };
+type StepDraft = Verdict | { action: 'answer'; text: string; earlier?: string };
 
 /** As many characters as the hub takes of what is written back to a step. */
 const STEP_TEXT_MAX = 4000;
@@ -23,10 +23,14 @@ const needsChoice = ({ choices, partners }: Detail): boolean => (
   choices !== null && partners.some((partner) => partner.state === 'confirm' && partner.choice === null)
 );
 
-function Content({ detail, draft, setDraft, disabled, submit }: DetailProps<Detail, StepDraft>) {
+function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailProps<Detail, StepDraft>) {
   const { t } = useTranslation('workspace');
   const agentText = t('actions.detail.agentText');
   const reasons = detail.reasons.filter((reason) => reason !== HELD);
+  const given = draft?.action === 'answer' ? draft : null;
+  const text = given && holds('q0') ? given.text : '';
+  // Words given to a question that reads otherwise now are set aside before anything is written over them.
+  const earlier = given && !holds('q0') && given.text.trim() !== '' ? given.text : given?.earlier;
   return (
     <>
       <p className="action-meta-line">
@@ -65,42 +69,53 @@ function Content({ detail, draft, setDraft, disabled, submit }: DetailProps<Deta
       )}
       {detail.question !== null && (
         <FormTextarea rows={3} maxLength={STEP_TEXT_MAX} aria-label={t('actions.detail.step.answer')} placeholder={t('actions.detail.step.answer')}
-          value={draft?.action === 'answer' ? draft.text : ''} disabled={disabled}
-          onChange={(e) => setDraft(e.target.value === '' ? null : { action: 'answer', text: e.target.value })}
+          value={text} disabled={disabled}
+          onChange={(e) => setDraft(e.target.value === '' && !earlier ? null : { action: 'answer', text: e.target.value, ...(earlier && { earlier }) }, ['q0'])}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) submit(); }}
         />
       )}
+      {detail.question !== null && <KeptText text={earlier} />}
     </>
   );
 }
 
-function Answer({ detail, draft, setDraft, disabled }: DetailProps<Detail, StepDraft>) {
+function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps<Detail, StepDraft>) {
   const { t } = useTranslation('workspace');
   if (detail.question !== null) return null;
+  const verdict = draft && draft.action !== 'answer' ? draft : null;
+  const action = verdict && holds('decision') ? verdict.action : null;
+  const evaluation = verdict?.choice === undefined
+    ? (needsChoice(detail) ? null : AS_ANSWERED)
+    : (holds('evaluation') ? verdict.choice : null);
   return (
     <>
       <RadioChoices
         ariaLabel={t('actions.choices')}
+        press={press}
         choices={[{ value: 'approve', label: t('actions.detail.step.approve') }, { value: 'reject', label: t('actions.detail.step.reject') }]}
-        value={draft?.action === 'approve' || draft?.action === 'reject' ? draft.action : null}
-        onSelect={(action) => setDraft(action === 'approve' ? { action: 'approve' } : { action: 'reject', comment: '' })}
+        value={action}
+        onSelect={(chosen) => setDraft({ ...verdict, action: chosen as Verdict['action'] }, ['decision'])}
         disabled={disabled}
       />
-      {draft?.action === 'approve' && detail.choices !== null && (
+      {verdict?.action === 'approve' && action !== null && detail.choices !== null && (
         <RadioChoices
           ariaLabel={t('actions.detail.step.evaluation')}
+          press={press}
           choices={[
             ...(needsChoice(detail) ? [] : [{ value: AS_ANSWERED, label: t('actions.detail.step.asAnswered') }]),
             ...detail.choices.map((choice) => ({ value: choice, label: choice })),
           ]}
-          value={draft.choice ?? (needsChoice(detail) ? null : AS_ANSWERED)}
-          onSelect={(choice) => setDraft(choice === AS_ANSWERED ? { action: 'approve' } : { action: 'approve', choice })}
+          value={evaluation}
+          onSelect={(choice) => {
+            const { choice: _before, ...rest } = verdict;
+            setDraft(choice === AS_ANSWERED ? rest : { ...rest, choice }, ['evaluation']);
+          }}
           disabled={disabled}
         />
       )}
-      {draft?.action === 'reject' && (
+      {verdict && (verdict.action === 'reject' || verdict.comment) && (
         <FormTextarea rows={2} maxLength={STEP_TEXT_MAX} aria-label={t('actions.detail.step.instruction')} placeholder={t('actions.detail.step.instruction')}
-          value={draft.comment} disabled={disabled} onChange={(e) => setDraft({ action: 'reject', comment: e.target.value })}
+          value={verdict.comment ?? ''} disabled={disabled} onChange={(e) => setDraft({ ...verdict, comment: e.target.value }, [])}
         />
       )}
     </>
@@ -110,6 +125,20 @@ function Answer({ detail, draft, setDraft, disabled }: DetailProps<Detail, StepD
 export const runStepKind = defineKind<Detail, StepDraft>({
   Content,
   Answer,
+  parts: (detail, item) => ({
+    q0: signature(detail.question),
+    decision: signature(item.rev, detail.reasons, detail.partners, detail.previous, detail.choices),
+    evaluation: signature(detail.choices),
+  }),
+  used: (draft) => {
+    if (draft.action === 'answer') return draft.text.trim() === '' ? [] : ['q0'];
+    return draft.action === 'approve' && draft.choice !== undefined ? ['decision', 'evaluation'] : ['decision'];
+  },
+  finalize: (draft) => {
+    if (draft.action === 'answer') return { action: 'answer', text: draft.text };
+    if (draft.action === 'reject') return { action: 'reject', comment: draft.comment };
+    return draft.choice === undefined ? { action: 'approve' } : { action: 'approve', choice: draft.choice };
+  },
   missing: (detail, draft) => {
     if (detail.question !== null) return draft?.action === 'answer' && written(draft.text) !== undefined ? null : 'text';
     if (draft?.action === 'reject') return written(draft.comment) === undefined ? 'comment' : null;

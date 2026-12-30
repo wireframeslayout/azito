@@ -10,6 +10,10 @@ const LOADABLE = /^(https?:\/\/|data:image\/)/i;
 
 /** Sanitized HTML that loads nothing. `label` words the button that stands for an image. */
 export function sanitizeWithoutRemote(html: string, label: (url: string) => string): string {
+  return DOMPurify.sanitize(withoutImages(html, label), { FORBID_TAGS, FORBID_ATTR });
+}
+
+function withoutImages(html: string, label: (url: string) => string, withAlt = false): string {
   // The content of a template belongs to a document without a browsing context: nothing in it is fetched (HTML, "template
   // contents"). e2e/specs/wiki-remote.spec.ts counts the requests in a real browser.
   const template = document.createElement('template');
@@ -24,37 +28,49 @@ export function sanitizeWithoutRemote(html: string, label: (url: string) => stri
     button.className = BUTTON_CLASS;
     button.dataset.url = url;
     button.dataset.alt = image.getAttribute('alt') ?? '';
-    button.textContent = label(url);
+    const alt = image.getAttribute('alt') ?? '';
+    button.textContent = withAlt && alt ? `${label(url)} — ${alt}` : label(url);
     image.replaceWith(button);
   });
-  return DOMPurify.sanitize(template.innerHTML, { FORBID_TAGS, FORBID_ATTR });
+  return template.innerHTML;
 }
 
+/** What Markdown itself makes, and the button that stands for an image. Nothing else gets through. */
+const QUOTED_TAGS = [
+  'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'button',
+];
+const QUOTED_ATTR = ['href', 'class', 'align', 'start', 'type', 'data-url', 'data-alt', 'data-idx'];
 /** The classes the renderer itself writes; any other could make the text look like a part of the screen. */
 const OWN_CLASS = /^(md-|language-|mermaid-placeholder$)/;
-const QUOTED_FORBIDDEN = ['id', 'role', 'tabindex', 'accesskey', 'autofocus', 'contenteditable', 'draggable', 'name'];
-const KEPT_DATA = ['data-url', 'data-alt', 'data-idx'];
+
+/** Whether the words of a link say where it goes. */
+const saysWhere = (words: string, href: string) => [words, `mailto:${words}`, encodeURI(words), `${words}/`, `${encodeURI(words)}/`].includes(href);
 
 /**
- * For text somebody is about to act on: nothing is loaded, and besides, nothing in it passes for a part of the screen, a link
- * opens elsewhere, and what the eye cannot tell is named.
+ * For text somebody is about to act on: nothing is loaded, only what Markdown makes is let through (the HTML in the text is
+ * shown as text before this, see `buildMarkdownHtml`), a link says where it goes and opens elsewhere, and what the eye cannot
+ * tell is named.
  */
 export function sanitizeQuoted(html: string, label: (url: string) => string): string {
   const template = document.createElement('template');
-  template.innerHTML = sanitizeWithoutRemote(html, label);
-  template.content.querySelectorAll('select, textarea, option').forEach((element) => element.replaceWith(...element.childNodes));
-  template.content.querySelectorAll('*').forEach((element) => {
-    for (const { name } of [...element.attributes]) {
-      const data = name.startsWith('data-') && !KEPT_DATA.includes(name);
-      if (data || name.startsWith('aria-') || QUOTED_FORBIDDEN.includes(name)) element.removeAttribute(name);
-    }
+  template.innerHTML = DOMPurify.sanitize(withoutImages(html, label, true), {
+    ALLOWED_TAGS: QUOTED_TAGS, ALLOWED_ATTR: QUOTED_ATTR, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
+  });
+  template.content.querySelectorAll('[class]').forEach((element) => {
     const own = [...element.classList].filter((name) => OWN_CLASS.test(name));
     if (own.length > 0) element.setAttribute('class', own.join(' '));
     else element.removeAttribute('class');
-    if (element.tagName === 'A') {
-      element.setAttribute('target', '_blank');
-      element.setAttribute('rel', 'noopener noreferrer');
-    }
+  });
+  template.content.querySelectorAll('a').forEach((link) => {
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+    const href = link.getAttribute('href');
+    if (!href || saysWhere(link.textContent!, href)) return;
+    const destination = document.createElement('span');
+    destination.className = 'md-link-dest';
+    destination.textContent = ` (${href})`;
+    link.append(destination);
   });
   const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) node.textContent = revealUnusual(node.textContent!);

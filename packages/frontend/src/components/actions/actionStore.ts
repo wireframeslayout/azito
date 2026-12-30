@@ -8,7 +8,7 @@ import { loadDrafts, loadDraftsOnOpen, mergeSaved, saveDraft, type Draft, type D
 import { isClosed } from './askClosed';
 import {
   draftOfAnswer, isBlankNote, noteLeft, onceLeft, outdatedDraft, reboundTo, saysNothing, withAnswer, withChoice, withComment,
-  withoutConfirmations, writtenHere,
+  withoutConfirmations, writtenHere, type Binding,
 } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
@@ -282,8 +282,10 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       seen(key);
     },
     /** Writes the answer on the item as the detail shows it; null takes it away. */
-    writeAnswer: (item: WaitingItem, answer: Answer | null) => {
-      rewrite(itemKey(item), (current) => withAnswer(current, item, answer));
+    writeAnswer: (item: WaitingItem, answer: Answer | null, binding?: Binding) => {
+      const key = itemKey(item);
+      const returned = returnedOf(key);
+      rewrite(key, (current) => withAnswer(writtenOn(current, item, returned), item, answer, returned?.id, binding));
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);

@@ -3,12 +3,31 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { hasUnshownText } from '../../markdownHtml';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { Button, VisibleText } from '../../ui';
+import SourceText from './SourceText';
 
-export function AgentMarkdown({ content }: { content: string }) {
+function AgentMarkdown({ content }: { content: string }) {
   const { t, i18n } = useTranslation('workspace');
   return <MarkdownRenderer key={i18n.language} content={content} quoted remoteImageLabel={(url) => t('actions.detail.loadImage', { url })} />;
+}
+
+/** Says where the drawn text leaves something of the written one out. */
+function Unshown({ content }: { content: string }) {
+  const { t } = useTranslation('workspace');
+  return hasUnshownText(content) ? <p className="action-unshown">{t('actions.detail.unshown')}</p> : null;
+}
+
+/** Text somebody else wrote, drawn, with the way to read it as it was written. */
+export function AgentText({ content }: { content: string }) {
+  return (
+    <>
+      <Unshown content={content} />
+      <AgentMarkdown content={content} />
+      <SourceText text={content} />
+    </>
+  );
 }
 
 interface QuoteCardProps {
@@ -48,6 +67,7 @@ export default function QuoteCard({ label, content, source, when, url }: QuoteCa
           </span>
         )}
       </figcaption>
+      <Unshown content={content} />
       <div ref={body} id={bodyId} className={full ? 'action-quote-body' : 'action-quote-body is-clamped'}>
         <AgentMarkdown content={content} />
       </div>
@@ -56,6 +76,7 @@ export default function QuoteCard({ label, content, source, when, url }: QuoteCa
           {t(full ? 'actions.detail.showLess' : 'actions.detail.showAll')}
         </Button>
       )}
+      <SourceText text={content} />
       {url && (
         <a className="action-quote-link" href={url} target="_blank" rel="noopener noreferrer"><VisibleText text={url} oneLine /></a>
       )}

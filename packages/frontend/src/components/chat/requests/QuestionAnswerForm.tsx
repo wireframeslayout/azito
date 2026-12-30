@@ -17,10 +17,12 @@ interface QuestionAnswerFormProps {
   onChange: (replies: Reply[]) => void;
   onSubmit: () => void;
   footer?: ReactNode;
+  /** `data-press` of an option: for a caller that checks a click against what was pressed. */
+  press?: (what: string) => string;
 }
 
 /** Choosing the answers of a request's questions, or writing one's own. It sends nothing. */
-export default function QuestionAnswerForm({ questions, replies, disabled, onChange, onSubmit, footer }: QuestionAnswerFormProps) {
+export default function QuestionAnswerForm({ questions, replies, disabled, onChange, onSubmit, footer, press }: QuestionAnswerFormProps) {
   const { t } = useTranslation('chat');
   const set = (index: number, reply: Reply) => onChange(replies.map((each, i) => (i === index ? reply : each)));
   // One answer for a single choice: choosing an option and writing one's own replace each other.
@@ -34,7 +36,7 @@ export default function QuestionAnswerForm({ questions, replies, disabled, onCha
   return (
     <PendingQuestionCard
       questions={questions}
-      choice={{ selected: replies.map((reply) => reply.selected), disabled, onSelect: select }}
+      choice={{ selected: replies.map((reply) => reply.selected), disabled, onSelect: select, press: press && ((q, o) => press(`${q}:${o}`)) }}
       below={(index) => {
         const question = questions[index];
         const previews = replies[index].selected.filter((option) => question.previews[option]);

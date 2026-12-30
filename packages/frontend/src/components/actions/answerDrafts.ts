@@ -17,6 +17,11 @@ export interface Draft {
   /** Kept so that the choice is worded in the language of the screen that shows it. */
   labelKey?: Choice['labelKey'];
   comment?: string;
+  /**
+   * For an answer of several parts written in the detail: what each part that was chosen or written was asked when it was. A
+   * part whose question reads otherwise now is chosen again; writing elsewhere does not bind it. Absent: all on `rev`.
+   */
+  on?: Record<string, string>;
   /** The note of an answer that came back was erased: it is not shown again. */
   erased?: true;
   /** The ID the answer is sent with, made before the first send; null until then. */
@@ -38,6 +43,7 @@ function isDraft(value: unknown): value is Draft {
   const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
   return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
     && (draft.labelKey === undefined || typeof draft.labelKey === 'string')
+    && (draft.on === undefined || (typeof draft.on === 'object' && draft.on !== null && Object.values(draft.on).every((part) => typeof part === 'string')))
     && (draft.comment === undefined || typeof draft.comment === 'string') && (draft.erased === undefined || draft.erased === true)
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }

@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { hubTime } from '../../../lib/hubTime';
 import { formatDateTime } from '../../storage/entryText';
 import { Button, VisibleText } from '../../ui';
 import { itemTitle, type WaitingItem } from '../actionTypes';
@@ -32,7 +33,7 @@ export default function DetailHeader({ item, headingRef, onBack }: DetailHeaderP
             W-{conversation.number}
           </Button>
         )}
-        <time dateTime={item.createdAt}>{t('actions.detail.askedAt', { at: formatDateTime(item.createdAt, i18n.language) })}</time>
+        <time dateTime={hubTime(item.createdAt)}>{t('actions.detail.askedAt', { at: formatDateTime(hubTime(item.createdAt), i18n.language) })}</time>
       </p>
     </header>
   );

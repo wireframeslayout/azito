@@ -41,7 +41,11 @@ export function useItemDetail(store: ActionStore, key: string, visible: boolean)
     if (list === firstList.current) return;
     schedule(Math.max(lastRead.current + REREAD_GAP_MS - performance.now(), 0));
   }, [list, schedule]);
+  // Out of sight, the one that waits is put away; what is due is read once the panel is seen again.
   useEffect(() => {
-    if (visible && due.current) schedule(0);
+    if (!visible) {
+      if (timer.current !== null) clearTimeout(timer.current);
+      timer.current = null;
+    } else if (due.current) schedule(0);
   }, [visible, schedule]);
 }

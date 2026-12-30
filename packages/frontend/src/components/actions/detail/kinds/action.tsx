@@ -2,7 +2,7 @@ import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../../storage/entryText';
 import { choiceLabel } from '../../actionTypes';
-import QuoteCard, { AgentMarkdown } from '../QuoteCard';
+import QuoteCard, { AgentText } from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
 import { defineKind, type DetailProps } from '../kindTypes';
 
@@ -13,11 +13,11 @@ function Content({ detail }: DetailProps<Action, ActionDraft>) {
   const { t, i18n } = useTranslation('workspace');
   return (
     <>
-      {detail.detail && <div className="action-surface"><AgentMarkdown content={detail.detail} /></div>}
+      {detail.detail && <div className="action-surface"><AgentText content={detail.detail} /></div>}
       {detail.blocks && (
         <section className="action-section">
           <h4>{t('actions.detail.blocks')}</h4>
-          <div className="action-surface"><AgentMarkdown content={detail.blocks} /></div>
+          <div className="action-surface"><AgentText content={detail.blocks} /></div>
         </section>
       )}
       {detail.evidence.length > 0 && (
@@ -36,13 +36,14 @@ function Content({ detail }: DetailProps<Action, ActionDraft>) {
   );
 }
 
-function Answer({ item, detail, draft, setDraft, disabled, outdated }: DetailProps<Action, ActionDraft>) {
+function Answer({ item, detail, draft, setDraft, press, disabled, outdated }: DetailProps<Action, ActionDraft>) {
   const { t } = useTranslation('workspace');
   if (item.kind === 'todo' || item.choices.length === 0) return null;
   const selected = draft?.action === 'choose' ? draft.optionId : null;
   return (
     <RadioChoices
       ariaLabel={t('actions.choices')}
+      press={press}
       // The list's choices, in its order, so that both say the same of the same value.
       choices={item.choices.map((choice) => ({
         value: choice.id,

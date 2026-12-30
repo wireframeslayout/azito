@@ -915,6 +915,15 @@ describe('reading the whole of a row', () => {
   });
 });
 
+describe('an answer that came back for what is no longer listed', () => {
+  it('is titled in the screen\'s language, as the hub tells of the closed item', async () => {
+    hub.unlisted = [confirmation(1, { source: 'run_decision', title: 'planning', titleKey: 'plan', open: false, choices: [] })];
+    hub.held = [{ id: 'b', source: 'run_decision', itemId: '1', rev: '1', state: 'returned', title: 'planning', remainingMs: 0, reasonCode: 'already_answered', reason: 'x', answer: { action: 'approve' } }];
+    await mount();
+    expect(screen.getByText('Plan approval (Planning)', { selector: '.action-row-title' })).toBeInTheDocument();
+  });
+});
+
 describe('what the list and the sender know of the sources', () => {
   it('nowhere depends on where an item is kept', () => {
     for (const file of ['ActionRow.tsx', 'ActionGroup.tsx', 'SendBar.tsx', 'useSendAnswers.ts', 'answerDrafts.ts', 'ActionsTab.tsx', 'actionStore.ts']) {

@@ -848,7 +848,11 @@
         "choices": "選択肢",
         "partners": "相手の結果",
         "previous": "前のステップの要約"
-      }
+      },
+      "earlier": "前に書いた答え（送りません。写せます）",
+      "showSource": "元の文を見る",
+      "hideSource": "元の文を閉じる",
+      "unshown": "表示されない文があります。「元の文を見る」で読めます"
     }
   },
   "newThread": {

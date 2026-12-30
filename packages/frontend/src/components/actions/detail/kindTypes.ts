@@ -6,7 +6,12 @@ export interface DetailProps<D, A extends Answer = Answer> {
   detail: D;
   /** The answer as far as it is written. */
   draft: A | null;
-  setDraft: (next: A | null) => void;
+  /** `chose`: the parts of an answer of several that this write chose or wrote; words added beside them choose none. */
+  setDraft: (next: A | null, chose?: string[]) => void;
+  /** Whether a part of the answer was chosen on what is asked now. One that was not is shown as not chosen. */
+  holds: (part: string) => boolean;
+  /** The `data-press` of a button of the answer: a press begun on other content is not taken. */
+  press: (what: string) => string;
   disabled: boolean;
   /** The draft was written on content that has changed since. */
   outdated: boolean;
@@ -26,7 +31,11 @@ export interface DetailKind<D, A extends Answer = Answer> {
   /** The content, field by field: a field that differs is a content that changed. */
   contentOf: (detail: D) => Record<string, string>;
   /** The answer as it is sent, without what only the writing of it needs. */
-  finalize?: (draft: A) => A;
+  finalize?: (draft: A, detail: D) => A;
+  /** For an answer of several parts: what each is asked now. A part whose question changes is chosen again. */
+  parts?: (detail: D, item: WaitingItem) => Record<string, string>;
+  /** The parts the answer as written holds something for. */
+  used?: (draft: A) => string[];
   /** Set when this screen cannot answer the item at all. */
   unanswerable?: (item: WaitingItem, detail: D) => 'noAnswerScreen' | 'held' | null;
 }
@@ -40,3 +49,10 @@ export function defineKind<D, A extends Answer>(kind: DetailKind<D, A>): AnyDeta
 
 /** Text without the spaces around it; undefined where nothing is left. */
 export const written = (text: string | undefined): string | undefined => text?.trim() || undefined;
+
+/** A short name of a content, to tell whether it is still the same one. */
+export function signature(...content: unknown[]): string {
+  let hash = 5381;
+  for (const char of JSON.stringify(content)) hash = ((hash << 5) + hash + char.codePointAt(0)!) >>> 0;
+  return hash.toString(36);
+}

@@ -848,7 +848,11 @@
         "choices": "Choices",
         "partners": "Partner results",
         "previous": "Summaries of the steps before"
-      }
+      },
+      "earlier": "What you wrote before (not sent; you can copy it)",
+      "showSource": "Show the source",
+      "hideSource": "Hide the source",
+      "unshown": "Some of the text is not shown. \"Show the source\" has it"
     }
   },
   "newThread": {

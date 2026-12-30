@@ -20,7 +20,7 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const { html, mermaidBlocks } = buildMarkdownHtml(content);
+    const { html, mermaidBlocks } = buildMarkdownHtml(content, quoted);
     const sanitize = quoted ? sanitizeQuoted : sanitizeWithoutRemote;
     containerRef.current.innerHTML = remoteImageLabel ? sanitize(html, remoteImageLabel) : DOMPurify.sanitize(html);
 

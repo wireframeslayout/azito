@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import ExecutionApprovalContent from '../../../task/ExecutionApprovalContent';
 import { Button, Notice } from '../../../ui';
 import RadioChoices from '../RadioChoices';
+import SourceText from '../SourceText';
 import { defineKind, type DetailProps } from '../kindTypes';
 
 type ApprovalView = RouteResponse<'GET /api/tasks/:id/execution-approval'> & { pendingFollowUpBody: string | null };
@@ -20,11 +21,12 @@ function Content({ detail, retry }: DetailProps<Detail, ApprovalDraft>) {
     <>
       <p className="action-meta-line">{tt('executionApproval.whyRequired')}</p>
       <ExecutionApprovalContent data={detail} followUpBody={detail.pendingFollowUpBody} />
+      <SourceText text={[detail.title, detail.description, detail.pendingFollowUpBody].filter((text) => text !== null).join('\n\n')} />
     </>
   );
 }
 
-function Answer({ detail, draft, setDraft, disabled }: DetailProps<Detail, ApprovalDraft>) {
+function Answer({ detail, draft, setDraft, press, disabled }: DetailProps<Detail, ApprovalDraft>) {
   const { t } = useTranslation('workspace');
   const { t: tt } = useTranslation('tasks');
   // A choice made on another fingerprint is not shown as made.
@@ -32,6 +34,7 @@ function Answer({ detail, draft, setDraft, disabled }: DetailProps<Detail, Appro
   return (
     <RadioChoices
       ariaLabel={t('actions.choices')}
+      press={press}
       choices={[
         ...('error' in detail ? [] : [{ value: 'approve', label: tt('executionApproval.approve') }]),
         { value: 'deny', label: tt('executionApproval.deny') },

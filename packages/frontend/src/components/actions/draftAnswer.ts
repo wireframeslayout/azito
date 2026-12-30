@@ -39,9 +39,12 @@ const noteOnly = (rev: string, comment: string | undefined): Draft => ({ rev, ..
  * where there is none.
  */
 export function draftOfAnswer(item: WaitingItem, rev: string, sent: Answer): Draft | null {
-  const { choice, comment } = splitAnswer(sent);
+  // Where there is no note beside an answer, a `comment` in it is the answer's own.
+  const { choice, comment } = item.commentable === null ? { choice: sent, comment: undefined } : splitAnswer(sent);
   const found = choice && item.choices.find((candidate) => sameAnswer(candidate.answer, choice));
   if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, labelKey: found.labelKey, comment, ...unsent };
+  // Where the answer is not one of a list's choices by nature, what was written is the answer: it is kept as it was sent.
+  if (choice && item.commentable === null) return { rev, choiceId: WRITTEN, answer: choice, label: '', ...unsent };
   return choice === null || hasComment(comment) ? noteOnly(rev, comment) : null;
 }
 
@@ -115,16 +118,48 @@ const CONFIRMATIONS = ['acknowledgeSecrets', 'confirmUnseen'];
 /** The `choiceId` of an answer that was written in the detail and is none of the list's choices (their IDs are not empty). */
 export const WRITTEN = '';
 
+/** What a write in the detail says of an answer of several parts. */
+export interface Binding {
+  /** What each part of the answer is asked now. */
+  parts: Record<string, string>;
+  /** The parts the answer as written holds something for. */
+  used: string[];
+  /** The parts this write chose or wrote: they are bound to what is asked now, and no other. */
+  chose: string[];
+}
+
+/** Whether the part of a draft was chosen on what `parts` asks now. A draft made by a list's choice stands on its `rev`. */
+export function holdsPart(draft: Draft | undefined, rev: string, parts: Record<string, string>, part: string): boolean {
+  if (!draft) return false;
+  return draft.on ? draft.on[part] === parts[part] : draft.rev === rev;
+}
+
 /**
  * The draft after `answer` was written in the detail, on the item as it is shown there (null: taken away). One that is a choice
  * of the list is that choice. A note stays; null when nothing is left.
  */
-export function withAnswer(draft: Draft | undefined, item: WaitingItem, answer: Answer | null): Draft | null {
-  if (!answer) return draft ? noteLeft({ ...draft, rev: item.rev }) : null;
-  const choice = item.choices.find((candidate) => sameAnswer(candidate.answer, answer));
+export function withAnswer(
+  draft: Draft | undefined, item: WaitingItem, answer: Answer | null, returnedId: string | undefined, binding?: Binding,
+): Draft | null {
+  if (!answer) {
+    if (!draft) return null;
+    // Over an answer that came back, an empty draft is kept, or what came back would show again.
+    return returnedId === undefined ? noteLeft(draft) : { ...noteOnly(draft.rev, draft.comment ?? ''), erased: true };
+  }
+  // As it is read back from the browser: a key with no value is not kept there, and would read as another answer.
+  const kept = Object.fromEntries(Object.entries(answer).filter(([, value]) => value !== undefined));
+  let rev = item.rev;
+  let on: Draft['on'];
+  if (binding) {
+    on = { ...(draft?.on ?? (draft?.rev === item.rev ? binding.parts : {})) };
+    for (const part of binding.chose) on[part] = binding.parts[part];
+    // While a part stands on what was asked before, the whole is not for what is asked now.
+    if (!binding.used.every((part) => on![part] === binding.parts[part])) rev = '';
+  }
+  const choice = rev ? item.choices.find((candidate) => sameAnswer(candidate.answer, kept)) : undefined;
   return {
-    rev: item.rev, choiceId: choice?.id ?? WRITTEN, answer, label: choice?.label ?? '', labelKey: choice?.labelKey,
-    comment: draft?.comment, ...unsent,
+    rev, choiceId: choice?.id ?? WRITTEN, answer: kept, label: choice?.label ?? '', labelKey: choice?.labelKey,
+    comment: draft?.comment, ...(on && { on }), ...unsent,
   };
 }
 

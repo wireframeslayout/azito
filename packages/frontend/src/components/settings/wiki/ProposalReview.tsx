@@ -9,9 +9,11 @@ export interface Confirmations {
   confirmUnseen?: boolean;
 }
 
-function Check({ checked, disabled, onChange, label }: { checked: boolean; disabled: boolean; onChange: (value: boolean) => void; label: string }) {
+function Check({ checked, disabled, onChange, label, press }: {
+  checked: boolean; disabled: boolean; onChange: (value: boolean) => void; label: string; press?: string;
+}) {
   return (
-    <label className="wiki-check">
+    <label className="wiki-check" data-press={press}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
@@ -37,10 +39,12 @@ interface ProposalReviewProps {
   confirmations: Confirmations;
   onConfirm: (confirmations: Confirmations) => void;
   disabled?: boolean;
+  /** `data-press` of a box: for a caller that checks a click against what was pressed. */
+  press?: (what: string) => string;
 }
 
 /** What has to be judged about a proposal: where it comes from, the warnings, the difference, and what to confirm. */
-export function ProposalReview({ detail, confirmations, onConfirm, disabled = false }: ProposalReviewProps) {
+export function ProposalReview({ detail, confirmations, onConfirm, disabled = false, press }: ProposalReviewProps) {
   const { t } = useTranslation('wiki');
   const needsSecrets = detail.secretFindings.length > 0;
   const needsUnseen = detail.requiresUnseenConfirmation;
@@ -65,12 +69,12 @@ export function ProposalReview({ detail, confirmations, onConfirm, disabled = fa
       )}
       <WikiDiff lines={detail.diff} label={t('proposal.diff')} pageFile />
       {needsSecrets && (
-        <Check checked={confirmations.acknowledgeSecrets === true} disabled={disabled} label={t('proposal.confirmSecrets')}
+        <Check checked={confirmations.acknowledgeSecrets === true} disabled={disabled} label={t('proposal.confirmSecrets')} press={press?.('secrets')}
           onChange={(value) => onConfirm({ ...confirmations, acknowledgeSecrets: value })}
         />
       )}
       {needsUnseen && (
-        <Check checked={confirmations.confirmUnseen === true} disabled={disabled} label={t('proposal.confirmUnseen')}
+        <Check checked={confirmations.confirmUnseen === true} disabled={disabled} label={t('proposal.confirmUnseen')} press={press?.('unseen')}
           onChange={(value) => onConfirm({ ...confirmations, confirmUnseen: value })}
         />
       )}

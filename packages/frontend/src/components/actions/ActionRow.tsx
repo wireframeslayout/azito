@@ -73,7 +73,8 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const chosen = chosenDraft(draft, held);
   const outdated = mode === 'confirm' && item !== null && chosen !== undefined && !isBlankNote(chosen) && chosen.rev !== item.rev
     && !waiting && !queued;
-  const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft : undefined);
+  const { answer: answerLabel, title: askedTitle } = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft : undefined);
+  const title = askedTitle ?? row.title;
   const resendable = canResend(item, draft, held);
   // Also `busy`: what is pressed next is disabled until the request is over.
   const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}:${queued !== undefined}`);
@@ -152,9 +153,9 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
     >
       <div className="action-row-text">
         <button type="button" className="action-row-read" data-press={pressValue('title', key, item?.rev, held?.id)} onClick={read}>
-          <span id={titleId} className="action-row-title" title={row.title}>
+          <span id={titleId} className="action-row-title" title={title}>
             {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
-            <VisibleText text={row.title} oneLine />
+            <VisibleText text={title} oneLine />
           </span>
         </button>
         {!gone && messages.map((text) => <p key={text} className="action-row-message" title={text}><VisibleText text={text} oneLine /></p>)}
@@ -181,7 +182,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
               value={chosen && !outdated ? chosen.choiceId : null}
               onChange={(choiceId) => store.choose(item, choiceId)}
               disabled={busy}
-              ariaLabel={t('actions.choicesFor', { title: row.title })}
+              ariaLabel={t('actions.choicesFor', { title })}
               recommendedLabel={t('actions.recommended')}
               renderLabel={(label) => <VisibleText text={label} oneLine />}
               pressValue={(id) => pressValue('choice', key, item.rev, id, item.choices.find((choice) => choice.id === id)!.answer)}
@@ -189,7 +190,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
           )}
           {showOpen && <Button size="sm" data-focus data-press={pressValue('open', key, item.rev)} onClick={read}>{t('actions.open')}</Button>}
           {writable && (
-            <Button size="sm" variant="ghost" data-press={pressValue('note', key, item.rev)} aria-label={t('actions.comment.open', { title: row.title })}
+            <Button size="sm" variant="ghost" data-press={pressValue('note', key, item.rev)} aria-label={t('actions.comment.open', { title })}
               aria-expanded={commentShown} disabled={busy} onClick={openComment}
             >
               {t('actions.comment.button')}
@@ -225,7 +226,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
       {/* Not under the cover: the field, and the place of the caret, stay while the answer is on its way. */}
       {commentShown && (
         <RowComment
-          label={t('actions.comment.label', { title: row.title })}
+          label={t('actions.comment.label', { title })}
           value={comment ?? ''}
           readOnly={!editable}
           hint={noteOnly ? t('actions.comment.only') : null}

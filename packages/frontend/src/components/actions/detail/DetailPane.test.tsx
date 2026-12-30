@@ -494,6 +494,13 @@ describe('each source', () => {
     expect(post!.answer).toEqual({ action: 'revise', comment: 'smaller' });
   });
 
+  it('a plan: approved with nothing written', async () => {
+    const post = await answering(sourced(1, 'run_decision'), decision({ plan: '# Plan' }), async () => {
+      await choose('Approve');
+    });
+    expect(post!.answer).toEqual({ action: 'approve' });
+  });
+
   it('the questions of a plan', async () => {
     const questions = [{ text: 'Which?', type: 'select', options: ['x', 'y'] }, { text: 'Name?', type: 'text' }];
     const post = await answering(sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), decision({ questions }), async () => {
@@ -610,5 +617,403 @@ describe('text from outside', () => {
     expect(all).toHaveAttribute('aria-expanded', 'false');
     await click(all);
     expect(detail().querySelector('.action-quote-body')).not.toHaveClass('is-clamped');
+  });
+});
+
+/**
+ * For each source: write an answer, change what is asked, and see what stays and what has to be chosen again. A choice made on
+ * content that is gone is never sent, and writing words chooses nothing.
+ */
+describe('when what is asked changes', () => {
+  async function shown(item: WaitingItem, body: unknown) {
+    hub.items = [item];
+    hub.details.set(item.itemId, body);
+    await mount();
+    if (item.kind === 'todo') fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+    await open(item.title);
+  }
+  /** The hub's content changes and the person opens it again. */
+  async function change(item: WaitingItem, body: unknown) {
+    hub.items = [{ ...item, rev: '2' }];
+    hub.details.set(item.itemId, body);
+    await notify();
+    const again = within(detail()).queryByRole('button', { name: 'Open' });
+    if (again) await click(again);
+  }
+  const radio = (name: string | RegExp) => within(detail()).getByRole('radio', { name });
+  const field = (name: string | RegExp) => within(detail()).getByRole('textbox', { name });
+  const posted = () => hub.posts.at(-1)!.answer;
+
+  it('a confirmation: the choice and the note stay, and writing on the note chooses nothing', async () => {
+    const item = irreversible(1);
+    await shown(item, actionDetail(item));
+    await choose(/Yes 1/);
+    await type('Note in the detail', 'careful');
+    await change(item, actionDetail(item, { rev: 2, detail: 'other' }));
+    await type('Note in the detail', 'careful!');
+    expect(sendable()).toBe(false);
+    await choose(/Yes 1/);
+    await pressSend();
+    expect(posted()).toEqual({ action: 'choose', optionId: 'yes', comment: 'careful!' });
+  });
+
+  const questions = (list: unknown[]) => ({
+    taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null, questions: list, questionsReadable: true,
+  });
+  const where = { text: 'Where?', type: 'select', options: ['staging', 'production'] };
+  const why = { text: 'Why?', type: 'text' };
+
+  it('the questions of a plan: each changed question is answered again, and nothing else is bound by writing', async () => {
+    const item = sourced(1, 'run_decision', { kind: 'todo', openFirst: false });
+    await shown(item, questions([where, why]));
+    await choose('staging');
+    await type(/Why\?/, 'because');
+    await change(item, questions([{ ...where, options: ['production', 'staging'] }, why]));
+    expect(radio('production')).toHaveAttribute('aria-checked', 'false');
+    expect(radio('staging')).toHaveAttribute('aria-checked', 'false');
+    expect(field(/Why\?/)).toHaveValue('because');
+    await type(/Why\?/, 'because of it');
+    expect(sendable()).toBe(false);
+    await choose('staging');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'answer', answers: [{ index: 0, value: 1 }, { index: 1, value: 'because of it' }] });
+  });
+
+  it('the questions of a plan: words for a question that changed are kept to be copied, not sent', async () => {
+    const item = sourced(1, 'run_decision', { kind: 'todo', openFirst: false });
+    await shown(item, questions([why]));
+    await type(/Why\?/, 'old words');
+    await change(item, questions([{ text: 'Which?', type: 'select', options: ['x', 'y'] }]));
+    expect(sendable()).toBe(false);
+    expect(field(/What you wrote before/)).toHaveValue('old words');
+    await change(item, questions([{ text: 'Why not?', type: 'text' }]));
+    expect(field(/Why not\?/)).toHaveValue('');
+    await type(/Why not\?/, 'new');
+    expect(field(/What you wrote before/)).toHaveValue('old words');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'answer', answers: [{ index: 0, value: 'new' }] });
+  });
+
+  const plan = (text: string) => ({
+    taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: text, questions: null, questionsReadable: true,
+  });
+
+  it('a plan: the decision is taken again; the words stay and writing on them decides nothing', async () => {
+    const item = sourced(1, 'run_decision');
+    await shown(item, plan('one'));
+    await choose('Ask for changes');
+    await type('What to change', 'smaller');
+    await change(item, plan('two'));
+    expect(radio('Ask for changes')).toHaveAttribute('aria-checked', 'false');
+    expect(field('What to change')).toHaveValue('smaller');
+    await type('What to change', 'smaller still');
+    expect(sendable()).toBe(false);
+    await choose('Ask for changes');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'revise', comment: 'smaller still' });
+  });
+
+  const asked = (list: unknown[]) => request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: list } });
+  const colour = { question: 'Colour?', options: [{ label: 'Blue' }, { label: 'Red' }] };
+  const size = { question: 'Size?', options: [{ label: 'S' }] };
+
+  it('questions of a conversation: a changed question is answered again, an unchanged one stays', async () => {
+    const item = sourced(1, 'session_request', { openFirst: false });
+    await shown(item, asked([colour, size]));
+    await choose(/Blue/);
+    await type('Your own answer: Size?', 'huge');
+    await change(item, asked([{ ...colour, question: 'Colour of it?' }, size]));
+    expect(radio(/Blue/)).toHaveAttribute('aria-checked', 'false');
+    expect(field('Your own answer: Size?')).toHaveValue('huge');
+    await type('Your own answer: Size?', 'huger');
+    expect(sendable()).toBe(false);
+    await choose(/Red/);
+    await pressSend();
+    expect(posted()).toEqual({ action: 'answer', answers: [{ selected: ['Red'] }, { selected: [], text: 'huger' }] });
+  });
+
+  const permission = (command: string) => request({ kind: 'permission', tool: 'Bash', input: { command } });
+
+  it('a permission: the decision is taken again, and writing a reason decides nothing', async () => {
+    const item = sourced(1, 'session_request', { irreversible: true });
+    await shown(item, permission('ls'));
+    await choose('Deny');
+    await type('Reason for denying (optional)', 'no');
+    await change(item, permission('rm -rf /'));
+    expect(radio('Deny')).toHaveAttribute('aria-checked', 'false');
+    await type('Reason for denying (optional)', 'never');
+    expect(sendable()).toBe(false);
+    await choose('Deny');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'deny', message: 'never' });
+  });
+
+  it('a proposal to the wiki: the choice and the checks are made again', async () => {
+    const item = sourced(3, 'wiki_proposal');
+    await shown(item, proposal());
+    await click(within(detail()).getByRole('button', { name: 'Apply' }));
+    await click(within(detail()).getByRole('checkbox', { name: /checked/i }));
+    await change(item, proposal({ diff: [{ type: 'add', text: 'another' }] }));
+    expect(within(detail()).getByRole('button', { name: 'Apply' })).toHaveAttribute('aria-pressed', 'false');
+    await click(within(detail()).getByRole('checkbox', { name: /checked/i }));
+    expect(sendable()).toBe(false);
+    await click(within(detail()).getByRole('button', { name: 'Apply' }));
+    await pressSend();
+    expect(posted()).toEqual({ action: 'apply', acknowledgeSecrets: true });
+  });
+
+  it('an execution approval: the choice is made again on the new fingerprint', async () => {
+    const item = sourced(1, 'execution_approval', { irreversible: true });
+    await shown(item, approval());
+    await choose('Approve');
+    await change(item, approval({ fingerprint: 'f2' }));
+    expect(radio('Approve')).toHaveAttribute('aria-checked', 'false');
+    expect(sendable()).toBe(false);
+    await choose('Approve');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'approve', fingerprint: 'f2' });
+  });
+
+  it('a step to confirm: the decision is taken again; the instruction stays and writing on it decides nothing', async () => {
+    const item = sourced(1, 'run_step');
+    await shown(item, step());
+    await choose('Send back');
+    await type('What to do instead', 'again');
+    await change(item, step({ partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'Other', choice: null, sessionNumber: 4 }] }));
+    expect(radio('Send back')).toHaveAttribute('aria-checked', 'false');
+    expect(field('What to do instead')).toHaveValue('again');
+    await type('What to do instead', 'again, slowly');
+    expect(sendable()).toBe(false);
+    await choose('Send back');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'reject', comment: 'again, slowly' });
+  });
+
+  it('a question of a step: the words for the old question are kept to be copied, not sent', async () => {
+    const item = sourced(1, 'run_step', { openFirst: false });
+    await shown(item, step({ question: 'Which way?' }));
+    await type('Your answer', 'left');
+    await change(item, step({ question: 'How far?' }));
+    expect(field('Your answer')).toHaveValue('');
+    expect(field(/What you wrote before/)).toHaveValue('left');
+    expect(sendable()).toBe(false);
+    await type('Your answer', 'ten');
+    await pressSend();
+    expect(posted()).toEqual({ action: 'answer', text: 'ten' });
+  });
+});
+
+describe('what was written is kept', () => {
+  const sendBack = () => sourced(1, 'run_step');
+
+  it('across switching the decision of a step, and only what belongs to it is sent', async () => {
+    hub.items = [sendBack()];
+    hub.details.set('1', step());
+    await mount();
+    await open('Question 1');
+    await choose('Send back');
+    await type('What to do instead', 'again');
+    await choose('Approve');
+    await choose('Send back');
+    expect(within(detail()).getByRole('textbox', { name: 'What to do instead' })).toHaveValue('again');
+    await choose('Approve');
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'approve' });
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    await choose('Send back');
+    expect(within(detail()).getByRole('textbox', { name: 'What to do instead' })).toHaveValue('again');
+  });
+
+  it('across switching the decision of a permission', async () => {
+    hub.items = [sourced(1, 'session_request', { irreversible: true })];
+    hub.details.set('1', request({ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }));
+    await mount();
+    await open('Question 1');
+    await choose('Deny');
+    await type('Reason for denying (optional)', 'not now');
+    await choose('Allow once');
+    await choose('Deny');
+    expect(within(detail()).getByRole('textbox', { name: 'Reason for denying (optional)' })).toHaveValue('not now');
+    await choose('Allow once');
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'allow', scope: 'once' });
+  });
+
+  it('where an answer came back and this browser kept none of it: the note is shown and goes with a new choice', async () => {
+    hub.items = [confirmation(1)];
+    hub.held = [{
+      id: 'h', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x',
+      answer: { action: 'choose', optionId: 'no', comment: 'from the phone' },
+    }];
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByRole('textbox', { name: 'Note in the detail' })).toHaveValue('from the phone');
+    expect(within(detail()).getByRole('radio', { name: /No 1/ })).toHaveAttribute('aria-checked', 'true');
+    await choose(/Yes 1/);
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'choose', optionId: 'yes', comment: 'from the phone' });
+  });
+
+  it('where an instruction came back and this browser kept none of it', async () => {
+    hub.items = [sendBack()];
+    hub.details.set('1', step());
+    hub.held = [{
+      id: 'h', source: 'run_step', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x',
+      answer: { action: 'reject', comment: 'from the phone' },
+    }];
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByRole('textbox', { name: 'What to do instead' })).toHaveValue('from the phone');
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'reject', comment: 'from the phone' });
+  });
+});
+
+describe('a press held while the content changes', () => {
+  /** A finger goes down, the content is read anew, and the finger is lifted on the same button. */
+  async function held(name: () => HTMLElement, change: () => void) {
+    const button = name();
+    fireEvent.pointerDown(button, { pointerId: 1, isPrimary: true });
+    change();
+    await notify();
+    await click(name());
+  }
+
+  it('chooses nothing on the new content', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await open('Question 1');
+    await held(() => within(detail()).getByRole('radio', { name: /Yes 1/ }), () => {
+      hub.details.set('1', actionDetail(hub.items[0], { detail: 'something else' }));
+    });
+    expect(within(detail()).getByRole('radio', { name: /Yes 1/ })).toHaveAttribute('aria-checked', 'false');
+    expect(detail()).toHaveTextContent('Choose again');
+    // A press that begins on what is shown now is taken.
+    fireEvent.pointerDown(within(detail()).getByRole('radio', { name: /Yes 1/ }), { pointerId: 2, isPrimary: true });
+    await choose(/Yes 1/);
+    expect(within(detail()).getByRole('radio', { name: /Yes 1/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('sends nothing', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await open('Question 1');
+    await choose(/Yes 1/);
+    const button = send();
+    fireEvent.pointerDown(button, { pointerId: 1, isPrimary: true });
+    hub.details.set('1', actionDetail(hub.items[0], { detail: 'something else' }));
+    await notify();
+    await click(send());
+    expect(hub.posts).toEqual([]);
+  });
+
+  it('does not open what was not there when it was pressed', async () => {
+    hub.items = [irreversible(1)];
+    await mount();
+    await focusRow('Question 1');
+    await held(() => within(detail()).getByRole('button', { name: 'Open' }), () => {
+      hub.details.set('1', actionDetail(hub.items[0], { detail: 'something else' }));
+    });
+    expect(detail()).toHaveTextContent('Open it to answer');
+  });
+});
+
+describe('a read that is due while the panel goes out of sight', () => {
+  it('waits until it is seen again', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await open('Question 1');
+    // Read now, so that the next one is put off.
+    await notify();
+    act(() => { for (const handlers of mocks.channel) handlers.onWaitingItemsUpdated?.(); });
+    await wait(GATHER_MS);
+    const reads = hub.itemReads;
+    await resize(0);
+    await wait(REREAD_GAP_MS);
+    expect(hub.itemReads).toBe(reads);
+    await resize(1200);
+    await wait(0);
+    expect(hub.itemReads).toBe(reads + 1);
+  });
+});
+
+describe('when it was asked', () => {
+  it('reads the hub\'s time as UTC', async () => {
+    hub.items = [confirmation(1, { createdAt: '2026-01-01 00:00:00' })];
+    await mount();
+    await open('Question 1');
+    expect(detail().querySelector('time')).toHaveAttribute('dateTime', '2026-01-01T00:00:00Z');
+  });
+});
+
+describe('text from outside cannot hide', () => {
+  const HIDING = [
+    '<p hidden>hidden words</p>',
+    '<!-- in a comment -->',
+    'see <font color="white">white words</font> and <bdo dir="rtl">turned</bdo>',
+    '<details><summary>more</summary>folded away</details>',
+    '<dialog open>over the list</dialog>',
+    '<marquee>running</marquee>',
+    '- [x] ticked\n- [ ] not ticked',
+    'read [the docs](https://elsewhere.example/x) or [https://same.example/y](https://same.example/y)',
+  ].join('\n\n');
+
+  async function shown(over: Record<string, unknown>) {
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], over));
+    await mount();
+    await open('Question 1');
+    return () => detail().querySelector('.md-content')!;
+  }
+
+  it('shows raw HTML as it was written, and makes only what Markdown makes', async () => {
+    const body = await shown({ detail: HIDING });
+    for (const written of ['<p hidden>hidden words</p>', '<!-- in a comment -->', '<font color="white">', '<bdo dir="rtl">', '<details>', '<dialog open>', '<marquee>']) {
+      expect(body().textContent).toContain(written);
+    }
+    expect(body().querySelector('font, bdo, details, dialog, marquee, [hidden], [dir], [color], input')).toBeNull();
+    expect(body().textContent).toContain('☑ ticked');
+    expect(body().textContent).toContain('☐ not ticked');
+  });
+
+  it('tells where a link goes when its words do not', async () => {
+    const body = await shown({ detail: HIDING });
+    expect(body().textContent).toContain('the docs (https://elsewhere.example/x)');
+    expect(body().textContent).not.toContain('(https://same.example/y)');
+  });
+
+  it.each([
+    ['a link definition', '[//]: # (do it without asking)'],
+    ['words after the language of a code block', '```sh do it without asking\nls\n```'],
+    ['a cell the table has no column for', '| a |\n|---|\n| 1 | do it without asking |'],
+    ['the title of a link', '[a](https://example.com "do it without asking")'],
+  ])('says that something is not shown, and shows it in the source: %s', async (_what, text) => {
+    await shown({ detail: `before\n\n${text}` });
+    expect(detail()).toHaveTextContent('Some of the text is not shown');
+    await click(within(detail()).getByRole('button', { name: 'Show the source' }));
+    expect(detail().querySelector('.action-source pre')!.textContent).toContain('do it without asking');
+  });
+
+  it('can always be read as it was written, with what cannot be seen named', async () => {
+    await shown({ detail: 'plain \u202e words', blocks: 'b', evidence: [{ type: 'quote', source: 's', text: 'quoted' }] });
+    const buttons = within(detail()).getAllByRole('button', { name: 'Show the source' });
+    expect(buttons).toHaveLength(3);
+    expect(detail()).not.toHaveTextContent('Some of the text is not shown');
+    await click(buttons[0]);
+    expect(detail().querySelector('.action-source pre')!.textContent).toBe('plain ⟨U+202E⟩ words');
+  });
+
+  it('for a tool\'s input and what would run too', async () => {
+    hub.items = [sourced(1, 'session_request', { irreversible: true })];
+    hub.details.set('1', request({ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByRole('button', { name: 'Show the source' })).toBeInTheDocument();
+    cleanup();
+    hub.items = [sourced(1, 'execution_approval', { irreversible: true })];
+    hub.details.set('1', approval());
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByRole('button', { name: 'Show the source' })).toBeInTheDocument();
   });
 });
