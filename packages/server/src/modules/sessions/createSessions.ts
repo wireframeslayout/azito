@@ -119,6 +119,8 @@ export interface SessionsDeps {
 }
 
 export interface Sessions {
+  /** This hub's ID, which its files on an agent's machine are kept under. */
+  hubId: string;
   service: SessionService;
   forks: SessionForks;
   transcript: SessionTranscript;
@@ -321,6 +323,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
   let timer: ReturnType<typeof setInterval> | null = null;
   const attachmentFolders = new AttachmentFolders(sessions);
   return {
+    hubId,
     service,
     forks,
     attachmentFolders,

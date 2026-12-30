@@ -816,7 +816,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
-  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers });
+  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers, hubId: wiring.sessions.hubId });
   await app.register(agentMisaoRoutes, {
     serverRepo,
     transportFactory,

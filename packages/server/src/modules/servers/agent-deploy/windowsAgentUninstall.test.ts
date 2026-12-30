@@ -16,6 +16,7 @@ import { decideMisaoStop, decidePathChains, folderScript, leftoverProcessesScrip
 import { HUB_COMMAND_LINE_PATTERN, firewallInspectScript, misaoDaemonScript, misaoHubScript, parseFirewallOutput, parseMisaoGuardOutput, parseSameFileOutput, sameFileScript } from './windowsAgentOwnership';
 
 const HOME = 'C:\\Users\\dev';
+const HUB = '3f0c0d8e-0000-4000-8000-000000000001';
 const OPTIONS = DEFAULT_WINDOWS_AGENT_OPTIONS;
 const NODE = 'C:\\Program Files\\nodejs\\node.exe';
 const AGENT_ROOT = `${HOME}\\.azito\\agent`;
@@ -134,7 +135,7 @@ class FakeUninstallHost {
 const factsOf = (home: string, nodePath: string | null) => ({ home, systemRoot: 'C:\\Windows', nodePath, userId: 'PC\\dev' });
 const outcomes = (result: WindowsUninstallResult): Record<string, string> => Object.fromEntries(result.steps.filter((s) => !['claudeHarnessMcp', 'codexHarnessMcp', 'agentSessions', 'browserProfile'].includes(s.id)).map((s) => [s.id, s.outcome]));
 const detail = (result: WindowsUninstallResult, id: UninstallStepId): string => result.steps.find((s) => s.id === id)?.detail ?? '';
-const run = (host: FakeUninstallHost, removeMisao = false, options: WindowsAgentOptions = OPTIONS, hostNode: string | null = NODE): Promise<WindowsUninstallResult> => uninstallWindowsAgent(host.asHost(), factsOf(HOME, hostNode), options, { removeMisao });
+const run = (host: FakeUninstallHost, removeMisao = false, options: WindowsAgentOptions = OPTIONS, hostNode: string | null = NODE): Promise<WindowsUninstallResult> => uninstallWindowsAgent(host.asHost(), factsOf(HOME, hostNode), options, { removeMisao, hubId: HUB });
 
 const LEFT_AGENT = `LEFT|4242|node.exe|C:\\Program Files\\nodejs\\node.exe`;
 
@@ -180,7 +181,7 @@ describe('uninstallWindowsAgent', () => {
     expect(host.log).toEqual([
       'query AzitoAgent', 'export AzitoAgent', 'script Comparing the node.exe of the task with the one of the host', 'end AzitoAgent', 'delete AzitoAgent', 'query AzitoAgent',
       'script Looking for processes still running from the agent folder', 'script Looking for the Windows Firewall rule', `script Removing ${AGENT_ROOT}`,
-      `script Checking whether ${HOME}\\.azito\\agent-sessions is there`, `script Checking whether ${HOME}\\.azito\\browser-profile\\agent is there`,
+      `script Checking whether ${HOME}\\.azito\\agent-sessions\\${HUB} is there`, `script Checking whether ${HOME}\\.azito\\browser-profile\\agent is there`,
     ]);
     expect(host.tasks.has('AzitoAgent')).toBe(false);
   });
@@ -215,9 +216,20 @@ describe('uninstallWindowsAgent', () => {
     expect(result.ok).toBe(true);
     const left = result.steps.filter((s) => s.id === 'agentSessions' || s.id === 'browserProfile');
     expect(left.map((s) => s.outcome)).toEqual(['skipped', 'skipped']);
-    expect(left[0]!.detail).toContain('.azito\\agent-sessions was left in place: it holds the records of the conversations');
+    expect(left[0]!.detail).toContain(`.azito\\agent-sessions\\${HUB} was left in place: it holds the records of the conversations this hub ran`);
     expect(left[1]!.detail).toContain('.azito\\browser-profile\\agent was left in place');
     for (const { what, body } of host.bodies.filter((b) => b.what.startsWith('Checking whether'))) expect(body, what).not.toMatch(/Remove-Item|Delete\(/);
+  });
+
+  it('does not fail the removal when whether such a folder is there cannot be checked', async () => {
+    const host = new FakeUninstallHost({});
+    host.answers['Checking whether'] = new Error('Access is denied');
+    const result = await run(host);
+    expect(result.ok).toBe(true);
+    const left = result.steps.filter((s) => s.id === 'agentSessions' || s.id === 'browserProfile');
+    expect(left.map((s) => s.outcome)).toEqual(['skipped', 'skipped']);
+    expect(left[0]!.detail).toContain(`agent-sessions\\${HUB} is there could not be checked: Access is denied`);
+    expect(left[1]!.detail).toContain('browser-profile\\agent is there could not be checked');
   });
 
   it('still looks for processes of an install whose task is gone', async () => {
@@ -338,7 +350,7 @@ describe('uninstallWindowsAgent', () => {
         workingDirectory: spaced, restartOnFailure: { intervalMinutes: 1, count: 1 },
       });
       const host = new FakeUninstallHost({ AzitoAgent: { xml } });
-      const result = await uninstallWindowsAgent(host.asHost(), factsOf(spaced, NODE), OPTIONS, { removeMisao: false });
+      const result = await uninstallWindowsAgent(host.asHost(), factsOf(spaced, NODE), OPTIONS, { removeMisao: false, hubId: HUB });
       expect(outcomes(result).task).toBe('done');
     });
   });
@@ -691,7 +703,7 @@ describe('uninstallWindowsAgent', () => {
         const spacedRoot = `${spaced}\\.azito\\misao`;
         const xml = buildMisaoTaskXml({ userId: 'PC\\dev', systemRoot: 'C:\\Windows', homeDir: spaced, layout: misaoWindowsLayout({ misaoRoot: spacedRoot }, '0.4.1', MISAO_WINDOWS_TASK_NAME), pipe: windowsMisaoPipe(spacedRoot, 'dev') });
         const host = new FakeUninstallHost({ AzitoMisao: { xml } });
-        const result = await uninstallWindowsAgent(host.asHost(), factsOf(spaced, NODE), OPTIONS, { removeMisao: true });
+        const result = await uninstallWindowsAgent(host.asHost(), factsOf(spaced, NODE), OPTIONS, { removeMisao: true, hubId: HUB });
         expect(outcomes(result).misaoTask).toBe('done');
       });
 
@@ -941,7 +953,7 @@ describe('the scripts it sends', () => {
         args: ['--headless', NODE, `--env-file=${windowsAgentEnvFile(home, OPTIONS)}`, `${home}\\.azito\\agent\\abc123abc123\\azito-agent.cjs`], workingDirectory: home, restartOnFailure: { intervalMinutes: 1, count: 1 },
       }) },
     });
-    await uninstallWindowsAgent(long.asHost(), factsOf(home, NODE), OPTIONS, { removeMisao: true });
+    await uninstallWindowsAgent(long.asHost(), factsOf(home, NODE), OPTIONS, { removeMisao: true, hubId: HUB });
     expect(long.bodies.length).toBeGreaterThanOrEqual(6);
     for (const { what, body } of long.bodies) {
       if (needsTransferredScript(body)) expect(() => powershellDialect.wrapScript(`$ProgressPreference = 'SilentlyContinue'\n${body}`), what).toThrow(/too long/);
@@ -1033,7 +1045,7 @@ describe('WindowsAgentDeployer.uninstall', () => {
       return result;
     };
     const deployer = new WindowsAgentDeployer(exec, { putFile: async () => undefined, putBuffer: async (_host, data, file) => { fake.uploaded.set(file, data); } }, OPTIONS);
-    const result = await deployer.uninstall('h', info, { removeMisao: false });
+    const result = await deployer.uninstall('h', info, { removeMisao: false, hubId: HUB });
     expect(outcomes(result)).toEqual({ task: 'done', processes: 'absent', firewall: 'skipped', folder: 'done' });
     expect(fake.taskState).toBe('absent');
     const [file, bytes] = [...fake.uploaded.entries()].find(([name]) => name.startsWith('.azito-script-'))!;

@@ -42,6 +42,7 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
     await app.register(agentUninstallRoutes, {
       serverRepo: { findByName: (name: string) => servers[name] ?? null },
       agentInstaller: { uninstallFromWindowsHost },
+      hubId: 'hub-1',
       serverIsolationMutex: mutex,
       conversations: { release },
     });
@@ -54,7 +55,7 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
     const res = await post('w1', { removeMisao: false });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual(RESULT);
-    expect(uninstallFromWindowsHost).toHaveBeenCalledWith('dev@win', { removeMisao: false });
+    expect(uninstallFromWindowsHost).toHaveBeenCalledWith('dev@win', { removeMisao: false, hubId: 'hub-1' });
   });
 
   // A runner is a process from the agent's folder: the idle ones are ended first, and one that works stops the removal.
@@ -83,9 +84,9 @@ describe('POST /api/servers/:name/agent/uninstall', () => {
 
   it('leaves the misao alone unless asked, and passes the choice when it is', async () => {
     await post('w1');
-    expect(uninstallFromWindowsHost).toHaveBeenLastCalledWith('dev@win', { removeMisao: false });
+    expect(uninstallFromWindowsHost).toHaveBeenLastCalledWith('dev@win', { removeMisao: false, hubId: 'hub-1' });
     await post('w1', { removeMisao: true });
-    expect(uninstallFromWindowsHost).toHaveBeenLastCalledWith('dev@win', { removeMisao: true });
+    expect(uninstallFromWindowsHost).toHaveBeenLastCalledWith('dev@win', { removeMisao: true, hubId: 'hub-1' });
   });
 
   it('answers a failed step as a result with ok: false (not an error), so the caller can show each step', async () => {

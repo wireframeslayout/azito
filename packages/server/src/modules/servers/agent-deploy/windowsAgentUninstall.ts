@@ -59,6 +59,8 @@ export interface HostFacts {
 export interface WindowsUninstallChoice {
   /** Also remove the misao task and folder (every pane of the host closes). */
   removeMisao: boolean;
+  /** This hub's ID: the folder of its own conversations' records is named by it. */
+  hubId: string;
 }
 
 /** What the uninstall needs of the host; the deployer supplies it from its own SSH session. */
@@ -74,10 +76,13 @@ const QUICK_MS = 60_000;
 const FOLDER_MS = 300_000;
 
 /** What the agent made outside its own folder and is never deleted for the person: it is named, with the reason. */
-const LEFT_FOLDERS = [
-  { id: 'agentSessions', path: ['.azito', 'agent-sessions'], why: 'it holds the records of the conversations run on this host. Delete it by hand once they are no longer needed.' },
-  { id: 'browserProfile', path: ['.azito', 'browser-profile', 'agent'], why: 'it holds what the shared browser kept (sign-ins, cookies). Delete it by hand if it is not needed.' },
-] as const;
+function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; dir: string; why: string }> {
+  return [
+    // Only this hub's: the folder beside it holds the records of every hub that uses the host.
+    { id: 'agentSessions', dir: path.win32.join(home, '.azito', 'agent-sessions', hubId), why: 'it holds the records of the conversations this hub ran on this host. Delete it by hand once they are no longer needed.' },
+    { id: 'browserProfile', dir: path.win32.join(home, '.azito', 'browser-profile', 'agent'), why: 'it holds what the shared browser kept (sign-ins, cookies). Delete it by hand if it is not needed.' },
+  ];
+}
 
 const failed = (id: UninstallStepId, err: unknown): UninstallStep => ({ id, outcome: 'failed', detail: err instanceof Error ? err.message : String(err) });
 const skipped = (id: UninstallStepId, detail: string): UninstallStep => ({ id, outcome: 'skipped', detail });
@@ -180,9 +185,10 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
     ? await step('folder', async () => parseFolderOutput(await host.script(`Removing ${agentRoot}`, folderScript(home, agentRoot), FOLDER_MS)))
     : skipped('folder', 'the agent may still be running or registered: the folder is left so that nothing breaks underneath it');
   steps.push(folder);
-  for (const left of LEFT_FOLDERS) {
-    const dir = path.win32.join(home, ...left.path);
-    steps.push(await step(left.id, async () => parsePresenceOutput(await host.script(`Checking whether ${dir} is there`, presenceScript(dir), QUICK_MS), dir, left.why)));
+  for (const { id, dir, why } of leftFolders(home, choice.hubId)) {
+    const looked = await step(id, async () => parsePresenceOutput(await host.script(`Checking whether ${dir} is there`, presenceScript(dir), QUICK_MS), dir, why));
+    // Nothing was to be done with it, so not being able to look is no failure of the removal.
+    steps.push(looked.outcome === 'failed' ? skipped(id, `Whether ${dir} is there could not be checked: ${looked.detail}`) : looked);
   }
 
   if (choice.removeMisao) steps.push(...await removeMisao(host, facts, options));
