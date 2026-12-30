@@ -657,3 +657,14 @@ chmod +x "$destination/node"
     });
   });
 });
+
+// No PowerShell runs here: what install.ps1 says is read from its text, and it runs as a whole on Windows CI.
+describe('install.ps1', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.ps1'), 'utf-8').replaceAll('\r\n', '\n');
+
+  it('says that the panes run on misao only where misao was installed', () => {
+    expect(script).toMatch(/Invoke-Node \$node @\(\$hub, 'misao', 'install', '--prefix', \$Prefix\)\n\s+\$misaoInstalled = \$true\n/);
+    expect(script).toMatch(/if \(\$misaoInstalled\) \{\n\s+Write-Host '\s+Its panes run on misao/);
+    expect(script.match(/Its panes run on misao/g)).toHaveLength(1);
+  });
+});
