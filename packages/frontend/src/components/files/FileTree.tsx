@@ -25,6 +25,8 @@ interface DefaultFileTreeProps {
   pendingCreate: PendingCreate | null;
   pendingRename: PendingRename | null;
   onSelect: (node: TreeNode) => void;
+  /** Rows take the focus and are pressed with Enter or Space; the menu key then opens a row's menu. */
+  focusableRows?: boolean;
   /** Drop target, arrived and in-flight files of an upload. */
   upload?: TreeUploadState;
   onContextMenu: (node: TreeNode, e: React.MouseEvent) => void;
@@ -62,7 +64,7 @@ function DefaultFileTree({
   nodes, selectedPath, rootPath, pathApi, pendingCreate, pendingRename,
   onSelect, onContextMenu, onLongPress,
   onCommitCreate, onCancelCreate, onCommitRename, onCancelRename,
-  getSiblingNames, longPressHandlers, upload,
+  getSiblingNames, longPressHandlers, upload, focusableRows,
 }: DefaultFileTreeProps) {
   const renderNode = (node: TreeNode, depth: number, parent: string): React.ReactElement => {
     const isDir = node.type === 'directory';
@@ -94,6 +96,17 @@ function DefaultFileTree({
         <div
           data-press={pressValue('entry', node.path)}
           onClick={() => onSelect(node)}
+          {...(focusableRows && {
+            role: 'button',
+            tabIndex: 0,
+            'aria-expanded': isDir ? node.expanded === true : undefined,
+            'aria-current': isSelected || undefined,
+            onKeyDown: (event: React.KeyboardEvent) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              onSelect(node);
+            },
+          })}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(node, e); }}
           {...longPressHandlers((x, y) => onLongPress(node, x, y))}
           className={`row-hover${isSelected ? ' row-selected' : ''}${upload ? uploadRowClass(upload, pathApi, rootPath, node.path, isDir) : ''}`}

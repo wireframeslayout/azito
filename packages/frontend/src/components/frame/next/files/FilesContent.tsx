@@ -13,7 +13,8 @@ export default function FilesContent({ data, selection }: { data: TabData['files
 
   const file = source === 'storage'
     ? place && storageKey !== undefined && storageName !== undefined && (
-      <StorageFilePreview key={`${place.projectId}:${storageKey}`} projectId={place.projectId} filename={storageKey} originalName={storageName} onDirtyChange={setEditorDirty} />
+      // By the name too: a renamed file keeps its key, and an edit that was given up must not stay in the editor.
+      <StorageFilePreview key={`${place.projectId}:${storageKey}:${storageName}`} projectId={place.projectId} filename={storageKey} originalName={storageName} onDirtyChange={setEditorDirty} />
     )
     : place?.serverName !== undefined && path !== undefined && (
       <FileTabContent

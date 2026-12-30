@@ -44,7 +44,9 @@ test('a file is edited, kept when the person stays, saved, and back after a relo
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFiles(page, 'ファイルを直す');
   await expect(content(page)).toContainText('左の一覧からファイルを選択');
-  await row(page, 'alpha.txt').click();
+  // By the keyboard alone.
+  await row(page, 'alpha.txt').focus();
+  await page.keyboard.press('Enter');
   await expect(editor(page)).toContainText('alpha');
   await expect(fileTab(page, 'alpha.txt')).toBeVisible();
   await shot(page, 'wide');

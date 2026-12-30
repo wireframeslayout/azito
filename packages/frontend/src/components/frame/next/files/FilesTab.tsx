@@ -46,7 +46,8 @@ const isUnder = (path: string, root: string) => path === root || path.startsWith
 /** What the hub last refused in this place for being outside the working folder. */
 function useOutsideRefusal({ source, place, path }: TabData['files']): string | null {
   const [refusal, setRefusal] = useState<{ scope: string; reason: string } | null>(null);
-  const scope = scopeOf({ source, place });
+  // Of this place and this file: another one that is chosen is not said to be refused.
+  const scope = `${scopeOf({ source, place })}\n${path}`;
   useEffect(() => {
     if (source !== 'folder' || place?.serverName === undefined || place.root === undefined) return;
     const listen = (event: Event) => {
@@ -55,7 +56,7 @@ function useOutsideRefusal({ source, place, path }: TabData['files']): string | 
     };
     window.addEventListener(OUTSIDE_REFUSAL_EVENT, listen);
     return () => window.removeEventListener(OUTSIDE_REFUSAL_EVENT, listen);
-  }, [scope, path]);
+  }, [scope]);
   return refusal?.scope === scope ? refusal.reason : null;
 }
 

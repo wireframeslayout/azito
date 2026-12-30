@@ -50,7 +50,6 @@ export default function FolderList({ projectId, serverName, root, selectedPath, 
         <Notice
           tone="danger"
           role="alert"
-          sub={rootError}
           style={{ margin: 'var(--space-2)', flexShrink: 0 }}
           action={(
             <div className="files-notice-actions">
@@ -83,6 +82,7 @@ export default function FolderList({ projectId, serverName, root, selectedPath, 
           onRenamed={(from, to, type) => onChange({ from, to, isFolder: type === 'directory' })}
           onDeleted={(path, type) => onChange({ from: path, to: null, isFolder: type === 'directory' })}
           onRootError={setRootError}
+          focusableRows
         />
       )}
     </>

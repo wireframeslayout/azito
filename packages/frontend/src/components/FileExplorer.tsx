@@ -45,6 +45,8 @@ export interface FileExplorerProps {
   onDeleted?: (path: string, type: 'file' | 'directory') => void;
   /** Why the folder itself could not be listed; null once it can. */
   onRootError?: (error: string | null) => void;
+  /** The rows of the tree are operated by the keyboard too. */
+  focusableRows?: boolean;
 }
 
 /** Waits for the server's OS (every path it builds depends on it), then shows the tree. */
@@ -54,7 +56,7 @@ export default function FileExplorer(props: FileExplorerProps) {
   return <FileExplorerTree {...props} pathApi={pathApi} />;
 }
 
-function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, selectedPath: givenPath, onRenamed, onDeleted, onRootError, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
+function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, selectedPath: givenPath, onRenamed, onDeleted, onRootError, focusableRows, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
   const { t } = useTranslation('files');
   const { showToast } = useToast();
   const [filter, setFilter] = useState('');
@@ -216,6 +218,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
           onCancelRename={crud.cancelRename}
           getSiblingNames={getSiblingNames}
           longPressHandlers={bindLongPress}
+          focusableRows={focusableRows}
           upload={treeUploadState(drop.target, upload.sent, upload.pending)}
         />
       </div>

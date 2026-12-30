@@ -61,7 +61,17 @@ vi.mock('../../../StoragePanel', () => ({
     </>
   ),
 }));
-vi.mock('../../../StorageFilePreview', () => ({ default: ({ originalName }: { originalName: string }) => <p>preview of {originalName}</p> }));
+vi.mock('../../../StorageFilePreview', () => ({
+  default: function Preview({ originalName, onDirtyChange }: { originalName: string; onDirtyChange: (dirty: boolean) => void }) {
+    const [value, setValue] = useState('');
+    return (
+      <>
+        <p>preview of {originalName}</p>
+        <input aria-label="stored text" value={value} onChange={(e) => { setValue(e.target.value); onDirtyChange(e.target.value !== ''); }} />
+      </>
+    );
+  },
+}));
 
 interface Answer { status: number; body: unknown }
 interface Call { key: string; path: string; body?: Record<string, unknown> }
@@ -364,6 +374,18 @@ describe('a list that moves while it is pressed', () => {
   });
 });
 
+describe('the list by the keyboard', () => {
+  it('opens a file with Enter', async () => {
+    mount();
+    await waitFor(() => expect(listed()).toEqual(['a.txt', 'b.txt']));
+    const file = screen.getByRole('button', { name: /^b\.txt/ });
+    expect(file).toHaveAttribute('tabindex', '0');
+    await act(async () => { fireEvent.keyDown(file, { key: 'Enter' }); });
+    await waitFor(() => expect(editor()).toHaveValue('B'));
+    expect(file).toHaveAttribute('aria-current', 'true');
+  });
+});
+
 describe('a file deleted or renamed in the list', () => {
   it('says the file is not there', async () => {
     await openA();
@@ -402,6 +424,19 @@ describe('a file deleted or renamed in the list', () => {
     await answerDialog('Discard and open');
     await waitFor(() => expect(editor()).toHaveValue('A'));
     expect(data.path).toBe('/work/z.txt');
+  });
+});
+
+describe('a file that moves again under an edit', () => {
+  it('is followed to its last name, and forgotten when it comes back', async () => {
+    await openA();
+    type('mine');
+    await rename('a.txt', 'y.txt');
+    await rename('y.txt', 'z.txt');
+    expect(screen.getByText(/This file is now “z.txt”/)).toBeInTheDocument();
+    await rename('z.txt', 'a.txt');
+    expect(screen.queryByText(/This file is now/)).not.toBeInTheDocument();
+    expect(editor()).toHaveValue('mine');
   });
 });
 
@@ -485,6 +520,11 @@ describe('a folder outside the working directory', () => {
     expect(dialog()).not.toBeInTheDocument();
     expect(editor()).toHaveValue('mine');
     expect(data).toMatchObject({ place: AT_WORK, path: '/away/d.txt' });
+    await save();
+    expect(screen.getByText(/saving, creating and searching work only inside/)).toBeInTheDocument();
+    await press('a.txt');
+    await answerDialog('Discard and open');
+    expect(screen.queryByText(/saving, creating and searching work only inside/)).not.toBeInTheDocument();
   });
 });
 
@@ -514,5 +554,18 @@ describe('the storage face', () => {
     await click('delete its folder');
     expect(screen.getByText('This file is not there')).toBeInTheDocument();
     expect(data.storageKey).toBeUndefined();
+  });
+
+  it('drops the edit that was given up when the renamed file is opened', async () => {
+    mount({ source: 'storage', place: AT_WORK });
+    await waitFor(() => expect(screen.getByText('storage of 1, open nothing')).toBeInTheDocument());
+    await click('pick');
+    fireEvent.change(screen.getByRole('textbox', { name: 'stored text' }), { target: { value: 'mine' } });
+    await click('rename it');
+    expect(screen.getByText('preview of a.md')).toBeInTheDocument();
+    await click('Open under the new name');
+    await answerDialog('Discard and open');
+    expect(screen.getByText('preview of b.md')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'stored text' })).toHaveValue('');
   });
 });

@@ -38,7 +38,13 @@ export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps
   /** The name of a chosen file that was deleted in the list. */
   const [gone, setGone] = useState<string>();
   /** Where the file being edited went to, when it was renamed or moved in the list. */
-  const [renamed, setRenamed] = useState<Chosen>();
+  const [renamed, setRenamedState] = useState<Chosen>();
+  // Read by a change that may come before the next render.
+  const movedTo = useRef<Chosen>(undefined);
+  const setRenamed = (file: Chosen | undefined) => {
+    movedTo.current = file;
+    setRenamedState(file);
+  };
 
   const update = (patch: Partial<Data>) => {
     current.current = { ...current.current, ...patch };
@@ -98,19 +104,24 @@ export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps
     if (owner(scope) !== owner(scopeOf(current.current))) return;
     const { source, path, storageKey, storageName } = current.current;
     const at = source === 'storage' ? storageKey : path;
-    const changed = at === undefined ? null : changeOf(at, change);
+    const onScreen = at === undefined ? null : changeOf(at, change);
+    // A file that moved under an edit may move again, or back.
+    const pending = movedTo.current;
+    const changed = onScreen ?? (pending ? changeOf('path' in pending ? pending.path : pending.storageKey, change) : null);
     if (!changed) return;
     if (changed.removed) {
+      setRenamed(undefined);
       setGone(chosenName(current.current));
       // The editor stays for the edit; without one there is nothing to keep.
       if (!dirty.current) update(NOTHING);
       return;
     }
+    const pendingName = pending && !('path' in pending) ? pending.storageName : storageName!;
     const next: Chosen = source === 'storage'
-      ? { storageKey: changed.path, storageName: changed.name ?? storageName! }
+      ? { storageKey: changed.path, storageName: changed.name ?? pendingName }
       : { path: changed.path };
-    if (dirty.current) setRenamed(next);
-    else update(next);
+    if (!dirty.current) update(next);
+    else setRenamed(isChosen(next) && (!('storageName' in next) || next.storageName === storageName) ? undefined : next);
   };
 
   return {
