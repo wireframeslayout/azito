@@ -8,6 +8,7 @@ import { commandKeyLabel } from '../../lib/platformKeys';
 import { Button, EmptyState, KeyHints, SegmentedToggle } from '../ui';
 import ActionGroup from './ActionGroup';
 import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
+import ClosedActions from './ClosedActions';
 import type { WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
 import { useDetailSelection } from './detail/useDetailSelection';
@@ -104,7 +105,8 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   useActionState(store, (state) => state.acting);
   const [cursor] = useState(createRowCursor);
   const cautionId = useId();
-  const [mode, setMode] = useState<ListKind>('confirm');
+  const [view, setView] = useState<ListKind | 'closed'>('confirm');
+  const mode: ListKind = view === 'closed' ? 'confirm' : view;
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
   const { still, handlers } = useHeldStill();
   const scroll = useRef<HTMLDivElement>(null);
@@ -155,25 +157,25 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
 
   const keyHints: [string, 'move' | 'pick' | 'note' | 'open' | 'send' | 'back'][] = mode === 'confirm'
     ? [['↑ ↓', 'move'], ['1–6', 'pick'], ['N', 'note'], ['Enter', 'open'], [commandKeyLabel('Enter'), 'send'], ['Esc', 'back']]
-    : [['↑ ↓', 'move'], ['Enter', 'open']];
+    : [['↑ ↓', 'move'], ['Enter', 'open'], ['Esc', 'back']];
 
-  const showMode = (next: ListKind) => {
-    setMode(next);
+  const showView = (next: ListKind | 'closed') => {
+    setView(next);
     selection.reset();
   };
 
   return (
-    <div ref={split} className="actions-split" data-wide={selection.wide || undefined}>
+    <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>
       <div className="actions-list" hidden={selection.covering}>
         <header className="actions-head">
           <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
           <SegmentedToggle
             ariaLabel={t('actions.kind.label')}
-            value={mode}
-            onChange={showMode}
-            options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }]}
+            value={view}
+            onChange={showView}
+            options={[{ value: 'confirm', label: label('confirm') }, { value: 'todo', label: label('todo') }, { value: 'closed', label: t('actions.kind.closed') }]}
           />
-          {mode === 'confirm' && (
+          {view === 'confirm' && (
             <div className="action-recommend">
               <span id={cautionId} className="action-recommend-caution">{t('actions.recommend.caution')}</span>
               <Button ref={recommendButton} size="sm" aria-describedby={cautionId} aria-disabled={recommend.available === 0 || undefined} onClick={recommend.apply}>
@@ -182,34 +184,38 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
             </div>
           )}
         </header>
-        <div className="action-keys">
-          <KeyHints label={t('actions.keys.label')} items={keyHints.map(([keys, name]) => ({ keys, label: t(`actions.keys.${name}`) }))} />
-        </div>
-        <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
-        <div className="actions-press" {...guard.handlers}>
-          <div ref={scroll} className="actions-scroll" {...handlers} onKeyDown={onKeyDown}
-            onFocusCapture={(event) => {
-              const row = (event.target as HTMLElement).closest<HTMLElement>('li[data-row]');
-              if (row) selection.follow(row.dataset.row!);
-            }}
-          >
-            {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
-            {shown.map((group) => (
-              <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
-                store={store} answers={answers} onOpen={selection.open} cursor={cursor}
-              />
-            ))}
+        {view === 'closed' && <ClosedActions threadId={threadId} visible={selection.visible} />}
+        {/* Hidden, not taken away: the place in the list is kept. */}
+        <div className="action-open" hidden={view === 'closed'}>
+          <div className="action-keys">
+            <KeyHints label={t('actions.keys.label')} items={keyHints.map(([keys, name]) => ({ keys, label: t(`actions.keys.${name}`) }))} />
           </div>
-          <ActionListNotices store={store} recommended={recommend.result} onUndo={() => { recommend.undo(); backToList(); }}
-            onClose={() => { recommend.close(); backToList(); }}
-          />
-          {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
+          <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
+          <div className="actions-press" {...guard.handlers}>
+            <div ref={scroll} className="actions-scroll" {...handlers} onKeyDown={onKeyDown}
+              onFocusCapture={(event) => {
+                const row = (event.target as HTMLElement).closest<HTMLElement>('li[data-row]');
+                if (row) selection.follow(row.dataset.row!);
+              }}
+            >
+              {shown.length === 0 && !partial && <EmptyState title={t(mode === 'confirm' ? 'actions.empty' : 'actions.emptyTodo')} />}
+              {shown.map((group) => (
+                <ActionGroup key={group.id} group={group} mode={mode} open={!closed.has(group.id)} onToggle={toggle}
+                  store={store} answers={answers} onOpen={selection.open} cursor={cursor}
+                />
+              ))}
+            </div>
+            <ActionListNotices store={store} recommended={recommend.result} onUndo={() => { recommend.undo(); backToList(); }}
+              onClose={() => { recommend.close(); backToList(); }}
+            />
+            {mode === 'confirm' && <SendBar store={store} answers={answers} selected={selected} held={pending} guard={guard} />}
+          </div>
         </div>
       </div>
       {selection.shown !== null && (selection.wide || selection.covering) && (
         <DetailPane key={selection.shown} itemKey={selection.shown} store={store} answers={answers} selection={selection} />
       )}
-      {selection.wide && selection.shown === null && <p className="action-detail is-empty">{t('actions.detail.none')}</p>}
+      {view !== 'closed' && selection.wide && selection.shown === null && <p className="action-detail is-empty">{t('actions.detail.none')}</p>}
     </div>
   );
 }

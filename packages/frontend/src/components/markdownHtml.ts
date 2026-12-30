@@ -20,19 +20,35 @@ export function hasUnshownText(content: string): boolean {
   return found;
 }
 
+/** Where the screen adds controls of its own. `nonce` is in the class of each place, so that no text can name one. */
+export interface Marks {
+  nonce: string;
+  copy: boolean;
+  tasks: boolean;
+}
+
+export interface BuiltMarkdown {
+  html: string;
+  mermaidBlocks: string[];
+  /** The text of each marked code block as it was written, and whether each marked task was ticked. */
+  codes: string[];
+  tasks: boolean[];
+}
+
 /** `literal`: HTML written in the text is not read as HTML; it is shown as the characters it is. */
-export function buildMarkdownHtml(content: string, literal = false): { html: string; mermaidBlocks: string[] } {
+export function buildMarkdownHtml(content: string, literal = false, marks?: Marks): BuiltMarkdown {
   const renderer = new marked.Renderer();
   const originalCode = renderer.code;
   const originalTable = renderer.table;
   const originalCell = renderer.tablecell;
   const mermaidBlocks: string[] = [];
+  const codes: string[] = [];
+  const tasks: boolean[] = [];
   renderer.code = function (token) {
-    if (token.lang === 'mermaid') {
-      const idx = mermaidBlocks.push(token.text) - 1;
-      return `<div class="mermaid-placeholder" data-idx="${idx}"></div>`;
-    }
-    return originalCode.call(this, token);
+    const html = token.lang === 'mermaid'
+      ? `<div class="mermaid-placeholder" data-idx="${mermaidBlocks.push(token.text) - 1}"></div>`
+      : originalCode.call(this, token);
+    return marks?.copy ? `<div class="md-copy md-copy-${marks.nonce}-${codes.push(token.text) - 1}">${html}</div>` : html;
   };
   renderer.table = function (token) {
     const numericColumns = token.header.map((_, index) =>
@@ -53,5 +69,6 @@ export function buildMarkdownHtml(content: string, literal = false): { html: str
     // A box would not be allowed through: whether it is ticked is said in text.
     renderer.checkbox = ({ checked }) => (checked ? '☑ ' : '☐ ');
   }
-  return { html: marked.parse(content, { renderer, async: false }), mermaidBlocks };
+  if (marks?.tasks) renderer.checkbox = ({ checked }) => `<em class="md-task-${marks.nonce}-${tasks.push(checked) - 1}"></em> `;
+  return { html: marked.parse(content, { renderer, async: false }), mermaidBlocks, codes, tasks };
 }

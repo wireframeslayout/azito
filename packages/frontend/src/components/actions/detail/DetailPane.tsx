@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { isEditableTarget } from '../../../lib/hotkeys/editable';
@@ -20,6 +21,7 @@ import DetailHeader from './DetailHeader';
 import { kindOf } from './detailKinds';
 import type { DetailProps } from './kindTypes';
 import { sendDetail } from './sendDetail';
+import { useConversationRef } from './useConversationRef';
 import { useItemDetail } from './useItemDetail';
 import type { useDetailSelection } from './useDetailSelection';
 import './detail.css';
@@ -49,6 +51,10 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const item = read?.item ?? listed;
   const opened = useActionState(store, () => item !== undefined && store.isOpened(key, listed?.rev ?? item.rev));
   const [verifying, setVerifying] = useState(false);
+  /** A press being handled: a second one must not write over what the first is sending. */
+  const submitting = useRef(false);
+  const conversation = useConversationRef(item?.sessionId ?? null);
+  const { openChat } = useCrossProjectNavigation();
   const heading = useRef<HTMLHeadingElement>(null);
   const pressed = usePressedTarget();
   // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
@@ -85,14 +91,21 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const retry = () => void selection.load(key);
   const gone = entry?.closed === true;
   const kind = item ? kindOf(item.source) : null;
+  const fixed = item ? kind?.fixedAnswer?.(item) ?? null : null;
+  // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
+  let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
+  if (outcome !== 'sent' && item?.kind === 'todo') {
+    if (entry?.closedState === 'withdrawn') goneText = t('actions.gone.withdrawn');
+    else if (entry?.closedState) goneText = t('actions.gone.doneElsewhere');
+  }
 
   if (!item || (!read && !gone)) {
     return (
       <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
-        {item ? <DetailHeader item={item} headingRef={heading} onBack={onBack} />
+        {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
           : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
         <div className="action-detail-scroll">
-          {gone ? <Notice tone="info">{t('actions.gone.elsewhere')}</Notice> : error !== undefined
+          {gone ? <Notice tone="info">{goneText}</Notice> : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
         </div>
@@ -113,23 +126,27 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const noteOnly = item.commentable === 'alone' && answer === null && hasComment(draft?.comment);
   const missing = kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
   const disabled = gone || busy || waiting !== undefined || needOpen || unreadable;
-  const canSend = !disabled && current && !outdated && missing === null && draft !== undefined;
+  const canSend = !disabled && current && missing === null && (fixed !== null || (!outdated && draft !== undefined));
 
   let hint: string | null = null;
   if (needOpen) hint = t('actions.detail.needOpen');
   else if (!current) hint = t('actions.detail.rereading');
-  else if (outdated && draft && (answer !== null || hasComment(draft.comment))) hint = t('actions.detail.chooseAgain');
+  else if (!fixed && outdated && draft && (answer !== null || hasComment(draft.comment))) hint = t('actions.detail.chooseAgain');
   else if (missing) hint = t(`actions.detail.missing.${missing}`);
 
   const stamp = [entry?.version ?? 0, item.rev] as const;
   const press = (what: string) => pressValue(what, key, ...stamp);
   const parts = read ? kind?.parts?.(read.detail, item) : undefined;
   const submit = async () => {
-    if (!canSend) return;
+    if (!canSend || submitting.current) return;
+    submitting.current = true;
     setVerifying(true);
     try {
+      // What is already written under an ID goes again under it: a reply that was lost makes no second answer.
+      if (fixed && (!saved || saved.rev !== item.rev || !sameAnswer(saved.answer, fixed))) store.writeAnswer(item, fixed);
       await sendDetail(store, answers.send, key, kind!);
     } finally {
+      submitting.current = false;
       setVerifying(false);
     }
   };
@@ -148,14 +165,19 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   // What came back, in words, where it was one of the choices; anything else stands in the controls themselves.
   const given = returned && item.choices.find((choice) => sameAnswer(choice.answer, splitAnswer(returned.answer!).choice));
   const words = gone ? writtenText(left ?? draft) : '';
+  const asker = conversation !== null && conversation !== 'failed' && conversation.archivedAt === null ? conversation : null;
+  const archived = conversation !== null && conversation !== 'failed' && conversation.archivedAt !== null;
+  let after = 'actions.todo.after';
+  if (item.sessionId === null) after = 'actions.todo.noConversation';
+  else if (archived) after = 'actions.todo.afterArchived';
 
   return (
     <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')} {...pressed}>
-      <DetailHeader item={item} headingRef={heading} onBack={onBack} />
+      <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
       <div className="action-detail-guard" {...guard.handlers}>
         <div className="action-detail-scroll">
           <div aria-live="polite" className="action-detail-notices">
-            {gone && <Notice tone="info">{t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere')}</Notice>}
+            {gone && <Notice tone="info">{goneText}</Notice>}
             {!gone && entry?.changed && (
               <Notice tone="warning" sub={[...new Set(entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })))].join(' · ') || undefined}>
                 {t('actions.detail.changed')}
@@ -190,11 +212,12 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
               {!unanswerable && kind?.Answer && props && <kind.Answer {...props} />}
               {!unanswerable && item.commentable !== null && (
                 <RowComment
-                  label={t('actions.detail.note')}
+                  label={t(fixed ? 'actions.todo.note' : 'actions.detail.note')}
+                  placeholder={fixed ? t('actions.todo.note') : undefined}
                   value={draft?.comment ?? ''}
                   readOnly={waiting !== undefined || busy}
                   hint={noteOnly ? t('actions.comment.only') : null}
-                  onRebind={outdated && draft?.choiceId === null ? () => store.rebindComment(item) : undefined}
+                  onRebind={!fixed && outdated && draft?.choiceId === null ? () => store.rebindComment(item) : undefined}
                   onChange={(text) => store.writeComment(item, text)}
                   onFocus={() => {}}
                   onLeft={() => store.leaveComment(item)}
@@ -205,6 +228,16 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
             {!unanswerable && (
               <div className="action-detail-send">
                 {item.irreversible && <p className="action-detail-irreversible">{t('actions.detail.irreversible')}</p>}
+                {fixed && (
+                  <div className="action-detail-todo">
+                    <p>{t(after)}</p>
+                    {asker && (
+                      <Button size="sm" variant="ghost" data-press={press('ask')} onClick={() => openChat(asker.projectId, asker.id, asker.title)}>
+                        {t('actions.todo.ask')}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 {waiting ? (
                   <HeldStatus rowKey={key} held={waiting} previous={draft !== undefined && draft.holdId !== waiting.id} busy={acting}
                     onCancel={() => { if (!acting) void answers.cancel([key]); }}
@@ -218,7 +251,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
                   <div className="action-detail-buttons">
                     <span className="action-detail-hint" role="status">{hint}</span>
                     {needOpen && <Button size="sm" data-press={press('open')} onClick={() => selection.open(key)}>{t('actions.open')}</Button>}
-                    <Button size="sm" variant="primary" data-press={press('send')} aria-disabled={!canSend || undefined} onClick={() => void submit()}>{t('actions.detail.send')}</Button>
+                    <Button size="sm" variant="primary" data-press={press('send')} aria-disabled={!canSend || undefined} onClick={() => void submit()}>{t(fixed ? 'actions.todo.done' : 'actions.detail.send')}</Button>
                   </div>
                 )}
               </div>

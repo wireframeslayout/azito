@@ -38,6 +38,8 @@ export interface DetailEntry {
   changed: string[] | null;
   /** It waits for nothing any more. */
   closed: boolean;
+  /** What the hub said had become of it when it was last read closed, where its detail says that (an action's). */
+  closedState?: string;
 }
 
 export interface ActionState {
@@ -240,7 +242,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     const known = state.details[key];
     if (!read || !read.item.open) {
       const entry = known ?? { read, version: 0, fields, changed: null };
-      update({ detailErrors, opened: without(state.opened, key), details: { ...state.details, [key]: { ...entry, closed: true } } });
+      const closedState = (read?.detail as { state?: string } | undefined)?.state;
+      update({ detailErrors, opened: without(state.opened, key), details: { ...state.details, [key]: { ...entry, closed: true, closedState } } });
       return;
     }
     const names = known ? [...new Set([...Object.keys(known.fields), ...Object.keys(fields)])].filter((name) => known.fields[name] !== fields[name]) : [];

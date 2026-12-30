@@ -1,0 +1,68 @@
+// The controls the screen adds to drawn Markdown, after it has been sanitized: nothing in the text can make one.
+import { splitUnusual } from '../lib/unusualCharacters';
+
+export interface CodeCopy {
+  label: string;
+  /** Said beside the button of a block that holds what the eye cannot tell. */
+  hiddenNote: string;
+  /** `source` is the block as it was written; `block` is where it is drawn. */
+  onCopy: (source: string, block: HTMLElement) => void;
+}
+
+export interface Checklist {
+  /** The ticked tasks by their order in the text; null: as the text has them. */
+  checked: number[] | null;
+  onChange: (checked: number[]) => void;
+}
+
+export function addCopyButtons(root: HTMLElement, nonce: string, codes: string[], words: CodeCopy, onCopy: CodeCopy['onCopy']): void {
+  codes.forEach((source, index) => {
+    const wrapper = root.querySelector<HTMLElement>(`.md-copy-${nonce}-${index}`);
+    if (!wrapper) return;
+    const block = wrapper.querySelector('pre')!;
+    const bar = document.createElement('div');
+    bar.className = 'md-copy-bar';
+    if (splitUnusual(source).some((piece) => piece.code)) {
+      const note = document.createElement('span');
+      note.className = 'md-copy-hidden';
+      note.textContent = words.hiddenNote;
+      bar.append(note);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'md-copy-button';
+    button.textContent = words.label;
+    button.addEventListener('click', () => onCopy(source, block));
+    bar.append(button);
+    wrapper.prepend(bar);
+  });
+}
+
+/** What a box is named by: the words of its own item, without the items under it. */
+function itemWords(item: HTMLElement): string {
+  const own = item.cloneNode(true) as HTMLElement;
+  own.querySelectorAll('ul, ol, .md-copy').forEach((under) => under.remove());
+  return own.textContent!.trim();
+}
+
+/** Puts a box where each task was marked; `written` says which the text has ticked. */
+export function addTaskBoxes(
+  root: HTMLElement, nonce: string, written: boolean[], onChange: (checked: number[]) => void,
+): { input: HTMLInputElement; written: boolean }[] {
+  const boxes = written.flatMap((ticked, index) => {
+    const place = root.querySelector<HTMLElement>(`.md-task-${nonce}-${index}`);
+    if (!place) return [];
+    const item = place.closest('li')!;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.className = 'md-task-box';
+    input.setAttribute('aria-label', itemWords(item));
+    item.classList.add('md-task-item');
+    place.replaceWith(input);
+    return [{ input, written: ticked }];
+  });
+  for (const { input } of boxes) {
+    input.addEventListener('change', () => onChange(boxes.flatMap((box, index) => (box.input.checked ? [index] : []))));
+  }
+  return boxes;
+}

@@ -96,7 +96,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const editable = writable && !covered && !acting;
   // Where this browser kept nothing of an answer that came back, its note is the hub's.
   const comment = draft ? draft.comment : returned && splitAnswer(returned.answer!).comment;
-  const commentShown = !gone && item !== null && item.commentable !== null && (Boolean(comment) || (noteOpen && editable));
+  const commentShown = mode === 'confirm' && !gone && item !== null && item.commentable !== null && (Boolean(comment) || (noteOpen && editable));
   const noteOnly = item?.commentable === 'alone' && chosen !== undefined && chosen.choiceId === null && hasComment(chosen.comment) && !outdated;
   // An empty field that went away is not open any more: it must not come back and take the focus.
   if (noteOpen && !editable && !comment) setNoteOpen(false);
@@ -166,11 +166,14 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
         <div className={covered ? 'action-row-controls is-covered' : 'action-row-controls'} inert={covered}>
           {returned && (
             <>
-              <Button size="sm" data-focus data-press={pressValue('resend', key, returned.id, item?.rev)} aria-disabled={busy || !resendable || undefined}
-                onClick={() => { if (!busy && resendable) void answers.resend(key); }}
-              >
-                {t('actions.resend')}
-              </Button>
+              {/* A to-do is said done again from its detail, where what changed is shown. */}
+              {mode === 'confirm' && (
+                <Button size="sm" data-focus data-press={pressValue('resend', key, returned.id, item?.rev)} aria-disabled={busy || !resendable || undefined}
+                  onClick={() => { if (!busy && resendable) void answers.resend(key); }}
+                >
+                  {t('actions.resend')}
+                </Button>
+              )}
               <Button size="sm" data-press={pressValue('dismiss', key, returned.id)} aria-disabled={busy || undefined} onClick={() => void answers.dismiss(key)}>
                 {t('actions.dismiss')}
               </Button>

@@ -45,3 +45,18 @@
 .action-unshown { margin: 0; color: color-mix(in srgb, var(--warning) 55%, var(--text)); font-size: var(--font-xs); }
 .action-detail .md-link-dest, .action-detail .md-raw { color: var(--text-dim); }
 .action-detail .md-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What the screen adds to the steps of a to-do. */
+.action-detail .md-copy { margin: var(--space-2) 0; }
+.action-detail .md-copy pre { margin-top: var(--space-1); }
+.md-copy-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.md-copy-hidden { flex: 1; min-width: 0; color: color-mix(in srgb, var(--warning) 55%, var(--text)); font-size: var(--font-xs); }
+.md-copy-button { min-height: var(--space-6); padding: var(--space-1) var(--space-3); border: none; border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text); font: inherit; font-size: var(--font-xs); cursor: pointer; }
+.md-copy-button:hover { background: var(--bg-hover); }
+.md-copy-button:active { filter: brightness(1.15); }
+.md-copy-button:focus-visible, .md-task-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.action-detail .md-task-item { list-style: none; }
+.md-task-box { width: var(--space-4); height: var(--space-4); margin: 0 var(--space-2) 0 calc(-1 * var(--space-5)); vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+@media (pointer: coarse) { .md-copy-button { min-height: var(--touch-target); } }
+.action-detail-todo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }
+.action-detail-todo p { flex: 1; min-width: 12em; margin: 0; color: var(--text-dim); font-size: var(--font-xs); }

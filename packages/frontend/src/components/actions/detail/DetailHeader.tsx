@@ -5,19 +5,20 @@ import { hubTime } from '../../../lib/hubTime';
 import { formatDateTime } from '../../storage/entryText';
 import { Button, VisibleText } from '../../ui';
 import { itemTitle, type WaitingItem } from '../actionTypes';
-import { useConversationRef } from './useConversationRef';
+import type { ConversationRef } from './useConversationRef';
 
 interface DetailHeaderProps {
   item: WaitingItem;
   headingRef: Ref<HTMLHeadingElement>;
+  /** The conversation that asked, as `useConversationRef` reads it. */
+  conversation: ConversationRef | 'failed' | null;
   /** Set where the detail covers the list. */
   onBack?: () => void;
 }
 
-export default function DetailHeader({ item, headingRef, onBack }: DetailHeaderProps) {
+export default function DetailHeader({ item, headingRef, conversation, onBack }: DetailHeaderProps) {
   const { t, i18n } = useTranslation('workspace');
   const { openChat } = useCrossProjectNavigation();
-  const conversation = useConversationRef(item.sessionId);
   const thread = item.thread && [item.thread.parent?.title, item.thread.title].filter(Boolean).join(' › ');
   return (
     <header className="action-detail-head">

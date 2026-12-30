@@ -3,14 +3,21 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Checklist, CodeCopy } from '../../markdownActions';
 import { hasUnshownText } from '../../markdownHtml';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { Button, VisibleText } from '../../ui';
 import SourceText from './SourceText';
 
-function AgentMarkdown({ content }: { content: string }) {
+interface AgentTextProps {
+  content: string;
+  codeCopy?: CodeCopy;
+  checklist?: Checklist;
+}
+
+function AgentMarkdown(props: AgentTextProps) {
   const { t, i18n } = useTranslation('workspace');
-  return <MarkdownRenderer key={i18n.language} content={content} quoted remoteImageLabel={(url) => t('actions.detail.loadImage', { url })} />;
+  return <MarkdownRenderer key={i18n.language} {...props} quoted remoteImageLabel={(url) => t('actions.detail.loadImage', { url })} />;
 }
 
 /** Says where the drawn text leaves something of the written one out. */
@@ -20,11 +27,12 @@ function Unshown({ content }: { content: string }) {
 }
 
 /** Text somebody else wrote, drawn, with the way to read it as it was written. */
-export function AgentText({ content }: { content: string }) {
+export function AgentText(props: AgentTextProps) {
+  const { content } = props;
   return (
     <>
       <Unshown content={content} />
-      <AgentMarkdown content={content} />
+      <AgentMarkdown {...props} />
       <SourceText text={content} />
     </>
   );

@@ -3,6 +3,8 @@ import { buildMarkdownHtml } from './markdownHtml';
 import DOMPurify from 'dompurify';
 import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedia';
 import { revealUnusual } from '../lib/unusualCharacters';
+import { randomUuid } from '../lib/uuid';
+import { addCopyButtons, addTaskBoxes, type Checklist, type CodeCopy } from './markdownActions';
 
 interface MarkdownRendererProps {
   content: string;
@@ -12,15 +14,24 @@ interface MarkdownRendererProps {
   remoteImageLabel?: (url: string) => string;
   /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
   quoted?: boolean;
+  /** A button beside each code block. Its words are read when the text is drawn. */
+  codeCopy?: CodeCopy;
+  /** The boxes of `- [ ]` can be ticked. */
+  checklist?: Checklist;
 }
 
-export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted, codeCopy, checklist }: MarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const boxes = useRef<{ input: HTMLInputElement; written: boolean }[]>([]);
+  // What the controls added to the text call, as it is now.
+  const actions = useRef({ codeCopy, checklist });
+  actions.current = { codeCopy, checklist };
 
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const { html, mermaidBlocks } = buildMarkdownHtml(content, quoted);
+    const marks = { nonce: randomUuid(), copy: codeCopy !== undefined, tasks: checklist !== undefined };
+    const { html, mermaidBlocks, codes, tasks } = buildMarkdownHtml(content, quoted, marks);
     const sanitize = quoted ? sanitizeQuoted : sanitizeWithoutRemote;
     containerRef.current.innerHTML = remoteImageLabel ? sanitize(html, remoteImageLabel) : DOMPurify.sanitize(html);
 
@@ -50,9 +61,17 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
         });
       });
     }
+    if (codeCopy) addCopyButtons(containerRef.current, marks.nonce, codes, codeCopy, (source, block) => actions.current.codeCopy!.onCopy(source, block));
+    boxes.current = addTaskBoxes(containerRef.current, marks.nonce, tasks, (checked) => actions.current.checklist!.onChange(checked));
     // The label is worded anew on every render; it only changes with the language, which remounts the screen's text.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content]);
+
+  // Apart from the drawing, so that ticking keeps the focus and the place.
+  useEffect(() => {
+    const checked = checklist?.checked;
+    boxes.current.forEach(({ input, written }, index) => { input.checked = checked ? checked.includes(index) : written; });
+  });
 
   return (
     <div

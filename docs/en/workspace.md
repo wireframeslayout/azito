@@ -126,7 +126,7 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 
 What waits for you to decide (confirmations and to-dos, questions and permissions of conversations, wiki proposals) stands in one tab. "Actions" in the left column of the new screen opens all of it; "Actions of this thread" in a thread's menu opens what is of that thread and its subthreads. A read-only device cannot see it.
 
-- Switch with "Confirm N" and "To-do N" at the top. A to-do can be read in the detail (there is no way to mark it done yet).
+- Switch with "Confirm N", "To-do N" and "Closed" at the top. A [to-do](#to-dos) is read in the detail and marked as done there. [Closed](#closed) lists the confirmations and to-dos that are over.
 - Items are grouped by thread. A subthread's are in its parent's group, with its title in the row. Wiki proposals form one group. Groups can be folded.
 - One item per row. The leftmost choice is the suggested one. Choosing sends nothing; pressing the chosen one again takes the choice away.
 - Pressing a title, or `Enter`, opens the [detail](#the-detail).
@@ -178,6 +178,24 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 - A confirmation shows its body, what stops without an answer, the reason and the quotes. **A quote was copied by an agent; the hub has not compared it with the source.** Pictures from outside are not loaded by themselves, and characters that are invisible or change the reading order are shown as their codes.
 - Questions and permissions of conversations, wiki proposals, plan approvals and questions, execution approvals, and confirmations and questions of workflow runs are answered here too.
 - "Send" sends this one item. It can be taken back for 5 seconds, as in the list.
+
+### To-dos
+
+Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing to do".
+
+- Each code block has a "Copy" button. What is copied is the text as it was written. A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
+- The boxes of the steps (`- [ ]`) are your own memo. They are kept in this browser only (numbers, not the words), are sent neither to the hub nor to the agent, and are no condition of "Mark as done". They are cleared when the content changes.
+- "Mark as done" takes an optional word. One at a time; there is no way to mark several. A row or a key cannot mark a to-do as done.
+- It can be taken back for 5 seconds. Then it is delivered to the agent of the conversation that asked. A to-do that did not come from a conversation is only recorded.
+- A to-do that cannot be undone is opened and read before it can be marked. If the content changes while the button is pressed, nothing is sent.
+- "Ask a question" opens the conversation the to-do came from. It is not shown where there is none or it is archived.
+
+### Closed
+
+The confirmations and to-dos that are over, withdrawn ones too: the 100 answered last, newest first. In a thread's list, those of the thread and its sub-threads. Questions of conversations, wiki proposals and run approvals are not listed.
+
+- Each says when, what was answered, whether it reached the agent and, if not, why. A conversation in use in the CLI says it is waiting for that.
+- "Delivered" is said only where it is known that the conversation took it. Otherwise it says it could not be confirmed, with a button that opens the conversation.
 
 ### Notes with an answer
 

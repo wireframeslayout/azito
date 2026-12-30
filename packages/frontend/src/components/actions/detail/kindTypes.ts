@@ -28,6 +28,8 @@ export interface DetailKind<D, A extends Answer = Answer> {
   Answer?: ComponentType<DetailProps<D, A>>;
   /** Null: the answer may be sent; else what it still needs. */
   missing: (detail: D, draft: A | null, item: WaitingItem) => MissingKey | null;
+  /** The answer the send button itself gives, where there is nothing to choose; null where the answer is written first. */
+  fixedAnswer?: (item: WaitingItem) => A | null;
   /** The content, field by field: a field that differs is a content that changed. */
   contentOf: (detail: D) => Record<string, string>;
   /** The answer as it is sent, without what only the writing of it needs. */
