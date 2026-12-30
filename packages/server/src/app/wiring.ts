@@ -1239,6 +1239,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     transportFactory: infra.transportFactory,
     worktreeServiceFactory: infra.worktreeServiceFactory,
     contentExtractor: infra.contentExtractor,
+    git: new GitDiffService(infra.transportFactory),
     hubGitIdentity,
     localHomes: localAgentHomesFromEnv(process.env),
     dataDir: dataPaths.dir,

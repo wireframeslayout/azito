@@ -12,6 +12,8 @@ import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import { findDirtySubmodules, sortFiles, withDirtySubmodules, type ProtectedGit, type ReadGit } from './dirtySubmodules';
 
+import { readTreeState, treeChangesSince, type TreeChanges, type TreeReader, type TreeState } from './readTreeState';
+
 import { SAFE_BRANCH_PATTERN, assertNotOptionLike } from './assertSafeGitArgs';
 export { SAFE_BRANCH_PATTERN as SAFE_BRANCH };
 export const SAFE_HASH = /^[0-9a-f]{7,40}$/;
@@ -21,6 +23,7 @@ const MAX_UNTRACKED_FILES = 50;
 const MAX_UNTRACKED_FILE_SIZE = 100_000;
 
 const STAT_TIMEOUT_MS = 10_000;
+const TREE_TIMEOUT_MS = 60_000;
 /**
  * Screen reads take no optional lock, do not refresh the index, start repository programs, or fetch missing objects. The
  * repository's filters are handled separately (`filterOverrideArgs`) so a standard Git LFS filter keeps working.
@@ -229,6 +232,28 @@ export class GitDiffService {
     }
     const { additions, deletions } = tracked;
     return { problem: null, branch, files: tracked.files - unconfirmed.length + untracked, additions, deletions, untracked };
+  }
+
+  async getTreeState(srv: ServerConfig, requestedDirPath: string): Promise<TreeState> {
+    return readTreeState(await this.treeReader(srv, requestedDirPath));
+  }
+
+  /** What differs from `before` in that working tree; null when nothing does. */
+  async getTreeChanges(srv: ServerConfig, requestedDirPath: string, before: TreeState): Promise<TreeChanges | null> {
+    return treeChangesSince(await this.treeReader(srv, requestedDirPath), before);
+  }
+
+  /** The folder has to be the top of its working tree: what is left of a removed one is not read as the repository around it. */
+  private async treeReader(srv: ServerConfig, requestedDirPath: string): Promise<TreeReader> {
+    const transport = this.transportFactory.getTransport(srv);
+    const root = await existingDirectory(transport, requestedDirPath);
+    if (root === null) throw new Error('The working tree is not there');
+    const gitFor = (path: string, timeoutMs: () => number): ProtectedGit => this.readGit(transport, path, timeoutMs);
+    const protectedGit = gitFor(root, () => TREE_TIMEOUT_MS);
+    const prefix = await protectedGit.git('rev-parse', '--show-prefix');
+    assertGitSucceeded(prefix, 'git rev-parse');
+    if (prefix.stdout.trim() !== '') throw new Error('The folder is not the top of a working tree');
+    return { ...protectedGit, ops: transport.files(), root, gitFor };
   }
 
   /**

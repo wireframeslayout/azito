@@ -63,8 +63,8 @@ export interface ConversationHarness {
     signature(session: Session): string;
     withPermissionMode(signature: string, mode: PermissionMode): string;
     applied(signature: string): AppliedSettings;
-    /** Whether a running one has a key to the hub that its conversation is not to have. */
-    keptHubKey(session: Session, signature: string): boolean;
+    /** Whether a running one has what its conversation is not to have: a key to the hub, or tools that write files. */
+    holdsMoreThanAllowed(session: Session, signature: string): boolean;
   };
   /** Rejects with the reason when what is installed on an agent server cannot hold a conversation. */
   assertServerReady(files: IFileOps, prefix: string, serverName: string): Promise<void>;

@@ -165,6 +165,22 @@ A **confirmation** is the end of a step the definition marks `confirm = true`, o
 - The answer is `sent` once it is written; the next step is not waited for. If it cannot be started, a new confirmation says why.
 - A run whose snapshot cannot be trusted shows one item with the reason (`snapshot_mismatch`) and takes no answer: stop the run and start again.
 
+#### A step that does not write, and changed files
+
+Before and after a step with `writes = false` (evaluations included), the worktree's HEAD, branch, changes to tracked files and new files are compared. If they differ, the step stops for a confirmation. The reason starts with 「書かないステップがファイルを変えた」 ("a step that does not write changed files") and names the files (ten at most).
+
+**This does not prevent writing: it notices it and stops.** The Claude Code of such a step is not given the tools that write files (`Edit`, `Write`, `NotebookEdit`), but keeps `Bash`, which tests and builds need, so it can still write through it. Writes outside the worktree and network use are not looked at.
+
+- Approving lets the run go on with the change (also for a failed step with `on_fail`: it goes forward, not back). Sending it back runs the step again. Nothing is reverted.
+- Read-only steps running beside each other are compared once, when the last of them ends. Which one made the change cannot be told; the confirmation is on the step that ended last.
+- What a person changed in the same worktree shows up here too.
+- Ignored paths (`.gitignore` and the like) do not count. A repository that leaves output that is not ignored (test results, say) stops every time.
+- No program of the repository's settings (filters, fsmonitor, hooks) is started by the comparison.
+- When it cannot be read (git failed, timed out, more than 10,000 changed or new files, a submodule that cannot be looked into), the step stops with "could not compare". When it cannot be read beforehand, the step is not started.
+- Not found: further edits inside a submodule that was dirty already, another move of a submodule that was already at a commit other than the index's, files marked `assume-unchanged`.
+- The state taken beforehand is kept in the hub's database (names and fingerprints of content only), so it survives a restart of the hub.
+- With `conversation = "run"`, a following step that writes gets the tools back in the same conversation (`claude` is started again). A person who later talks to a read-only step's conversation in the chat still has no writing tools.
+
 #### A step's conversation cannot answer
 
 The `claude` of a step's conversation is not given the hub's operator key (`AZITO_UI_TOKEN` is empty). Inside a step the operator API cannot be used, and a skill procedure that calls the API with `AZITO_UI_TOKEN` (such as the task registration of `issue-default`) gets 401. The skills of the builtin workflows (planning, implementing, reviewing, testing, pushing) use no key; results and questions go back with `step_report`, under the conversation's own key.

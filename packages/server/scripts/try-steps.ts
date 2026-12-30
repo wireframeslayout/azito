@@ -19,6 +19,7 @@ import Fastify from 'fastify';
 import { PERMISSION_MODES, type PermissionMode } from '@azito/contract';
 import { registerAuthHook } from '../src/app/authHook';
 import { createStepExecution, DEFAULT_STEP_TIMING } from '../src/app/createStepExecution';
+import { GitDiffService } from '../src/modules/git/GitDiffService';
 import { AuditLogService } from '../src/shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../src/shared/audit/AuditLogRepository';
 import { WorktreeServiceFactory } from '../src/modules/git/WorktreeServiceFactory';
@@ -268,6 +269,7 @@ async function main(): Promise<void> {
     serverRepo: hub.serverRepo,
     transportFactory: hub.transportFactory,
     worktreeServiceFactory: new WorktreeServiceFactory(),
+    git: new GitDiffService(hub.transportFactory),
     hubGitIdentity: null,
     localHomes: { claudeConfigDir: null, codexHome: null },
     contentExtractor: { generateSlug: async () => 'try' } as never,

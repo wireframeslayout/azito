@@ -1,8 +1,10 @@
 import type { SqliteDatabase } from '../shared/db/Database';
+import type { GitDiffService } from '../modules/git/GitDiffService';
 import type { ITaskRepository } from '../modules/tasks/Task';
 import type { StepToolServices } from '../modules/mcp/stepTools';
 import type { Sessions } from '../modules/sessions/createSessions';
 import type { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { ReadOnlyGuard } from '../modules/workflows/steps/runtime/ReadOnlyGuard';
 import { SessionStepRuntime } from '../modules/workflows/steps/runtime/SessionStepRuntime';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { StepEndWatcher } from '../modules/workflows/steps/runtime/StepEndWatcher';
@@ -34,6 +36,8 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   taskRepo: ITaskRepository;
   sessions: Pick<Sessions, 'service' | 'events'>;
   timing: StepExecutionTiming;
+  /** How the worktree of a read-only step is read before and after it. */
+  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
   /** Told when what waits for a person may be different. */
   changed: () => void;
 }
@@ -82,6 +86,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
   });
   const runtime: SessionStepRuntime = new SessionStepRuntime({
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
+    guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
   const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
   const store = new SqliteStepsRunStore(db);

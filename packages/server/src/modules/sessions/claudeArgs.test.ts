@@ -2,12 +2,12 @@
 // while these stay what they were.
 import { describe, expect, it } from 'vitest';
 import { appliedSettings } from './appliedSettings';
-import { buildClaudeArgs, launchSignature, withPermissionMode } from './claudeArgs';
+import { buildClaudeArgs, holdsMoreThanAllowed, launchSignature, withPermissionMode } from './claudeArgs';
 import type { Session } from './Session';
 import type { StartMode } from './startMode';
 
 const session = (change: Partial<Session> = {}): Session => ({
-  harnessSessionId: 'id-1', cwd: '/work', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', forStep: false, ...change,
+  harnessSessionId: 'id-1', cwd: '/work', configDir: null, model: null, effort: null, permissionMode: 'bypassPermissions', forStep: false, noFileTools: false, ...change,
 }) as Session;
 
 const COMMON = [
@@ -55,5 +55,26 @@ describe('the launch signature', () => {
     const changed = withPermissionMode('["opus","high","default","/work","/conf"]', 'bypassPermissions');
     expect(changed).toBe('["opus","high","bypassPermissions","/work","/conf"]');
     expect(appliedSettings(changed)).toEqual({ model: 'opus', effort: 'high', permissionMode: 'bypassPermissions' });
+  });
+});
+
+describe('a step that is not to change files', () => {
+  const readOnly = session({ forStep: true, noFileTools: true });
+
+  it('is not given the tools that write files, and keeps the shell', () => {
+    const args = buildClaudeArgs(readOnly, { kind: 'create' }, []);
+    expect(args.slice(-2)).toEqual(['--disallowed-tools', 'AskUserQuestion,Edit,Write,NotebookEdit']);
+  });
+
+  it('keeps the mark through a change of the permission mode', () => {
+    expect(withPermissionMode(launchSignature(readOnly), 'default')).toBe(launchSignature({ ...readOnly, permissionMode: 'default' }));
+  });
+
+  it('does not go on with a claude that has the tools; one that lacks them for a step that writes is only out of date', () => {
+    const writing = session({ forStep: true });
+    expect(holdsMoreThanAllowed(readOnly, launchSignature(writing))).toBe(true);
+    expect(holdsMoreThanAllowed(readOnly, launchSignature(readOnly))).toBe(false);
+    expect(holdsMoreThanAllowed(writing, launchSignature(readOnly))).toBe(false);
+    expect(launchSignature(writing)).not.toBe(launchSignature(readOnly));
   });
 });

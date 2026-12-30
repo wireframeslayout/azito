@@ -56,7 +56,7 @@ export interface ForkedFrom {
   pending: boolean;
 }
 
-export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'lastResult' | 'schedulesLeft'> {
+export interface SessionView extends Omit<Session, 'cliConfigDir' | 'cliWindow' | 'cliOpened' | 'cliRecordOffset' | 'seenConversations' | 'windowState' | 'titleSource' | 'forkedFromSessionId' | 'forkSource' | 'forStep' | 'noFileTools' | 'lastResult' | 'schedulesLeft'> {
   forkedFrom: ForkedFrom | null;
   /** Whether it can be opened in a CLI window: its harness has one in this version. */
   hasTerminal: boolean;
@@ -94,7 +94,7 @@ export interface CreateSessionInput {
   effort: Effort | null;
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
-  step?: { title: string };
+  step?: { title: string; writes: boolean };
   /** With `taskId` null: the thread to make along with the conversation. */
   newThread?: NewConversationThread;
   /** The sender's ID: the same one makes one conversation. */
@@ -549,6 +549,11 @@ export class SessionService {
     return { stopped: receipt.outcome === 'delivered' };
   }
 
+  /** Whether a step's conversation is given the tools that write files, from the next start of `claude` on. */
+  setStepFileTools(sessionId: number, writes: boolean): void {
+    this.deps.sessions.setNoFileTools(sessionId, !writes);
+  }
+
   /** Settings take effect at the next start of `claude`: an idle one is ended now, a working or scheduled one before a message. */
   update(sessionId: number, change: Partial<SessionSettings>): Promise<SessionView> {
     return this.deps.delivery.exclusive(sessionId, async () => this.applySettings(this.requireOpen(sessionId), change));
@@ -778,7 +783,7 @@ export class SessionService {
       running: selfTurn !== null || this.deps.turns.unfinished(session.id).length > 0,
       background: background.length > 0,
     });
-    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
+    const { cliConfigDir: _dir, cliWindow: _window, cliOpened: _opened, seenConversations: _seen, windowState: _windowState, titleSource: _titleSource, cliRecordOffset: _cliRecordOffset, forkedFromSessionId, forkSource, forStep: _forStep, noFileTools: _noFileTools, lastResult: _lastResult, schedulesLeft: _schedulesLeft, ...shown } = session;
         const runner = this.deps.runners.get(session.id);
     const applied = runner ? conversationHarness(session.harness).settings.applied(runner.launchSignature) : null;
     const latest = this.deps.turns.latest(session.id);

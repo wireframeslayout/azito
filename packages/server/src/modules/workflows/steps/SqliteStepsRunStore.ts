@@ -103,6 +103,11 @@ export class SqliteStepsRunStore {
     writeStepsRun(this.db, run, () => this.db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?').run(reason, run.runId));
   }
 
+  /** The next read-only step takes the worktree anew. */
+  clearReadOnlyBaseline(run: RunRef): void {
+    writeStepsRun(this.db, run, () => this.db.prepare('UPDATE runs SET read_only_baseline = NULL WHERE id = ?').run(run.runId));
+  }
+
   questions(run: RunRef): StepQuestion[] {
     const row = this.db.prepare('SELECT pending_questions AS questions FROM runs WHERE id = ?')
       .get(run.runId) as { questions: string | null };
