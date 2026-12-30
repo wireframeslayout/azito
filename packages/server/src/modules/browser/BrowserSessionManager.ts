@@ -4,6 +4,7 @@ import type { SqliteBrowserSnapshotRepository, BrowserTabSnapshot } from './Sqli
 import type { SqliteBrowserGroupRepository } from './SqliteBrowserGroupRepository';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const IDLE_RECHECK_MS = 60 * 1000;
 const MAX_RESTORE_NAVIGATIONS = 3;
 
 export type { BrowserTabSnapshot };
@@ -94,11 +95,14 @@ export class BrowserSessionManager {
   }
 
   private async launch(serverName: string, opts?: Partial<BrowserSessionOptions>): Promise<BrowserSession> {
+    // A session whose browser closed on its own is still held, with all that goes with it.
+    if (this.sessions.has(serverName)) await this.stop(serverName);
     const profileDir = `${this.defaultProfileBaseDir}/${serverName}`;
     const session = new BrowserSession({
       profileDir,
       headful: process.env.HEADFUL === '1',
       hubOrigin: opts?.hubOrigin,
+      cdpPort: opts?.cdpPort,
     });
 
     await session.start();
@@ -624,9 +628,21 @@ export class BrowserSessionManager {
       return;
     }
     if (this.idleTimers.has(serverName)) return;
+    this.scheduleIdleStop(serverName, IDLE_TIMEOUT_MS);
+  }
+
+  // Nobody watching is not the same as unused: a group the sweeper still keeps (hold, keepalive,
+  // CDP use) or an agent working in a tab of its own puts the stop off.
+  private scheduleIdleStop(serverName: string, delayMs: number): void {
     this.idleTimers.set(serverName, setTimeout(() => {
+      this.idleTimers.delete(serverName);
+      const session = this.sessions.get(serverName);
+      if (session && (session.pageCount > 0 || session.lastCdpActivityAt > Date.now() - IDLE_TIMEOUT_MS)) {
+        this.scheduleIdleStop(serverName, IDLE_RECHECK_MS);
+        return;
+      }
       this.stop(serverName).catch(() => {});
-    }, IDLE_TIMEOUT_MS));
+    }, delayMs));
   }
 
   private clearIdleTimer(serverName: string): void {

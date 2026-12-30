@@ -1,6 +1,7 @@
 import { chromium, type BrowserContext } from 'playwright';
 import { EventEmitter } from 'node:events';
 import { BrowserPage, DEFAULT_CHROME_MAJOR } from './BrowserPage';
+import { CdpEndpoint, removeDevToolsPortFile } from './CdpEndpoint';
 
 export function buildDefaultUserAgent(): string {
   return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${DEFAULT_CHROME_MAJOR}.0.0.0 Safari/537.36`;
@@ -17,10 +18,14 @@ const GROUP_TTL_MS = 5 * 60 * 1000;
 // が 0 になった時点でグループごとに 60 秒の setTimeout を張る方式だった）。
 const GROUP_SWEEP_INTERVAL_MS = 60 * 1000;
 
+const DEFAULT_CDP_PORT = 9222;
+
 export interface BrowserSessionOptions {
   profileDir: string;
   headful?: boolean;
   hubOrigin?: string;
+  /** Where agents connect over CDP. Another port only for a trial beside a running hub. */
+  cdpPort?: number;
 }
 
 function makePageKey(groupId: string, tabId: string): string {
@@ -59,10 +64,18 @@ export class BrowserSession {
   private emitter = new EventEmitter();
   private _running = false;
   private initialPageClaimed = false;
+  private cdp: CdpEndpoint | null = null;
+  private _lastCdpActivityAt = 0;
 
   constructor(private opts: BrowserSessionOptions) {}
 
   get running(): boolean { return this._running; }
+
+  /** When a CDP command or its answer last went through; 0 when none has. */
+  get lastCdpActivityAt(): number { return this._lastCdpActivityAt; }
+
+  /** Why agents cannot reach this browser over CDP; null when they can. */
+  get cdpProblem(): string | null { return this.cdp?.problem ?? null; }
 
   get pageCount(): number { return this.pageMap.size; }
 
@@ -109,7 +122,8 @@ export class BrowserSession {
     const viewport = { width: 1024, height: 720 };
     const args = [
       '--disable-blink-features=AutomationControlled',
-      '--remote-debugging-port=9222',
+      // Chromium's own port is a free one; agents come in through the relay (see cdpRelay.ts).
+      '--remote-debugging-port=0',
       '--remote-debugging-address=127.0.0.1',
       '--ignore-certificate-errors',
     ];
@@ -117,6 +131,7 @@ export class BrowserSession {
       args.push(`--remote-allow-origins=${this.opts.hubOrigin}`);
     }
 
+    await removeDevToolsPortFile(this.opts.profileDir);
     this.context = await chromium.launchPersistentContext(this.opts.profileDir, {
       headless: !this.opts.headful,
       viewport,
@@ -131,6 +146,17 @@ export class BrowserSession {
     });
 
     this._running = true;
+    // Chromium can go away on its own (a crash): what belongs to it is let go, so that it is started again.
+    this.context.on('close', () => {
+      this.stop().catch((err) => console.warn('[browser] could not clean up a closed browser:', err));
+    });
+
+    this.cdp = new CdpEndpoint(
+      this.opts.profileDir,
+      this.opts.cdpPort ?? DEFAULT_CDP_PORT,
+      (targetId) => this.noteCdpActivity(targetId),
+    );
+    await this.cdp.ensure();
 
     // unref() lets the Node process exit on shutdown even if this interval is
     // still pending — it's purely a background sweep, not something that
@@ -150,6 +176,9 @@ export class BrowserSession {
     this.groupClientCounts.clear();
     this.groupLastSeen.clear();
     this.groupHoldUntil.clear();
+
+    await this.cdp?.close();
+    this.cdp = null;
 
     for (const page of this.pageMap.values()) {
       await page.close().catch(() => {});
@@ -182,6 +211,10 @@ export class BrowserSession {
   }
 
   private async createPage(groupId: string, tabId: string, key: string): Promise<BrowserPage> {
+    // A relay that failed earlier is tried again whenever a page is opened. Before the check
+    // below: the session may be stopped while this waits.
+    await this.cdp?.ensure();
+
     if (!this.context) throw new Error('BrowserSession not started');
 
     // The first page ever requested reuses the persistent context's initial
@@ -272,6 +305,15 @@ export class BrowserSession {
   /** Explicit keepalive receipt (workspace tab still open) — extends the TTL. */
   keepaliveGroup(groupId: string): void {
     this.touchGroupLastSeen(groupId);
+  }
+
+  /** An agent's CDP command (or its answer): use of the browser, and of the group whose tab it went to. */
+  noteCdpActivity(targetId: string | null): void {
+    this._lastCdpActivityAt = Date.now();
+    if (targetId === null) return;
+    for (const [key, page] of this.pageMap) {
+      if (page.targetId === targetId) this.touchGroupLastSeen(splitPageKey(key).groupId);
+    }
   }
 
   private touchGroupLastSeen(groupId: string): void {
