@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
+import { paths } from '../paths';
 import { timeAgo } from '../utils/time';
 import MarkdownRenderer from './MarkdownRenderer';
 import { Button, LoadingState, Notice } from './ui';
@@ -97,7 +98,7 @@ export default function IssueDetailPanel({
               </button>
             )}
             {linkedThreads.map((thread) => (
-              <a key={thread.id} href={`/projects/${projectId}?thread=${thread.id}`} className="raised-surface"
+              <a key={thread.id} href={`${paths.root()}?thread=${thread.id}`} className="raised-surface"
                 style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, textDecoration: 'none' }}>
                 {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}
               </a>

@@ -68,7 +68,13 @@ describe('SqliteProjectRepository.findRepositoryCredentialsByIds', () => {
     const secretUrl = 'https://user:token@github.com/acme/widgets.git';
     insertRepo(1, null, secretUrl);
     repo.updateRepository(1, 1, { name: 'Renamed' });
-    expect(repo.findRepositoryById(1)).toMatchObject({ url: secretUrl, name: 'Renamed' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ url: secretUrl, name: 'Renamed', provider: 'github', owner: 'acme', repoName: 'widgets' });
+  });
+
+  it('clears explicitly emptied visible metadata fields', () => {
+    insertRepo(1, null);
+    repo.updateRepository(1, 1, { name: '', owner: '', repoName: '' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ name: null, owner: null, repoName: null, provider: 'github' });
   });
 
   it('returns credentialStatus "absent" (never a throw) when no token is stored', () => {

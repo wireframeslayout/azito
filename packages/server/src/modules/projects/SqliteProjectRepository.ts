@@ -102,8 +102,21 @@ export class SqliteProjectRepository implements IProjectRepository {
   }
 
   updateRepository(id: number, projectId: number, input: { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repoName?: string }): void {
-    this.db.prepare('UPDATE project_repositories SET url = COALESCE(?, url), name = ?, provider = ?, owner = ?, repo_name = ? WHERE id = ? AND project_id = ?')
-      .run(input.url ?? null, input.name ?? null, input.provider ?? 'github', input.owner ?? null, input.repoName ?? null, id, projectId);
+    const updates: string[] = [];
+    const values: Array<string | null> = [];
+    const add = (column: string, value: string | undefined, emptyAsNull = false) => {
+      if (value === undefined) return;
+      updates.push(`${column} = ?`);
+      values.push(emptyAsNull && value === '' ? null : value);
+    };
+    add('url', input.url);
+    add('name', input.name, true);
+    add('provider', input.provider);
+    add('owner', input.owner, true);
+    add('repo_name', input.repoName, true);
+    if (updates.length === 0) return;
+    this.db.prepare(`UPDATE project_repositories SET ${updates.join(', ')} WHERE id = ? AND project_id = ?`)
+      .run(...values, id, projectId);
   }
 
   removeRepository(id: number, projectId: number): void {

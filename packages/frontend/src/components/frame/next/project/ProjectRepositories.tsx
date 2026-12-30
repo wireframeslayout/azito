@@ -39,12 +39,19 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
   const [editing, setEditing] = useState<Repository | null>(null);
   const [issue, setIssue] = useState<{ number: number; title: string } | null>(null);
   const request = useRef(0);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const setDataRef = useRef(setData);
   setDataRef.current = setData;
   const selectedRepository = useRef(data.repositories?.repositoryId);
   selectedRepository.current = data.repositories?.repositoryId;
   const selectedId = data.repositories?.repositoryId ?? repositories[0]?.id;
   const selected = repositories.find((repo) => repo.id === selectedId);
+
+  useEffect(() => {
+    setIssue(null);
+    setDiscovery({});
+  }, [projectId]);
 
   const refresh = useCallback(async () => {
     const id = ++request.current;
@@ -72,9 +79,11 @@ function Repositories({ data, isVisible, setData }: ProjectSectionProps) {
     setDiscovery((current) => ({ ...current, [serverName]: { loading: true, candidates: current[serverName]?.candidates ?? [] } }));
     try {
       const response = await callApiAt('GET /api/projects/:id/servers/:serverName/discover-repositories', `/projects/${projectId}/servers/${encodeURIComponent(serverName)}/discover-repositories`);
+      if (projectIdRef.current !== projectId) return;
       const candidates = response.repositories.flatMap((folder) => folder.remotes.filter((remote) => !remote.alreadyRegistered).map((remote) => ({ serverName, relativePath: folder.relativePath, remote })));
       setDiscovery((current) => ({ ...current, [serverName]: { loading: false, candidates } }));
     } catch (error) {
+      if (projectIdRef.current !== projectId) return;
       setDiscovery((current) => ({ ...current, [serverName]: { loading: false, candidates: current[serverName]?.candidates ?? [], error: (error as Error).message } }));
     }
   }, [projectId]);

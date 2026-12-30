@@ -108,8 +108,8 @@ export function EditRepositoryModal({ open, projectId, repository, onSaved, onCl
     if (result && !result.ok) { setError(result.error); return; }
     setSaving(true);
     const failure = await failureOf(callApiAt('PUT /api/projects/:id/repositories/:rid', `/projects/${projectId}/repositories/${repository.id}`, { body: {
-      ...(result?.ok ? { url: result.payload.url } : {}), name: values.displayName.trim() || undefined,
-      provider: values.provider === '' ? (repository.provider as RepositoryFormProvider) : values.provider, owner: values.owner.trim() || undefined, repo_name: values.repoName.trim() || undefined,
+      ...(result?.ok ? { url: result.payload.url } : {}), name: values.displayName.trim(),
+      provider: values.provider === '' ? (repository.provider as RepositoryFormProvider) : values.provider, owner: values.owner.trim(), repo_name: values.repoName.trim(),
     } }));
     setSaving(false);
     if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
