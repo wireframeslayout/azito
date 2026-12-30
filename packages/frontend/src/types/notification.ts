@@ -72,8 +72,8 @@ export interface AppNotification {
   sessionId?: number;
   /** The question or permission request of that chat. */
   requestId?: number;
-  /** The key of the item of the list this task waits with (`lib/noticeKeys.ts`). */
-  wait?: string;
+  /** The number of the wait of a task this tells of. */
+  waitNo?: number;
   read: boolean;
   createdAt: number;
 }
@@ -103,7 +103,7 @@ export type NotificationEvent =
   | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
-  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; wait?: TaskWait } }
+  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }
   | { type: 'window:destroyed'; payload: { serverName: string; sessionName: string; windowName: string } }
@@ -115,12 +115,6 @@ export type NotificationEvent =
   | { type: 'subagents:updated'; payload: { windowId: number; sessionId: string } }
   | { type: 'waiting-items:updated'; payload: Record<string, never> }
   | { type: 'workspace:refresh'; payload: Record<string, never> };
-
-export interface TaskWait {
-  source: 'run_decision' | 'execution_approval';
-  itemId: string;
-  rev: string;
-}
 
 export interface SessionWaitingPayload {
   sessionId: number;

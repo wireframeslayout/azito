@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMigrations } from '../../../shared/db/Database';
@@ -37,7 +38,7 @@ function useCase(): RecoverStuckTasksUseCase {
     { find: () => null, findByProject: () => [{ projectId: 1, serverName: 'local', tmuxSession: 'azito' }] } as never,
     new SqliteExecutionLogRepository(db),
     { resolve: () => ({ ...tmux, kind: 'tmux' }), availabilityFor: () => ({ available: true }), supportedKinds: () => ['tmux'] } as never,
-    { getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+    { events: new EventEmitter(), getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
     turnRepo,
     { info: vi.fn(), warn: vi.fn() },
     { getOrThrow: () => ({ name: 'devops', phases: PHASES }) } as never,

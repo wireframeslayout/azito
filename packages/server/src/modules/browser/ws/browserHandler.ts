@@ -1,3 +1,4 @@
+import { getPlaywrightVersion } from '../../servers/agent-deploy/BrowserRuntimeInstaller';
 import type { WebSocket } from 'ws';
 import type { BrowserSessionManager } from '../BrowserSessionManager';
 import type { BrowserSession } from '../BrowserSession';
@@ -68,9 +69,10 @@ function createThrottler(intervalMs: number, fn: () => void): { trigger: () => v
  * Why the browser could not be shown, for the screen. A missing Chromium is told apart so that the screen can say how to put it
  * there (which differs by the OS of this machine); the words of playwright go along as they are.
  */
-export function startFailureMessage(err: Error, hostPlatform: NodeJS.Platform): Record<string, string> {
+export function startFailureMessage(err: Error, hostPlatform: NodeJS.Platform, playwrightVersion: () => string): Record<string, string> {
   const missing = err.message.includes("Executable doesn't exist");
-  return { type: 'error', message: err.message, ...(missing && { code: 'browser_runtime_missing', hostPlatform }) };
+  // The Chromium to put there is the one of the playwright that looked for it.
+  return { type: 'error', message: err.message, ...(missing && { code: 'browser_runtime_missing', hostPlatform, playwrightVersion: playwrightVersion() }) };
 }
 
 export function handleBrowserConnection(
@@ -443,7 +445,7 @@ export function handleBrowserConnection(
     })
     .catch((err: Error) => {
       if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify(startFailureMessage(err, process.platform)));
+        ws.send(JSON.stringify(startFailureMessage(err, process.platform, getPlaywrightVersion)));
         ws.close();
       }
     });

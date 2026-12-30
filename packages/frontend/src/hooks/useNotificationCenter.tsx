@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload, TaskWait } from '../types/notification';
+import type { AgentActivityPayload, AppNotification, AppNotificationKind, FirewallDiagnosis, SessionWaitingPayload } from '../types/notification';
 import { isChatWatched, isItemWatched, onItemWatched } from '../lib/watchedChats';
-import { itemNoticeKey, noticeKey } from '../lib/noticeKeys';
+import { noticeKey } from '../lib/noticeKeys';
 import { useAgentActivity } from './useAgentActivity';
 import { useNotificationChannel } from './useNotificationChannel';
 import { useCrossProjectNavigation } from './useCrossProjectNavigation';
@@ -72,7 +72,7 @@ function isAppNotification(v: unknown): v is AppNotification {
     && (n.windowId === undefined || typeof n.windowId === 'number')
     && (n.sessionId === undefined || typeof n.sessionId === 'number')
     && (n.requestId === undefined || typeof n.requestId === 'number')
-    && (n.wait === undefined || typeof n.wait === 'string')
+    && (n.waitNo === undefined || typeof n.waitNo === 'number')
     && (n.body === undefined || typeof n.body === 'string');
 }
 
@@ -111,7 +111,7 @@ function agentLabelOf(payload: AgentActivityPayload): string {
 function buildTaskNotification(
   kind: AppNotificationKind,
   messageKey: string,
-  payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; wait?: TaskWait },
+  payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number },
   taskTitle: string,
 ): AppNotification {
   return {
@@ -123,7 +123,7 @@ function buildTaskNotification(
     messageParams: { title: taskTitle },
     taskId: payload.taskId,
     projectId: payload.projectId,
-    wait: payload.wait && itemNoticeKey(payload.wait),
+    waitNo: payload.waitNo,
     read: false,
     createdAt: Date.now(),
   };
@@ -152,11 +152,16 @@ export function hasLegacyChatTitle(notification: AppNotification): boolean {
   return title === `#${notification.sessionId}`;
 }
 
+/** The kinds that ask for an answer. */
+const ASKING_KINDS: ReadonlySet<AppNotificationKind> = new Set(['qa', 'plan_approval', 'execution_approval']);
+
 /**
  * デデュープ判定。
  * - agent系: kind + serverName + target をキーに、直近5分以内の同一通知（既読/未読問わず）
  *   があれば重複。走査は直近 AGENT_DEDUPE_SCAN_LIMIT 件で十分。
- * - task系: 同一 taskId+kind の通知が直近（配列先頭）に未読で存在する場合のみ重複。
+ * - 求め（質問・計画・実行の承認）: 同じ求めの番号（requestId / waitNo）の通知があれば重複（二重に届いた）。
+ *   番号の無いものは、ほかと見分けられないので必ず知らせる。
+ * - その他の task系: 同一 taskId+kind の通知が直近（配列先頭）に未読で存在する場合のみ重複。
  */
 function isDuplicate(notifications: AppNotification[], candidate: AppNotification): boolean {
   if (candidate.kind === 'agent_finished') {
@@ -167,13 +172,13 @@ function isDuplicate(notifications: AppNotification[], candidate: AppNotificatio
       && n.target === candidate.target
       && n.createdAt >= cutoff);
   }
-  if (candidate.sessionId !== undefined) {
-    // A conversation's next request is another thing to answer: only the same one is left out.
-    return notifications.some((n) => !n.read && n.kind === candidate.kind && n.sessionId === candidate.sessionId && n.requestId === candidate.requestId);
+  if (ASKING_KINDS.has(candidate.kind)) {
+    const key = noticeKey(candidate);
+    return key !== null && notifications.some((n) => n.kind === candidate.kind && noticeKey(n) === key);
   }
   if (candidate.taskId === undefined) return false;
   const latest = notifications[0];
-  return !!latest && !latest.read && latest.kind === candidate.kind && latest.taskId === candidate.taskId && latest.wait === candidate.wait;
+  return !!latest && !latest.read && latest.kind === candidate.kind && latest.taskId === candidate.taskId;
 }
 
 export function NotificationCenterProvider({ children }: { children: React.ReactNode }) {
@@ -268,7 +273,7 @@ export function NotificationCenterProvider({ children }: { children: React.React
         createdAt: Date.now(),
       }); }, WATCH_CHECK_MS);
     }, [pushNotification, t]),
-    onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; wait?: TaskWait }) => {
+    onTaskStatus: useCallback((payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number }) => {
       const taskTitle = taskTitleOf(payload.title, payload.taskId, t('fallbackTaskTitle', { taskId: payload.taskId }));
       switch (payload.status) {
         case 'waiting_for_human':

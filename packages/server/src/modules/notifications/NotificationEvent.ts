@@ -19,7 +19,7 @@ export type NotificationEvent =
   | { type: 'subagents:updated'; payload: { windowId: number; sessionId: string } }
   | { type: 'sessions:updated'; payload: { serverName: string } }
   | { type: 'thread-note:updated'; payload: { threadId: number; version: number } }
-  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; wait?: { source: 'run_decision' | 'execution_approval'; itemId: string; rev: string } } }
+  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string; windowId?: number } }
   | { type: 'window:destroyed'; payload: { serverName: string; sessionName: string; windowName: string; windowId?: number } }

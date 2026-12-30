@@ -91,16 +91,6 @@ describe('what waits', () => {
     expect(JSON.stringify(listed.map(({ subject: _subject, ...rest }) => rest))).not.toContain('secret-');
   });
 
-  it('tells which request of a kind a task waits with, and none when it cannot be read', () => {
-    const waiting = { source: 'run_decision', itemId: '4', threadId: child, rev: 'r1' };
-    sources.run_decision = { ...stub(), list: () => [waiting as never] };
-    sources.execution_approval = stub(true);
-    expect(items.waitOf(child, 'run_decision')).toEqual({ source: 'run_decision', itemId: '4', rev: 'r1' });
-    expect(items.waitOf(parent, 'run_decision')).toBeUndefined();
-    expect(items.waitOf(child, 'execution_approval')).toBeUndefined();
-    expect(warnings).toEqual(['[waiting-items] execution_approval could not be listed (TypeError)']);
-  });
-
   it('leaves out what is in an archived thread or conversation, and brings it back when restored', () => {
     action(child);
     ask('r1');

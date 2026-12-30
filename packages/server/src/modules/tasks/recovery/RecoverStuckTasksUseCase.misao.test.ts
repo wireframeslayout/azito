@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import { runOf, runKeyed, runKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
@@ -51,7 +52,7 @@ describe('RecoverStuckTasksUseCase with a misao server whose driver is unavailab
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
       runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
-      { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+      { events: new EventEmitter(), getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
       { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
@@ -107,7 +108,7 @@ describe('RecoverStuckTasksUseCase with a connected misao driver', () => {
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
       runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
-      { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+      { events: new EventEmitter(), getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
       { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
@@ -212,7 +213,7 @@ describe('RecoverStuckTasksUseCase.runSkippedForDaemon', () => {
       runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
       // resumeStateMachine registers the run only after it awaits, so a second full run would pick the tmux task again
-      { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+      { events: new EventEmitter(), getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
       { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       { info: vi.fn(), warn: vi.fn() },
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,
@@ -266,7 +267,7 @@ describe('RecoverStuckTasksUseCase keeps a task pending while the daemon keeps d
       { find: vi.fn().mockReturnValue(null), findByProject: vi.fn().mockReturnValue([]) } as never,
       runKeyedLog({ findByTask: vi.fn().mockReturnValue([]), append: vi.fn() } as never),
       registry,
-      { getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
+      { events: new EventEmitter(), getRunning: vi.fn().mockReturnValue({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false) } as never,
       { findLatestByRunPhase: vi.fn().mockReturnValue(null), supersedeRunningOfRun: vi.fn(), findLatestEventByType: vi.fn().mockReturnValue(null) } as never,
       logger,
       { getOrThrow: vi.fn(() => devopsType), get: vi.fn(() => devopsType) } as never,

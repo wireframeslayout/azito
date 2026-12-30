@@ -10,7 +10,7 @@ export type BrowserSocketFailure =
   | { kind: 'server_not_found' }
   | { kind: 'server_error'; message: string }
   /** There is no Chromium on the machine that runs the browser; `message` is what it said. */
-  | { kind: 'runtime_missing'; message: string; windows: boolean };
+  | { kind: 'runtime_missing'; message: string; windows: boolean; version: string };
 
 interface UseBrowserSocketOptions {
   serverName: string;
@@ -252,8 +252,8 @@ export function useBrowserSocket({
         const message = parsed as Record<string, unknown>;
         if (message.type === 'error') {
           const text = typeof message.message === 'string' ? message.message : '';
-          stopWith(message.code === 'browser_runtime_missing'
-            ? { kind: 'runtime_missing', message: text, windows: message.hostPlatform === 'win32' }
+          stopWith(message.code === 'browser_runtime_missing' && typeof message.playwrightVersion === 'string'
+            ? { kind: 'runtime_missing', message: text, windows: message.hostPlatform === 'win32', version: message.playwrightVersion }
             : { kind: 'server_error', message: text });
           return;
         }

@@ -19,7 +19,7 @@
     "refused": "このブラウザを開く権限がありません",
     "serverNotFound": "サーバーが見つかりません",
     "runtimeMissing": "このサーバーにはブラウザーの部品（Chromium）がありません。サーバーの設定の Setup から入れられます（そのマシンに Node.js が必要です）。",
-    "runtimeMissingWindows": "このサーバーにはブラウザーの部品（Chromium）がありません。Windows では Setup から入れられないので、そのマシンで npx playwright install chromium を実行してください（Node.js が必要です）。",
+    "runtimeMissingWindows": "このサーバーにはブラウザーの部品（Chromium）がありません。Windows では Setup から入れられないので、そのマシンで npx playwright@{{version}} install chromium を実行してください（Node.js が必要です）。",
     "details": "詳細"
   },
   "newTab": "新しいタブ",

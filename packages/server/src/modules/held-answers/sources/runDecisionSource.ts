@@ -11,6 +11,7 @@ import type { IExecutionLogRepository } from '../../tasks/ExecutionLog';
 import { decidePlan } from '../../tasks/execution/PlanDecision';
 import { answerQuestions } from '../../tasks/execution/QuestionAnswer';
 import { readQuestionJson, type ReadableQuestion } from '../../tasks/execution/QuestionJson';
+import { waitNumbers } from '../../tasks/waitNumber';
 import { SourceRefusal, type AnswerChoice, type AnswerSource, type SourceItem } from '../AnswerSource';
 
 export type RunDecisionAnswer =
@@ -90,8 +91,9 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
     `).get(n) as Row | undefined;
     return row ?? null;
   };
-  const itemOf = (row: Row): SourceItem => {
+  const itemOf = (row: Row, numbers: ReadonlyMap<string, number>): SourceItem => {
     const isPlan = row.status === 'phase_review';
+    const waitNo = numbers.get(`${row.runId}:${isPlan ? 'phase_review' : 'waiting_for_human'}`);
     const parsed = readQuestionJson(row.pendingQuestions);
     const first = parsed.value?.[0]?.text;
     return {
@@ -99,6 +101,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
       title: isPlan ? (row.currentPhase ?? '') : (first?.slice(0, 100) ?? ''),
       ...(isPlan ? { titleKey: 'plan' } : {}), open: row.latest === 1 && row.archivedAt === null
         && (isPlan || (row.status === 'waiting_input' && row.pendingQuestions !== null)),
+      ...(waitNo !== undefined && { waitNo }),
       rev: hash(row.status, isPlan ? row.planMarkdown : row.pendingQuestions), irreversible: false,
       createdAt: row.createdAt, kind: isPlan ? 'confirm' : 'todo', openFirst: isPlan,
       choices: isPlan ? [] : questionChoices(parsed.value), commentable: null, sessionId: null,
@@ -110,10 +113,14 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
     return row;
   };
   return {
-    list: () => query().filter((row) => row.latest === 1 && row.archivedAt === null).map(itemOf),
+    list: () => {
+      const rows = query().filter((row) => row.latest === 1 && row.archivedAt === null);
+      const numbers = waitNumbers(deps.db, rows.map((row) => row.runId));
+      return rows.map((row) => itemOf(row, numbers));
+    },
     read: (itemId) => {
       const row = find(itemId);
-      return row?.engine === 'legacy' ? itemOf(row) : null;
+      return row?.engine === 'legacy' ? itemOf(row, waitNumbers(deps.db, [row.runId])) : null;
     },
     detail: async (itemId) => {
       const row = find(itemId);

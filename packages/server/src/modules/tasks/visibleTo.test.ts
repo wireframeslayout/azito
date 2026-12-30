@@ -101,11 +101,12 @@ describe('a thread title made from a chat, as a `read` client gets it', () => {
 
   it('gets no kept title in events and agent activity, also of a task that is gone', () => {
     const id = addThread('chat', 1);
-    const status = { type: 'task:status' as const, payload: { taskId: id, status: 'running', title: SAID, wait: { source: 'run_decision' as const, itemId: '1', rev: 'r' } } };
+    const status = { type: 'task:status' as const, payload: { taskId: id, status: 'running', title: SAID, waitNo: 12 } };
     const activity = { taskId: id, taskTitle: SAID };
 
     expect(visibleEvent(READER, repo, windows, status)).toMatchObject({ payload: { title: `#${id}` } });
-    expect(visibleEvent(READER, repo, windows, status).payload).not.toHaveProperty('wait');
+    // The number says nothing of what is asked: a `read` client tells one wait from the next by it.
+    expect(visibleEvent(READER, repo, windows, status).payload).toHaveProperty('waitNo', 12);
     expect(visibleActivity(READER, repo, windows, activity)).toMatchObject({ taskTitle: `#${id}` });
     for (const operator of OPERATORS) {
       expect(visibleEvent(operator, repo, windows, status)).toBe(status);

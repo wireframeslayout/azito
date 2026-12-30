@@ -29,6 +29,8 @@ export interface SourceItem {
   /** Set when `title` is only a name, which the screen words by this key. */
   titleKey?: z.infer<typeof titleKeySchema>;
   open: boolean;
+  /** The number of this wait, which notices tell it by (`tasks/waitNumber.ts`); absent where none is recorded. */
+  waitNo?: number;
   /** Text that changes when what is asked changes. */
   rev: string;
   irreversible: boolean;

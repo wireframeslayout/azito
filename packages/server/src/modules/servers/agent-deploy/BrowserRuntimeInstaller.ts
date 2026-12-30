@@ -41,7 +41,7 @@ export function findChromiumBinaryCommand(osName: string): string {
  * `__dirname`-relative walk resolved to `/home/package.json` there, failing
  * with ENOENT before anything was installed.
  */
-function getPlaywrightVersion(): string {
+export function getPlaywrightVersion(): string {
   const req = createRequire(__filename);
   const pkgPath = req.resolve('playwright/package.json');
   const version = JSON.parse(readFileSync(pkgPath, 'utf-8')).version;

@@ -15474,6 +15474,9 @@
                         "rev": {
                           "type": "string"
                         },
+                        "waitNo": {
+                          "type": "number"
+                        },
                         "irreversible": {
                           "type": "boolean"
                         },
@@ -61299,6 +61302,9 @@
                           "rev": {
                             "type": "string"
                           },
+                          "waitNo": {
+                            "type": "number"
+                          },
                           "irreversible": {
                             "type": "boolean"
                           },
@@ -61731,6 +61737,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -62211,6 +62220,9 @@
                             "rev": {
                               "type": "string"
                             },
+                            "waitNo": {
+                              "type": "number"
+                            },
                             "irreversible": {
                               "type": "boolean"
                             },
@@ -62596,6 +62608,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -63059,6 +63074,9 @@
                             "rev": {
                               "type": "string"
                             },
+                            "waitNo": {
+                              "type": "number"
+                            },
                             "irreversible": {
                               "type": "boolean"
                             },
@@ -63352,6 +63370,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -63841,6 +63862,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -111098,28 +111122,8 @@
                   "reason": {
                     "type": "string"
                   },
-                  "wait": {
-                    "type": "object",
-                    "properties": {
-                      "source": {
-                        "type": "string",
-                        "enum": [
-                          "run_decision",
-                          "execution_approval"
-                        ]
-                      },
-                      "itemId": {
-                        "type": "string"
-                      },
-                      "rev": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "source",
-                      "itemId",
-                      "rev"
-                    ]
+                  "waitNo": {
+                    "type": "number"
                   }
                 },
                 "required": [

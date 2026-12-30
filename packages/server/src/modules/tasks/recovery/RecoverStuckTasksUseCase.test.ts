@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import { runKeyed, runOf, type TaskKeyedRepo, runKeyedLog, type TaskKeyedLog } from '../testing/runKeyedTaskRepo';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'fs';
@@ -231,6 +232,7 @@ function createMocks(): Mocks {
       probePane: vi.fn().mockResolvedValue({ alive: true, verified: true }),
     },
     executeTaskUseCase: {
+      events: new EventEmitter(),
       getRunning: vi.fn().mockReturnValue({}),
       resumeStateMachine: vi.fn().mockResolvedValue(undefined),
       isPushCompleted: vi.fn().mockResolvedValue(false),

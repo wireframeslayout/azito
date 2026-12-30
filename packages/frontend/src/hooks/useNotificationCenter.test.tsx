@@ -1,10 +1,10 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { AgentActivityPayload, SessionWaitingPayload, TaskWait } from '../types/notification';
+import type { AgentActivityPayload, SessionWaitingPayload } from '../types/notification';
 import { watchItem } from '../lib/watchedChats';
 import { NotificationCenterProvider, useNotificationCenter } from './useNotificationCenter';
 
-type TaskStatus = { taskId: number; status: string; wait?: TaskWait };
+type TaskStatus = { taskId: number; status: string; waitNo?: number };
 
 const state = vi.hoisted(() => ({
   handler: undefined as ((payload: AgentActivityPayload) => void) | undefined,
@@ -26,7 +26,10 @@ vi.mock('./useNotificationChannel', () => ({
 }));
 vi.mock('./useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openTask: vi.fn(), openTaskInProject: vi.fn(), openTerminal: vi.fn() }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function View() { const { notifications } = useNotificationCenter(); return <output>{notifications.length}</output>; }
 
@@ -70,21 +73,48 @@ it('tells nothing of the request that is open on screen, and takes its toast dow
 });
 
 
-it('tells of the next request of a task while the answered one is still on screen', () => {
+/** A screen with no detail open, which is also all a `read` device has: what it is told of, counted. */
+function screenOf(): (status: string, waitNo?: number) => number {
   localStorage.clear();
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-  const element = Object.assign(document.createElement('div'), { checkVisibility: () => true });
   render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
-  const close = watchItem('run_decision:9:plan', element);
-  const told = (wait?: TaskWait) => {
-    act(() => state.status!({ taskId: 3, status: 'phase_review', wait }));
+  return (status, waitNo) => {
+    act(() => state.status!({ taskId: 3, status, waitNo }));
     return Number(document.querySelector('output')!.textContent);
   };
-  expect(told({ source: 'run_decision', itemId: '9', rev: 'plan' })).toBe(0);
-  // The same run with another plan, a later run, and a notice that does not say which.
-  expect(told({ source: 'run_decision', itemId: '9', rev: 'next plan' })).toBe(1);
-  expect(told({ source: 'run_decision', itemId: '10', rev: 'plan' })).toBe(2);
-  expect(told()).toBe(3);
+}
+
+it.each<[string, string]>([
+  ['the same question asked three times', 'waiting_for_human'],
+  ['the same plan sent back and written again', 'phase_review'],
+])('tells of each wait, while the earlier notices are unread: %s', (_name, status) => {
+  const told = screenOf();
+  expect([told(status, 11), told(status, 12), told(status, 13)]).toEqual([1, 2, 3]);
+});
+
+it('tells of every request whose wait has no number, as a step of a workflow', () => {
+  const told = screenOf();
+  expect([told('phase_review'), told('phase_review'), told('waiting_for_human'), told('waiting_for_human')]).toEqual([1, 2, 3, 4]);
+});
+
+it('keeps one notice of a wait that is told twice, also after it was read', () => {
+  const told = screenOf();
+  expect([told('pending_approval', 21), told('pending_approval', 21)]).toEqual([1, 1]);
+  cleanup();
+  render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
+  act(() => state.status!({ taskId: 3, status: 'pending_approval', waitNo: 21 }));
+  expect(document.querySelector('output')!.textContent).toBe('1');
+});
+
+it('tells nothing of the wait whose detail is open, and tells of the next one and of one without a number', () => {
+  localStorage.clear();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  render(<NotificationCenterProvider><View /></NotificationCenterProvider>);
+  const close = watchItem('wait:31', Object.assign(document.createElement('div'), { checkVisibility: () => true }));
+  const told = (waitNo?: number) => {
+    act(() => state.status!({ taskId: 3, status: 'phase_review', waitNo }));
+    return Number(document.querySelector('output')!.textContent);
+  };
+  expect([told(31), told(32), told()]).toEqual([0, 1, 2]);
   close();
-  vi.restoreAllMocks();
 });

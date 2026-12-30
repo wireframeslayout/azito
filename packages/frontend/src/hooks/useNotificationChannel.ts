@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, HeldAnswerUpdatedPayload, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload, TaskWait } from '../types/notification';
+import type { AgentActivityPayload, BrowserOpenedPayload, FirewallDiagnosis, HeldAnswerUpdatedPayload, NotificationEvent, WindowRenamedPayload, SessionWaitingPayload } from '../types/notification';
 import { openSocket } from '../api/wsUrl';
 
 export interface NotificationHandlers {
@@ -19,7 +19,7 @@ export interface NotificationHandlers {
   onThreadNoteUpdated?: (threadId: number) => void;
   /** A confirmation or a to-do of a thread was made or changed. */
   onActionUpdated?: (payload: { actionId: number; threadId: number }) => void;
-  onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; wait?: TaskWait }) => void;
+  onTaskStatus?: (payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number }) => void;
   onPaneExited?: (serverName: string) => void;
   onAgentActivity?: (payload: AgentActivityPayload) => void;
   onBrowserOpened?: (payload: BrowserOpenedPayload) => void;

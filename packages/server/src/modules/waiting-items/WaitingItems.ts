@@ -1,5 +1,4 @@
 import type { AnswerSource, SourceItem, SourceKind } from '../held-answers/AnswerSource';
-import type { TaskWait, TaskWaitSource } from './taskStatusWait';
 import type { HeldAnswerView } from '../held-answers/HeldAnswer';
 import type { ProjectName, SqliteWaitingNamesRepository, ThreadName, WaitingNames } from './SqliteWaitingNamesRepository';
 
@@ -55,17 +54,6 @@ export class WaitingItems {
       .map((item) => named(item, names))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return { items, unavailable };
-  }
-
-  /** The request of this kind that a task waits with now; undefined when there is none or it cannot be read. */
-  waitOf(taskId: number, source: TaskWaitSource): TaskWait | undefined {
-    try {
-      const item = this.deps.sources[source].list().find((candidate) => candidate.threadId === taskId);
-      return item && { source, itemId: item.itemId, rev: item.rev };
-    } catch (err) {
-      this.deps.warn(`[waiting-items] ${source} could not be listed (${err instanceof Error ? err.name : typeof err})`);
-      return undefined;
-    }
   }
 
   /** Read in one go, so that an answer sent meanwhile cannot be in neither part. */

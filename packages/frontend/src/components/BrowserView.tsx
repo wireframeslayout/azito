@@ -1578,7 +1578,7 @@ function BrowserFailureView({ failure, onRetry }: BrowserFailureViewProps) {
     : failure.kind === 'server_not_found'
       ? t('connection.serverNotFound')
       : failure.kind === 'runtime_missing'
-        ? t(failure.windows ? 'connection.runtimeMissingWindows' : 'connection.runtimeMissing')
+        ? t(failure.windows ? 'connection.runtimeMissingWindows' : 'connection.runtimeMissing', { version: failure.version })
         : failure.message;
   return (
     <div className="browser-failure-view" role="alert">
