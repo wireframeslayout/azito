@@ -65,8 +65,12 @@ export function useTabRequests(open: OpenTab): void {
       navigate(taken, { replace: true, state: {} });
       const kind = isKindName(tab.kind) && TAB_KINDS[tab.kind].level !== 'thread' ? tab.kind : null;
       const data = kind && TAB_KINDS[kind].parse(tab.data);
-      if (kind && data) open(kind, data);
-      else cannotOpen.current();
+      if (!kind || !data) {
+        cannotOpen.current();
+        return;
+      }
+      open(kind, data);
+      if (tab.focus) focusWhenUsable(() => document.getElementById(panelDomId('', kindFor({ kind }).idOf(data))));
       return;
     }
     const newThread = newThreadRequestFromLocation(state);

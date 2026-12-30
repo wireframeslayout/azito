@@ -33,6 +33,8 @@ export interface ThreadRequest {
 export interface TabRequest {
   kind: string;
   data: unknown;
+  /** The keyboard goes to the tab: what asked for it is gone. */
+  focus?: boolean;
 }
 
 export interface NewThreadRequest {

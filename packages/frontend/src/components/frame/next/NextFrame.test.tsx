@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -432,6 +432,11 @@ describe('a request to open a tab by its kind', () => {
     const router = await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } });
     expect(await screen.findByRole('tab', { name: /Archive/ })).toBeInTheDocument();
     expect(router.state.location.state).toEqual({});
+  });
+
+  it('takes the keyboard to the tab where what asked for it is gone', async () => {
+    await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {}, focus: true } } });
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus());
   });
 
   it.each([

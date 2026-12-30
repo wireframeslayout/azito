@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import type { RouteResponse } from '@azito/contract';
 import { callApiWithStatusAt } from '../../api/contractClient';
 import { useChatSessions, useChatSessionsRead } from '../../hooks/useChatSessions';
 import { useLoaded } from '../../hooks/useLoaded';
+import { useSeenAgain } from '../../hooks/useSeenAgain';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { threadProjects } from './threadProjects';
 import type { ThreadDetail } from './threadTypes';
@@ -50,12 +51,7 @@ export function useThreadPlace(owner: PlaceOwner, place: Place | undefined, onRe
     : callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`)));
 
   // A project's screen is left for its settings, where folders are registered: its servers are read again once it is seen again.
-  const isSeen = owner.kind === 'project' && owner.isVisible;
-  const wasSeen = useRef(isSeen);
-  useEffect(() => {
-    if (isSeen && !wasSeen.current) rows.refresh();
-    wasSeen.current = isSeen;
-  }, [isSeen]);
+  useSeenAgain(owner.kind === 'project' && owner.isVisible, rows.refresh);
 
   const listed = catalog.allProjects.some((p) => p.id === projectId);
   const detached = place !== undefined && !place.outside && !ownerProjectIds.includes(place.projectId);

@@ -8,6 +8,7 @@ import { callApiAt, callApiWithStatusAt } from '../../../../api/contractClient';
 import { ConfirmProvider } from '../../../../hooks/useConfirm';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import { FileUploadProvider } from '../../../files/upload/FileUploadProvider';
+import { panelDomId } from '../tabs/domIds';
 import type { TabData } from '../tabs/tabTypes';
 import ProjectTab from './ProjectTab';
 
@@ -59,6 +60,7 @@ interface Answer { status: number; body: unknown }
 let asked: string[];
 let repo: { branch: string; missing: boolean };
 let serverName = 'local';
+let listing: Record<string, { name: string; type: 'file' | 'directory' }[]>;
 let workingDirectory: string | null = '/work';
 
 function answer(path: string): Answer {
@@ -66,7 +68,10 @@ function answer(path: string): Answer {
   const url = new URL(path, 'http://hub');
   if (url.pathname === '/projects/1/servers') return { status: 200, body: [{ serverName, workingDirectory, distributionRepositoryId: null }] };
   if (url.pathname === '/projects/1') return { status: 200, body: { id: 1, defaultBranch: 'main', repositories: [] } };
-  if (url.pathname.endsWith('/files')) return { status: 200, body: [{ name: 'a.txt', path: '/work/a.txt', type: 'file', size: 1 }] };
+  if (url.pathname.endsWith('/files')) {
+    const dir = url.searchParams.get('path')!;
+    return { status: 200, body: (listing[dir] ?? []).map((entry) => ({ ...entry, path: `${dir}/${entry.name}`, size: 1 })) };
+  }
   if (url.pathname.endsWith('/files/content')) return { status: 200, body: { content: 'one', language: 'text', mtime: 1, hash: 'h' } };
   if (url.pathname.endsWith('/git/worktrees')) return { status: 200, body: { worktrees: [{ path: '/work', branch: repo.branch, head: 'b'.repeat(40) }] } };
   if (url.pathname.endsWith('/git/commits')) return { status: 200, body: [] };
@@ -124,6 +129,7 @@ beforeEach(async () => {
   repo = { branch: 'feat', missing: false };
   serverName = 'local';
   workingDirectory = '/work';
+  listing = { '/work': [{ name: 'a.txt', type: 'file' }] };
   vi.mocked(callApiWithStatusAt).mockImplementation((async (_key: string, path: string) => answer(path)) as never);
   vi.mocked(callApiAt).mockImplementation((async (_key: string, path: string) => answer(path).body) as never);
 });
@@ -146,6 +152,28 @@ describe('the sections of a project', () => {
     expect(editor).toBeInTheDocument();
     expect(editor.value).toBe('written');
     expect(dirty).toHaveBeenLastCalledWith(true, ['a.txt']);
+  });
+
+  it('lists the folders again when the files are seen again, keeping what is open and written', async () => {
+    listing = {
+      '/work': [{ name: 'sub', type: 'directory' }, { name: 'a.txt', type: 'file' }],
+      '/work/sub': [{ name: 'old.txt', type: 'file' }],
+    };
+    mount();
+    const editor = await openFile();
+    fireEvent.change(editor, { target: { value: 'written' } });
+    const row = (name: string) => screen.queryByText(name, { selector: '.row-hover span' });
+    await act(async () => { fireEvent.click(row('sub')!); });
+    await waitFor(() => expect(row('old.txt')).toBeInTheDocument());
+    await section('Threads');
+    listing['/work'].push({ name: 'new.txt', type: 'file' });
+    listing['/work/sub'] = [{ name: 'later.txt', type: 'file' }];
+    expect(row('new.txt')).not.toBeInTheDocument();
+    await section('Files');
+    await waitFor(() => expect(row('new.txt')).toBeInTheDocument());
+    expect(row('later.txt')).toBeInTheDocument();
+    expect(row('old.txt')).not.toBeInTheDocument();
+    expect(editor.value).toBe('written');
   });
 
   it('draws a section only once it has been chosen', async () => {
@@ -207,6 +235,7 @@ describe('what leads on from a section', () => {
     workingDirectory = null;
     mount({ projectId: 1, section: name === 'Git' ? 'git' : 'files' });
     fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveFocus();
     expect(data.section).toBe('settings');
     expect(screen.getByText('the settings')).toBeInTheDocument();
   });
@@ -225,8 +254,12 @@ describe('what leads on from a section', () => {
 
   it('opens the archive from the threads', () => {
     mount({ projectId: 1, section: 'threads' });
+    // The panel the screen draws for that tab.
+    const panel = document.body.appendChild(Object.assign(document.createElement('div'), { id: panelDomId('', 'thread-archive'), tabIndex: -1 }));
     fireEvent.click(screen.getByRole('button', { name: 'View archive' }));
     expect(open).toHaveBeenCalledWith('thread-archive', {});
+    expect(panel).toHaveFocus();
+    panel.remove();
   });
 });
 

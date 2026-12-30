@@ -67,13 +67,15 @@ function useOutsideRefusal({ source, place, path }: FilesData): string | null {
   return refusal?.scope === scope ? refusal.reason : null;
 }
 
-function ListColumn({ data, context, selection, open, onOpen, onSettings }: {
+function ListColumn({ data, context, selection, open, onOpen, onSettings, isSeen }: {
   data: FilesData;
   context: ThreadPlace;
   selection: FilesSelection;
   open: FilesProps['open'];
   onOpen: (scope: string, file: Chosen) => void;
   onSettings?: () => void;
+  /** The list is read again each time this turns true again. */
+  isSeen: boolean;
 }) {
   const { t } = useTranslation('workspace');
   const { t: tc } = useTranslation('common');
@@ -91,6 +93,7 @@ function ListColumn({ data, context, selection, open, onOpen, onSettings }: {
     return (
       <StoragePanel
         projectId={projectId}
+        isSeen={isSeen}
         activeTabId={storageKey === undefined ? null : `storage-file:${projectId}:${storageKey}`}
         onFilePreview={(file) => onOpen(scope, { storageKey: storageRelativeKey(projectId, file.key), storageName: file.originalName })}
         onChange={(change) => selection.applyChange(scope, change)}
@@ -120,6 +123,7 @@ function ListColumn({ data, context, selection, open, onOpen, onSettings }: {
       {problem ?? (serverName === undefined || root === undefined ? <LoadingState /> : (
         <FolderList
           key={scope}
+          isSeen={isSeen}
           projectId={projectId!}
           serverName={serverName}
           root={root}
@@ -222,7 +226,7 @@ export function FilesView<D extends FilesData>({ owner, data, open, setData, set
       )}
       <div ref={body} className="files-body">
         <div ref={list} className={isListShown ? 'files-list' : 'files-list is-away'} inert={!isListShown} style={isNarrow ? undefined : { width }}>
-          <ListColumn data={data} context={place} selection={selection} open={open} onOpen={openFile} onSettings={onSettings} />
+          <ListColumn data={data} context={place} selection={selection} open={open} onOpen={openFile} onSettings={onSettings} isSeen={owner.kind === 'project' && owner.isVisible} />
           {!isNarrow && (
             <SidebarResizeHandle
               label={t('threadFiles.resizeList')}

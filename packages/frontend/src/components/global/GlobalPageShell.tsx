@@ -195,8 +195,8 @@ export default function GlobalPageShell() {
         <Suspense fallback={<LoadingFallback />}>
           <ProjectsPanel
             onCreateProject={() => navigate(paths.projectNew())}
-            onSelectProject={isNextFrame ? (projectId) => openTab('project', { projectId }) : undefined}
-            onSelectAll={isNextFrame ? () => openTab('project', {}) : undefined}
+            onSelectProject={isNextFrame ? (projectId) => openTab('project', { projectId }, { focus: true }) : undefined}
+            onSelectAll={isNextFrame ? () => openTab('project', {}, { focus: true }) : undefined}
           />
         </Suspense>
       </GlobalPageLayout>

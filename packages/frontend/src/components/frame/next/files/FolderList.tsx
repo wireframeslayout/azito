@@ -18,6 +18,7 @@ interface FolderListProps {
   onChange: (change: FileChange) => void;
   onOpenDiff: () => void;
   onChooseAgain: () => void;
+  isSeen: boolean;
 }
 
 /** A hit of the search is marked by its path from the folder, written with `/`. */
@@ -27,7 +28,7 @@ function hitOf(root: string, path: string | null, line: number | undefined) {
 }
 
 /** The list of one folder of one server, with what the sidebar of the current screen does. */
-export default function FolderList({ projectId, serverName, root, selectedPath, line, onOpen, onChange, onOpenDiff, onChooseAgain }: FolderListProps) {
+export default function FolderList({ projectId, serverName, root, selectedPath, line, onOpen, onChange, onOpenDiff, onChooseAgain, isSeen }: FolderListProps) {
   const { t } = useTranslation('workspace');
   const pathApi = useServerPath(serverName);
   const [searching, setSearching] = useState(false);
@@ -74,6 +75,7 @@ export default function FolderList({ projectId, serverName, root, selectedPath, 
         <FileExplorer
           serverName={serverName}
           rootPath={root}
+          isSeen={isSeen}
           projectId={projectId}
           selectedPath={selectedPath}
           onFileSelect={(_server, path) => onOpen(path)}

@@ -11,7 +11,7 @@ import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
 import ReferencesTab from '../../../threads/references/ReferencesTab';
-import { threadTabScope } from '../../../threads/domIds';
+import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
@@ -198,8 +198,6 @@ function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']
     </ReadScopeGate>
   );
 }
-
-const THREAD_ARCHIVE_TAB = 'thread-archive';
 
 function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
   return (

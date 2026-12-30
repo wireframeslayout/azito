@@ -150,7 +150,10 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       }
     }));
     if (isStale()) return;
-    if (listings.has(rootPath)) setRootError(null);
+    if (listings.has(rootPath)) {
+      setError(null);
+      setRootError(null);
+    }
     const merge = (previous: TreeNode[], fresh: TreeNode[]): TreeNode[] => fresh.map((node) => {
       const old = previous.find((item) => item.path === node.path && item.type === node.type);
       return old ? { ...node, children: old.children, loaded: old.loaded, expanded: old.expanded } : node;
@@ -166,6 +169,17 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       return apply(root ? merge(current, root) : current);
     });
   }, [rootPath, loadDir, isStale]);
+
+  /** Lists again every folder that has been read. */
+  const syncRead = useCallback(() => {
+    const read = new Set([rootPath]);
+    const collect = (nodes: TreeNode[]) => nodes.forEach((node) => {
+      if (node.loaded) read.add(node.path);
+      if (node.children) collect(node.children);
+    });
+    collect(treeRef.current);
+    return syncDirs(read);
+  }, [rootPath, syncDirs]);
 
   const getSiblingNames = useCallback((parentPath: string): string[] => {
     const currentTree = treeRef.current;
@@ -185,5 +199,5 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
     return findChildren(currentTree);
   }, [rootPath]);
 
-  return { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames };
+  return { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, syncRead, getSiblingNames };
 }

@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react';
+import { useContext, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
@@ -12,8 +12,9 @@ import { Icon } from '../../../ui/Icon';
 import { diffTabId } from './gitTabIds';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import GitPlaceHead from './GitPlaceHead';
-import { isWorktreePlace, readMergeBase, WORKTREE_PROBLEMS } from './gitOverview';
+import { isWorktreePlace, readMergeBase } from './gitOverview';
 import { moveTab } from './moveTab';
+import { TreeProblemNotice, useTreeProblem } from './treeProblem';
 import { useGitPlace } from './useGitPlace';
 import { useServersNotice } from './useServersNotice';
 import './gitTab.css';
@@ -26,19 +27,23 @@ export default function DiffTab(props: DiffProps) {
   const { threadId } = props.data;
   return (
     <ReadScopeGate>
-      {!context || threadId === undefined ? <Viewer {...props} /> : <ThreadDiff {...props} thread={context.thread} threadId={threadId} />}
+      {!context || threadId === undefined ? <ScreenDiff {...props} /> : <ThreadDiff {...props} thread={context.thread} threadId={threadId} />}
     </ReadScopeGate>
   );
 }
 
-/** What a diff opened inside a thread adds. */
-interface InThread {
-  worktree: boolean;
+/** What is read of the folder of a diff, and what is told when it cannot be read as a working tree. */
+interface Reading {
+  worktree?: boolean;
+  untracked?: boolean;
   reload: number;
   onProblem: (code: string) => void;
 }
 
-function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
+/** Of this folder, as last asked for: a new request reads again. */
+const askedOf = ({ serverName, path, request }: TabData['diff']) => [serverName, path, request?.at].join('\n');
+
+function Viewer({ data, open, reading }: DiffProps & { reading: Reading }) {
   const serverPathApi = useServerPathApi();
   // Only a tab of a thread is without a folder, and it is drawn with its head until it has one.
   const serverName = data.serverName!;
@@ -54,10 +59,10 @@ function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
       initialFile={data.request?.file}
       initialUntracked={data.request?.untracked}
       fileRequest={data.request?.at}
-      reloadRequest={inThread?.reload}
-      untracked={inThread ? true : data.untracked}
-      worktree={inThread ? inThread.worktree : data.worktree}
-      onWorktreeProblem={inThread?.onProblem}
+      reloadRequest={reading.reload}
+      untracked={reading.untracked}
+      worktree={reading.worktree}
+      onWorktreeProblem={reading.onProblem}
       onOpenFile={(relativePath) => {
         const api = serverPathApi(serverName);
         if (!api) return; // the server's OS is not known yet
@@ -66,6 +71,13 @@ function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
       }}
     />
   );
+}
+
+function ScreenDiff(props: DiffProps) {
+  const { data } = props;
+  const { problem, onProblem, reload, readAgain } = useTreeProblem(askedOf(data));
+  if (problem) return <div className="git-tab"><TreeProblemNotice problem={problem} onRetry={readAgain} /></div>;
+  return <Viewer {...props} reading={{ worktree: data.worktree, untracked: data.untracked, reload, onProblem }} />;
 }
 
 function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: ThreadDetail; threadId: number }) {
@@ -83,36 +95,20 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
   });
   const problem = usePlaceProblem(place, context, true);
   const serversNotice = useServersNotice();
-  const [reload, setReload] = useState(0);
-  const [problemAt, setProblemAt] = useState<{ at: string; code: string } | null>(null);
   const folder = useRef<HTMLDivElement>(null);
-  // Of this folder, as last asked for: a new request reads again.
-  const at = [data.serverName, data.path, data.request?.at].join('\n');
-  const treeProblem = problemAt?.at === at ? WORKTREE_PROBLEMS[problemAt.code] : undefined;
+  const { problem: treeProblem, onProblem, reload, readAgain } = useTreeProblem(askedOf(data));
   // What is found while the tab is not seen is read once it is.
   const seen = useRef(false);
   if (props.isVisible) seen.current = true;
-  const readAgain = () => {
-    setProblemAt(null);
-    setReload((n) => n + 1);
-  };
   const body = () => {
     if (problem) return problem;
     if (isSettled && treeProblem) {
       return (
-        <Notice
-          tone="danger"
-          role="alert"
-          style={{ margin: 'var(--space-2)' }}
-          action={(
-            <span className="git-notice-actions">
-              <Button size="sm" onClick={readAgain}>{t('threadFiles.retry')}</Button>
-              <Button size="sm" onClick={() => folder.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click()}>{t('threadFiles.chooseAgain')}</Button>
-            </span>
-          )}
-        >
-          {t(treeProblem)}
-        </Notice>
+        <TreeProblemNotice
+          problem={treeProblem}
+          onRetry={readAgain}
+          more={<Button size="sm" onClick={() => folder.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click()}>{t('threadFiles.chooseAgain')}</Button>}
+        />
       );
     }
     if (failure !== null) {
@@ -125,7 +121,7 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
     const api = isSettled && seen.current ? serverPathApi(data.serverName!) : null;
     if (api) {
       const worktree = isWorktreePlace(context.server, data.path!, api);
-      return <Viewer {...props} inThread={{ worktree, reload, onProblem: (code) => setProblemAt({ at, code }) }} />;
+      return <Viewer {...props} reading={{ worktree, untracked: true, reload, onProblem }} />;
     }
     // A place waits for the list of servers: its paths are read by the server's OS.
     return serversNotice ?? <LoadingState />;

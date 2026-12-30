@@ -1,7 +1,8 @@
 import type { RouteResponse } from '@azito/contract';
 import type { HostPathApi } from '@azito/shared';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { callApiWithStatusAt } from '../../../../api/contractClient';
+import { useSeenAgain } from '../../../../hooks/useSeenAgain';
 import { findByPath } from '../../../../lib/serverPath';
 import type { DiffResponse } from '../../../diff/types';
 import { ThreadActivityContext } from '../../../threads/activity/threadActivityContext';
@@ -155,11 +156,9 @@ export function useGitOverview(owner: PlaceOwner, target: GitTarget | null, isVi
   }, { poll: false, idle: !key });
   useWorkEnded(owner.kind === 'thread' ? host : null, read.request);
   // Nothing tells a project's screen that work has ended: it is read again each time it is seen again.
-  const wasVisible = useRef(isVisible);
-  useEffect(() => {
-    if (owner.kind === 'project' && isVisible && !wasVisible.current && (read.data || read.error)) read.request();
-    wasVisible.current = isVisible;
-  }, [isVisible]);
+  useSeenAgain(owner.kind === 'project' && isVisible, () => {
+    if (read.data || read.error) read.request();
+  });
   return {
     data: read.data,
     /** The branch of the place, as soon as it is known. */

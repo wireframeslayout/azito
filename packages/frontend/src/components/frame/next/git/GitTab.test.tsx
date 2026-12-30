@@ -492,3 +492,15 @@ describe('the diff tab of a thread', () => {
     expect(await screen.findByText('diff of local from base')).toBeTruthy();
   });
 });
+
+describe('a diff opened as a tab of the screen', () => {
+  it('says why its working tree cannot be read, and reads it again', async () => {
+    const data: TabData['diff'] = { serverName: 'local', path: '/work', projectId: 1, worktree: true, untracked: true };
+    render(<DiffTab data={data} isVisible open={open} setData={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'lose the tree' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('作業ツリーが片付けられました');
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('untracked true worktree true reload 1')).toBeTruthy();
+  });
+});
