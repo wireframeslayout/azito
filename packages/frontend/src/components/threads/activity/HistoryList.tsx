@@ -69,7 +69,7 @@ interface HistoryListProps {
 }
 
 export default function HistoryList({ host, isVisible, onOpened, full, onShowAll }: HistoryListProps) {
-  const rows = useActivityRows(host, onOpened);
+  const rows = useActivityRows(host, onOpened, isVisible);
   const { t } = rows;
   const { i18n } = useTranslation();
   const { history: latest, error, refresh, request, older, loadOlder } = useActivityHistory(host.threadId, isVisible);

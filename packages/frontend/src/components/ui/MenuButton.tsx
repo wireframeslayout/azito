@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import ContextMenu, { useContextMenu, type ContextMenuItem } from '../ContextMenu';
 import { ActionSheet } from './ActionSheet';
@@ -12,13 +12,22 @@ interface MenuButtonProps {
   disabled?: boolean;
   /** Opens a sheet instead of a menu at the button. */
   asSheet?: boolean;
+  /** Told when the menu opens and closes, so that what it stands on can hold still. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /** A button that opens a menu of the given items under itself; pressing it again closes the menu. */
-export function MenuButton({ label, items, children, className, disabled, asSheet = false }: MenuButtonProps) {
+export function MenuButton({ label, items, children, className, disabled, asSheet = false, onOpenChange }: MenuButtonProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const { menu, showAt, hide } = useContextMenu();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const open = menu !== null || sheetOpen;
+  useEffect(() => {
+    if (!open) return;
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+    // The callback is made anew at every render; opening and closing is what changes.
+  }, [open]);
 
   function toggle() {
     if (asSheet) { setSheetOpen(true); return; }
@@ -31,7 +40,7 @@ export function MenuButton({ label, items, children, className, disabled, asShee
 
   return <>
     <button ref={ref} type="button" className={className} disabled={disabled} title={label} aria-label={label}
-      aria-haspopup="menu" aria-expanded={menu !== null || sheetOpen} onClick={toggle}>{children}</button>
+      aria-haspopup="menu" aria-expanded={open} onClick={toggle}>{children}</button>
     {menu && <ContextMenu menu={{ ...menu, items }} onClose={hide} />}
     {asSheet && <ActionSheet open={sheetOpen} onClose={() => setSheetOpen(false)} title={label} items={items} />}
   </>;

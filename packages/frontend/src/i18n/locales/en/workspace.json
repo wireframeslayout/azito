@@ -835,7 +835,9 @@
       "conversation": "This conversation cannot be opened",
       "run": "The run cannot be opened",
       "server": "Server information is still loading",
-      "references": "The references and note tab is not ready yet"
+      "storage": "The file of this key cannot be opened",
+      "loading": "Loading",
+      "conversations": "The list of conversations could not be loaded"
     },
     "turn": {
       "completed": "Reply finished",
@@ -860,6 +862,65 @@
       "wiki_applied": "Wiki change applied",
       "subthread_created": "Subthread created",
       "thread_archived": "Thread archived"
+    }
+  },
+  "threadReferences": {
+    "title": "References and note",
+    "filter": "Filter references",
+    "empty": "No references yet",
+    "noMatch": "Nothing matches",
+    "loadFailed": "Could not load",
+    "retry": "Try again",
+    "archived": "This thread is archived. It can only be read.",
+    "menu": "Actions for {{name}}",
+    "open": "Open",
+    "rename": "Rename",
+    "markArtifact": "Mark as made here",
+    "unmarkArtifact": "Unmark as made here",
+    "remove": "Remove",
+    "removeTitle": "Remove this reference?",
+    "removeMessage": "\"{{name}}\" is removed from this thread's references. What it points at stays.",
+    "removed": "Reference removed",
+    "added": "Reference added",
+    "alreadyAdded": "Already added",
+    "gone": "Removed",
+    "artifact": "Made here",
+    "automatic": "Added automatically (the issue and run pull requests cannot be removed)",
+    "pressedChanged": "The row changed, so nothing was done. Press it again.",
+    "titleLabel": "Title",
+    "titleHint": "Left empty, the title is made from what it points at",
+    "add": {
+      "title": "Add reference",
+      "input": "URL or number",
+      "wiki": "Wiki",
+      "thread": "Thread",
+      "inputLabel": "URL, #thread number or W-window number",
+      "hint": "Paste the URL of an issue or pull request and it is added as one",
+      "willBe": "Kind: {{kind}}",
+      "submit": "Add",
+      "searchWiki": "Search wiki pages",
+      "searchThread": "Filter threads",
+      "typeToSearch": "Type to find a page"
+    },
+    "note": {
+      "empty": "No note yet",
+      "you": "You",
+      "conversation": "A conversation",
+      "loadFailed": "Could not load the note",
+      "loadImage": "Load image: {{url}}"
+    },
+    "errors": {
+      "invalid_target": "Enter an http or https URL. A URL with a user name or password cannot be added.",
+      "target_not_found": "There is nothing with that number",
+      "self_reference": "A thread cannot refer to itself",
+      "reference_limit": "A thread holds at most 500 references",
+      "automatic_reference": "A reference added automatically cannot be removed",
+      "reference_not_found": "This reference has been removed",
+      "thread_archived": "The thread is archived, so nothing can be changed",
+      "thread_not_found": "This thread was not found",
+      "network": "It is not known whether this reached the hub. Check the connection and try again.",
+      "invalid_request": "What was entered cannot be accepted",
+      "unknown": "Could not make the change"
     }
   }
 }
