@@ -146,6 +146,10 @@ export class BrowserSession {
     });
 
     this._running = true;
+    // Chromium can go away on its own (a crash): what belongs to it is let go, so that it is started again.
+    this.context.on('close', () => {
+      this.stop().catch((err) => console.warn('[browser] could not clean up a closed browser:', err));
+    });
 
     this.cdp = new CdpEndpoint(
       this.opts.profileDir,

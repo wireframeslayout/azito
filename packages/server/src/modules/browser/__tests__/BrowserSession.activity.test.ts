@@ -8,6 +8,7 @@ vi.mock('playwright', () => ({
       pages: () => [],
       newPage: async () => ({}),
       close: async () => {},
+      on: () => {},
     }),
   },
 }));

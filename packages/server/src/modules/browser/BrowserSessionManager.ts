@@ -95,6 +95,8 @@ export class BrowserSessionManager {
   }
 
   private async launch(serverName: string, opts?: Partial<BrowserSessionOptions>): Promise<BrowserSession> {
+    // A session whose browser closed on its own is still held, with all that goes with it.
+    if (this.sessions.has(serverName)) await this.stop(serverName);
     const profileDir = `${this.defaultProfileBaseDir}/${serverName}`;
     const session = new BrowserSession({
       profileDir,

@@ -37,6 +37,7 @@ describe('GET /api/browser/status of an agent server', () => {
     ['failed', async () => Response.json({ pages: 'no' })],
     ['unreachable', async () => { throw new TypeError('fetch failed'); }],
     ['timeout', async () => { throw new DOMException('late', 'TimeoutError'); }],
+    ['timeout', async () => ({ ok: true, status: 200, json: async () => { throw new DOMException('late', 'TimeoutError'); } })],
   ])('says %s with a reason, not that nothing is open', async (code, answer) => {
     vi.stubGlobal('fetch', vi.fn(answer));
 
