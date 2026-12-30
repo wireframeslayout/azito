@@ -1577,12 +1577,20 @@ function BrowserFailureView({ failure, onRetry }: BrowserFailureViewProps) {
     ? t('connection.refused')
     : failure.kind === 'server_not_found'
       ? t('connection.serverNotFound')
-      : failure.message;
+      : failure.kind === 'runtime_missing'
+        ? t(failure.windows ? 'connection.runtimeMissingWindows' : 'connection.runtimeMissing')
+        : failure.message;
   return (
     <div className="browser-failure-view" role="alert">
       <div style={{ color: 'var(--danger)', textAlign: 'center', fontSize: 'var(--font-sm)' }}>
         {reason}
       </div>
+      {failure.kind === 'runtime_missing' && (
+        <details className="browser-failure-details">
+          <summary>{t('connection.details')}</summary>
+          <pre tabIndex={0}>{failure.message}</pre>
+        </details>
+      )}
       <Button variant="default" size="sm" onClick={onRetry}>{t('connection.retry')}</Button>
     </div>
   );

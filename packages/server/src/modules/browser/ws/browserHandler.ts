@@ -64,6 +64,15 @@ function createThrottler(intervalMs: number, fn: () => void): { trigger: () => v
   return { trigger, cancel };
 }
 
+/**
+ * Why the browser could not be shown, for the screen. A missing Chromium is told apart so that the screen can say how to put it
+ * there (which differs by the OS of this machine); the words of playwright go along as they are.
+ */
+export function startFailureMessage(err: Error, hostPlatform: NodeJS.Platform): Record<string, string> {
+  const missing = err.message.includes("Executable doesn't exist");
+  return { type: 'error', message: err.message, ...(missing && { code: 'browser_runtime_missing', hostPlatform }) };
+}
+
 export function handleBrowserConnection(
   ws: WebSocket,
   browserSessionManager: BrowserSessionManager,
@@ -434,7 +443,7 @@ export function handleBrowserConnection(
     })
     .catch((err: Error) => {
       if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'error', message: err.message }));
+        ws.send(JSON.stringify(startFailureMessage(err, process.platform)));
         ws.close();
       }
     });
