@@ -153,7 +153,8 @@ describe('handing an answer to the conversation that asked', () => {
     expect(deliveries(fixture, answerId)).toBe(1);
   });
 
-  it('types nothing while the CLI has the conversation, and sends it when the chat has it again', async () => {
+  // The stand-in for a terminal is a shell script (see `vitest.windowsExclude.ts`).
+  it.skipIf(process.platform === 'win32')('types nothing while the CLI has the conversation, and sends it when the chat has it again', async () => {
     await talk();
     delivery.start();
     await hub.sessions.handoff.toTerminal(session, false);
