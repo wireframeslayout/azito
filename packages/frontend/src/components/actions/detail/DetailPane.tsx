@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { usePressedTarget } from '../../../hooks/usePressedTarget';
+import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
+import { isEditableTarget } from '../../../lib/hotkeys/editable';
+import { isImeKey } from '../../../lib/ime';
+import '../../chat/chat.css';
+import '../../transcript/transcript.css';
+import { Button, FormTextarea, Notice, Spinner } from '../../ui';
+import { hasOpenOverlay } from '../../ui/overlayLogic';
+import type { ActionStore } from '../actionStore';
+import { choiceLabel, itemKey, sameAnswer, type Answer } from '../actionTypes';
+import { draftOfAnswer, hasComment, holdsPart, splitAnswer } from '../draftAnswer';
+import HeldStatus from '../HeldStatus';
+import { noteText, returnedText, writtenText } from '../messages';
+import RowComment from '../RowComment';
+import type { SendAnswers } from '../useSendAnswers';
+import { useActionState } from '../useWaitingItems';
+import DetailHeader from './DetailHeader';
+import KeptText from './KeptText';
+import { kindOf } from './detailKinds';
+import type { DetailProps } from './kindTypes';
+import { sendDetail } from './sendDetail';
+import { useConversationRef } from './useConversationRef';
+import { useItemDetail } from './useItemDetail';
+import type { useDetailSelection } from './useDetailSelection';
+import './detail.css';
+
+interface DetailPaneProps {
+  itemKey: string;
+  store: ActionStore;
+  answers: SendAnswers;
+  selection: ReturnType<typeof useDetailSelection>;
+}
+
+export default function DetailPane({ itemKey: key, store, answers, selection }: DetailPaneProps) {
+  const { t } = useTranslation('workspace');
+  const { request, visible } = selection;
+  useItemDetail(store, key, visible);
+  const entry = useActionState(store, (state) => state.details[key]);
+  const listed = useActionState(store, (state) => state.list?.items.find((candidate) => itemKey(candidate) === key));
+  const error = useActionState(store, (state) => state.detailErrors[key]);
+  const saved = useActionState(store, (state) => state.drafts[key]);
+  const left = useActionState(store, (state) => state.left[key]);
+  const held = useActionState(store, (state) => state.held[key]);
+  const note = useActionState(store, (state) => state.notes[key]);
+  const outcome = useActionState(store, (state) => state.outcomes[key]);
+  const sending = useActionState(store, (state) => state.sending[key]);
+  const acting = useActionState(store, (state) => state.acting[key] === true);
+  const read = entry?.read ?? null;
+  const item = read?.item ?? listed;
+  const opened = useActionState(store, () => item !== undefined && store.isOpened(key, listed?.rev ?? item.rev));
+  const [verifying, setVerifying] = useState(false);
+  /** A press being handled: a second one must not write over what the first is sending. */
+  const submitting = useRef(false);
+  const conversation = useConversationRef(item?.sessionId ?? null, visible);
+  const { openChat } = useCrossProjectNavigation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** What last had the keyboard below the content, where the buttons give way to one another. */
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    // Not to what took the button's place: the next press of the key would take the answer back.
+    if (document.activeElement === document.body) heading.current!.focus();
+  });
+  const pressed = usePressedTarget();
+  // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
+  const guard = usePressGuard(useCallback(() => {
+    // A to-do has nothing to choose again.
+    const kind = item?.kind === 'todo' ? 'pressAgain' : 'pressedChanged';
+    store.setNote(key, { kind });
+    store.announce(kind, 1);
+  }, [store, key, item?.kind]));
+
+  const titled = item !== undefined;
+  const asked = request?.key === key ? request.seq : undefined;
+  useEffect(() => {
+    if (asked !== undefined && titled) heading.current?.focus();
+  }, [asked, titled]);
+
+  // After the content is drawn: what is opened is what has been on screen.
+  const { ready } = request?.key === key ? request : { ready: false };
+  const current = read !== null && listed !== undefined && read.item.rev === listed.rev;
+  useEffect(() => {
+    if (!ready || !visible || !current || entry!.closed) return;
+    store.markOpened(key);
+    selection.opened();
+  }, [ready, visible, current, entry, store, key, selection]);
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || isImeKey(event.nativeEvent) || hasOpenOverlay()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Out of a field first, to the heading; from there to the row.
+    if (isEditableTarget(event.target as HTMLElement)) heading.current!.focus();
+    else selection.back();
+  };
+
+  const onBack = selection.wide ? undefined : selection.back;
+  const retry = () => void selection.load(key);
+  const gone = entry?.closed === true;
+  const kind = item ? kindOf(item.source) : null;
+  const fixed = item ? kind?.fixedAnswer?.(item) ?? null : null;
+  // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
+  let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
+  if (outcome !== 'sent' && item?.kind === 'todo') {
+    if (entry?.closedState === 'withdrawn') goneText = t('actions.gone.withdrawn');
+    else if (entry?.closedState) goneText = t('actions.gone.doneElsewhere');
+  }
+
+  if (!item || (!read && !gone)) {
+    return (
+      <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
+        {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
+          : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
+        <div className="action-detail-scroll">
+          {gone ? <Notice tone="info">{goneText}</Notice> : error !== undefined
+            ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
+            : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
+        </div>
+      </section>
+    );
+  }
+
+  const returned = held?.state === 'returned' ? held : undefined;
+  // What the row shows of an answer that came back, also where this browser kept none of it.
+  const draft = saved ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined;
+  const answer = draft?.answer ?? null;
+  const outdated = draft !== undefined && draft.rev !== item.rev;
+  const waiting = held && held.state !== 'returned' ? held : undefined;
+  const busy = sending !== undefined || acting || verifying;
+  const needOpen = item.openFirst && !opened;
+  const unreadable = error !== undefined && item.openFirst;
+  const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item, read.detail) ?? null : null;
+  const noteOnly = item.commentable === 'alone' && answer === null && hasComment(draft?.comment);
+  const missing = kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
+  const disabled = gone || busy || waiting !== undefined || needOpen || unreadable;
+  const canSend = !disabled && current && missing === null && (fixed !== null || (!outdated && draft !== undefined));
+
+  let hint: string | null = null;
+  if (needOpen) hint = t('actions.detail.needOpen');
+  else if (!current) hint = t('actions.detail.rereading');
+  else if (!fixed && outdated && draft && (answer !== null || hasComment(draft.comment))) hint = t('actions.detail.chooseAgain');
+  else if (missing) hint = t(`actions.detail.missing.${missing}`);
+
+  const stamp = [entry?.version ?? 0, item.rev] as const;
+  const press = (what: string) => pressValue(what, key, ...stamp);
+  const parts = read ? kind?.parts?.(read.detail, item) : undefined;
+  const submit = async () => {
+    if (!canSend || submitting.current) return;
+    submitting.current = true;
+    setVerifying(true);
+    try {
+      // What is already written under an ID goes again under it: a reply that was lost makes no second answer.
+      if (fixed && (!saved || saved.rev !== item.rev || !sameAnswer(saved.answer, fixed))) store.writeAnswer(item, fixed);
+      await sendDetail(store, answers.send, key, kind!);
+    } finally {
+      submitting.current = false;
+      setVerifying(false);
+    }
+  };
+  const props: DetailProps<unknown, Answer> | null = read && {
+    item,
+    detail: read.detail,
+    draft: answer,
+    setDraft: (next, chose = []) => store.writeAnswer(item, next, parts && { parts, used: next ? kind!.used!(next) : [], chose }),
+    holds: (part) => (parts ? holdsPart(draft, item.rev, parts, part) : draft?.rev === item.rev),
+    press,
+    disabled: disabled || unanswerable !== null,
+    outdated,
+    submit: () => void submit(),
+    retry,
+  };
+  // What came back, in words, where it was one of the choices; anything else stands in the controls themselves.
+  const given = returned && item.choices.find((choice) => sameAnswer(choice.answer, splitAnswer(returned.answer!).choice));
+  const words = gone ? writtenText(left ?? draft) : '';
+  const asker = conversation !== null && conversation !== 'failed' && conversation.archivedAt === null ? conversation : null;
+  const archived = conversation !== null && conversation !== 'failed' && conversation.archivedAt !== null;
+  let after = 'actions.todo.after';
+  if (item.sessionId === null) after = 'actions.todo.noConversation';
+  else if (archived) after = 'actions.todo.afterArchived';
+
+  return (
+    <section className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')} {...pressed}>
+      <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
+      <div className="action-detail-guard" {...guard.handlers}>
+        <div className="action-detail-scroll">
+          <div aria-live="polite" className="action-detail-notices">
+            {gone && <Notice tone="info">{goneText}</Notice>}
+            {!gone && entry?.changed && (
+              <Notice tone="warning" sub={[...new Set(entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })))].join(' · ') || undefined}>
+                {t('actions.detail.changed')}
+              </Notice>
+            )}
+            {!gone && error !== undefined && (
+              <Notice tone="danger" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
+            )}
+          </div>
+          {words !== '' && (
+            <label className="action-section">
+              <span>{t('actions.detail.written')}</span>
+              <FormTextarea rows={3} readOnly value={words} />
+            </label>
+          )}
+          {kind && props && <kind.Content {...props} />}
+          {!gone && <KeptText draft={draft} />}
+          {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
+        </div>
+        {!gone && (
+          <footer className="action-detail-foot" onFocus={(event) => { focused.current = event.target; }}>
+            {/* What is added goes above: the foot stands at the bottom, so nothing below it moves. */}
+            <div className="action-detail-controls">
+              <div aria-live="polite" className="action-detail-notices">
+                {returned && (
+                  <Notice tone="warning" action={<Button size="sm" data-press={press('dismiss')} aria-disabled={acting || undefined} onClick={() => void answers.dismiss(key)}>{t('actions.dismiss')}</Button>}>
+                    {[returnedText(t, returned), given && t('actions.youChose', { answer: choiceLabel(given) })].filter(Boolean).join(' ')}
+                  </Notice>
+                )}
+                {note && <Notice tone="warning">{noteText(t, note)}</Notice>}
+                {unanswerable && <Notice tone="info">{t(`actions.detail.unanswerable.${unanswerable}`)}</Notice>}
+              </div>
+              {!unanswerable && kind?.Answer && props && <kind.Answer {...props} />}
+              {!unanswerable && item.commentable !== null && (
+                <RowComment
+                  label={t(fixed ? 'actions.todo.note' : 'actions.detail.note')}
+                  placeholder={fixed ? t('actions.todo.note') : undefined}
+                  value={draft?.comment ?? ''}
+                  readOnly={waiting !== undefined || busy}
+                  hint={noteOnly ? t('actions.comment.only') : null}
+                  onRebind={!fixed && outdated && draft?.choiceId === null ? () => store.rebindComment(item) : undefined}
+                  onChange={(text) => store.writeComment(item, text)}
+                  onFocus={() => {}}
+                  onLeft={() => store.leaveComment(item)}
+                  onLeave={() => heading.current!.focus()}
+                />
+              )}
+            </div>
+            {!unanswerable && (
+              <div className="action-detail-send">
+                {item.irreversible && <p className="action-detail-irreversible">{t('actions.detail.irreversible')}</p>}
+                {fixed && (
+                  <div className="action-detail-todo">
+                    <p>{t(after)}</p>
+                    {asker && (
+                      <Button size="sm" variant="ghost" data-press={press('ask')} onClick={() => openChat(asker.projectId, asker.id, asker.title)}>
+                        {t('actions.todo.ask')}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {waiting ? (
+                  <HeldStatus rowKey={key} held={waiting} previous={draft !== undefined && draft.holdId !== waiting.id} busy={acting}
+                    onCancel={() => { if (!acting) answers.cancelInPlace(key); }}
+                  />
+                ) : sending !== undefined ? (
+                  <div className="action-row-state">
+                    <span>{t('actions.queued')}</span>
+                    <Button size="sm" data-press={press('cancel')} aria-disabled={acting || undefined} onClick={() => { if (!acting) answers.cancelInPlace(key); }}>{t('actions.cancel')}</Button>
+                  </div>
+                ) : (
+                  <div className="action-detail-buttons">
+                    <span className="action-detail-hint" role="status">{hint}</span>
+                    {needOpen && <Button size="sm" data-press={press('open')} onClick={() => selection.open(key)}>{t('actions.open')}</Button>}
+                    <Button size="sm" variant="primary" data-press={press('send')} aria-disabled={!canSend || undefined} onClick={() => void submit()}>{t(fixed ? 'actions.todo.done' : 'actions.detail.send')}</Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </footer>
+        )}
+      </div>
+    </section>
+  );
+}

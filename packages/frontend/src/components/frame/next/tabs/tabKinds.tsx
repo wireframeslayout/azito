@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
+import { browserTabKey } from '../../../../lib/browserGroup';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
@@ -17,6 +18,8 @@ import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
+import BrowserTab from '../browser/BrowserTab';
+import { endBrowser } from '../browser/endBrowser';
 import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
@@ -212,6 +215,8 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
     />
   );
 }
+
+const browserId = (data: TabData['browser']): string => browserTabKey(data.serverName, data.groupId);
 
 const filesId = (data: TabData['files']): string => `files:${data.id}`;
 const filesName = (data: TabData['files']): string | undefined =>
@@ -414,6 +419,21 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  browser: {
+    parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text) }),
+    idOf: browserId,
+    watchedId: browserId,
+    threadOf: () => null,
+    renameServer: renameServerField,
+    title: (_data, savedTitle, { t }) => savedTitle || t('workspace:frame.next.browser.title'),
+    icon: () => ({ name: 'browser' }),
+    Body: BrowserTab,
+    // The browser stays on the hub, which closes it a while after the last one has stopped using it.
+    closeConfirm: () => null,
+    end: endBrowser,
+    closable: true,
+    level: 'any',
   },
 };
 

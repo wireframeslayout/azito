@@ -487,6 +487,33 @@
         "moveUp": "Move up",
         "paneLabel": "Tabs in pane {{n}}",
         "noRoom": "There is no room to split further"
+      },
+      "browser": {
+        "title": "Browser",
+        "picker": {
+          "title": "Open a browser",
+          "newPage": "New page",
+          "blank": "Blank page",
+          "gone": "Closed",
+          "pages_one": "{{count}} page",
+          "pages_other": "{{count}} pages",
+          "agent": "Agent",
+          "unsupported": "A server of this kind has no browser",
+          "noServers": "This project has no server",
+          "noProject": "This thread has no project, so there is nowhere to open a browser",
+          "failed": "Could not be read"
+        },
+        "end": {
+          "label": "Close the browser too",
+          "title": "Close the browser too?",
+          "message": "This closes the browser on the server. If another screen or an agent is using it, that stops too.",
+          "confirm": "Close",
+          "failed": "The browser could not be closed: {{error}}"
+        }
+      },
+      "exclusive": {
+        "elsewhere": "Shown in another place",
+        "showHere": "Show here"
       }
     },
     "loadFailed": {
@@ -588,7 +615,8 @@
     "answerLost": "no answer came back",
     "actions": "Actions of this thread",
     "openRight": "Open to the right",
-    "gone": "This thread was not found. The open tabs are kept."
+    "gone": "This thread was not found. The open tabs are kept.",
+    "browser": "Browser"
   },
   "actions": {
     "title": "Actions",
@@ -598,10 +626,11 @@
       "confirm": "Confirm {{count}}",
       "todo": "To-do {{count}}",
       "confirmUnknown": "Confirm",
-      "todoUnknown": "To-do"
+      "todoUnknown": "To-do",
+      "closed": "Closed"
     },
     "empty": "Nothing to decide right now",
-    "emptyTodo": "No to-dos",
+    "emptyTodo": "Nothing to do",
     "loading": "Loading",
     "loadFailed": "The list could not be loaded",
     "noAnswer": "The hub has not answered",
@@ -620,7 +649,6 @@
     "choicesFor": "Answer to “{{title}}”",
     "recommended": "Suggested",
     "open": "Open",
-    "noAnswerScreen": "This version has no screen to answer it yet.",
     "stepTitle": "Confirm “{{name}}”",
     "planTitle": "Plan approval ({{name}})",
     "planTitleBare": "Plan approval",
@@ -638,7 +666,6 @@
       "reject": "Reject",
       "done": "Done"
     },
-    "answerElsewhere": "In this version, answer it on the current screen.",
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
     "previous": "Previous answer:",
@@ -655,7 +682,8 @@
       "not_found": "it no longer exists",
       "unreachable": "the machine of the conversation could not be reached",
       "failed": "it could not be sent",
-      "snapshot_mismatch": "the run can no longer be moved on"
+      "snapshot_mismatch": "the run can no longer be moved on",
+      "already_done": "it was marked done elsewhere"
     },
     "note": {
       "changed": "It changed after you chose",
@@ -665,13 +693,16 @@
       "cancelFailed": "Could not undo",
       "refused": "Could not send: {{reason}}",
       "pressedChanged": "It changed. Choose again.",
-      "openToAnswer": "Open it to answer"
+      "openToAnswer": "Open it to answer",
+      "pressAgain": "The content changed. Press again"
     },
     "gone": {
       "sent": "Sent",
       "elsewhere": "Answered elsewhere",
       "answered": "Answered",
-      "unread": "Cannot be read"
+      "unread": "Cannot be read",
+      "doneElsewhere": "Marked done elsewhere",
+      "withdrawn": "Withdrawn"
     },
     "bar": {
       "selected_one": "{{count}} chosen",
@@ -703,7 +734,9 @@
       "unpicked_other": "Took away {{name}}",
       "openToAnswer_other": "Open it to answer",
       "recommended_one": "Chose {{count}} answer",
-      "recommended_other": "Chose {{count}} answers"
+      "recommended_other": "Chose {{count}} answers",
+      "pressAgain_one": "The content changed. Press again",
+      "pressAgain_other": "The content changed. Press again"
     },
     "source": {
       "action": "confirmations and to-dos",
@@ -757,6 +790,165 @@
       "open": "details",
       "send": "send",
       "back": "back to row"
+    },
+    "detail": {
+      "label": "Detail",
+      "note": "Note in the detail",
+      "none": "Choose a row to see its detail here",
+      "back": "Back to the list",
+      "askedAt": "Asked at {{at}}",
+      "openConversation": "Open conversation W-{{number}}",
+      "conversationUnread": "The conversation cannot be read",
+      "blocks": "What stops without an answer",
+      "evidence": "Material",
+      "reason": "Why it is recommended (written by an agent)",
+      "quote": "Quote: copied by an agent. The hub has not compared it with the source",
+      "agentText": "Written by an agent. The hub has not checked it",
+      "capturedAt": "As of {{at}}",
+      "capturedUnknown": "No record of when it is from",
+      "showAll": "Show all",
+      "showLess": "Show less",
+      "failed": "The detail cannot be read: {{reason}}",
+      "changed": "The content changed",
+      "chooseAgain": "Choose again",
+      "needOpen": "Open it to answer",
+      "rereading": "Reading again",
+      "irreversible": "This cannot be undone",
+      "send": "Send",
+      "written": "What you had written (you can copy it)",
+      "unknownSource": "This screen cannot show this kind",
+      "unreadableQuestions": "The questions cannot be read. Answer in your own words",
+      "refuseLabel": "Refuse to answer",
+      "unanswerable": {
+        "noAnswerScreen": "This screen cannot answer it",
+        "held": "The run cannot be moved on, so there is nothing to answer. Stop it and start again"
+      },
+      "missing": {
+        "choose": "Choose an answer",
+        "answerAll": "Answer every question to send",
+        "comment": "Write the instruction",
+        "confirmChecks": "Tick every check to send",
+        "evaluation": "Choose the answer of the evaluation",
+        "reselect": "The content changed. Choose again",
+        "text": "Write an answer"
+      },
+      "plan": {
+        "approve": "Approve",
+        "revise": "Ask for changes",
+        "reject": "Reject",
+        "approveComment": "Note (optional)",
+        "reviseComment": "What to change"
+      },
+      "step": {
+        "attempt": "Attempt {{attempt}}",
+        "reasons": "Why it waits",
+        "partners": "Results by partner",
+        "previous": "Summaries of the steps before",
+        "chose": "Answer: {{choice}}",
+        "answer": "Your answer",
+        "approve": "Approve",
+        "reject": "Send back",
+        "evaluation": "Answer of the evaluation",
+        "asAnswered": "As each partner answered",
+        "instruction": "What to do instead"
+      },
+      "field": {
+        "title": "Title",
+        "detail": "Body",
+        "options": "Choices",
+        "evidence": "Material",
+        "blocks": "What stops without an answer",
+        "irreversible": "Whether it can be undone",
+        "tool": "Tool",
+        "input": "Tool input",
+        "allowance": "What would be allowed",
+        "diff": "Difference",
+        "unseen": "Unseen updates",
+        "secrets": "Possible secrets",
+        "conflict": "Conflict with the page",
+        "provenance": "Source",
+        "plan": "Plan",
+        "questions": "Questions",
+        "branch": "Branch",
+        "server": "Server",
+        "description": "Description",
+        "execution": "What would run",
+        "secretNames": "Secret names",
+        "followUp": "Follow-up",
+        "fingerprint": "What would run",
+        "error": "State",
+        "reasons": "Reasons",
+        "question": "Question",
+        "choices": "Choices",
+        "partners": "Partner results",
+        "previous": "Summaries of the steps before"
+      },
+      "earlier": "What you wrote before (not sent; you can copy it)",
+      "showSource": "Show the source",
+      "hideSource": "Hide the source",
+      "unshown": "Some of the text is not shown. \"Show the source\" has it",
+      "earlierFor": "What you wrote before for \"{{question}}\" (not sent)",
+      "earlierDropped": "Older ones are gone (the newest 10 are kept)",
+      "wideTable": "The table goes on to the right (scroll it sideways)"
+    },
+    "todo": {
+      "done": "Mark as done",
+      "after": "You can take it back for 5 seconds. Then it is delivered to the agent.",
+      "afterArchived": "You can take it back for 5 seconds. The conversation is archived, so it waits until it is restored.",
+      "noConversation": "This to-do did not come from a conversation: it is only recorded as done.",
+      "ask": "Ask a question",
+      "note": "A word (optional)"
+    },
+    "copy": {
+      "button": "Copy",
+      "copied": "Copied",
+      "selected": "Could not copy. The text is selected: copy it by hand.",
+      "selectedMarked": "Could not copy. The text is selected, but invisible characters are shown as marks: copying it as it is changes the content.",
+      "hidden": "⚠ Holds invisible characters (they are copied too)"
+    },
+    "closed": {
+      "heading": "Closed confirmations and to-dos",
+      "about": "Newest first, up to {{limit}}. Questions of conversations, wiki proposals and run approvals are not listed.",
+      "empty": "No closed confirmations or to-dos",
+      "failed": "Could not load: {{reason}}",
+      "withdrawn": "Withdrawn",
+      "openConversation": "Open conversation W-{{number}}",
+      "kind": {
+        "confirm": "Confirm",
+        "todo": "To-do"
+      },
+      "status": {
+        "delivering": "Delivering to the agent",
+        "arrived": "Delivered",
+        "cutOff": "Handed to the conversation, but it was cut off before the work began",
+        "unknown": "Could not confirm whether it arrived",
+        "recorded": "Recorded (no conversation)",
+        "done": "Done",
+        "notDelivered": "Not delivered",
+        "waiting": {
+          "waiting_input": "Waiting: the conversation is waiting for a reply",
+          "needs_resolution": "Waiting: a cut-off message of the conversation needs your decision",
+          "server_unreachable": "Waiting: the server cannot be reached",
+          "in_terminal": "Waiting: in use in the CLI",
+          "archived": "Waiting: the conversation is archived",
+          "not_delivered_yet": "Waiting for its turn in the conversation",
+          "earlier_pending": "Waiting behind an earlier message",
+          "settings_pending": "Waiting for the conversation settings to apply",
+          "too_many_conversations": "Waiting: too many conversations are running",
+          "open_elsewhere": "Waiting: open elsewhere",
+          "blocked": "Waiting: the hub cannot send now"
+        },
+        "failed": {
+          "conversation_gone": "Not delivered: the conversation no longer exists",
+          "archived": "Not delivered: the conversation was archived",
+          "not_sent_after_break": "Not delivered: cut off before it was sent",
+          "harness_unsupported": "Not delivered: the harness of this conversation cannot be sent to",
+          "unwritable_answer": "Not delivered: the answer could not be put into words",
+          "send_failed": "Not delivered: sending failed",
+          "conversation_conflict": "Not delivered: the conversation records disagree"
+        },
+        "answered": "Answered"
+      }
     }
   },
   "newThread": {
@@ -941,9 +1133,58 @@
     "note": {
       "empty": "No note yet",
       "you": "You",
-      "conversation": "A conversation",
+      "conversation": "Chat",
       "loadFailed": "Could not load the note",
-      "loadImage": "Load image: {{url}}"
+      "loadImage": "Load image: {{url}}",
+      "edit": "Edit",
+      "stop": "Stop editing",
+      "write": "Write",
+      "preview": "Preview",
+      "split": "Side by side",
+      "viewMode": "Note view",
+      "body": "Note text",
+      "tabHint": "Press Esc, then Tab, to leave the text field",
+      "changed": "The note was updated elsewhere (version {{version}}). Your text is unchanged; saving will show the differences.",
+      "conflict": "Not saved: the note was updated elsewhere to version {{version}}.",
+      "theirs": "Theirs (version {{version}})",
+      "mine": "Yours",
+      "overwrite": "Save mine",
+      "reload": "Load theirs",
+      "reloadTitle": "Discard your text and load theirs?",
+      "discardTitle": "Discard the unsaved text and stop editing?",
+      "discard": "Discard and stop",
+      "left": "{{count}} characters left",
+      "over": "{{count}} characters over the limit of {{max}}. Shorten the note to save it.",
+      "archived": "The thread was archived, so the note cannot be saved. Your text is still here; copy it if you need it.",
+      "gone": "This thread no longer exists. Your text is still here; copy it if you need it.",
+      "copy": "Copy text",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select the text in the field and copy it.",
+      "errors": {
+        "invalid_note": "The text has a character that cannot be saved, or is too long. Fix it and save again.",
+        "thread_archived": "The thread was archived, so the note cannot be saved",
+        "thread_not_found": "This thread was not found",
+        "network": "Could not reach the hub. Check the connection and try again.",
+        "unknown": "That did not work. Try again."
+      },
+      "history": {
+        "title": "Earlier versions",
+        "version": "Version {{version}}",
+        "current": "Current",
+        "gone": "No longer kept",
+        "empty": "No versions yet",
+        "listFailed": "Could not load the list of versions",
+        "loadFailed": "Could not load the version",
+        "notFound": "That version is no longer kept. The list was loaded again.",
+        "diffTitle": "Version {{version}} compared with now (version {{current}})",
+        "now": "Now (version {{current}})",
+        "restore": "Restore this version",
+        "replaceTitle": "Replace your unsaved text with this version?",
+        "replace": "Replace",
+        "changed": "Updated elsewhere"
+      },
+      "left_one": "{{count}} character left",
+      "over_one": "{{count}} character over the limit of {{max}}. Shorten the note to save it."
     },
     "errors": {
       "invalid_target": "Enter an http or https URL. A URL with a user name or password cannot be added.",

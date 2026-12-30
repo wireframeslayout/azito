@@ -1,5 +1,13 @@
 import { callApi } from '../api/contractClient';
 
+/** One browser (a group of pages) on a server, as the screens tell their tabs apart. */
+export const browserTabKey = (serverName: string, groupId: string): string => `browser:${serverName}/${groupId}`;
+
+export const newBrowserGroupId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** A browser an agent opened: the hub and the agent name its group so (`openBrowserTab`). */
+export const isAgentBrowserGroup = (groupId: string): boolean => groupId.startsWith('agent-');
+
 /**
  * Best-effort teardown of a shared-browser instance's Chromium tabs on the server side.
  * Called wherever a browser tab is explicitly closed via × — Workspace-level (see

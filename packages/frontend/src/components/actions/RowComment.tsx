@@ -4,8 +4,11 @@ import { Button, FormTextarea } from '../ui';
 import { COMMENT_MAX } from './draftAnswer';
 
 interface RowCommentProps {
-  title: string;
+  /** The name of the field: a row's and the detail's may be on screen together. */
+  label: string;
   value: string;
+  /** Said in the empty field, where it is not the note of a row. */
+  placeholder?: string;
   readOnly: boolean;
   /** What becomes of the note, where that has to be told. */
   hint: string | null;
@@ -19,7 +22,7 @@ interface RowCommentProps {
   onLeave: () => void;
 }
 
-export default function RowComment({ title, value, readOnly, hint, onRebind, onChange, onFocus, onLeft, onLeave }: RowCommentProps) {
+export default function RowComment({ label, value, placeholder, readOnly, hint, onRebind, onChange, onFocus, onLeft, onLeave }: RowCommentProps) {
   const { t } = useTranslation('workspace');
   return (
     <div className="action-row-comment">
@@ -28,8 +31,8 @@ export default function RowComment({ title, value, readOnly, hint, onRebind, onC
         maxLength={COMMENT_MAX}
         value={value}
         readOnly={readOnly}
-        aria-label={t('actions.comment.label', { title })}
-        placeholder={t('actions.comment.placeholder')}
+        aria-label={label}
+        placeholder={placeholder ?? t('actions.comment.placeholder')}
         onChange={(event) => onChange(event.target.value)}
         onFocus={onFocus}
         // Still the active element: the window lost the focus, the field was not left.

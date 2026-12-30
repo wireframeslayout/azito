@@ -134,6 +134,17 @@ export function loadTabs(storageKey: string, rules: TabRules = UPPER_RULES): Sav
   }
 }
 
+/** The saved tabs of a set, without writing anything: for one that is not drawn. */
+export function peekTabs(savedAs: string, rules: TabRules): TabsState | null {
+  try {
+    const saved = localStorage.getItem(savedAs);
+    return saved === null ? null : read(saved, rules)?.state ?? null;
+  } catch (error) {
+    console.error('The saved tabs could not be read', error);
+    return null;
+  }
+}
+
 function written(tab: NextTab): unknown {
   if (tab.status === 'unknown') return tab.raw;
   return {

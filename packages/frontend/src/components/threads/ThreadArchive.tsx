@@ -1,3 +1,4 @@
+import { hubTime } from '../../lib/hubTime';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../hooks/usePressGuard';
@@ -50,7 +51,7 @@ export default function ThreadArchive({ isVisible }: { isVisible: boolean }) {
   const projectOf = ({ projectId }: ThreadSummary) => (projectId === null
     ? t('frame.next.threads.crossProject')
     : allProjects.find((project) => project.id === projectId)?.name);
-  const timeOf = (value: string) => formatDateTime(`${value.replace(' ', 'T')}Z`, i18n.language);
+  const timeOf = (value: string) => formatDateTime(hubTime(value), i18n.language);
   const openParent = (parentId: number) => openThread({ threadId: parentId, title: threads.find((thread) => thread.id === parentId)?.title ?? null });
 
   const failedParentId = threads.find((thread) => thread.id === restoring)?.parentId ?? null;

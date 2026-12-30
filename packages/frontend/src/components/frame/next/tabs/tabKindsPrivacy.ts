@@ -1,6 +1,9 @@
 import type { TabKindName } from './tabTypes';
 
-/** Whether a tab's saved name is made from what was said in a conversation, which a `read` device does not keep. */
+/**
+ * Whether a tab's saved name is made from what a `read` device may not see (what was said in a conversation, a page open in
+ * a browser), and so does not keep.
+ */
 export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   chat: true,
   thread: true,
@@ -15,4 +18,5 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   activity: false,
   files: false,
   'new-thread': false,
+  browser: true,
 };

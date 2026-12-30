@@ -69,3 +69,7 @@ export function sameAnswer(a: unknown, b: unknown): boolean {
   const keys = Object.keys(left);
   return keys.length === Object.keys(right).length && keys.every((key) => sameAnswer(left[key], right[key]));
 }
+
+export type DetailRead = RouteResponse<'GET /api/waiting-items/:source/:itemId'>;
+/** An answer of any source, as it is being written. */
+export type Answer = Record<string, unknown>;

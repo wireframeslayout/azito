@@ -112,7 +112,7 @@ const conflictSchema = apiErrorSchema.extend({ action: actionSchema.optional(), 
 
 export const actionRouteContract = {
   'GET /api/actions': {
-    summary: 'Confirmations and to-dos. `open`: oldest first, without those of archived threads; `closed`: the newest 100.',
+    summary: 'Confirmations and to-dos. `open`: oldest first, without those of archived threads; `closed`: the 100 answered or withdrawn last, with those of the sub-threads of `threadId`.',
     query: z.object({ threadId: z.string().regex(/^\d+$/).optional(), state: z.enum(['open', 'closed']) }),
     response: z.array(actionSchema),
     validateInput: true,

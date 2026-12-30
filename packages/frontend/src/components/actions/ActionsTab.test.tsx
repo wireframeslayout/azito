@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
+import { CANCEL_ARM_MS } from './useSendAnswers';
 import ActionRow from './ActionRow';
 import ActionsTab from './ActionsTab';
 import { DRAFTS_KEY, loadDraftsOnOpen } from './answerDrafts';
 import { saysNothing } from './draftAnswer';
 import { confirmation, FakeHub } from './testing';
 import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
+import { SETTLE_MS } from './detail/useItemDetail';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -22,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: (...args: Parameters<FakeHub['call']>) => mocks.call(...args) }));
+vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
 vi.mock('../../hooks/useAuthSelf', () => ({
   useIsReadOnly: () => mocks.readOnly,
   useAuthSelf: () => ({ loading: false }),
@@ -83,6 +86,7 @@ beforeEach(async () => {
   mocks.channel.clear();
   mocks.rows = [];
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   await i18n.changeLanguage('en');
 });
 afterEach(() => {
@@ -116,15 +120,15 @@ describe('the list', () => {
     expect(screen.getByRole('tab', { name: 'Confirm 1' })).toBeInTheDocument();
   });
 
-  it('offers to open what cannot be answered from the list, and tells all of it there', async () => {
+  it('offers to open what cannot be answered from the list, and shows its detail in place of the list', async () => {
     hub.items = [confirmation(1, { openFirst: true })];
     await mount();
     expect(screen.queryByRole('button', { name: /Yes 1/ })).toBeNull();
     await press('Open', row('Question 1'));
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Question 1');
-    expect(dialog).toHaveTextContent('Yes 1');
-    expect(dialog).toHaveTextContent('In this version, answer it on the current screen.');
+    expect(screen.getByRole('heading', { level: 3, name: 'Question 1' })).toHaveFocus();
+    expect(screen.queryByRole('tab')).toBeNull();
+    await press(/Back to the list/);
+    expect(row('Question 1')).toHaveFocus();
   });
 
   it('shows an execution approval as something to open, not to answer from the list', async () => {
@@ -247,6 +251,7 @@ describe('answering', () => {
     await mount();
     await choose('Yes 1');
     await press('Send 1');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 1'));
     expect(screen.getByRole('button', { name: /Yes 1$/ })).toHaveAttribute('aria-pressed', 'true');
     await press('Send 1');
@@ -291,6 +296,7 @@ describe('answering', () => {
     await press('Send 1');
     expect(hub.posts[1].id).not.toBe(hub.posts[0].id);
     expect(row('Question 1')).toHaveTextContent('Previous answer:');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 1'));
     expect(screen.getByRole('button', { name: /No 1$/ })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -654,6 +660,7 @@ describe('taking back while the reply to the send is on its way', () => {
 
   it.each([['row', 'Undo'], ['bar', 'Undo 1']])('takes it back from the %s, and the late reply does not bring it back', async (_where, name) => {
     const reply = await sendAndWait();
+    await wait(CANCEL_ARM_MS);
     await press(name);
     expect(hub.cancels).toHaveLength(1);
     await act(async () => { reply(); });
@@ -742,6 +749,7 @@ describe('answers that wait their turn', () => {
 
   it('takes one out of the line from its row: it is never sent', async () => {
     const reply = await sendThree();
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(screen.getByRole('button', { name: /Yes 2$/ })).toHaveAttribute('aria-pressed', 'true');
     await reply();
@@ -761,6 +769,7 @@ describe('answers that wait their turn', () => {
     hub.replyGate = new Promise<void>(() => {});
     await press('Send 2');
     expect(hub.held.map((held) => held.itemId)).toEqual(['2', '1']);
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(hub.cancels).toEqual([hub.posts[0].id]);
     expect(hub.held.map((held) => held.itemId)).toEqual(['1']);
@@ -776,6 +785,7 @@ describe('answers that wait their turn', () => {
     await choose('Yes 1');
     hub.replyGate = new Promise<void>(() => {});
     await press('Send 2');
+    await wait(CANCEL_ARM_MS);
     await press('Undo', row('Question 2'));
     expect(row('Question 2')).not.toHaveTextContent('Waiting to be sent');
     expect(row('Question 2')).not.toHaveTextContent('No such held answer');
@@ -796,6 +806,7 @@ describe('answers that wait their turn', () => {
 
   it('keeps the row\'s undo the same button when the hub shows the answer during a press', async () => {
     const reply = await sendThree();
+    await wait(CANCEL_ARM_MS);
     const release = press_('touch', () => within(row('Question 1')).getByRole('button', { name: 'Undo' }));
     await notify();
     expect(row('Question 1')).toHaveTextContent('Sending in');
@@ -905,11 +916,19 @@ describe('reading the whole of a row', () => {
     hub.held = [{ id: 'b', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
     await mount();
     await press('Question 1');
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Yes 1');
-    expect(dialog).toHaveTextContent('(you chose: No 1)');
-    // It can be answered from the row.
-    expect(dialog).not.toHaveTextContent('answer it on the current screen');
+    await wait(SETTLE_MS);
+    const detail = screen.getByRole('region', { name: 'Detail' });
+    expect(within(detail).getByRole('radio', { name: /Yes 1/ })).toBeInTheDocument();
+    expect(detail).toHaveTextContent('(you chose: No 1)');
+  });
+});
+
+describe('an answer that came back for what is no longer listed', () => {
+  it('is titled in the screen\'s language, as the hub tells of the closed item', async () => {
+    hub.unlisted = [confirmation(1, { source: 'run_decision', title: 'planning', titleKey: 'plan', open: false, choices: [] })];
+    hub.held = [{ id: 'b', source: 'run_decision', itemId: '1', rev: '1', state: 'returned', title: 'planning', remainingMs: 0, reasonCode: 'already_answered', reason: 'x', answer: { action: 'approve' } }];
+    await mount();
+    expect(screen.getByText('Plan approval (Planning)', { selector: '.action-row-title' })).toBeInTheDocument();
   });
 });
 
@@ -986,11 +1005,13 @@ describe('the keyboard', () => {
     await key('1', { isComposing: true });
     await key('Enter', { keyCode: 229 });
     expect(chosen()).toEqual([]);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await key('Enter');
-    expect(screen.getByRole('dialog')).toHaveTextContent('Question 1');
-    fireEvent.keyDown(row('Question 1'), { key: '1' });
+    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+    const dialog = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'overlay-backdrop' }));
+    await key('1');
     expect(chosen()).toEqual([]);
+    dialog.remove();
+    await key('Enter');
+    expect(screen.getByRole('heading', { level: 3, name: 'Question 1' })).toHaveFocus();
   });
 
   it('says to open a row that cannot be answered from the list', async () => {

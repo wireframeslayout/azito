@@ -10,6 +10,8 @@ export interface PendingQuestionChoice {
   /** 送信中・送信後・失敗後は操作を止める。 */
   disabled: boolean;
   onSelect: (questionIndex: number, optionIndex: number) => void;
+  /** `data-press` of an option. */
+  press?: (questionIndex: number, optionIndex: number) => string;
 }
 
 interface PendingQuestionCardProps {
@@ -37,6 +39,7 @@ function QuestionBlock({ question, index, total, choice, below }: {
     value: String(optionIndex + 1),
     label: option.label,
     description: option.description,
+    press: choice?.press?.(index, optionIndex),
   }));
   const selected = new Set((choice?.selected[index] ?? []).map((optionIndex) => String(optionIndex + 1)));
 

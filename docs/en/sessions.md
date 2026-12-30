@@ -149,6 +149,8 @@ A confirmation or to-do made by a conversation (`actions.session_id` set) become
 - **When**: right after the answer, at once when the conversation changes, and every 30 seconds. A conversation that has to wait is tried again after 5 seconds, and the wait doubles while the reason stays the same (at most 5 minutes; 30 seconds for `too_many_conversations`, the limit of running conversations, and `open_elsewhere`). Nothing is done until an upgrade is confirmed, or during a rollback
 - **Read with the tool**: when `ask_confirm` / `add_todo` returns an `answered` one whose message is not written down, it becomes `done` and is not sent. Until the turn of the answer's message has begun (or ended), the reply holds no answer, also when the action is already `done`: it says the answer is on its way. After the turn began or was cut off, the tool reads it. If the conversation is stopped before the tool's reply reaches it, a `done` answer may be missing from the conversation (`ask_confirm` reads it again)
 
+`GET /api/actions?state=closed` answers the 100 answered (or withdrawn) last, newest first; with `threadId`, those of its sub-threads too.
+
 `deliveryReason` of `GET /api/actions` is a fixed word only (never a title, an answer or an error's text).
 
 | State | Usual `deliveryReason` |

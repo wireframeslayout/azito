@@ -3,14 +3,14 @@ import type { RouteBody } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { randomUuid } from '../../lib/uuid';
 import type { ActionStore } from './actionStore';
-import { itemKey, type HeldAnswer } from './actionTypes';
+import { itemKey, type Answer, type HeldAnswer } from './actionTypes';
 import { draftOfAnswer, isBlankNote, noteLeft, sameContent, sentAnswer } from './draftAnswer';
-import { canResend, isSelected } from './listModel';
+import { canResend, isSendable } from './listModel';
 
 /** After this a request counts as not answered: it is sent again with the same ID, which the hub takes once. */
 const ANSWER_WAIT_MS = 10_000;
 
-async function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withTimeout<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ANSWER_WAIT_MS);
   try {
@@ -28,15 +28,19 @@ const refusal = (body: unknown, status: number) => {
 type Outcome = 'held' | 'failed' | 'unreachable' | 'takenBack';
 
 /** Sends the chosen answer of one item to be held. */
-async function hold(store: ActionStore, key: string): Promise<Outcome> {
+async function hold(store: ActionStore, key: string, as?: Answer): Promise<Outcome> {
   const { list, drafts, held } = store.getState();
   const item = list?.items.find((candidate) => itemKey(candidate) === key);
   const draft = drafts[key];
-  if (!item || !draft || !isSelected(item, draft, held[key])) return 'failed';
+  if (!item || !draft) return 'failed';
+  const opened = store.isOpened(key, draft.rev);
+  if (!isSendable(item, draft, held[key], opened)) return 'failed';
   const holdId = draft.holdId!;
   store.setNote(key, null);
   store.neverSent.delete(holdId);
-  const body = { id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: sentAnswer(draft) };
+  const body = {
+    id: holdId, source: item.source, itemId: item.itemId, rev: draft.rev, answer: sentAnswer({ answer: as ?? draft.answer, comment: draft.comment }), ...(opened && { openedDetail: true }),
+  };
   const request = withTimeout((signal) => callApiWithStatus(
     'POST /api/held-answers',
     { body: body as unknown as RouteBody<'POST /api/held-answers'> },
@@ -95,8 +99,9 @@ function lineUp(store: ActionStore, key: string): string | null {
   // Another tab of the browser changed it, and this one has not shown it: what was not looked at is not sent.
   if (!draft || !sameContent(draft, shown)) {
     store.adopt(key);
-    store.setNote(key, { kind: 'pressedChanged' });
-    store.announce('pressedChanged', 1);
+    const kind = shown.answer?.action === 'done' ? 'pressAgain' : 'pressedChanged';
+    store.setNote(key, { kind });
+    store.announce(kind, 1);
     return null;
   }
   const holdId = draft.holdId ?? randomUuid();
@@ -106,8 +111,11 @@ function lineUp(store: ActionStore, key: string): string | null {
   return holdId;
 }
 
-/** One after another, in the order given. One that is refused stops nothing; a hub that cannot be reached stops the rest. */
-async function send(store: ActionStore, keys: string[]): Promise<void> {
+/**
+ * One after another, in the order given. One that is refused stops nothing; a hub that cannot be reached stops the rest. `as`:
+ * what goes of a single draft's answer, without what only the writing of it needs.
+ */
+async function send(store: ActionStore, keys: string[], as?: Answer): Promise<void> {
   const waiting = keys.flatMap((key) => {
     const { sending, acting } = store.getState();
     const id = sending[key] || acting[key] ? null : lineUp(store, key);
@@ -120,7 +128,7 @@ async function send(store: ActionStore, keys: string[]): Promise<void> {
     // Taken out of the line meanwhile.
     if (store.getState().sending[key] !== id) continue;
     if (unreachable) store.setNote(key, { kind: 'unreachable' });
-    const outcome: Outcome = unreachable ? 'unreachable' : await hold(store, key);
+    const outcome: Outcome = unreachable ? 'unreachable' : await hold(store, key, as);
     outcomes.push(outcome);
     unreachable ||= outcome === 'unreachable';
     if (store.getState().sending[key] === id) store.setSending(key, null);
@@ -195,6 +203,17 @@ async function cancel(store: ActionStore, keys: string[]): Promise<void> {
   else if (taken > 0) store.announce('cancelled', taken);
 }
 
+/** For this long after an answer is sent off, a press where it was sent from is the second of a double press. */
+export const CANCEL_ARM_MS = 500;
+
+/** The undo of a row or of the detail: it appears where the answer was just sent from. */
+function cancelInPlace(store: ActionStore, key: string): void {
+  const { held, sending } = store.getState();
+  const id = held[key]?.state === 'held' ? held[key].id : sending[key];
+  const sentAt = id === undefined ? undefined : store.sentAt.get(id);
+  if (sentAt === undefined || performance.now() - sentAt >= CANCEL_ARM_MS) void cancel(store, [key]);
+}
+
 /** Puts a returned answer away. */
 async function dismiss(store: ActionStore, key: string): Promise<void> {
   const answer = store.getState().held[key];
@@ -237,8 +256,9 @@ async function resend(store: ActionStore, key: string): Promise<void> {
 
 export function useSendAnswers(store: ActionStore) {
   return useMemo(() => ({
-    send: (keys: string[]) => send(store, keys),
+    send: (keys: string[], as?: Answer) => send(store, keys, as),
     cancel: (keys: string[]) => cancel(store, keys),
+    cancelInPlace: (key: string) => cancelInPlace(store, key),
     dismiss: (key: string) => dismiss(store, key),
     resend: (key: string) => resend(store, key),
   }), [store]);

@@ -1233,6 +1233,13 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .md-content h4 { font-size: var(--font-base); margin-top: 1.1em; }
 .md-content p { margin: .8em 0; }
 .md-content > :first-child { margin-top: 0; }
+/* A drawing of text somebody is about to act on: the numbers of its lists are text, as they were written. */
+.md-content ol.md-written { padding-left: 0; list-style: none; }
+.md-written > li { display: flex; align-items: baseline; gap: var(--space-2); }
+.md-written > li > .md-num { flex-shrink: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.md-written > li > .md-item { flex: 1; min-width: 0; }
+.md-written > li > .md-item > :first-child { margin-top: 0; }
+.md-written > li > .md-item > :last-child { margin-bottom: 0; }
 .md-content > :last-child { margin-bottom: 0; }
 .md-content ul, .md-content ol { padding-left: 1.4em; margin: .8em 0; }
 .md-content li + li { margin-top: .35em; }
@@ -1322,8 +1329,8 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
   .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
-  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
-  .choice-button, .key-hints kbd, .action-group-head button:hover) { --text-dim: var(--floating-text); }
+  .storage-row.is-drop-target, .storage-info-name, .md-copy-button, .action-closed-kind, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
+  .choice-button, .key-hints kbd, .action-group-head button:hover, .action-detail-foot) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
 :root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),

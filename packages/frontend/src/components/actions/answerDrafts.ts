@@ -5,6 +5,12 @@ import type { Choice } from './actionTypes';
 /** Holds text of what is asked: it goes with the token (see the keys a change to a read-only token removes). */
 export const DRAFTS_KEY = 'azito.actions.drafts';
 
+export interface Earlier {
+  /** The question they answered, where it is known. */
+  question?: string;
+  text: string;
+}
+
 export interface Draft {
   /** The `rev` of the item the choice was made on. */
   rev: string;
@@ -17,6 +23,15 @@ export interface Draft {
   /** Kept so that the choice is worded in the language of the screen that shows it. */
   labelKey?: Choice['labelKey'];
   comment?: string;
+  /**
+   * For an answer of several parts written in the detail: what each part that was chosen or written was asked when it was. A
+   * part whose question reads otherwise now is chosen again; writing elsewhere does not bind it. Absent: all on `rev`.
+   */
+  on?: Record<string, string>;
+  /** Words written for questions that are not asked any more, oldest first: not sent, and kept to be copied. */
+  earlier?: Earlier[];
+  /** There were more of them than are kept. */
+  earlierDropped?: true;
   /** The note of an answer that came back was erased: it is not shown again. */
   erased?: true;
   /** The ID the answer is sent with, made before the first send; null until then. */
@@ -38,6 +53,8 @@ function isDraft(value: unknown): value is Draft {
   const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
   return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
     && (draft.labelKey === undefined || typeof draft.labelKey === 'string')
+    && (draft.on === undefined || (typeof draft.on === 'object' && draft.on !== null && Object.values(draft.on).every((part) => typeof part === 'string')))
+    && (draft.earlier === undefined || (Array.isArray(draft.earlier) && draft.earlier.every((kept) => typeof (kept as Earlier | null)?.text === 'string')))
     && (draft.comment === undefined || typeof draft.comment === 'string') && (draft.erased === undefined || draft.erased === true)
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }

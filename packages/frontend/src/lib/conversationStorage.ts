@@ -58,7 +58,7 @@ const REWRITTEN: Record<string, (saved: string) => string | null> = {
 };
 
 /** Deleted like anything unlisted. Listed so that whoever adds a key has to say which it is. */
-const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe', 'azito.actions.drafts']);
+const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe', 'azito.actions.drafts', 'azito.actions.checks']);
 const FORGOTTEN_PREFIXES = [
   'azito.transcript.draft.',
   'azito.transcript.attachments.',

@@ -19,6 +19,7 @@ import { useReportUnsavedWork } from '../components/frame/unsavedWork';
 import { useTerminalTargetOpener } from '../hooks/useTerminalTargetOpener';
 import { useServerPathApi } from '../hooks/useServerPath';
 import type { TerminalOpenTarget } from '../lib/terminalTargetOpen';
+import { isBrowserCapable } from '../lib/browserServers';
 import { useBrowserKeepalive } from '../hooks/useBrowserKeepalive';
 import { useBrowserGroups } from '../hooks/useBrowserGroups';
 import { useBrailleSpinner } from '../hooks/useBrailleSpinner';
@@ -157,7 +158,7 @@ function WorkspaceInner() {
   const browserCapableServers = useMemo(() => {
     const projectServerNames = new Set(projectServers.map((ps) => ps.serverName));
     return servers
-      .filter((s) => (s.type === 'local' || s.type === 'agent') && projectServerNames.has(s.name))
+      .filter((s) => isBrowserCapable(s) && projectServerNames.has(s.name))
       .map((s) => s.name);
   }, [servers, projectServers]);
   const { groups: browserGroups, errors: browserErrors, refresh: refreshBrowserGroups, loaded: browserGroupsLoaded } = useBrowserGroups(browserCapableServers);
