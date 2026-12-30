@@ -1016,6 +1016,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         ...(entry.content.reason ? { reason: entry.content.reason } : {}),
       },
       (payload) => notificationBus.emit({ type: 'task:status', payload }),
+      (message) => console.warn(message),
     );
   });
 

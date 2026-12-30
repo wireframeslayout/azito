@@ -27,6 +27,7 @@ export function emitTaskStatus<P extends TaskStatusPayload>(
   waitOf: (taskId: number, source: TaskWaitSource) => TaskWait | undefined,
   payload: P,
   emit: (payload: P & { wait?: TaskWait }) => void,
+  warn: (message: string) => void,
 ): void {
   const source = SOURCE_OF_STATUS[payload.status];
   if (source === undefined) {
@@ -34,7 +35,12 @@ export function emitTaskStatus<P extends TaskStatusPayload>(
     return;
   }
   queueMicrotask(() => {
-    const wait = waitOf(payload.taskId, source);
-    emit(wait ? { ...payload, wait } : payload);
+    try {
+      const wait = waitOf(payload.taskId, source);
+      emit(wait ? { ...payload, wait } : payload);
+    } catch (err) {
+      // The name of the error only: its message could quote what is asked.
+      warn(`[task-status] the notice of task ${payload.taskId} could not be sent (${err instanceof Error ? err.name : typeof err})`);
+    }
   });
 }

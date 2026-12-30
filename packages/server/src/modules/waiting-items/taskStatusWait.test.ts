@@ -4,7 +4,7 @@ import { emitTaskStatus, type TaskWait } from './taskStatusWait';
 const sent = async (status: string, written: () => TaskWait | undefined): Promise<unknown[]> => {
   const emitted: unknown[] = [];
   let wait: TaskWait | undefined;
-  emitTaskStatus(() => wait, { taskId: 3, status }, (payload) => emitted.push(payload));
+  emitTaskStatus(() => wait, { taskId: 3, status }, (payload) => emitted.push(payload), () => {});
   // The run is written as waiting after its status is logged.
   wait = written();
   await Promise.resolve();
@@ -24,7 +24,15 @@ describe('the notice of a task status', () => {
 
   it('of any other status goes at once', () => {
     const emitted: unknown[] = [];
-    emitTaskStatus(() => wait, { taskId: 3, status: 'done' }, (payload) => emitted.push(payload));
+    emitTaskStatus(() => wait, { taskId: 3, status: 'done' }, (payload) => emitted.push(payload), () => {});
     expect(emitted).toEqual([{ taskId: 3, status: 'done' }]);
+  });
+
+  // A turn later there is no caller left to take an error: it would end the hub.
+  it('says when a listener of the later one fails, and does not throw', async () => {
+    const warnings: string[] = [];
+    emitTaskStatus(() => wait, { taskId: 3, status: 'phase_review' }, () => { throw new TypeError('secret'); }, (line) => warnings.push(line));
+    await Promise.resolve();
+    expect(warnings).toEqual(['[task-status] the notice of task 3 could not be sent (TypeError)']);
   });
 });
