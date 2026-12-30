@@ -8,6 +8,7 @@ import { readAddDraft, writeAddDraft } from './addDrafts';
 import { parseReferenceInput } from './parseReferenceInput';
 import { referenceErrorText, type ReferenceErrorCode } from './referenceErrors';
 import ReferencePicker, { type PickerChoice } from './ReferencePicker';
+import { useMounted } from './useMounted';
 import type { ThreadReferences } from './useThreadReferences';
 
 type Mode = 'input' | 'wiki' | 'thread';
@@ -120,6 +121,7 @@ export default function AddReferenceDialog({ threadId, archived, add, onAdded, o
   const [failure, setFailure] = useState<ReferenceErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const mounted = useMounted();
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
 
@@ -133,6 +135,7 @@ export default function AddReferenceDialog({ threadId, archived, add, onAdded, o
     running.current = true;
     setBusy(true);
     setFailure(null);
+    const sent = mode === 'input' ? text : null;
     const result = await add(body);
     running.current = false;
     setBusy(false);
@@ -140,8 +143,10 @@ export default function AddReferenceDialog({ threadId, archived, add, onAdded, o
       setFailure(result.code);
       return;
     }
-    if (mode === 'input') writeAddDraft(threadId, '');
-    onAdded(result.reference, result.created);
+    // What was written since, in a dialog opened again, is not what was sent.
+    if (sent !== null && readAddDraft(threadId) === sent) writeAddDraft(threadId, '');
+    // Closed meanwhile: a dialog opened since is not this one's to close.
+    if (mounted.current) onAdded(result.reference, result.created);
   };
   const body = parseReferenceInput(text);
   const refusal = archived ? referenceErrorText(t, 'thread_archived') : failure && referenceErrorText(t, failure);
@@ -158,7 +163,7 @@ export default function AddReferenceDialog({ threadId, archived, add, onAdded, o
         <form className="reference-add" onSubmit={(event) => { event.preventDefault(); if (body && !archived) void submit(body); }}>
           <label htmlFor={inputId}>{t('threadReferences.add.inputLabel')}</label>
           <FormInput id={inputId} ref={inputRef} value={text} onChange={(event) => type(event.target.value)}
-            aria-invalid={failure !== null} aria-describedby={`${inputId}-hint`} autoComplete="off" spellCheck={false}
+            aria-invalid={failure !== null} aria-describedby={`${inputId}-hint`} autoComplete="off" spellCheck={false} readOnly={busy}
           />
           <p id={`${inputId}-hint`} className="reference-hint">
             {body ? t('threadReferences.add.willBe', { kind: t(`threadActivity.kind.${body.kind}`) }) : t('threadReferences.add.hint')}

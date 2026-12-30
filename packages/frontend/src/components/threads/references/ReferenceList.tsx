@@ -30,6 +30,14 @@ interface ReferenceListProps {
   onPressRefused: () => void;
 }
 
+/** What decides which items a menu has, as it was when the menu was opened. */
+interface MenuShape {
+  id: number;
+  locked: boolean;
+  automatic: boolean;
+  artifact: boolean;
+}
+
 interface Row {
   key: string;
   gone: boolean;
@@ -44,7 +52,7 @@ export default function ReferenceList({ references, query, removed, target, acti
   const { t } = useTranslation('workspace');
   const { still, handlers: hold } = useHeldStill();
   const guard = usePressGuard(onPressRefused);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuShape | null>(null);
 
   const words = query.trim().toLowerCase();
   const matches = (reference: ThreadReference) => words === '' || [
@@ -53,7 +61,7 @@ export default function ReferenceList({ references, query, removed, target, acti
 
   const known = references.filter(isKnownKind);
   const matching = known.filter(matches).map((reference): Row => ({ key: String(reference.id), gone: false, reference }));
-  const groups = useKeptPlaces([{ id: 'references', rows: matching }], still || menuOpen, words);
+  const groups = useKeptPlaces([{ id: 'references', rows: matching }], still || menu !== null, words);
   const current = new Map(known.map((reference) => [reference.id, reference]));
   // One that stays in the data and only stopped matching is not gone.
   const rows = (groups[0]?.rows ?? []).filter((row) => !removed.has(row.reference.id)).map((row) => {
@@ -63,21 +71,35 @@ export default function ReferenceList({ references, query, removed, target, acti
 
   if (rows.length === 0) return <p className="references-empty">{t(words ? 'threadReferences.noMatch' : 'threadReferences.empty')}</p>;
 
+  const shapeOf = ({ id, automatic, artifact }: ThreadReference): MenuShape => ({ id, automatic, artifact, locked: !actions });
+
+  // No item comes, goes or moves while the menu is open: one that can no longer be done is disabled where it is.
   const menuItems = (reference: ThreadReference, gone: boolean, opened: RowTarget): ContextMenuItem[] => {
-    if (gone) return [{ label: t('threadReferences.gone'), disabled: true, onClick: () => {} }];
-    const items: ContextMenuItem[] = [];
-    if (opened && 'href' in opened) items.push({ label: t('threadReferences.open'), onClick: () => { window.open(opened.href, '_blank', 'noopener,noreferrer'); } });
-    if (opened && 'run' in opened) items.push({ label: t('threadReferences.open'), onClick: opened.run });
-    if (!actions) return items;
-    items.push({ label: t('threadReferences.rename'), onClick: () => actions.rename(reference) });
+    const shape = menu?.id === reference.id ? menu : shapeOf(reference);
+    const item = (name: string, label: string, run: (() => void) | null, ...what: unknown[]): ContextMenuItem => ({
+      key: name,
+      press: pressValue(name, String(reference.id), ...what),
+      label,
+      disabled: run === null,
+      onClick: () => run?.(),
+    });
+    let open: (() => void) | null = null;
+    if (opened && 'href' in opened) open = () => { window.open(opened.href, '_blank', 'noopener,noreferrer'); };
+    if (opened && 'run' in opened) open = opened.run;
+    const items = [item('open', t('threadReferences.open'), open)];
+    if (shape.locked) return items;
+    const change = gone ? null : actions;
+    items.push(item('rename', t('threadReferences.rename'), change && (() => change.rename(reference))));
     // A pull request is listed among what was made with or without the mark.
     if (reference.kind !== 'pull_request') {
-      items.push({
-        label: t(reference.artifact ? 'threadReferences.unmarkArtifact' : 'threadReferences.markArtifact'),
-        onClick: () => actions.setArtifact(reference, !reference.artifact),
-      });
+      const marked = !shape.artifact;
+      items.push(item('artifact', t(marked ? 'threadReferences.markArtifact' : 'threadReferences.unmarkArtifact'),
+        change && (() => change.setArtifact(reference, marked)), marked));
     }
-    if (!reference.automatic) items.push({ label: t('threadReferences.remove'), danger: true, onClick: () => actions.remove(reference) });
+    if (!shape.automatic) {
+      const remove = change && !reference.automatic ? () => change.remove(reference) : null;
+      items.push({ ...item('remove', t('threadReferences.remove'), remove), danger: true });
+    }
     return items;
   };
 
@@ -120,9 +142,11 @@ export default function ReferenceList({ references, query, removed, target, acti
               linkProps={opened && 'href' in opened ? { 'data-press': pressValue('open', key, opened.href) } : undefined}
               onClick={opened && 'run' in opened ? opened.run : undefined}
               buttonProps={{ 'data-press': pressValue('open', key) }}
-              rightActions={items.length > 0 && (
+              rightActions={(
                 <span data-press={pressValue('menu', key)} data-ref-menu={key}>
-                  <MenuButton label={t('threadReferences.menu', { name })} className="icon-btn toolbar-btn" items={items} onOpenChange={setMenuOpen}>
+                  <MenuButton label={t('threadReferences.menu', { name })} className="icon-btn toolbar-btn" items={items}
+                    onOpenChange={(open) => setMenu(open ? shapeOf(reference) : null)}
+                  >
                     <Icon name="more" size={16} />
                   </MenuButton>
                 </span>

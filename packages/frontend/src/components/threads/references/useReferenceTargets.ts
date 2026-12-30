@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useChatSessions } from '../../../hooks/useChatSessions';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { useNotificationChannel } from '../../../hooks/useNotificationChannel';
 import { useServerPathApi } from '../../../hooks/useServerPath';
 import { useWorkspaceCatalog } from '../../../hooks/useWorkspaceCatalog';
 import { fileTabPath } from '../../../lib/serverPath';
@@ -15,22 +16,44 @@ import { isWebUrl, openReference, type ReferenceOpening, type RowTarget } from '
 
 type Archived = ChatSession[] | 'failed';
 
+/** The least time between a failed read of the archive and the next one, unless the hub was reached again. */
+export const ARCHIVE_RETRY_MS = 10_000;
+
 /** The archived conversations, read only when a number is asked for that no open conversation or window has. */
 function useArchivedChats() {
   const asked = useRef(new Set<number>());
   /** The numbers the archive was read for. One that is found open again is let go: it may be put away later. */
   const covered = useRef(new Set<number>());
+  const failedAt = useRef<number | null>(null);
   const [archived, setArchived] = useState<Archived | null>(null);
+  useNotificationChannel({
+    onConnected: () => {
+      if (failedAt.current === null) return;
+      failedAt.current = 0;
+      // Drawn again, and so read again.
+      setArchived(null);
+    },
+  });
   // After every draw: the numbers not found are known only once the rows have been made.
   useEffect(() => {
+    // Also each time the list is read again, which draws it.
+    if (failedAt.current !== null && Date.now() - failedAt.current >= ARCHIVE_RETRY_MS) {
+      failedAt.current = null;
+      covered.current.clear();
+    }
     const fresh = [...asked.current].filter((number) => !covered.current.has(number));
     asked.current.clear();
     if (fresh.length === 0) return;
     for (const number of fresh) covered.current.add(number);
-    void callApiWithStatus('GET /api/sessions', { query: { archived: 'true' } }).then(
-      ({ status, body }) => setArchived(status === 200 ? body as ChatSession[] : 'failed'),
-      () => setArchived('failed'),
-    );
+    const failed = () => {
+      failedAt.current = Date.now();
+      setArchived('failed');
+    };
+    void callApiWithStatus('GET /api/sessions', { query: { archived: 'true' } }).then(({ status, body }) => {
+      if (status !== 200) return failed();
+      failedAt.current = null;
+      setArchived(body as ChatSession[]);
+    }, failed);
   });
   return {
     archived,

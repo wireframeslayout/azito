@@ -44,6 +44,8 @@ export function useHeldStill() {
     pressed: press !== 0,
     handlers: {
       onPointerEnter: (event: PointerEvent) => { if (event.pointerType === 'mouse') setHovered(true); },
+      // A list that appears under the pointer (as what covered it closes) may get no `pointerenter`.
+      onPointerMove: (event: PointerEvent) => { if (!hovered && event.pointerType === 'mouse') setHovered(true); },
       onPointerLeave: () => setHovered(false),
       onPointerDownCapture: () => setPress(++presses.current),
       // Scrolled: what was under the pointer is no longer there.

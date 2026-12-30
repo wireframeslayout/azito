@@ -5,6 +5,7 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { copyText } from '../../storage/storageFiles';
 import { Button, FormInput, ResponsiveDialog } from '../../ui';
 import { referenceErrorText, type ReferenceErrorCode } from './referenceErrors';
+import { useMounted } from './useMounted';
 import type { ThreadReferences } from './useThreadReferences';
 
 interface RenameReferenceDialogProps {
@@ -26,6 +27,7 @@ export default function RenameReferenceDialog({ reference, gone, archived, updat
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const running = useRef(false);
+  const mounted = useMounted();
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
 
@@ -47,6 +49,8 @@ export default function RenameReferenceDialog({ reference, gone, archived, updat
     setSaving(true);
     setFailure(null);
     const code = await update(reference.id, { title: title.trim() });
+    // Closed meanwhile: a dialog opened since is not this one's to close.
+    if (!mounted.current) return;
     running.current = false;
     setSaving(false);
     if (code === null) onClose();
@@ -58,7 +62,7 @@ export default function RenameReferenceDialog({ reference, gone, archived, updat
     <ResponsiveDialog mobile={mobile} title={t('threadReferences.rename')} onClose={onClose} initialFocusRef={inputRef}>
       <form className="reference-add" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <label htmlFor={inputId}>{t('threadReferences.titleLabel')}</label>
-        <FormInput id={inputId} ref={inputRef} value={title} maxLength={200} autoComplete="off"
+        <FormInput id={inputId} ref={inputRef} value={title} maxLength={200} autoComplete="off" readOnly={saving}
           onChange={(event) => { setTitle(event.target.value); setFailure(null); setCopied(false); }}
         />
         <p className="reference-hint">{t('threadReferences.titleHint')}</p>

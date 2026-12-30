@@ -13,6 +13,7 @@ import { aThread } from '../testThreads';
 import type { ThreadDetail } from '../threadTypes';
 import { writeAddDraft } from './addDrafts';
 import ReferencesTab from './ReferencesTab';
+import { ARCHIVE_RETRY_MS } from './useReferenceTargets';
 
 const mocks = vi.hoisted(() => ({
   notify: [] as { current: NotificationHandlers }[],
@@ -56,6 +57,7 @@ type Answer = { status: number; body: unknown };
 let stored: Stored[];
 let write: (route: string, input: { params: Record<string, string>; body?: unknown }) => Answer | Promise<Answer>;
 let archivedChats: object[];
+let archiveAnswer: (() => Answer | Promise<Answer>) | null;
 let listAnswer: (() => Promise<Answer>) | null;
 const calls = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route);
 const LIST = 'GET /api/threads/:id/references';
@@ -89,6 +91,10 @@ const notified = async () => {
   await act(async () => { for (const ref of mocks.notify) ref.current.onThreadReferencesUpdated?.(612); });
   await settle(MIN_READ_GAP_MS);
 };
+/** jsdom has no `PointerEvent`: the pointer type is put on the event by hand. */
+const movePointer = (on: Element, pointerType: 'mouse' | 'touch') => {
+  fireEvent(on, Object.assign(new MouseEvent('pointermove', { bubbles: true }), { pointerType }));
+};
 const titles = () => [...document.querySelectorAll('.reference-row .reference-title')].map((element) => element.textContent);
 const menuOf = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
@@ -109,6 +115,7 @@ beforeEach(async () => {
   stored = [url(1), url(2)];
   listAnswer = null;
   archivedChats = [];
+  archiveAnswer = null;
   write = () => ({ status: 500, body: {} });
   mocks.readOnly = false;
   mocks.chats = [];
@@ -117,7 +124,7 @@ beforeEach(async () => {
   vi.mocked(callApiWithStatus).mockReset().mockImplementation((async (route: string, input: never) => {
     if (route === LIST) return listAnswer ? listAnswer() : { status: 200, body: stored.map(full) };
     if (route === 'GET /api/threads/:id/note') return { status: 200, body: { body: '', version: 0, updatedBy: null, updatedAt: null } };
-    if (route === 'GET /api/sessions') return { status: 200, body: archivedChats };
+    if (route === 'GET /api/sessions') return archiveAnswer ? archiveAnswer() : { status: 200, body: archivedChats };
     return write(route, input);
   }) as never);
 });
@@ -150,7 +157,8 @@ describe('the references of a thread', () => {
     expect(screen.getByText(/Added automatically/)).toBeTruthy();
     expect(screen.getByText('There is no URL to open')).toBeTruthy();
     const menu = await menuOf('page 1');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rename']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Open', 'Rename']);
+    expect(within(menu).getByRole('menuitem', { name: 'Open' })).toBeDisabled();
   });
 
   it('opens a terminal window by its number', async () => {
@@ -271,7 +279,7 @@ describe('the references of a thread', () => {
     stored = [url(1)];
     await notified();
     expect(screen.getByRole('menu')).toBe(menu);
-    expect(within(menu).getByRole('menuitem', { name: 'Removed' })).toBeDisabled();
+    for (const item of within(menu).getAllByRole('menuitem')) expect(item).toBeDisabled();
   });
 
   it('adds the wiki page that was picked, also when an older search answers late', async () => {
@@ -309,6 +317,119 @@ describe('the references of a thread', () => {
       await settle();
     }
     expect(calls('GET /api/sessions')).toHaveLength(1);
+  });
+
+  it('holds still for a mouse that moves over a list it was not seen to enter', async () => {
+    await mount();
+    movePointer(screen.getByRole('link', { name: /page 2/ }), 'mouse');
+    stored = [url(2)];
+    await notified();
+    expect(titles()).toEqual(['page 1', 'page 2']);
+  });
+
+  it('is not held by a finger that moves over it', async () => {
+    await mount();
+    movePointer(screen.getByRole('link', { name: /page 2/ }), 'touch');
+    stored = [url(2)];
+    await notified();
+    expect(titles()).toEqual(['page 2']);
+  });
+
+  /** A write whose reply is given when the test says. */
+  const slowWrite = () => {
+    const answers: ((value: Answer) => void)[] = [];
+    write = () => new Promise((resolve) => { answers.push(resolve); });
+    return (value: Answer) => act(async () => { answers.shift()!(value); await vi.advanceTimersByTimeAsync(50); });
+  };
+  const addedOk = { status: 201, body: { reference: full(url(3)), created: true } };
+  const refused = { status: 400, body: { error: 'no', code: 'invalid_target' } };
+  const field = () => within(screen.getByRole('dialog')).getByRole('textbox');
+
+  it.each([['made', addedOk], ['refused', refused]])('takes no typing while the addition is %s', async (_, reply) => {
+    const answer = slowWrite();
+    await mount();
+    await addFrom('https://example.com/3');
+    expect(field()).toHaveAttribute('readonly');
+    await answer(reply);
+    if (reply === refused) {
+      expect(field()).not.toHaveAttribute('readonly');
+      expect(field()).toHaveValue('https://example.com/3');
+    } else {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  });
+
+  it.each([['made', addedOk], ['refused', refused]])('leaves a dialog opened again and its text alone when the first addition is %s', async (_, reply) => {
+    const answer = slowWrite();
+    await mount();
+    await addFrom('https://example.com/3');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    fireEvent.change(field(), { target: { value: 'https://example.com/4' } });
+    await answer(reply);
+    expect(field()).toHaveValue('https://example.com/4');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    expect(field()).toHaveValue('https://example.com/4');
+  });
+
+  it.each([['saved', { status: 200, body: full(url(1)) }], ['refused', { status: 500, body: {} }]])(
+    'takes no typing while a title is being %s', async (name, reply) => {
+      const answer = slowWrite();
+      await mount();
+      fireEvent.click(within(await menuOf('page 1')).getByRole('menuitem', { name: 'Rename' }));
+      await settle();
+      fireEvent.change(field(), { target: { value: 'first words' } });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+      expect(field()).toHaveAttribute('readonly');
+      await answer(reply);
+      if (name === 'refused') {
+        expect(field()).not.toHaveAttribute('readonly');
+        expect(field()).toHaveValue('first words');
+      } else {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      }
+    },
+  );
+
+  it('keeps the items of an open menu where they are when what it opens is found', async () => {
+    stored = [{ ...url(1), kind: 'window', target: { number: 30 } }];
+    let found: (value: Answer) => void = () => {};
+    archiveAnswer = () => new Promise((resolve) => { found = resolve; });
+    await mount();
+    const menu = await menuOf('page 1');
+    const items = () => within(menu).getAllByRole('menuitem');
+    const before = items();
+    expect(before[0]).toBeDisabled();
+    await act(async () => found({ status: 200, body: [{ id: 7, number: 30, projectId: 1, title: 'old', formerNumbers: [] }] }));
+    expect(items()).toEqual(before);
+    expect(before[0]).not.toBeDisabled();
+    expect(new Set(before.map((item) => item.getAttribute('data-press'))).size).toBe(before.length);
+  });
+
+  it('reads the archive again after a failure, and not over and over', async () => {
+    stored = [{ ...url(1), kind: 'window', target: { number: 30 } }];
+    archiveAnswer = () => ({ status: 500, body: {} });
+    await mount();
+    await notified();
+    await notified();
+    expect(calls('GET /api/sessions')).toHaveLength(1);
+    archiveAnswer = null;
+    archivedChats = [{ id: 7, number: 30, projectId: 1, title: 'old', formerNumbers: [] }];
+    await settle(ARCHIVE_RETRY_MS);
+    await notified();
+    expect(calls('GET /api/sessions')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /page 1.*Window/ })).toBeTruthy();
+  });
+
+  it('reads the archive again as soon as the hub is reached again', async () => {
+    stored = [{ ...url(1), kind: 'window', target: { number: 30 } }];
+    archiveAnswer = () => Promise.reject(new Error('offline'));
+    await mount();
+    archiveAnswer = null;
+    await act(async () => { for (const ref of mocks.notify) ref.current.onConnected?.(); });
+    await settle(MIN_READ_GAP_MS);
+    expect(calls('GET /api/sessions')).toHaveLength(2);
   });
 
   it('filters 500 by title and target', async () => {
