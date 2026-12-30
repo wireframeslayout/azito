@@ -125,7 +125,7 @@ const NO_TOOLS: ConversationTools = {
 };
 
 const unused = async (): Promise<never> => { throw new Error('This test has no terminal'); };
-const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, find: unused, inspect: unused, end: unused, close: unused };
+const NO_TERMINAL: ISessionTerminal = { open: unused, locate: unused, exists: unused, mayStillBeOpen: unused, find: unused, inspect: unused, end: unused, close: unused };
 
 /** The fake claude's files as conversation logs: every one of the fixture's project. */
 function fakeTranscripts(fixture: Fixture) {

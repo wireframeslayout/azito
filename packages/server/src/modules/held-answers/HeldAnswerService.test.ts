@@ -22,7 +22,7 @@ class FakeSource implements AnswerSource<unknown> {
   add(itemId: string, over: Partial<SourceItem> = {}): void {
     this.items.set(itemId, {
       source: 'action', itemId, threadId: 1, projectId: null, title: 'secret-title', open: true, rev: '1', irreversible: false,
-      createdAt: '2026-01-01 00:00:00', kind: 'confirm', openFirst: false, choices: [], sessionId: null, ...over,
+      createdAt: '2026-01-01 00:00:00', kind: 'confirm', openFirst: false, choices: [], commentable: null, sessionId: null, ...over,
     });
   }
 

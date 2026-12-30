@@ -77,7 +77,7 @@ export class HubConnections {
     this.authed.add(socket);
     this.absentSince = null;
     conversation.drain(false);
-    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: this.launchSignature, openRequests: conversation.requests, work: conversation.work, features: this.deps.features() });
+    send(socket, { type: 'welcome', busy: conversation.busy, lastSeq: output.seq, launchSignature: this.launchSignature, openRequests: conversation.requests, work: conversation.work, features: this.deps.features(), harness: spec.harness ?? 'claude' });
     for (const record of output.after(message.afterSeq)) send(socket, { type: 'record', record });
   }
 

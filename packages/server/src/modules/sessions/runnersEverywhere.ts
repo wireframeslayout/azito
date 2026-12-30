@@ -10,6 +10,7 @@ import { DEFAULT_RUNNER_TIMING, type RunnerTiming } from './host/LocalRunnerHost
 import type { ConversationRunners } from './runningConversations';
 import { SessionError } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
+import { idsToLookFor } from './unseenHandback';
 
 export interface AgentHostsDeps {
   sessions: Pick<SqliteSessionRepository, 'find' | 'list' | 'conversationIds'>;
@@ -28,7 +29,7 @@ export function agentHostOf(deps: AgentHostsDeps, server: ServerConfig): AgentRu
     hubId: deps.hubId,
     dbGeneration: CURRENT_GENERATION,
     timing: deps.timing ?? DEFAULT_RUNNER_TIMING,
-    conversationIds: (id) => deps.sessions.conversationIds(id),
+    conversationIds: (id) => idsToLookFor(deps.sessions, id),
     harnessOf: (id) => {
       const name = deps.sessions.find(id)?.harness;
       // One this version does not have is still named: the agent may have it.

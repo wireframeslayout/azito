@@ -130,8 +130,7 @@ export class SessionTerminal implements ISessionTerminal {
   /** False only when the mux answers that it has no window of this name. */
   private async mayBeThere(server: ServerConfig, name: string): Promise<boolean> {
     try {
-      return (await this.driver(server).listWorkspacesStrict(server))
-        .some((workspace) => workspace.name === chatWorkspaceName && workspace.windows.some((window) => window.name === name));
+      return await this.findNamed(server, name) !== null;
     } catch (err) {
       if (err instanceof HubStoppingError) throw err;
       this.deps.warn(`[sessions] the CLI window ${name} could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
@@ -139,16 +138,27 @@ export class SessionTerminal implements ISessionTerminal {
     }
   }
 
-  async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
+  private async findNamed(server: ServerConfig, name: string) {
     // In whichever mux it was made: the default may have been changed since.
     const [found] = (await this.driver(server).listWorkspacesStrict(server))
       .filter((workspace) => workspace.name === chatWorkspaceName)
       .flatMap((workspace) => workspace.windows.filter((window) => window.name === name).map((window) => ({ window, kind: workspace.kind ?? 'tmux' })));
+    return found ?? null;
+  }
+
+  async locate(session: Session, server: ServerConfig, name: string): Promise<number | null> {
+    const found = await this.findNamed(server, name);
     if (!found) return null;
     const ref = found.window.ref ?? { kind: found.kind, workspace: chatWorkspaceName, window: found.window.name };
     const windowId = this.addRow(session, server, ref);
     this.deps.windowsChanged(server.name);
     return windowId;
+  }
+
+  async mayStillBeOpen(server: ServerConfig, windowId: number | null, name: string | null): Promise<boolean> {
+    const row = windowId === null ? null : this.deps.windowRepo.findById(windowId);
+    if (row && await this.driver(server).windowExists(server, refOf(row))) return true;
+    return name !== null && await this.findNamed(server, name) !== null;
   }
 
   async exists(server: ServerConfig, windowId: number): Promise<boolean> {

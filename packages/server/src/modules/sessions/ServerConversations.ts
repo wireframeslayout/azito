@@ -1,11 +1,13 @@
 // The conversations that have a runner on one agent server, for whoever is about to remove that server or close it off.
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import type { ServerConfig } from '../servers/Server';
+import { hasTerminal } from './harness/conversationHarnesses';
 import type { IRunnerHost } from './host/IRunnerHost';
 import { SessionError } from './Session';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SessionRequests } from './requests/SessionRequests';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
+import type { UnseenHandback } from './unseenHandback';
 
 const STOP_WAIT_MS = 20_000;
 const POLL_MS = 100;
@@ -26,6 +28,7 @@ export interface ServerConversationsDeps {
   released(serverName: string): void;
   turns: Pick<SqliteTurnRepository, 'unfinished'>;
   requests: Pick<SessionRequests, 'hasWaiting'>;
+  unseen: Pick<UnseenHandback, 'assertNothingLeft' | 'handBack'>;
   /** Runs `work` if nothing else is at the conversation; false otherwise. */
   ifFree(sessionId: number, work: () => Promise<boolean>): Promise<boolean>;
 }
@@ -85,7 +88,7 @@ export class ServerConversations {
     const host = this.deps.hostOf(server);
     const working: string[] = [];
     for (const id of ids) {
-      const line = await this.work(host, id, mustReach);
+      const line = await this.work(server, host, id, mustReach);
       if (line) working.push(line);
     }
     if (working.length > 0) return working;
@@ -100,6 +103,8 @@ export class ServerConversations {
       }
     }
     if (scheduled > 0) this.deps.log(`[sessions] ${server.name}: ${scheduled} conversation(s) with scheduled tasks were ended.`);
+    // Last, when nothing can stop the removal any more: what a CLI had and nothing is left of is the chat's again.
+    for (const id of ids) if (this.unseenCli(id)) this.deps.unseen.handBack(id);
     return [];
   }
 
@@ -138,8 +143,24 @@ export class ServerConversations {
       .filter((s) => s.serverName === server.name && (s.runnerInstance > 0 || s.owner === 'cli')).map((s) => s.id);
   }
 
-  private async work(host: ServerRunners, id: number, mustReach: boolean): Promise<string | null> {
-    if (this.deps.sessions.find(id)?.owner === 'cli') return `conversation ${id} is open in a CLI window: go back to the chat first`;
+  /** A conversation a CLI has whose harness this version has no CLI for: the person cannot end that CLI from here. */
+  private unseenCli(id: number): boolean {
+    const session = this.deps.sessions.find(id);
+    return session?.owner === 'cli' && !hasTerminal(session.harness);
+  }
+
+  private async work(server: ServerConfig, host: ServerRunners, id: number, mustReach: boolean): Promise<string | null> {
+    const session = this.deps.sessions.find(id);
+    if (session?.owner === 'cli') {
+      const open = `conversation ${id} is open in a CLI window: go back to the chat first`;
+      if (hasTerminal(session.harness)) return open;
+      try {
+        await this.deps.unseen.assertNothingLeft(session, server);
+      } catch (err) {
+        if (!(err instanceof SessionError) && !(err instanceof AgentUnreachableError)) throw err;
+        return `${open} (${err.message})`;
+      }
+    }
     if (this.deps.turns.unfinished(id).length > 0) return `conversation ${id} has a message that has not ended`;
     if (this.deps.requests.hasWaiting(id)) return `conversation ${id} is waiting for an answer`;
     try {

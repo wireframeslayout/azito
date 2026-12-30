@@ -1,15 +1,19 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { callApiWithStatus } from '../../api/contractClient';
-import { Button, ChoiceButtons, Spinner, VisibleText } from '../ui';
-import type { ActionStore, RowNote } from './actionStore';
-import { sameAnswer, type Choice, type Held, type WaitingItem } from './actionTypes';
-import type { RowText } from './OpenItemDialog';
 import { pressValue } from '../../hooks/usePressGuard';
-import { canChoose, chosenDraft, type ListKind, type Row } from './listModel';
+import { Button, ChoiceButtons, VisibleText } from '../ui';
+import type { ActionStore, RowNote } from './actionStore';
+import { hasComment, isBlankNote, splitAnswer } from './draftAnswer';
+import HeldStatus from './HeldStatus';
+import { canChoose, canComment, canResend, chosenDraft, type ListKind, type Row } from './listModel';
+import type { RowText } from './OpenItemDialog';
+import { useIsCurrentRow, type RowCursor } from './rowCursor';
+import { rowIntent } from './rowKeys';
+import RowComment from './RowComment';
+import { useAnswerLabel } from './useAnswerLabel';
+import { rowOfKey } from './useListKeys';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
-import { useNow } from './useNow';
 
 const REASON_CODES = new Set(['changed', 'already_answered', 'withdrawn', 'not_found', 'unreachable', 'failed', 'snapshot_mismatch']);
 
@@ -19,68 +23,13 @@ interface ActionRowProps {
   store: ActionStore;
   answers: SendAnswers;
   onOpen: (text: RowText) => void;
-}
-
-/**
- * What the returned answer chose, in words: what was chosen here, else the item's choice that sends it, else asked of the hub
- * (also for a closed item). Null while that is not known.
- */
-function useAnswerLabel(row: Row, held: Held | undefined, draftLabel: string | undefined): string | null {
-  const { t } = useTranslation('workspace');
-  const [asked, setAsked] = useState<{ id: string; label: string | null } | null>(null);
-  const returned = held?.state === 'returned' ? held : undefined;
-  const find = (choices: Choice[]) => choices.find((choice) => sameAnswer(choice.answer, returned?.answer))?.label;
-  const known = returned ? draftLabel ?? find(row.item?.choices ?? []) : undefined;
-  const ask = returned !== undefined && known === undefined;
-
-  useEffect(() => {
-    if (!returned || !ask) return;
-    let live = true;
-    const settle = (label: string | null) => { if (live) setAsked({ id: returned.id, label }); };
-    callApiWithStatus('GET /api/waiting-items/:source/:itemId', { params: { source: returned.source, itemId: returned.itemId } }).then(
-      ({ status, body }) => settle(status === 200 ? find((body as { item: WaitingItem }).item.choices) ?? null : null),
-      () => settle(null),
-    );
-    return () => { live = false; };
-    // Asked once for each returned answer.
-  }, [returned?.id, ask]);
-
-  if (!returned) return null;
-  if (known !== undefined) return known;
-  if (asked?.id !== returned.id) return null;
-  return asked.label ?? t('actions.answerUnknown');
+  cursor: RowCursor;
+  /** The heading of the row's group, to name the row with. */
+  groupNameId: string;
 }
 
 function noteText(t: ReturnType<typeof useTranslation<'workspace'>>['t'], note: RowNote): string {
   return note.kind === 'refused' ? t('actions.note.refused', { reason: note.reason }) : t(`actions.note.${note.kind}`);
-}
-
-/** The held answer of a row: counting down, or being sent. */
-function HeldStatus({ rowKey, held, previous, busy, onCancel }: {
-  rowKey: string;
-  held: Held;
-  previous: boolean;
-  busy: boolean;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation('workspace');
-  const now = useNow(held.state === 'held');
-  // To the millisecond first: adding and taking away fractions can leave a hair over a whole second.
-  const seconds = held.state === 'held' ? Math.ceil(Math.round(held.deadline - now) / 1000) : 0;
-  return (
-    <div className="action-row-state">
-      <Spinner />
-      <span>
-        {previous && `${t('actions.previous')} `}
-        {seconds > 0 ? t('actions.sendingIn', { seconds }) : t('actions.sendingNow')}
-      </span>
-      {seconds > 0 && (
-        <Button size="sm" data-focus data-press={pressValue('cancel', rowKey, held.id)} aria-disabled={busy || undefined} onClick={onCancel}>
-          {t('actions.cancel')}
-        </Button>
-      )}
-    </div>
-  );
 }
 
 /** Keeps the keyboard in the row when what had the focus was replaced. */
@@ -104,7 +53,7 @@ function useKeptFocus(shape: string) {
   };
 }
 
-function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
+function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: ActionRowProps) {
   const { t } = useTranslation('workspace');
   const { key, item, gone } = row;
   const draft = useActionState(store, (state) => state.drafts[key]);
@@ -115,31 +64,24 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   const busy = sendingId !== undefined || acting;
   const outcome = useActionState(store, (state) => state.outcomes[key]);
   const unread = useActionState(store, (state) => item !== null && (state.list?.unavailable.includes(item.source) ?? false));
+  const current = useIsCurrentRow(cursor, key);
+  const [noteOpen, setNoteOpen] = useState(false);
+  /** The user just opened the field: it takes the focus once. */
+  const wantsFocus = useRef(false);
+  const titleId = useId();
+  const stateId = useId();
 
   const returned = held?.state === 'returned' ? held : undefined;
   const waiting = held && held.state !== 'returned' ? held : undefined;
   /** Lined up or gone out, and the hub has not shown it yet. */
   const queued = waiting === undefined ? sendingId : undefined;
   const chosen = chosenDraft(draft, held);
-  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && chosen.rev !== item.rev && !waiting && !queued;
+  const outdated = mode === 'confirm' && item !== null && chosen !== undefined && !isBlankNote(chosen) && chosen.rev !== item.rev
+    && !waiting && !queued;
   const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft.label : undefined);
-  // Only an answer the list can show is sent again, and only where no other has been chosen since.
-  const resendable = returned !== undefined && item !== null && chosen === undefined && canChoose(item) && item.rev === returned.rev
-    && item.choices.some((choice) => sameAnswer(choice.answer, returned.answer));
+  const resendable = canResend(item, draft, held);
   // Also `busy`: what is pressed next is disabled until the request is over.
   const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}:${queued !== undefined}`);
-
-  const select = (choiceId: string | null) => {
-    store.setNote(key, null);
-    const choice = item!.choices.find((candidate) => candidate.id === choiceId);
-    if (!choice) return store.setDraft(key, null);
-    // The ID belongs to one answer to one state of the item.
-    const same = draft && draft.rev === item!.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returned?.id;
-    store.setDraft(key, {
-      rev: item!.rev, choiceId: choice.id, answer: choice.answer, label: choice.label,
-      holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
-    });
-  };
 
   // Why it came back and what failed here are two things: neither takes the other's place.
   let came: string | null = null;
@@ -163,19 +105,75 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
   if (gone) status = t(unread ? 'actions.gone.unread' : outcome ? `actions.gone.${outcome}` : 'actions.gone.answered');
   const covered = gone || waiting !== undefined || queued !== undefined;
 
+  const writable = mode === 'confirm' && item !== null && canComment(item);
+  /** The note can be written now: not while the answer is on its way. */
+  const editable = writable && !covered && !acting;
+  // Where this browser kept nothing of an answer that came back, its note is the hub's.
+  const comment = draft ? draft.comment : returned && splitAnswer(returned.answer!).comment;
+  const commentShown = !gone && item !== null && item.commentable !== null && (Boolean(comment) || (noteOpen && editable));
+  const noteOnly = item?.commentable === 'alone' && chosen !== undefined && chosen.choiceId === null && hasComment(chosen.comment) && !outdated;
+  // An empty field that went away is not open any more: it must not come back and take the focus.
+  if (noteOpen && !editable && !comment) setNoteOpen(false);
+  useLayoutEffect(() => {
+    if (!wantsFocus.current) return;
+    wantsFocus.current = false;
+    focus.ref.current!.querySelector('textarea')?.focus();
+  }, [noteOpen]);
+
+  const openComment = () => {
+    const field = focus.ref.current!.querySelector('textarea');
+    if (field) field.focus();
+    else if (editable && !busy) {
+      wantsFocus.current = true;
+      setNoteOpen(true);
+    }
+  };
+  const leaveComment = () => {
+    focus.ref.current!.focus();
+    if (!hasComment(comment)) setNoteOpen(false);
+  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLLIElement>) => {
+    if (rowOfKey(event) !== event.currentTarget) return;
+    const intent = rowIntent(event.nativeEvent);
+    // On a button in the row, Enter is that button's.
+    if (intent?.type === 'open' && event.target === event.currentTarget) {
+      event.preventDefault();
+      read();
+    } else if (intent?.type === 'comment' && writable) {
+      event.preventDefault();
+      openComment();
+    }
+  };
+
+  const onBlur = (event: React.FocusEvent<HTMLLIElement>) => {
+    focus.onBlur(event);
+    // Said of a key that was pressed on the row: over once the row is left.
+    if (note?.kind === 'openToAnswer' && !event.currentTarget.contains(event.relatedTarget)) store.setNote(key, null);
+  };
+
+  let said = '';
+  if (status) said = status;
+  else if (waiting || queued) said = t('actions.row.sending');
+  else if (noteOnly) said = t('actions.comment.only');
+  else if (chosen && chosen.choiceId !== null && !outdated) said = t('actions.row.chosen', { answer: chosen.label });
+  else if (showOpen) said = t('actions.row.openOnly');
+  else if (showChoices) said = t('actions.row.none');
+
   return (
-    <li ref={focus.ref} tabIndex={-1} onFocus={focus.onFocus} onBlur={focus.onBlur}
+    <li ref={focus.ref} data-row={key} tabIndex={current ? 0 : -1} aria-labelledby={`${titleId} ${stateId} ${groupNameId}`}
+      onFocus={() => { focus.onFocus(); cursor.set(key); }} onBlur={onBlur} onKeyDown={onKeyDown}
       className={['action-row', covered && 'is-covered-row', messages.length > 0 && 'has-message'].filter(Boolean).join(' ')}
     >
       <div className="action-row-text">
         <button type="button" className="action-row-read" data-press={pressValue('title', key, item?.rev, held?.id)} onClick={read}>
-          <span className="action-row-title" title={row.title}>
+          <span id={titleId} className="action-row-title" title={row.title}>
             {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
             <VisibleText text={row.title} oneLine />
           </span>
         </button>
         {!gone && messages.map((text) => <p key={text} className="action-row-message" title={text}><VisibleText text={text} oneLine /></p>)}
       </div>
+      <span id={stateId} className="sr-only">{said}</span>
       {/* The choices stay, unseen, under what covers them: the row does not change its height. */}
       <div className="action-row-answer">
         <div className={covered ? 'action-row-controls is-covered' : 'action-row-controls'} inert={covered}>
@@ -195,7 +193,7 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
             <ChoiceButtons
               options={item.choices}
               value={chosen && !outdated ? chosen.choiceId : null}
-              onChange={select}
+              onChange={(choiceId) => store.choose(item, choiceId)}
               disabled={busy}
               ariaLabel={t('actions.choicesFor', { title: row.title })}
               recommendedLabel={t('actions.recommended')}
@@ -204,6 +202,13 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
             />
           )}
           {showOpen && <Button size="sm" data-focus data-press={pressValue('open', key, item.rev)} onClick={read}>{t('actions.open')}</Button>}
+          {writable && (
+            <Button size="sm" variant="ghost" data-press={pressValue('note', key, item.rev)} aria-label={t('actions.comment.open', { title: row.title })}
+              aria-expanded={commentShown} disabled={busy} onClick={openComment}
+            >
+              {t('actions.comment.button')}
+            </Button>
+          )}
         </div>
         {!gone && waiting && (
           <div>
@@ -231,6 +236,21 @@ function ActionRow({ row, mode, store, answers, onOpen }: ActionRowProps) {
         )}
         {status && <div><div className="action-row-state"><span>{status}</span></div></div>}
       </div>
+      {/* Not under the cover: the field, and the place of the caret, stay while the answer is on its way. */}
+      {commentShown && (
+        <RowComment
+          title={row.title}
+          value={comment ?? ''}
+          readOnly={!editable}
+          hint={noteOnly ? t('actions.comment.only') : null}
+          onRebind={writable && outdated && chosen.choiceId === null ? () => store.rebindComment(item) : undefined}
+          onChange={(text) => store.writeComment(item, text)}
+          // A field being written in stays, however much of it is erased.
+          onFocus={() => setNoteOpen(true)}
+          onLeft={() => store.leaveComment(item)}
+          onLeave={leaveComment}
+        />
+      )}
     </li>
   );
 }

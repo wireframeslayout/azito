@@ -6,9 +6,15 @@ export const DRAFTS_KEY = 'azito.actions.drafts';
 export interface Draft {
   /** The `rev` of the item the choice was made on. */
   rev: string;
-  choiceId: string;
-  answer: Record<string, unknown>;
+  /** Null, like `answer`, where only a note was written. */
+  choiceId: string | null;
+  /** The chosen choice's answer, without the note. */
+  answer: Record<string, unknown> | null;
+  /** The chosen choice's; empty without one. */
   label: string;
+  comment?: string;
+  /** The note of an answer that came back was erased: it is not shown again. */
+  erased?: true;
   /** The ID the answer is sent with, made before the first send; null until then. */
   holdId: string | null;
   /** The hub has taken it under `holdId`. */
@@ -24,8 +30,10 @@ type DraftStorage = Pick<Storage, 'getItem' | 'setItem'>;
 function isDraft(value: unknown): value is Draft {
   if (typeof value !== 'object' || value === null) return false;
   const draft = value as Record<string, unknown>;
-  return typeof draft.rev === 'string' && typeof draft.choiceId === 'string' && typeof draft.label === 'string'
-    && typeof draft.answer === 'object' && draft.answer !== null
+  const chosen = typeof draft.choiceId === 'string' && typeof draft.answer === 'object' && draft.answer !== null;
+  const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
+  return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
+    && (draft.comment === undefined || typeof draft.comment === 'string') && (draft.erased === undefined || draft.erased === true)
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }
 
@@ -50,6 +58,32 @@ export function loadDrafts(storage: () => DraftStorage): Drafts {
     // The browser gives no storage: the first save says so.
     return {};
   }
+}
+
+/** What a page starts with: a draft that says nothing is thrown away, so that nothing new is written on its old `rev`. */
+export function loadDraftsOnOpen(storage: () => DraftStorage, saysNothing: (draft: Draft) => boolean): Drafts {
+  const drafts = loadDrafts(storage);
+  for (const [key, draft] of Object.entries(drafts)) {
+    if (!saysNothing(draft)) continue;
+    saveDraft(storage, key, null);
+    delete drafts[key];
+  }
+  return drafts;
+}
+
+/** As it would be read back, so that one made here and one read from the browser compare equal. */
+const asSaved = (draft: Draft): string => JSON.stringify(Object.entries(draft).filter(([, value]) => value !== undefined).sort());
+
+/**
+ * What another tab saved, taken over what is here. A row that is `held` keeps what it has here, and one that says the same stays
+ * the same object: what was chosen as recommended is told apart by it.
+ */
+export function mergeSaved(here: Drafts, saved: Drafts, held: (key: string) => boolean): Drafts {
+  const merged = { ...saved };
+  for (const [key, draft] of Object.entries(here)) {
+    if (held(key) || (saved[key] && asSaved(saved[key]) === asSaved(draft))) merged[key] = draft;
+  }
+  return merged;
 }
 
 /**

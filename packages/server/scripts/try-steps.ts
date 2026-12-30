@@ -125,7 +125,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     isOpening: () => false,
   });
   const noTerminal = async (): Promise<never> => { throw new Error('A trial has no terminal'); };
-  const terminal: ISessionTerminal = { open: noTerminal, locate: noTerminal, exists: noTerminal, find: noTerminal, inspect: noTerminal, end: noTerminal, close: noTerminal };
+  const terminal: ISessionTerminal = { open: noTerminal, locate: noTerminal, exists: noTerminal, mayStillBeOpen: noTerminal, find: noTerminal, inspect: noTerminal, end: noTerminal, close: noTerminal };
   sessions = createSessions({
     db, dataDir, hostEnv, env: process.env, secretFileGuard: guard,
     runnerCommand: runnerCommand(null), claudeCommand: [options.claude],

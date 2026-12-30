@@ -135,3 +135,61 @@ test.describe('a narrow touch screen', () => {
     await expect(app.locator('.choice-button[aria-pressed="true"]')).toHaveCount(1);
   });
 });
+
+test('thirty are answered with the keyboard alone, with a note written through an input method', async ({ app, harness }) => {
+  test.setTimeout(180_000);
+  const projectId = await harness.createProject('e2e-actions-keys');
+  const { id: threadId } = await harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: 'キーで答えるスレッド', projectId }) });
+  const ask = (n: number) => harness.api<{ id: number }>(`/threads/${threadId}/actions`, {
+    method: 'POST',
+    body: JSON.stringify({
+      requestId: randomUUID(), kind: 'confirm', title: `キーの確認 ${String(n).padStart(2, '0')}`, irreversible: false,
+      options: [{ id: 'a', label: `通す ${n}` }, { id: 'b', label: `止める ${n}` }], recommended: 'a',
+      evidence: [{ type: 'reason', text: '確かめ' }],
+    }),
+  });
+  const ids: number[] = [];
+  for (let n = 1; n <= 30; n += 1) ids.push((await ask(n)).id);
+  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  // The thread's own list: the harness keeps what the tests before this one asked.
+  await app.goto(`${harness.baseUrl}/?thread=${threadId}`);
+  await app.getByRole('button', { name: 'スレッドのメニュー' }).click();
+  await app.getByRole('menuitem', { name: 'このスレッドのアクション' }).click();
+
+  const rows = app.locator('.action-row');
+  await expect(rows).toHaveCount(30);
+  await rows.first().focus();
+  for (let n = 0; n < 30; n += 1) {
+    await app.keyboard.press(n % 2 === 0 ? '1' : '2');
+    if (n < 29) await app.keyboard.press('ArrowDown');
+  }
+  await expect(app.getByRole('button', { name: '30 件を送信' })).toBeVisible();
+
+  // A conversion goes on while the list is read again.
+  await app.keyboard.press('n');
+  const field = app.getByRole('textbox', { name: '「キーの確認 30」の補足' });
+  await expect(field).toBeFocused();
+  const input = await app.context().newCDPSession(app);
+  await input.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 });
+  await ask(31);
+  await expect(rows).toHaveCount(31);
+  await input.send('Input.insertText', { text: '日本' });
+  await expect(field).toHaveValue('日本');
+  await app.keyboard.press('Escape');
+  await expect(rows.nth(29)).toBeFocused();
+
+  // Enter opens the row, and the focus comes back to it.
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('dialog')).toContainText('キーの確認 30');
+  await app.keyboard.press('Escape');
+  await expect(rows.nth(29)).toBeFocused();
+
+  await app.keyboard.press('Control+Enter');
+  await app.getByRole('button', { name: /件を取り消す$/ }).click();
+  await expect(app.getByRole('button', { name: '30 件を送信' })).toBeVisible();
+  await rows.nth(29).focus();
+  await app.keyboard.press('Control+Enter');
+  const answered = async () => (await Promise.all(ids.map((id) => harness.api<{ state: string }>(`/actions/${id}`)))).filter((action) => action.state !== 'open').length;
+  await expect.poll(answered, { timeout: 40_000 }).toBe(30);
+  expect(await harness.api<{ answer: unknown }>(`/actions/${ids[29]}`)).toMatchObject({ answer: { action: 'choose', optionId: 'b', comment: '日本' } });
+});
