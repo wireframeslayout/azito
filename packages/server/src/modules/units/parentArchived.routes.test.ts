@@ -49,7 +49,7 @@ beforeEach(() => {
   threadRepo = new SqliteThreadRepository(db);
   const closer: ThreadRunCloser = {
     assertCloseable: vi.fn(),
-    stopSteps: vi.fn(async () => undefined),
+    stopSteps: vi.fn(async () => []),
     close: vi.fn(async () => undefined),
     reopen: vi.fn(),
   };

@@ -629,7 +629,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
   registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
-  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
+  await app.register(projectsRoutes, { stopProjectStepRuns: (projectId) => wiring.stepExecution.runner.stopProject(projectId), projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
@@ -647,7 +647,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
+    taskRepo, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopTask(taskId), threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.

@@ -31,7 +31,7 @@ function makeCloser(overrides: Partial<TaskThreadRunCloserDeps> = {}) {
   const cleanup = {
     assertWindowCloseable: vi.fn(),
     closeWindow: vi.fn(async () => {}),
-    cleanup: vi.fn(async () => {}),
+    cleanup: vi.fn(async () => ({ kept: null })),
   } as unknown as TaskCleanupService;
   const windowRepo = { findByTask: vi.fn(() => [{ id: 50 }, { id: 51 }]), remove: vi.fn() };
   const auditLog = { record: vi.fn() };
@@ -47,7 +47,7 @@ function makeCloser(overrides: Partial<TaskThreadRunCloserDeps> = {}) {
     logRepo,
     auditLog,
     log: { warn: vi.fn() },
-    stopStepsRun: vi.fn(async () => undefined),
+    stopStepRuns: vi.fn(async () => []),
     ...overrides,
   } as unknown as TaskThreadRunCloserDeps;
   return { closer: new TaskThreadRunCloser(deps), cleanup, windowRepo, auditLog, logRepo, projectRepo, executeTaskUseCase, deps };
@@ -100,19 +100,12 @@ describe('TaskThreadRunCloser', () => {
     expect(run.runId).toBeGreaterThan(0);
   });
 
-  it('stops a workflow run of the thread, and nothing for a Unit run or a thread that never ran', async () => {
-    const stopStepsRun = vi.fn(async () => undefined);
-    const { closer } = makeCloser({ stopStepsRun });
-    const never = addRow(1);
-    const unit = addRow(1);
-    taskRepo.startRun(unit, { unitId: null, serverName: null });
-    const workflow = addRow(1);
-    const run = taskRepo.startRun(workflow, { unitId: null, serverName: null });
-    db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+  it('answers a stop of the workflow runs with what is not known to have stopped', async () => {
+    const stopStepRuns = vi.fn(async () => ['step "a": it did not stop']);
+    const { closer } = makeCloser({ stopStepRuns });
 
-    for (const id of [never, unit, workflow]) await closer.stopSteps(id);
-
-    expect(stopStepsRun.mock.calls).toEqual([[run]]);
+    await expect(closer.stopSteps(5)).resolves.toEqual(['step "a": it did not stop']);
+    expect(stopStepRuns).toHaveBeenCalledWith(5);
   });
 
   it('assertCloseable delegates to the cleanup service for a project task and throws its error unchanged', () => {

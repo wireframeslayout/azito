@@ -489,7 +489,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       const off = harness.sessions.events.subscribe((id) => {
         if (id !== a.sessionId || harness.sessions.service.hasBackground(id)) return;
         off();
-        execution.runner.stop(run).then(resolve, reject);
+        execution.runner.stop(run).then(() => resolve(), reject);
       });
     });
     release('task');

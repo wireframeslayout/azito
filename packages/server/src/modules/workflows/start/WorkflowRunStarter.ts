@@ -28,7 +28,7 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   runs: SqliteRunRepository;
   store: Pick<SqliteStepsRunStore, 'isActive'>;
-  runner: Pick<StepRunner, 'kickoff' | 'stop' | 'isStopping'>;
+  runner: Pick<StepRunner, 'kickoff' | 'stopAndSettle' | 'unstopped'>;
   gate: Pick<ThreadGate, 'withActive'>;
   resourceGuard: Pick<ResourceGuard, 'check'>;
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
@@ -50,7 +50,7 @@ interface Built {
 }
 
 /** Problems of the thread itself, which a start answers as such and not as a changed preview. */
-const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409]]);
+const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409]]);
 
 /** Starts and stops the workflow runs of threads. */
 export class WorkflowRunStarter {
@@ -83,6 +83,11 @@ export class WorkflowRunStarter {
       const server = this.deps.serverRepo.findByName(serverName)!;
       const resources = await this.deps.resourceGuard.check(server);
       if (!resources.ok) throw new ResourceExhaustedError(server.name, resources);
+      // Looked at again: the worktree to go on in may have moved while the resources were measured.
+      const now = await this.build(this.require(threadId), request);
+      if (now.preview.fingerprint !== fingerprint) {
+        throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
+      }
 
       const { continues, branches } = snapshot.target;
       const run = this.deps.runs.startSteps(threadId, {
@@ -96,7 +101,7 @@ export class WorkflowRunStarter {
         await this.deps.runner.kickoff(run);
       } catch (err) {
         // A run with no step asked for must not stay at work.
-        await this.deps.runner.stop(run);
+        await this.deps.runner.stopAndSettle(run);
         throw err;
       }
       this.deps.announce(threadId, 'running');
@@ -110,7 +115,8 @@ export class WorkflowRunStarter {
     const engine = this.deps.runs.engineOf(run);
     if (engine === null) throw new WorkflowRunError(404, 'run_not_found', `Thread ${threadId} has no run ${runId}`);
     if (engine !== 'steps') throw new RunEngineUnsupportedError(threadId, engine);
-    await this.deps.runner.stop(run);
+    const left = await this.deps.runner.stopAndSettle(run);
+    if (left.length > 0) throw new WorkflowRunError(409, 'steps_still_running', `Not all of the run has stopped: ${left.join('; ')}`);
     if (this.deps.store.isActive(run)) throw new WorkflowRunError(503, 'hub_stopping', 'The hub is stopping: the run was not stopped');
   }
 
@@ -133,11 +139,12 @@ export class WorkflowRunStarter {
     }
     if (thread.projectId === null) problems.push(problem('project_required', 'A workflow needs a thread of a project'));
     const latest = this.deps.runs.latest(thread.id);
-    // A run being stopped still has a partner at work in its folder.
-    const stopping = latest !== null && this.deps.runner.isStopping(latest.id);
-    if (this.deps.isExecuting(thread.id) || stopping || latest?.working === 1 || (latest?.engine === 'steps' && latest.status === 'open')) {
+    if (this.deps.isExecuting(thread.id) || latest?.working === 1 || (latest?.engine === 'steps' && latest.status === 'open')) {
       problems.push(problem('run_active', 'A run of this thread is at work or waits: stop it or wait for it to end'));
     }
+    // Also after a restart of the hub: a run that was stopped may still have a partner at work in its folder.
+    const left = this.deps.runner.unstopped(thread.id);
+    if (left.length > 0) problems.push(problem('steps_still_running', `Not known to have stopped: ${left.join('; ')}. Stop that run again`));
     return problems;
   }
 

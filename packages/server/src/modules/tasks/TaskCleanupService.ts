@@ -1,7 +1,8 @@
 import { readdirSync, unlinkSync } from 'fs';
 import { taskResourceName } from '../../shared/resourceNames';
 import * as path from 'path';
-import type { Task } from './Task';
+import type { StepsHold } from '../runs/Run';
+import type { ITaskRepository, Task } from './Task';
 import type { IExecutionLogRepository } from './ExecutionLog';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { recordedTempFilePaths, recordedTempFilePathsOnHost } from './recordedTempFiles';
@@ -82,7 +83,14 @@ async function realpathIfExists(files: IFileOps, filePath: string): Promise<stri
   }
 }
 
+/** A workflow run's worktree a cleanup left where it is, and why. */
+export interface KeptWorktree {
+  path: string;
+  reason: string;
+}
+
 export interface TaskCleanupDeps {
+  taskRepo: Pick<ITaskRepository, 'stepsHold'>;
   serverRepo: IServerRepository;
   worktreeServiceFactory: WorktreeServiceFactory;
   transportFactory: TransportFactory;
@@ -186,15 +194,20 @@ export class TaskCleanupService {
     }
   }
 
-  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<void> {
+  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<{ kept: KeptWorktree | null }> {
     const { serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo } = this.deps;
 
     const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
     const server = resolvedServerName ? serverRepo.findByName(resolvedServerName) : null;
 
-    if (!server || !resolvedServerName) return;
+    // A workflow run's worktree is judged by what it holds, not by the path the current run happens to carry.
+    const made = this.deps.taskRepo.stepsHold(task.id)?.worktree ?? null;
+    const kept = made ? await this.removeStepsWorktree(task, made) : null;
+    if (kept) log.warn(`[task-cleanup] Keeping the worktree ${kept.path} of task ${task.id}: ${kept.reason}`);
 
-    if (task.worktreePath) {
+    if (!server || !resolvedServerName) return { kept };
+
+    if (!made && task.worktreePath) {
       const platform = platformOfProfile(transportFactory.hostProfileFor(server));
       if (taskIdOfWorktreePath(platform, task.worktreePath) !== task.id) {
         log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/${taskResourceName(task.id)}): ${task.worktreePath}`);
@@ -226,6 +239,28 @@ export class TaskCleanupService {
       removeTempFiles(task.id, this.deps.taskTempFiles, recordedTempFilePaths(this.deps.logRepo.findByTask(task.id), task.id), log);
     } else {
       await this.removeHostTempFiles(task, server, log);
+    }
+    return { kept };
+  }
+
+  /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
+  private async removeStepsWorktree(task: Task, { path: worktreePath, branch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
+    const keep = (reason: string): KeptWorktree => ({ path: worktreePath, reason });
+    const server = this.deps.serverRepo.findByName(serverName);
+    if (!server) return keep(`its server ${serverName} is not registered`);
+    try {
+      const transport = this.deps.transportFactory.getTransport(server);
+      if (await transport.files().stat(worktreePath) === null) return null;
+      const platform = platformOfProfile(this.deps.transportFactory.hostProfileFor(server));
+      const api = hostPathFor(platform);
+      const worktrees = api.dirname(worktreePath);
+      if (branch === null || taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') {
+        return keep('it was never confirmed as this task\'s worktree');
+      }
+      const reason = await this.deps.worktreeServiceFactory.create(transport).removeIfClean(api.dirname(worktrees), worktreePath);
+      return reason === null ? null : keep(reason);
+    } catch (e) {
+      return keep((e as Error).message);
     }
   }
 }

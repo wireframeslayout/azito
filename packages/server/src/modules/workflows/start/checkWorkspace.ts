@@ -42,6 +42,11 @@ export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceD
   const worktrees = deps.worktreeServiceFactory.create(transport);
   const entries = await worktrees.list(request.workingDir);
   if (entries.length === 0) return refused('not_a_repository', `${request.workingDir} is not a git repository`);
+  // git's own rule for a branch name, on the host that has to take it.
+  for (const branch of [request.baseBranch, request.workBranch].filter((name) => name !== null)) {
+    const valid = await runGit(transport, request.workingDir, ['check-ref-format', '--branch', branch]);
+    if (valid.exitCode !== 0) return refused('invalid_branch', `${branch} is not a branch name git takes`);
+  }
   const base = await runGit(transport, request.workingDir, ['rev-parse', '--verify', '--quiet', `${request.baseBranch}^{commit}`]);
   if (base.exitCode !== 0) return refused('no_base_branch', `There is no branch ${request.baseBranch} to work from`);
   const files = transport.files();

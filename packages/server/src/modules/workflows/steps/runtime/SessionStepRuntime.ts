@@ -22,7 +22,7 @@ export interface SessionStepRuntimeDeps {
   rows: SqliteStepSessionRepository;
   sender: StepSender;
   watcher: StepEndWatcher;
-  workspace: Pick<StepWorkspace, 'prepare'>;
+  workspace: Pick<StepWorkspace, 'prepare' | 'assertPlace'>;
   guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
@@ -55,6 +55,7 @@ export class SessionStepRuntime implements StepRuntime {
     const commandId = randomUUID();
     const code = randomBytes(4).toString('hex');
     const text = stepPrompt(step, workspace, code);
+    await this.deps.workspace.assertPlace(run, step.target);
     if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code, text)) return;
     this.sessions.set(step.stepRowId, sessionId);
     this.deps.watcher.expect(step.stepRowId, sessionId);
@@ -69,6 +70,7 @@ export class SessionStepRuntime implements StepRuntime {
     }
     const commandId = randomUUID();
     const text = answerMessage(row.report.question!, answer, row.reportCode!);
+    await this.assertPlaceOf(row.run);
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
@@ -108,12 +110,19 @@ export class SessionStepRuntime implements StepRuntime {
     this.deps.watcher.restore(stepRowId, sessionId, { told, requestId });
     if (answer) return this.answer(stepRowId, answer.questionId, answer.text);
     if (row.turnState === null) {
+      await this.assertPlaceOf(row.run);
       await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId, commandId: row.commandId!, text: row.commandText! });
     } else {
       this.deps.rows.clearRecordedText(row.run, stepRowId);
       this.deps.rows.setWaitingForPlace(row.run, stepRowId, false);
     }
     this.deps.watcher.watch(stepRowId, sessionId);
+  }
+
+  private async assertPlaceOf(run: RunRef): Promise<void> {
+    const snapshot = this.store.snapshot(run);
+    if (!snapshot) throw new Error('snapshot_mismatch: the run cannot be trusted');
+    await this.deps.workspace.assertPlace(run, snapshot.target);
   }
 
   /** What a person typed into the conversation since is not the step's to stop. */
@@ -131,6 +140,9 @@ export class SessionStepRuntime implements StepRuntime {
     // A conversation another row has gone on with is that row's now.
     const other = this.deps.rows.running(sessionId);
     if (other && other.id !== stepRowId) return;
+    if (this.deps.conversations.absence(sessionId) === 'in_terminal') {
+      throw new Error('in_terminal: its conversation is open in a terminal: close it there or take it back into the chat');
+    }
     await stopWithin(this.deps.conversations, sessionId, this.deps.stopMs);
   }
 

@@ -24,7 +24,7 @@ beforeEach(() => {
   assertCloseable = vi.fn((_threadId: number): void => {});
   close = vi.fn(async (_threadId: number, _principal: Principal): Promise<void> => {});
   reopen = vi.fn((_threadId: number): void => {});
-  closer = { assertCloseable, stopSteps: vi.fn(), close, reopen };
+  closer = { assertCloseable, stopSteps: vi.fn(async () => []), close, reopen };
   gate = new ThreadGate(repo, new KeyedMutex());
   service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });
@@ -60,7 +60,7 @@ describe('ThreadArchiveService.archive', () => {
     const root = parent();
     const active = child(root.id, 'Active');
     const calls: string[] = [];
-    closer.stopSteps = async (id) => { calls.push(`stop ${id}`); };
+    closer.stopSteps = async (id) => { calls.push(`stop ${id}`); return []; };
     const conversations: ThreadConversationCloser = { ...NO_CONVERSATIONS, close: async (id) => { calls.push(`close ${id}`); } };
 
     await new ThreadArchiveService(repo, closer, conversations, gate).archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
@@ -69,7 +69,8 @@ describe('ThreadArchiveService.archive', () => {
       expect(calls.indexOf(`stop ${id}`)).toBeGreaterThanOrEqual(0);
       expect(calls.indexOf(`stop ${id}`)).toBeLessThan(calls.indexOf(`close ${id}`));
     }
-    expect(calls.filter((call) => call.startsWith('close'))).toHaveLength(calls.filter((call) => call.startsWith('stop')).length);
+    // Asked again after each close, for what could not be stopped before it.
+    expect(calls.filter((call) => call.startsWith('stop'))).toHaveLength(2 * calls.filter((call) => call.startsWith('close')).length);
   });
 
   it('rejects an unclosable child in the pre-check without changing anything', async () => {
@@ -230,7 +231,7 @@ describe('ThreadArchiveService.archive', () => {
       if (id === root.id) db.prepare('DELETE FROM tasks WHERE id = ?').run(root.id);
     });
 
-    await expect(service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false })).resolves.toBeUndefined();
+    await expect(service.archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false })).resolves.toEqual([]);
 
     expect(repo.find(root.id)).toBeNull();
   });

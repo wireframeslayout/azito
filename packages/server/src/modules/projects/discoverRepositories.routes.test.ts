@@ -43,12 +43,13 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     countChildren: vi.fn(() => 0),
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
-    stepsWorktree: vi.fn(() => null),
+    stepsHold: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
   const originationService = new TaskOriginationService(runKeyed(taskRepo), { record: vi.fn() } as unknown as AuditLogService);
 
   return {
+    stopProjectStepRuns: async () => [],
     projectRepo: {
       findAll: vi.fn(() => []),
       findById: vi.fn(() => ({

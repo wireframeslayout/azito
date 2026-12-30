@@ -16,7 +16,7 @@ const LOOKUP = /(?<![A-Za-z])(?:currentRun|continueRun|prepareRun|startRun|curre
 
 const ALLOWED: Record<string, [count: number, why: string]> = {
   // Definitions and the queries behind "the newest run".
-  'modules/runs/SqliteRunRepository.ts': [2, 'the one place that says what the newest and the last started run are; the worktree of a workflow run a Unit execution must not make again is that of the newest'],
+  'modules/runs/SqliteRunRepository.ts': [1, 'the one place that says what the newest and the last started run are'],
   'modules/tasks/SqliteTaskRepository.ts': [5, 'the task view shows the newest run; the delegating methods'],
   'modules/tasks/Task.ts': [4, 'the interface'],
   'modules/threads/SqliteThreadViewRepository.ts': [2, 'the thread view shows the newest run and its status, as the task view does; reads only'],
@@ -25,7 +25,7 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/tasks/routes.ts': [2, 'PUT and retry write what is shown'],
   'modules/tasks/execution/executionApprovalView.ts': [1, 'what a person is shown to approve is kept on the run the task shows'],
   'modules/held-answers/sources/executionApprovalSource.ts': [1, 'the list and detail tell whether the requested run is the current one, against the one current-run SQL definition'],
-  'modules/tasks/TaskThreadRunCloser.ts': [3, 'archiving a thread writes the run the task shows, for the status change of a denied approval and for the archive itself, and stops it when it is a workflow run'],
+  'modules/tasks/TaskThreadRunCloser.ts': [2, 'archiving a thread writes the run the task shows, for the status change of a denied approval and for the archive itself'],
   'modules/held-answers/sources/runDecisionSource.ts': [2, 'the list and detail each resolve the requested run against the one current-run SQL definition'],
   'modules/tasks/execution/ExecutionApprovalDecision.ts': [4, 'a decision is about what is waiting, i.e. shown; asked once per decision, and an answer sent again is compared with the run shown now'],
   'modules/tasks/execution/PlanDecision.ts': [1, 'a plan decision continues the run the task showed at the route entry'],

@@ -8,7 +8,7 @@ import { ConversationCheckError } from '../modules/agents/ConversationCheckError
 import { GitNotFoundError } from '../shared/exec/commandSpec';
 import { WorktreeError } from '../modules/git/GitDiffService';
 import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
-import { RunEngineUnsupportedError, RunWorktreeKeptError, RUN_ENGINE_UNSUPPORTED_CODE } from '../modules/runs/runEngine';
+import { RunEngineUnsupportedError, RunWorktreeKeptError, StepsStillRunningError, RUN_ENGINE_UNSUPPORTED_CODE } from '../modules/runs/runEngine';
 import { WikiError } from '../modules/wiki/wikiTypes';
 import { ExecutionProfileError } from '../modules/profiles/ExecutionProfile';
 import { StepRequestOutdatedError } from '../modules/workflows/steps/errors';
@@ -22,7 +22,7 @@ export interface AppErrorResponse {
 export function mapAppError(err: unknown): AppErrorResponse | null {
   if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
   if (err instanceof RunEngineUnsupportedError) return { status: 409, body: { error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE } };
-  if (err instanceof RunWorktreeKeptError) return { status: 409, body: { error: err.message, code: err.code } };
+  if (err instanceof RunWorktreeKeptError || err instanceof StepsStillRunningError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof StepRequestOutdatedError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof LocalNetworkPermissionError) return { status: 503, body: { error: err.message, code: err.code, detail: err.detail } };
   if (err instanceof MuxDriverUnavailableError) {

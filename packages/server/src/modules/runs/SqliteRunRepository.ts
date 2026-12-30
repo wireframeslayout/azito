@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { currentRunSql, lastStartedRunSql, lastWorktreeRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
-import type { RunEndReason, RunEngine, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
+import { currentRunSql, lastPlacedRunSql, lastStartedRunSql, lastWorktreeRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
+import type { RunEndReason, RunEngine, RunPlacement, RunRef, RunSnapshot, RunSummary, StepsHold } from './Run';
 import { RunEngineUnsupportedError } from './runEngine';
 import { createRun, writeRun, writeStepsRun } from './runWrite';
 
@@ -142,12 +142,23 @@ export class SqliteRunRepository {
     return row ?? null;
   }
 
-  /** The worktree of the task's current run when that is a `steps` run that has one; null otherwise. */
-  stepsWorktree(taskId: number): { path: string; serverName: string } | null {
-    const row = this.db.prepare(
-      `SELECT worktree_path AS path, server_name AS serverName FROM runs WHERE id = ${currentRunSql('?')} AND engine = 'steps' AND worktree_path IS NOT NULL`,
-    ).get(taskId) as { path: string; serverName: string } | undefined;
-    return row ?? null;
+  /** Null for a task without workflow runs. */
+  stepsHold(taskId: number): StepsHold | null {
+    const { runs, unstopped } = this.db.prepare(`
+      SELECT COUNT(*) AS runs, COALESCE(SUM((SELECT COUNT(*) FROM run_steps s WHERE s.run_id = r.id AND s.stop_pending = 1)), 0) AS unstopped
+      FROM runs r WHERE r.task_id = ? AND r.engine = 'steps'
+    `).get(taskId) as { runs: number; unstopped: number };
+    if (runs === 0) return null;
+    const placed = this.db.prepare(
+      `SELECT engine, worktree_path AS path, worktree_branch AS branch, server_name AS serverName FROM runs WHERE id = ${lastPlacedRunSql('?')}`,
+    ).get(taskId) as { engine: RunEngine; path: string; branch: string | null; serverName: string } | undefined;
+    const branches = this.db.prepare("SELECT DISTINCT worktree_branch AS branch FROM runs WHERE task_id = ? AND engine = 'steps' AND worktree_branch IS NOT NULL")
+      .all(taskId) as Array<{ branch: string }>;
+    return {
+      unstopped,
+      worktree: placed?.engine === 'steps' ? { path: placed.path, branch: placed.branch, serverName: placed.serverName } : null,
+      branches: branches.map((row) => row.branch),
+    };
   }
 
   /** Which execution system a run of the task belongs to; null when the task has no such run. */
@@ -272,6 +283,11 @@ export class SqliteRunRepository {
       writeRun(this.db, { taskId, runId: previous.id }, () => this.db.prepare(
         "UPDATE runs SET ended_at = COALESCE(ended_at, datetime('now')) WHERE id = ? AND started_at IS NOT NULL",
       ).run(previous.id).changes);
+    }
+    // A workflow run's worktree and branch are not handed on: a Unit run would make them again, over what they hold.
+    if (previous.engine === 'steps') {
+      inherited.worktree_path = null;
+      inherited.worktree_branch = null;
     }
     // A restored thread may keep an archived run (one of the other execution system is left as it is): handed on, it would
     // mark the thread archived again.

@@ -328,7 +328,7 @@ describe('StepRunner', () => {
 
   it('cancels again a request stopped while it was being handed over', async () => {
     const run = makeRun([step('a')]);
-    runtime.onStart = () => runner.stop(run);
+    runtime.onStart = async () => { await runner.stop(run); };
     await runner.begin(run);
     expect(runtime.cancels).toEqual([idOf('a'), idOf('a')]);
   });
@@ -393,7 +393,7 @@ describe('StepRunner', () => {
 
   it.each(['resolves', 'rejects'])('cancels a request stopped while being handed over, when start %s', async (how) => {
     const run = makeRun([step('a')]);
-    runtime.onStart = () => runner.stop(run);
+    runtime.onStart = async () => { await runner.stop(run); };
     if (how === 'rejects') runtime.failStart = () => new Error('late failure');
     await runner.begin(run);
     expect(runtime.cancels).toEqual([idOf('a'), idOf('a')]);
@@ -495,7 +495,7 @@ describe('StepRunner', () => {
     await runner.begin(run);
     const id = idOf('a');
     await runner.onEnd(id, question('q1'));
-    runtime.onAnswer = () => runner.stop(run);
+    runtime.onAnswer = async () => { await runner.stop(run); };
     runtime.failAnswer = failure;
     await runner.answer(id, 'q1', 'x');
     expect(runtime.cancels).toEqual([id, id]);

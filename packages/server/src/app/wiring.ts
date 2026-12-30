@@ -1328,6 +1328,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const taskCleanupService = new TaskCleanupService({
+    taskRepo: repos.taskRepo,
     serverRepo: repos.serverRepo,
     worktreeServiceFactory: infra.worktreeServiceFactory,
     transportFactory: infra.transportFactory,
@@ -1347,7 +1348,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     logRepo: repos.logRepo,
     auditLog: repos.auditLogService,
     log: { warn: (message) => console.warn(message) },
-    stopStepsRun: (run) => stepExecution.runner.stop(run),
+    stopStepRuns: (taskId) => stepExecution.runner.stopTask(taskId),
   });
   const workflowRunStarter = new WorkflowRunStarter({
     threads: repos.threadRepo,
@@ -1357,7 +1358,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     runner: stepExecution.runner,
     gate: appServices.threadGate,
     resourceGuard,
-    isExecuting: (taskId) => (executeTaskUseCase.getRunning()[taskId]?.length ?? 0) > 0,
+    isExecuting: (taskId) => executeTaskUseCase.isExecuting(taskId),
     announce: announceRun,
     projectRepo: repos.projectRepo,
     projectServerRepo: repos.projectServerRepo,

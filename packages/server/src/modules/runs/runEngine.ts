@@ -41,13 +41,23 @@ export class RunWorktreeKeptError extends Error {
   }
 }
 
+/** A workflow run was stopped and its partner is not known to have. */
+export class StepsStillRunningError extends Error {
+  readonly code = 'steps_still_running';
+
+  constructor(readonly taskId: number) {
+    super(`Task ${taskId}: a conversation of its workflow run is not known to have stopped. Stop the run again, then try once more`);
+    this.name = 'StepsStillRunningError';
+  }
+}
+
 /** Translates the errors of this module for routes whose catch turns unknown errors into 400/500. */
 export function replyToRunEngineError(err: unknown, reply: { status: (code: number) => { send: (body: unknown) => unknown } }): boolean {
   if (err instanceof RunEngineUnsupportedError) {
     reply.status(409).send({ error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE });
     return true;
   }
-  if (err instanceof RunWorktreeKeptError) {
+  if (err instanceof RunWorktreeKeptError || err instanceof StepsStillRunningError) {
     reply.status(409).send({ error: err.message, code: err.code });
     return true;
   }

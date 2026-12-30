@@ -1,7 +1,7 @@
 /** A person's decision or answer that is not taken. Nothing was changed. */
 export class StepRequestOutdatedError extends Error {
   constructor(
-    readonly code: 'confirm_outdated' | 'answer_outdated' | 'answer_in_conversation' | 'snapshot_mismatch' | 'choice_required' | 'invalid_choice',
+    readonly code: 'confirm_outdated' | 'answer_outdated' | 'answer_in_conversation' | 'snapshot_mismatch' | 'choice_required' | 'invalid_choice' | 'partner_still_running',
     message: string,
   ) {
     super(message);

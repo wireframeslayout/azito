@@ -1,4 +1,4 @@
-import type { IWorktreeService, RecordedWorktree, WorktreeInfo, WorktreeEntry } from './IWorktreeService';
+import type { IWorktreeService, RecordedWorktree, WorktreeInfo, WorktreeEntry, WorktreeRules } from './IWorktreeService';
 import { parseTaskResourceName, taskResourceName } from '../../shared/resourceNames';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 
@@ -26,7 +26,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     return parseWorktreePorcelain(result.stdout, platform);
   }
 
-  async create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree): Promise<WorktreeInfo> {
+  async create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree, rules?: WorktreeRules): Promise<WorktreeInfo> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertSafeBranch(taskSlug, 'taskSlug');
@@ -80,6 +80,7 @@ export class RemoteWorktreeService implements IWorktreeService {
             await runGit(this.transport, dir, ['worktree', 'prune']);
             const retry = await runGit(this.transport, dir, addExisting);
             if (retry.exitCode !== 0) {
+              if (rules?.exclusive) throw new Error(`branch_in_use: branch ${branch} is checked out in another worktree: ${combinedOutput(retry).trim()}`);
               const forceRetry = await runGit(this.transport, dir, ['worktree', 'add', '--force', worktreePath, branch]);
               this.assertWorktreeSuccess(forceRetry);
             }
@@ -92,7 +93,7 @@ export class RemoteWorktreeService implements IWorktreeService {
         this.assertWorktreeSuccess(result);
       }
     } else {
-      await this.dropLeftoverBranch(dir, branch, baseBranch, recorded.branch);
+      await this.dropLeftoverBranch(dir, branch, baseBranch, recorded.branch, rules?.keptBranches ?? []);
       const result = await runGit(this.transport, dir, ['worktree', 'add', '-b', branch, worktreePath, baseBranch]);
       this.assertWorktreeSuccess(result);
     }
@@ -163,9 +164,12 @@ export class RemoteWorktreeService implements IWorktreeService {
    * An auto-named branch is made anew, so one left from an earlier run is dropped first. One the task did not record is
    * dropped only when it holds no commit of its own; otherwise it stays and the run is refused.
    */
-  private async dropLeftoverBranch(dir: string, branch: string, baseBranch: string, recorded: string | null | undefined): Promise<void> {
+  private async dropLeftoverBranch(dir: string, branch: string, baseBranch: string, recorded: string | null | undefined, kept: readonly string[]): Promise<void> {
     const found = await runGit(this.transport, dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
     if (found.exitCode !== 0 || !found.stdout.trim()) return;
+    if (kept.includes(branch)) {
+      throw new Error(`Branch ${branch} was worked on by a workflow run of this task. Nothing was removed: name it as the branch to work on, or rename or delete it, then run the task again`);
+    }
     if (recorded !== branch) {
       const own = await runGit(this.transport, dir, ['rev-list', '--count', `${baseBranch}..refs/heads/${branch}`]);
       if (own.exitCode !== 0 || own.stdout.trim() !== '0') {
@@ -204,6 +208,25 @@ export class RemoteWorktreeService implements IWorktreeService {
       await runGit(this.transport, dir, ['worktree', 'remove', target, '--force']);
     }
     await runGit(this.transport, dir, ['worktree', 'prune']);
+  }
+
+  async removeIfClean(workingDir: string, worktreePath: string): Promise<string | null> {
+    const platform = this.transport.files().platform;
+    assertGitPathArg(platform, workingDir, 'workingDir');
+    assertGitPathArg(platform, worktreePath, 'worktreePath');
+    const dir = await this.realDirectory(workingDir);
+    const target = await this.transport.files().realpath(worktreePath);
+    assertGitPathArg(platform, target, 'resolved path');
+    // A commit made on no branch is kept by the worktree alone.
+    const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
+    if (head.exitCode !== 0) return 'it is not on a branch';
+    // Asked here too: `worktree remove` follows the repository's settings, which may leave untracked files unseen.
+    const status = await runGit(this.transport, target, ['status', '--porcelain', '--untracked-files=all']);
+    if (status.exitCode !== 0) return `its changes could not be read: ${combinedOutput(status).trim()}`;
+    if (status.stdout.trim() !== '') return 'it holds changes that are not committed';
+    // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
+    const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
+    return removed.exitCode === 0 ? null : `git would not remove it: ${combinedOutput(removed).trim()}`;
   }
 
   async getBranch(worktreePath: string): Promise<string | null> {

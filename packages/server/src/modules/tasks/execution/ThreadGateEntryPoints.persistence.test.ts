@@ -212,11 +212,12 @@ function buildWorld(): World {
     muxDriverRegistry: muxDriverRegistry as unknown as TaskCleanupDeps['muxDriverRegistry'],
     windowRepo,
     logRepo: logRepo as unknown as IExecutionLogRepository,
+    taskRepo: { stepsHold: () => null },
     taskTempFiles,
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
-    stopStepsRun: async () => {},
+    stopStepRuns: async () => [],
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId, events } as unknown as ExecuteTaskUseCase,

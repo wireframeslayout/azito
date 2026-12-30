@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { currentRunSql } from '../../shared/db/currentRun';
 import type { Task, ITaskRepository, ITaskDecisionRepository, TaskRequestUpdate, TaskRunUpdate, ThreadTask, RunStateField, PendingApprovalConsumption } from './Task';
-import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import type { RunEngine, RunPlacement, RunRef, RunSnapshot, StepsHold } from '../runs/Run';
 import { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import { writeRun } from '../runs/runWrite';
 import { SqliteThreadReferenceRepository } from '../threads/references/SqliteThreadReferenceRepository';
@@ -249,8 +249,8 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
     return row ? this.toEntity(row) : null;
   }
 
-  stepsWorktree(taskId: number): { path: string; serverName: string } | null {
-    return this.runs.stepsWorktree(taskId);
+  stepsHold(taskId: number): StepsHold | null {
+    return this.runs.stepsHold(taskId);
   }
 
   findOwnTitle(id: number): string | null {

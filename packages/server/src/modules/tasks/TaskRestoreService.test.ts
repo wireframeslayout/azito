@@ -111,7 +111,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
       countChildren: vi.fn(() => 0),
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
-      stepsWorktree: vi.fn(() => null),
+      stepsHold: vi.fn(() => null),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     serverRepo: {
@@ -381,7 +381,7 @@ describe('TaskRestoreService', () => {
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/existing-branch', expect.anything());
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/existing-branch', expect.anything(), { keptBranches: [], exclusive: false });
   });
 
   it('falls back to task.worktreeBranch when task.branch is null', async () => {
@@ -391,7 +391,7 @@ describe('TaskRestoreService', () => {
 
     expect(deps.contentExtractor.generateSlug).not.toHaveBeenCalled();
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/worktree-branch', expect.anything());
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/worktree-branch', expect.anything(), { keptBranches: [], exclusive: false });
   });
 
   it('prefers task.branch over a stale task.worktreeBranch (Issue #328 review round, fix 1) — the branch a restore actually uses must match the branch the approval manifest displayed and fingerprinted', async () => {
@@ -411,7 +411,7 @@ describe('TaskRestoreService', () => {
     await restoreStored(service, deps, task, log);
 
     const worktreeService = (deps.worktreeServiceFactory.create as ReturnType<typeof vi.fn>).mock.results[0].value;
-    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/newly-approved-branch', expect.anything());
+    expect(worktreeService.create).toHaveBeenCalledWith(rootDir, 1, 'g2-1', 'main', 'feat/newly-approved-branch', expect.anything(), { keptBranches: [], exclusive: false });
   });
 
   it('restores into the exact branch the approval manifest fingerprinted (Issue #328 review round) — manifest.branches.work must equal the branch actually passed to worktree creation', async () => {

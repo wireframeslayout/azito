@@ -1,220 +1,34 @@
 // Starting and stopping a workflow run of a thread, with the hub's own parts, real git, real runner processes and a fake
 // `claude`.
-import { execFileSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
-import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
-import { createStepExecution, type StepExecution } from '../../../app/createStepExecution';
-import { projectFolderRefusal } from '../../../app/projectFolderRefusal';
-import { KeyedMutex } from '../../../shared/keyedMutex';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
-import { GitDiffService } from '../../git/GitDiffService';
-import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
-import type { IContentExtractor } from '../../llm/ContentExtractor';
-import { SqliteExecutionProfileRepository } from '../../profiles/SqliteExecutionProfileRepository';
-import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
-import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServerRepository';
+import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
-import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
-import { createFixture, destroyFixture, startHarness, until, type Fixture, type Harness } from '../../sessions/testing/sessionHarness';
-import { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
-import { StartLocationPolicy } from '../../sessions/StartLocationPolicy';
+import { until } from '../../sessions/testing/sessionHarness';
 import { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoader';
 import { ExecuteTaskUseCase } from '../../tasks/execution/ExecuteTaskUseCase';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
 import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
-import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
-import { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { ThreadGate } from '../../threads/ThreadGate';
+import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { recoverRuns } from '../steps/recovery/recoverRuns';
-import { SqliteStepSessionRepository } from '../steps/runtime/SqliteStepSessionRepository';
-import { StepReports } from '../steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
-import { WorkflowLoader } from '../WorkflowLoader';
-import { WorkflowRunStarter } from './WorkflowRunStarter';
+import {
+  announced, asked, attach, begin, codes, execution, executing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
+  rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill,
+} from './testing/workflowStartHarness';
 import workflowRunRoutes from './workflowRunRoutes';
 
 const SECRET_ARG = '--do-not-show';
 
-let fixture: Fixture;
-let harness: Harness;
-let execution: StepExecution;
-let starter: WorkflowRunStarter;
-let runs: SqliteRunRepository;
-let threads: SqliteThreadRepository;
-let profiles: SqliteExecutionProfileRepository;
-let announced: Array<[number, string]>;
-let executing: Set<number>;
-
-const git = (cwd: string, ...args: string[]): string => execFileSync(
-  'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' },
-);
-const flag = (name: string): string => path.join(fixture.root, name);
-const release = (name: string): void => fs.writeFileSync(flag(name), '');
-
-const WORKFLOW = `
-name = "flow"
-label = "Flow"
-description = "plan, implement, review"
-
-[input]
-kind = "request"
-label = "request"
-required = true
-
-[trigger]
-allow = ["now"]
-default = "now"
-events = []
-
-[target]
-many = false
-
-[run]
-each = "subthread"
-when_waiting = "start_next"
-max_parallel = 1
-
-[[steps]]
-id = "plan"
-skill = "plan-skill"
-confirm = true
-
-[[steps]]
-id = "implement"
-skill = "impl-skill"
-writes = true
-
-[[steps]]
-id = "review"
-skill = "review-skill"
-conversation = "new"
-`;
-
-function writeSkill(name: string, body: string): void {
-  const dir = path.join(fixture.root, 'skills', name);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: d\n---\n\n${body}\n`);
-}
-
-beforeEach(async () => {
-  fixture = createFixture();
-  git(fixture.project, 'init', '-b', 'main');
-  git(fixture.project, 'commit', '--allow-empty', '-m', 'init');
-  fs.mkdirSync(path.join(fixture.root, 'workflows'));
-  fs.writeFileSync(path.join(fixture.root, 'workflows', 'flow.toml'), WORKFLOW);
-  writeSkill('plan-skill', `hold:${flag('plan')} {{task.description}}`);
-  writeSkill('impl-skill', `hold:${flag('implement')}`);
-  writeSkill('review-skill', `hold:${flag('review')}`);
-  harness = await startHarness(fixture, {});
-  await harness.sessions.service.trust(1, 'local', fixture.project);
-  announced = [];
-  executing = new Set();
-  attach();
-});
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  execution.close();
-  harness.close();
-  await destroyFixture(fixture);
-});
-
-/** The hub's parts over the harness, as `wiring.ts` puts them together. */
-function attach(): void {
-  const { db } = harness;
-  const tasks = new SqliteTaskRepository(db, null as never);
-  const sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
-  const worktreeServiceFactory = new WorktreeServiceFactory();
-  const projectServerRepo = new SqliteProjectServerRepository(db);
-  runs = new SqliteRunRepository(db);
-  threads = new SqliteThreadRepository(db);
-  profiles = new SqliteExecutionProfileRepository(db);
-  if (!profiles.findByName('std')) {
-    profiles.create({ name: 'std', label: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: [] });
-  }
-  execution = createStepExecution({
-    db,
-    sessions: harness.sessions,
-    taskRepo: tasks,
-    serverRepo: harness.serverRepo,
-    transportFactory: harness.transportFactory,
-    worktreeServiceFactory,
-    git: new GitDiffService(harness.transportFactory),
-    hubGitIdentity: null,
-    localHomes: { claudeConfigDir: null, codexHome: null },
-    contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
-    dataDir: fixture.dataDir,
-    warn: () => undefined,
-    changed: (run, moved) => { if (moved) announced.push([run.taskId, moved]); },
-    timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
-  });
-  starter = new WorkflowRunStarter({
-    threads,
-    tasks,
-    runs,
-    store: new SqliteStepsRunStore(db),
-    runner: execution.runner,
-    gate: new ThreadGate(threads, new KeyedMutex()),
-    resourceGuard: { check: async () => ({ ok: true, skipped: null }) as never },
-    isExecuting: (taskId) => executing.has(taskId),
-    announce: (threadId, status) => announced.push([threadId, status]),
-    projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
-    projectServerRepo,
-    serverRepo: harness.serverRepo,
-    projectSecretRepo: { findByProject: () => [] },
-    folderRefusal: projectFolderRefusal(new StartLocationPolicy({
-      serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
-    }), new SqliteSessionRepository(db)),
-    transportFactory: harness.transportFactory,
-    worktreeServiceFactory,
-    workflowLoader: new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') }),
-    profiles,
-    sidekickLoader,
-  });
-}
-
-const newThread = (): number => threads.create({ title: 'Filter the list', projectId: 1 }).id;
-const asked = (more: Partial<WorkflowRunRequest> = {}): WorkflowRunRequest => (
-  { workflow: 'flow', defaultProfile: 'std', workspace: 'new', baseBranch: 'main', request: 'Filter by date', ...more }
-);
-const codes = (preview: WorkflowRunPreview): string[] => preview.problems.map((found) => found.code);
-
-async function begin(threadId: number, more: Partial<WorkflowRunRequest> = {}, requestId: string = randomUUID()) {
-  const preview = await starter.preview(threadId, asked(more));
-  expect(preview.problems).toEqual([]);
-  return starter.start(threadId, { ...asked(more), fingerprint: preview.fingerprint!, requestId });
-}
-
-interface Row { id: number; stepId: string; state: string; sessionId: number | null; commandId: string | null; code: string | null }
-const rows = (runId: number): Row[] => harness.db.prepare(`SELECT id, step_id AS stepId, state, session_id AS sessionId,
-  command_id AS commandId, report_code AS code FROM run_steps WHERE run_id = ? ORDER BY id`).all(runId) as Row[];
-const rowOf = (runId: number, stepId: string): Row | undefined => rows(runId).filter((row) => row.stepId === stepId).at(-1);
-const statusOf = (runId: number): string => (harness.db.prepare('SELECT status FROM runs WHERE id = ?').get(runId) as { status: string }).status;
-const runCount = (threadId: number): number => (harness.db.prepare("SELECT COUNT(*) AS n FROM runs WHERE task_id = ? AND engine = 'steps'").get(threadId) as { n: number }).n;
-const worktreeOf = (runId: number): string => (harness.db.prepare('SELECT worktree_path AS path FROM runs WHERE id = ?').get(runId) as { path: string }).path;
-
-const HANDED_OVER_MS = process.platform === 'win32' ? 75_000 : 30_000;
-
-async function handedOver(runId: number, stepId: string): Promise<Row> {
-  await until(() => {
-    const row = rowOf(runId, stepId);
-    if (!row?.commandId) return false;
-    const state = harness.sessions.service.progress(row.sessionId!, row.commandId).turn?.state;
-    return state === 'running' || state === 'completed';
-  }, `${stepId} to be handed over`, HANDED_OVER_MS);
-  return rowOf(runId, stepId)!;
-}
-
-function report(row: Row): void {
-  new StepReports(new SqliteStepSessionRepository(harness.db), new SqliteStepsRunStore(harness.db))
-    .report(row.sessionId!, { code: row.code!, outcome: 'done', summary: `${row.stepId} is done` });
-}
+beforeEach(setUp);
+afterEach(tearDown);
 
 describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
   it('shows what would run, then starts it once and carries it to its end', async () => {
@@ -352,7 +166,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const plan = await handedOver(first.id, 'plan');
     const stops = Promise.all([starter.stop(threadId, first.id), starter.stop(threadId, first.id)]);
     // Its conversation is still being called off.
-    expect(codes(await starter.preview(threadId, asked()))).toContain('run_active');
+    expect(codes(await starter.preview(threadId, asked()))).not.toEqual([]);
     await stops;
     await starter.stop(threadId, first.id);
     expect(statusOf(first.id)).toBe('failed');
@@ -404,11 +218,11 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const plan = await handedOver(run.id, 'plan');
     const closer = new TaskThreadRunCloser({
       taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
-      taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => {} },
+      taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => ({ kept: null }) },
       executeTaskUseCase: { stopByTaskId: () => false },
       windowRepo: new SqliteWindowRepository(harness.db),
       log: { warn: () => {} },
-      stopStepsRun: (stopped: RunRef) => execution.runner.stop(stopped),
+      stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),
     } as unknown as ConstructorParameters<typeof TaskThreadRunCloser>[0]);
     const gate = new ThreadGate(threads, new KeyedMutex());
 

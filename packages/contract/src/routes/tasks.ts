@@ -159,7 +159,10 @@ export const taskRouteContract = {
     /** 409: a waiting approval (`pending_approval`, no code), `parent_archived`, `thread_archived` or `has_active_subthreads`. */
     errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema },
   },
-  'DELETE /api/tasks/:id': { summary: 'Delete a task, its window and its worktree.', params: id, response: okSchema, errors: notFound },
+  'DELETE /api/tasks/:id': {
+    summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.',
+    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string() }) },
+  },
   'POST /api/tasks/:id/children': {
     summary: 'Create a task under this one (in its project, untrusted). A task key creates under its own only.',
     params: id,

@@ -52,6 +52,8 @@ import { registerRoute } from '../../shared/http/registerRoute';
 // ─── Types ───
 
 export interface ProjectsRouteOptions {
+  /** Stops the workflow runs of a project's threads; resolves with what is not known to have stopped. */
+  stopProjectStepRuns(projectId: number): Promise<string[]>;
   projectRepo: IProjectRepository;
   projectServerRepo: IProjectServerRepository;
   taskRepo: ITaskRepository;
@@ -132,7 +134,7 @@ function projectFieldsRefusal({ default_branch, icon, color }: { default_branch?
 }
 
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
-  const { movableToChat, projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService } = opts;
+  const { movableToChat, projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, stopProjectStepRuns } = opts;
   const serverIsolationLock: ServerIsolationLock = { serverIsolationMutex, serverRepo };
   const SECRET_NAME_PATTERN = /^[A-Z0-9_]{1,64}$/;
 
@@ -228,6 +230,9 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       const id = parseInt(request.params.id, 10);
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
+      // Its threads go with it: a workflow conversation left working would have nothing to show it by.
+      const left = await stopProjectStepRuns(id);
+      if (left.length > 0) return reply.status(409).send({ error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
       projectRepo.delete(id);
       return { ok: true as const };
     },

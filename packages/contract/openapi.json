@@ -1189,7 +1189,7 @@
     },
     "/api/projects/{id}": {
       "delete": {
-        "summary": "Delete a project.",
+        "summary": "Delete a project. 409 while a workflow run of one of its threads has not stopped.",
         "parameters": [
           {
             "name": "id",
@@ -1245,6 +1245,37 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
                   ]
                 }
               }
@@ -6417,7 +6448,7 @@
     },
     "/api/tasks/{id}": {
       "delete": {
-        "summary": "Delete a task, its window and its worktree.",
+        "summary": "Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.",
         "parameters": [
           {
             "name": "id",
@@ -6473,6 +6504,37 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
                   ]
                 }
               }
@@ -98508,6 +98570,30 @@
                           "activity",
                           "archivedAt",
                           "updatedAt"
+                        ]
+                      }
+                    },
+                    "keptWorktrees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "threadId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "threadId",
+                          "path",
+                          "reason"
                         ]
                       }
                     }

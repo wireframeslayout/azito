@@ -26,6 +26,15 @@ export function lastWorktreeRunSql(taskId: string): string {
     AND worktree_path IS NOT NULL AND worktree_branch IS NOT NULL AND ${NOT_WITHDRAWN} ORDER BY number DESC LIMIT 1)`;
 }
 
+/**
+ * The id of the newest run of a task that began and has a place for a worktree written on it: whose it says the worktree
+ * is. A run that has not started is passed over: it made none.
+ */
+export function lastPlacedRunSql(taskId: string): string {
+  return `(SELECT id FROM runs WHERE runs.task_id = ${taskId} AND started_at IS NOT NULL AND worktree_path IS NOT NULL
+    AND ${NOT_WITHDRAWN} ORDER BY number DESC LIMIT 1)`;
+}
+
 /** The number of a task's next run: after every run there ever was, the withdrawn ones too. */
 export function nextRunNumberSql(taskId: string): string {
   return `(SELECT COALESCE(MAX(number), 0) + 1 FROM runs WHERE runs.task_id = ${taskId})`;

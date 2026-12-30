@@ -106,7 +106,10 @@ export const threadRouteContract = {
   'POST /api/threads/:id/archive': {
     summary: 'Archive a thread and its subthreads; their conversations are stopped and archived.', params: idParam,
     body: archiveThreadBodySchema,
-    response: threadDetailSchema,
+    response: threadDetailSchema.extend({
+      /** Worktrees of workflow runs that were not removed, so that nothing in them is lost. */
+      keptWorktrees: z.array(z.object({ threadId: z.number().int().positive(), path: z.string(), reason: z.string() })).optional(),
+    }),
     errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ conversations: z.array(activeConversationSchema).optional() }) },
     validateInput: true,
   },

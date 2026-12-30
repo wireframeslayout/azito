@@ -113,7 +113,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       countChildren: vi.fn(() => 0),
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
-      stepsWorktree: vi.fn(() => null),
+      stepsHold: vi.fn(() => null),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     projectRepo: {
@@ -220,6 +220,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
   };

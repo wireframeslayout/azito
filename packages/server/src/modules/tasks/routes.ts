@@ -130,6 +130,8 @@ export interface TasksRouteOptions {
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
   threadArchiveService: ThreadArchiveService;
+  /** Stops the workflow runs of a task; resolves with what is not known to have stopped. */
+  stopStepRuns(taskId: number): Promise<string[]>;
   threadGate: ThreadGate;
   /** The conversations a deleted task leaves behind are given threads of their own. */
   threadConversations: Pick<ThreadConversations, 'adoptLoose'>;
@@ -233,10 +235,10 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate, threadConversations } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, threadGate, threadConversations } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
-  const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
+  const taskCleanupService = new TaskCleanupService({ taskRepo, serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
 
   // ── GET /api/tasks ──
   registerRoute(fastify, 'GET /api/tasks', async (request) => {
@@ -708,13 +710,27 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
 
       // A mux driver that is not usable answers 503 before anything is changed.
       taskCleanupService.assertWindowCloseable(task);
-      executeTaskUseCase.stopByTaskId(id);
-      await taskCleanupService.closeWindow(task, request.log);
-      await taskCleanupService.cleanup(task, request.log);
-      taskRepo.delete(id);
-      // Its conversations stay: each goes into a thread of its own.
-      threadConversations.adoptLoose();
-      return { ok: true as const };
+      // In the thread's lock: nothing of the task is started while it is being taken away.
+      return threadGate.withThreadLock(id, async () => {
+        // Its conversations would go on working with nothing left to show them by.
+        const left = await stopStepRuns(id);
+        if (left.length > 0) {
+          return reply.status(409).send({ error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+        }
+        executeTaskUseCase.stopByTaskId(id);
+        await taskCleanupService.closeWindow(task, request.log);
+        const { kept } = await taskCleanupService.cleanup(task, request.log);
+        if (kept) {
+          return reply.status(409).send({
+            error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason}). Commit, move or remove it, then delete the task again`,
+            code: 'worktree_has_changes',
+          });
+        }
+        taskRepo.delete(id);
+        // Its conversations stay: each goes into a thread of its own.
+        threadConversations.adoptLoose();
+        return { ok: true as const };
+      });
     },
   );
 
