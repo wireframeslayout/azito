@@ -66,6 +66,7 @@ export function TerminalQuickKeyBar({ onSendKey, keyboardOpen, onToggleKeyboard,
   return (
     <div
       role="toolbar"
+      data-quick-key-bar
       aria-label={t('terminal.quickKeyBar.ariaLabel')}
       style={{
         display: 'flex',

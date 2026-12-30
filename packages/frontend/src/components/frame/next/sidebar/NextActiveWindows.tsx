@@ -9,8 +9,8 @@ import ActiveWindowsSection from '../../../workspace/ActiveWindowsSection';
 
 const COLLAPSE_KEY = 'azito.frame.next.activeWindowsCollapsed';
 
-/** The active windows in the new screen. `onOpen` is called when a terminal or a task is asked for. */
-export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
+/** The active windows in the new screen. `through` runs the opening, where something has to be put away first. */
+export default function NextActiveWindows({ through = (open) => open() }: { through?: (open: () => void) => void }) {
   const { allProjects, allTasks } = useWorkspaceCatalog();
   const { openTerminal, openTaskInProject } = useCrossProjectNavigation();
   const titleData = useMemo(() => ({
@@ -24,12 +24,13 @@ export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
 
   const connectPane: ConnectPaneFn = (refOrServerName, targetOrProjectId, projectId) => {
     const onAccepted = markSeen.current;
-    if (typeof refOrServerName === 'string') {
-      openTerminal({ serverName: refOrServerName, target: targetOrProjectId as string, onAccepted }, projectId);
-    } else {
-      openTerminal({ ...openTargetOfRef(refOrServerName), onAccepted }, targetOrProjectId as number | undefined);
-    }
-    onOpen?.();
+    through(() => {
+      if (typeof refOrServerName === 'string') {
+        openTerminal({ serverName: refOrServerName, target: targetOrProjectId as string, onAccepted }, projectId);
+      } else {
+        openTerminal({ ...openTargetOfRef(refOrServerName), onAccepted }, targetOrProjectId as number | undefined);
+      }
+    });
   };
 
   return (
@@ -37,7 +38,10 @@ export default function NextActiveWindows({ onOpen }: { onOpen?: () => void }) {
       titleData={titleData}
       taskWindows={taskWindows}
       connectPane={connectPane}
-      openTask={(taskId, _title, projectId) => { openTaskInProject(taskId, projectId, markSeen.current); onOpen?.(); }}
+      openTask={(taskId, _title, projectId) => {
+        const onAccepted = markSeen.current;
+        through(() => openTaskInProject(taskId, projectId, onAccepted));
+      }}
       holdSeen={(mark) => { markSeen.current = mark; }}
       collapseStorageKey={COLLAPSE_KEY}
     />

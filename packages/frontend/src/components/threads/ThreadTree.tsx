@@ -28,11 +28,19 @@ import './threadTree.css';
 
 const MORE_KEY = 'more';
 
+/** What a list that covers the tabs is told of the one looked at: covered, they count as watched by nobody. */
+export interface ViewedTab {
+  watchedId: string | null;
+  threadId: number | null;
+}
+
 /** What is being looked at, from the tab that counts as watched; nothing behind a global page. */
-function useViewed(chats: ReturnType<typeof useChatSessions>): { sessionId: number | null; threadId: number | null } {
+function useViewed(chats: ReturnType<typeof useChatSessions>, covered: ViewedTab | undefined): { sessionId: number | null; threadId: number | null } {
   const { pathname } = useLocation();
-  const { activeTabId, watchedThreadId } = useWorkspaceTargets();
+  const targets = useWorkspaceTargets();
   if (isGlobalPagePath(pathname)) return { sessionId: null, threadId: null };
+  const activeTabId = covered ? covered.watchedId : targets.activeTabId;
+  const watchedThreadId = covered ? covered.threadId : targets.watchedThreadId;
   const sessionId = activeTabId?.startsWith('chat:') ? Number(activeTabId.slice('chat:'.length)) || null : null;
   return { sessionId, threadId: watchedThreadId ?? chats.find((chat) => chat.id === sessionId)?.taskId ?? null };
 }
@@ -54,10 +62,12 @@ interface ThreadTreeProps {
   fallbackFocus?: () => HTMLElement | null;
   /** Only the threads of this project (null: of no project), many of them from the start. Absent: all. */
   projectId?: number | null;
+  /** Given by a list that covers the tabs. */
+  viewedTab?: ViewedTab;
 }
 
 /** The thread list of the new screen's sidebar, and of a project's tab. */
-export default function ThreadTree({ onOpen, fallbackFocus, projectId }: ThreadTreeProps) {
+export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab }: ThreadTreeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { threads, loaded, complete, stale, error, refresh } = useThreads();
   const chats = useChatSessions();
@@ -72,7 +82,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId }: ThreadT
   const [rests, setRests] = useState(0);
   /** Numbers the times a pressed row was found gone, so that each is said. */
   const [goneNotice, setGoneNotice] = useState(0);
-  const viewed = useViewed(chats);
+  const viewed = useViewed(chats, viewedTab);
   /** The row whose archiving was chosen, and its place: the focus goes near it once it has left. */
   const leaving = useRef<{ key: string; index: number } | null>(null);
   const rowsRef = useRef<ThreadRowModel[]>([]);

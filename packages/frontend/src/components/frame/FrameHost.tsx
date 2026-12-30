@@ -39,7 +39,8 @@ export default function FrameHost() {
     // Around both the sidebar and the content, and always there: switching the frame makes nothing anew.
     <WaitingItemsProvider enabled={!current}>
     <ThreadsProvider enabled={!current}>
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
+      {/* The narrow screen's list of threads is laid over this row. */}
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative', background: 'var(--bg-card)' }}>
         {current && (
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
             <ProjectSidebar />

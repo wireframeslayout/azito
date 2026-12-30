@@ -11,6 +11,7 @@ import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
 import { publishTabs, setServerAliases, withdrawTabs } from './openTabs';
+import { publishActiveTab } from '../mobile/activeTabStore';
 import { kindFor, TAB_KINDS } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
@@ -342,7 +343,12 @@ export function useNextTabs(covered: boolean): NextTabs {
   const { watchedId } = tabs;
   const shown = tabs.items.find((item) => item.key === tabs.activeId)?.tab;
   // The thread in front is watched whole, whichever of the tabs inside it was touched last.
-  const shownThreadId = !covered && watchedId !== null && shown?.status === 'ok' ? kindFor(shown).threadOf(shown.data) : null;
+  const threadId = watchedId !== null && shown?.status === 'ok' ? kindFor(shown).threadOf(shown.data) : null;
+  const shownThreadId = covered ? null : threadId;
+  const shownKind = shown?.status === 'ok' ? shown.kind : null;
+  const tabCount = tabs.items.length;
+  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId }); }, [tabCount, shownKind, watchedId, threadId]);
+  useEffect(() => () => publishActiveTab(null), []);
   useEffect(() => { setActiveTabId(covered ? null : watchedId); }, [covered, watchedId, setActiveTabId]);
   useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);

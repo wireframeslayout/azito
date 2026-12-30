@@ -1,0 +1,52 @@
+import { useEffect, type MutableRefObject } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { paths } from '../../../../paths';
+import { useOpenActions } from '../useOpenActions';
+import { useOpenNewThread } from '../useOpenNewThread';
+import { useActiveTab } from './activeTabStore';
+import { currentDestination, type Destination } from './destinations';
+import MobileMenuSheet from './MobileMenuSheet';
+import MobileNav from './MobileNav';
+import MobileThreadList from './MobileThreadList';
+import { MENU_SHEET } from './mobileLayers';
+import { useBackUnderDialogs, useUnpromptedList } from './useLayerHistory';
+import { useMobileLayers } from './useMobileLayers';
+import './mobileFrame.css';
+
+interface MobileFrameProps {
+  onAddEnvironment: () => void;
+  /** Kept true while the menu is open, also over the moment a widened screen takes it away. */
+  menuOpenRef: MutableRefObject<boolean>;
+  listScrollTop: MutableRefObject<number>;
+}
+
+/** The narrow screen's frame: the menu at the bottom, the list of threads and the sheet of all else. */
+export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollTop }: MobileFrameProps) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const layers = useMobileLayers();
+  const activeTab = useActiveTab();
+  const openActions = useOpenActions();
+  const openNewThread = useOpenNewThread();
+  useBackUnderDialogs();
+  useUnpromptedList(activeTab?.tabCount ?? null);
+
+  const menuOpen = layers.sheet === MENU_SHEET;
+  useEffect(() => { menuOpenRef.current = menuOpen; }, [menuOpen, menuOpenRef]);
+
+  const choose: Record<Destination, () => void> = {
+    threads: layers.showList,
+    actions: () => openActions({}),
+    newThread: () => openNewThread({}),
+    projects: () => navigate(paths.projects()),
+    menu: () => layers.openSheet(MENU_SHEET),
+  };
+
+  return (
+    <>
+      <MobileThreadList shown={layers.list} activeTab={activeTab} scrollTop={listScrollTop} />
+      <MobileMenuSheet open={menuOpen} onClose={layers.closeSheet} onCloseThen={layers.closeSheetThen} onAddEnvironment={onAddEnvironment} />
+      <MobileNav current={currentDestination(layers, pathname, activeTab?.kind ?? null)} onChoose={(id) => choose[id]()} />
+    </>
+  );
+}

@@ -13,6 +13,7 @@ test.afterAll(async () => { await hub.stop(); });
 
 const thread = (title: string) => hub.harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title, projectId: hub.projectId }) });
 const row = (page: Page, name: string) => page.getByRole('tree', { name: 'スレッド' }).getByRole('treeitem', { name: new RegExp(name) });
+const bottom = (page: Page, name: RegExp) => page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name });
 const input = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' }).filter({ visible: true });
 async function say(page: Page, text: string): Promise<void> {
   await input(page).fill(text);
@@ -58,7 +59,7 @@ test('marks a new reply and a question, and keeps what was opened across a reloa
   await expect(row(page, 'ひとつめの仕事')).toHaveAttribute('aria-expanded', 'true');
 
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.getByRole('button', { name: 'メニュー', exact: true }).click();
+  await bottom(page, /^スレッド/).click();
   await expect(row(page, '下の仕事')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
@@ -73,8 +74,7 @@ test('opens the row a finger is on although the list changes before it is lifted
   }, [hub.harness.uiToken]);
   await thread('指で押す仕事');
   await page.goto(hub.harness.baseUrl);
-  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
-  // Waits for the sheet to stop sliding in: the finger is put where the row stays.
+  await bottom(page, /^スレッド/).tap();
   await row(page, '指で押す仕事').tap({ trial: true });
   const box = (await row(page, '指で押す仕事').boundingBox())!;
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -114,9 +114,8 @@ test('keeps the sheet where it is while "Environments" is pressed and the active
   await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
   await thread('押さないはずの仕事');
   await page.goto(hub.harness.baseUrl);
-  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  await bottom(page, /^メニュー/).tap();
   const environments = page.getByRole('button', { name: '環境', exact: true });
-  await expect(row(page, '押さないはずの仕事')).toBeVisible();
   await environments.tap({ trial: true });
   const box = (await environments.boundingBox())!;
   const touch = await context.newCDPSession(page);
@@ -149,7 +148,7 @@ test('removes only the history row a finger is on although the rows move before 
   const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
   await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
   await page.goto(hub.harness.baseUrl);
-  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  await bottom(page, /^メニュー/).tap();
   // The second one: with a row added above, the first one's "×" comes to where the finger is.
   const remove = page.getByRole('button', { name: '履歴から削除' }).nth(1);
   await remove.scrollIntoViewIfNeeded();

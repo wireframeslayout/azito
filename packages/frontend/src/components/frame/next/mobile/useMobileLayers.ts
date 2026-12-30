@@ -1,0 +1,55 @@
+import { useCallback, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { isGlobalPagePath, paths } from '../../../../paths';
+import { layerState, readLayers, type MobileLayers } from './mobileLayers';
+
+export interface MobileLayerActions extends MobileLayers {
+  /** Nothing where the list is shown already. */
+  showList: () => void;
+  openSheet: (sheet: string) => void;
+  closeSheet: () => void;
+  /** Closes the sheet, and then does `action`: what it opens does not leave the sheet behind in the history. */
+  closeSheetThen: (action: () => void) => void;
+}
+
+export function useMobileLayers(): MobileLayerActions {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const layers = readLayers(location.state);
+  const current = useRef(location);
+  current.current = location;
+  /** The entry that "back" was asked of: a second press of the same button would go back twice. */
+  const leaving = useRef<string | null>(null);
+  const pending = useRef<(() => void) | null>(null);
+
+  const showList = useCallback(() => {
+    const { pathname, search, state } = current.current;
+    if (readLayers(state).list) return;
+    const to = isGlobalPagePath(pathname) ? paths.root() : `${pathname}${search}`;
+    navigate(to, { state: layerState(null, { list: true, unprompted: false, sheet: null }) });
+  }, [navigate]);
+  const openSheet = useCallback((sheet: string) => {
+    const { pathname, search, state } = current.current;
+    if (readLayers(state).sheet === sheet) return;
+    navigate(`${pathname}${search}`, { state: layerState(state, { ...readLayers(state), sheet }) });
+  }, [navigate]);
+  const closeSheet = useCallback(() => {
+    const { key, state } = current.current;
+    if (readLayers(state).sheet === null || leaving.current === key) return;
+    leaving.current = key;
+    navigate(-1);
+  }, [navigate]);
+  const closeSheetThen = useCallback((action: () => void) => {
+    pending.current = action;
+    closeSheet();
+  }, [closeSheet]);
+
+  useEffect(() => {
+    const action = pending.current;
+    if (!action || layers.sheet !== null) return;
+    pending.current = null;
+    action();
+  }, [location.key, layers.sheet]);
+
+  return { ...layers, showList, openSheet, closeSheet, closeSheetThen };
+}

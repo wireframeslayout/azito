@@ -174,27 +174,27 @@ test('keeps the sidebar over the global pages, and folded across a reload', asyn
   await expect(handle).toHaveAttribute('aria-valuenow', '336');
 });
 
-test('opens the sidebar in a sheet at 320px, and switches with the keyboard', async ({ page }) => {
+test('has five places at the bottom at 320px, and switches with the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await open(page, '/settings/appearance');
   await screenButton(page, '新しい画面（作成中）').focus();
   await page.keyboard.press('Enter');
   await page.goto(`${hub.harness.baseUrl}/workspace/${hub.projectId}`);
 
-  const menu = page.getByRole('button', { name: 'メニュー', exact: true });
-  await expect(menu).toBeInViewport({ ratio: 1 });
+  const bottom = page.getByRole('navigation', { name: '下のメニュー' });
+  await expect(bottom.getByRole('button')).toHaveCount(5);
+  for (const place of await bottom.getByRole('button').all()) await expect(place).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  const sheet = page.getByRole('dialog', { name: 'メニュー' });
-  await menu.click();
-  await sheet.getByRole('button', { name: 'プロジェクト', exact: true }).click();
+  await bottom.getByRole('button', { name: 'プロジェクト' }).click();
   await expect(page).toHaveURL(/\/projects$/);
-  await expect(sheet).toBeHidden();
 
+  const menu = bottom.getByRole('button', { name: 'メニュー' });
   await menu.focus();
   await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'メニュー' });
   await sheet.getByRole('button', { name: 'いまの画面に戻す' }).focus();
   await page.keyboard.press('Enter');
-  await expect(menu).toHaveCount(0);
+  await expect(bottom).toHaveCount(0);
 });
 
 test('names an unsaved file before switching, and keeps the edit when cancelled', async ({ page }) => {
