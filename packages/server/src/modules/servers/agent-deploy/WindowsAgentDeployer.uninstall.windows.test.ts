@@ -77,6 +77,8 @@ const alive = (child: ChildProcess): boolean => {
   try { process.kill(child.pid!, 0); return true; } catch { return false; }
 };
 
+/** What is only named: there or not, as the machine has it. */
+const LEFT = { agentSessions: expect.stringMatching(/^(absent|skipped)$/), browserProfile: expect.stringMatching(/^(absent|skipped)$/) };
 const stepsOf = (result: WindowsUninstallResult): Partial<Record<UninstallStepId, string>> => Object.fromEntries(result.steps.map((s) => [s.id, s.outcome]));
 
 describe.skipIf(process.platform !== 'win32')('removing the Windows agent from a real Windows', () => {
@@ -199,7 +201,7 @@ describe.skipIf(process.platform !== 'win32')('removing the Windows agent from a
     const rulesBeforeCleanup = elevated ? await ruleCount() : 0;
     if (elevated) await ps(`Remove-NetFirewallRule -DisplayName ${powershellDialect.quote(`${firewallRuleName(OPTIONS.port)}*`)} -ErrorAction Stop`);
     expect(result.ok, JSON.stringify(result.steps)).toBe(true);
-    expect(stepsOf(result)).toEqual({ task: 'absent', processes: 'absent', firewall: 'skipped', folder: 'done', claudeHarnessMcp: 'skipped', codexHarnessMcp: 'skipped' });
+    expect(stepsOf(result)).toEqual({ task: 'absent', processes: 'absent', firewall: 'skipped', folder: 'done', ...LEFT, claudeHarnessMcp: 'skipped', codexHarnessMcp: 'skipped' });
     expect(fs.existsSync(agentRoot())).toBe(false);
     if (elevated) {
       // Reported with its Name and the command to remove it, and still there.
@@ -217,7 +219,7 @@ describe.skipIf(process.platform !== 'win32')('removing the Windows agent from a
     const again = await deployer.uninstall('ci', host, { removeMisao: false }, 'ci-isolated');
     expect(again.ok, JSON.stringify(again.steps)).toBe(true);
     expect(await ruleCount()).toBe(0);
-    expect(stepsOf(again)).toEqual({ task: 'absent', processes: 'absent', firewall: elevated ? 'absent' : 'skipped', folder: 'absent', claudeHarnessMcp: 'skipped', codexHarnessMcp: 'skipped' });
+    expect(stepsOf(again)).toEqual({ task: 'absent', processes: 'absent', firewall: elevated ? 'absent' : 'skipped', folder: 'absent', ...LEFT, claudeHarnessMcp: 'skipped', codexHarnessMcp: 'skipped' });
 
     const result = await deployer.uninstall('ci', host, { removeMisao: true }, 'ci-isolated');
     expect(result.ok, JSON.stringify(result.steps)).toBe(true);

@@ -111,7 +111,9 @@ class FakeUninstallHost {
     if (!what.includes('MCP registration')) this.log.push(`script ${what}`);
     this.bodies.push({ what, body });
     const key = Object.keys(this.answers).find((k) => what.startsWith(k));
-    const answer = key === undefined ? '' : this.answers[key]!;
+    // The folders that are only named are not there, unless a test says so.
+    const unsaid = what.startsWith('Checking whether') ? 'ABSENT' : '';
+    const answer = key === undefined ? unsaid : this.answers[key]!;
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -130,7 +132,7 @@ class FakeUninstallHost {
 }
 
 const factsOf = (home: string, nodePath: string | null) => ({ home, systemRoot: 'C:\\Windows', nodePath, userId: 'PC\\dev' });
-const outcomes = (result: WindowsUninstallResult): Record<string, string> => Object.fromEntries(result.steps.filter((s) => s.id !== 'claudeHarnessMcp' && s.id !== 'codexHarnessMcp').map((s) => [s.id, s.outcome]));
+const outcomes = (result: WindowsUninstallResult): Record<string, string> => Object.fromEntries(result.steps.filter((s) => !['claudeHarnessMcp', 'codexHarnessMcp', 'agentSessions', 'browserProfile'].includes(s.id)).map((s) => [s.id, s.outcome]));
 const detail = (result: WindowsUninstallResult, id: UninstallStepId): string => result.steps.find((s) => s.id === id)?.detail ?? '';
 const run = (host: FakeUninstallHost, removeMisao = false, options: WindowsAgentOptions = OPTIONS, hostNode: string | null = NODE): Promise<WindowsUninstallResult> => uninstallWindowsAgent(host.asHost(), factsOf(HOME, hostNode), options, { removeMisao });
 
@@ -178,6 +180,7 @@ describe('uninstallWindowsAgent', () => {
     expect(host.log).toEqual([
       'query AzitoAgent', 'export AzitoAgent', 'script Comparing the node.exe of the task with the one of the host', 'end AzitoAgent', 'delete AzitoAgent', 'query AzitoAgent',
       'script Looking for processes still running from the agent folder', 'script Looking for the Windows Firewall rule', `script Removing ${AGENT_ROOT}`,
+      `script Checking whether ${HOME}\\.azito\\agent-sessions is there`, `script Checking whether ${HOME}\\.azito\\browser-profile\\agent is there`,
     ]);
     expect(host.tasks.has('AzitoAgent')).toBe(false);
   });
@@ -203,6 +206,18 @@ describe('uninstallWindowsAgent', () => {
     const result = await run(host);
     expect(result.ok).toBe(true);
     expect(outcomes(result)).toEqual({ task: 'absent', processes: 'absent', firewall: 'absent', folder: 'absent' });
+  });
+
+  it('leaves the records of the conversations and the profile of the browser, and says where they are and why', async () => {
+    const host = new FakeUninstallHost({});
+    host.answers['Checking whether'] = 'PRESENT';
+    const result = await run(host);
+    expect(result.ok).toBe(true);
+    const left = result.steps.filter((s) => s.id === 'agentSessions' || s.id === 'browserProfile');
+    expect(left.map((s) => s.outcome)).toEqual(['skipped', 'skipped']);
+    expect(left[0]!.detail).toContain('.azito\\agent-sessions was left in place: it holds the records of the conversations');
+    expect(left[1]!.detail).toContain('.azito\\browser-profile\\agent was left in place');
+    for (const { what, body } of host.bodies.filter((b) => b.what.startsWith('Checking whether'))) expect(body, what).not.toMatch(/Remove-Item|Delete\(/);
   });
 
   it('still looks for processes of an install whose task is gone', async () => {
@@ -443,7 +458,7 @@ describe('uninstallWindowsAgent', () => {
   it('leaves the misao alone when it was not asked for', async () => {
     const host = new FakeUninstallHost({ AzitoAgent: { xml: AGENT_XML }, AzitoMisao: { xml: MISAO_XML } });
     const result = await run(host);
-    expect(result.steps.map((s) => s.id)).toEqual(['task', 'processes', 'firewall', 'folder', 'claudeHarnessMcp', 'codexHarnessMcp']);
+    expect(result.steps.map((s) => s.id)).toEqual(['task', 'processes', 'firewall', 'folder', 'agentSessions', 'browserProfile', 'claudeHarnessMcp', 'codexHarnessMcp']);
     expect(host.tasks.has('AzitoMisao')).toBe(true);
     expect(host.log.filter((l) => l.includes('Misao') || l.includes('misao'))).toEqual([]);
   });
