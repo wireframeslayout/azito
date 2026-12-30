@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { threadRules } from '../../../threads/threadRules';
 import { diffTabId, gitTabId } from './gitTabIds';
 import { TAB_KINDS } from '../tabs/tabKinds';
+import { renameServers } from '../tabs/tabsRename';
 import { emptyState, openTab, replaceTab } from '../tabs/tabsState';
 import { loadTabs, saveTabs, TABS_KEY } from '../tabs/tabsStorage';
 import type { TabData, TabsState } from '../tabs/tabTypes';
@@ -41,5 +42,14 @@ describe('a saved Git or diff tab', () => {
     const two = openTab(placed, git({ threadId: 9, projectId: 1, serverName: 'other', path: '/work' }));
     const chosen = replaceTab(two, 'git:other:/work', git({ threadId: 9, projectId: 1, serverName: 'local', path: '/work' }));
     expect(chosen.tabs.map((tab) => tab.key)).toEqual(['git:local:/work']);
+  });
+
+  it('follows the new name of a merged server in its id and in what it keeps', () => {
+    const saved = openTab(emptyState(), git({ threadId: 9, projectId: 1, serverName: 'old', path: '/work' }));
+    const renamed = renameServers(saved, new Map([['old', 'local']]));
+    expect(renamed.tabs).toMatchObject([{ key: 'git:local:/work', data: { serverName: 'local' } }]);
+    // One that has no folder yet names no server.
+    const waiting = openTab(emptyState(), git({ threadId: 9 }));
+    expect(renameServers(waiting, new Map([['old', 'local']]))).toBe(waiting);
   });
 });

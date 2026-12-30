@@ -11,7 +11,7 @@ import {
   type ChangedFile, type ProjectServer, type Pull,
 } from './gitOverview';
 
-export type Commit = RouteResponse<'GET /api/servers/:name/git/commits'>[number];
+type Commit = RouteResponse<'GET /api/servers/:name/git/commits'>[number];
 type Worktrees = RouteResponse<'GET /api/servers/:name/git/worktrees'>;
 type Pulls = RouteResponse<'GET /api/projects/:id/remote-pulls'>;
 type Project = RouteResponse<'GET /api/projects/:id'>;

@@ -4,9 +4,9 @@ import { useThreadPlace, type Place } from '../../../threads/useThreadPlace';
 import type { ThreadDetail } from '../../../threads/threadTypes';
 
 /** A place with its folder. */
-export type FolderPlace = Required<Pick<Place, 'projectId' | 'serverName' | 'root'>> & Pick<Place, 'outside'>;
+type FolderPlace = Required<Pick<Place, 'projectId' | 'serverName' | 'root'>> & Pick<Place, 'outside'>;
 
-export interface SavedPlace {
+interface SavedPlace {
   projectId?: number;
   serverName?: string;
   path?: string;

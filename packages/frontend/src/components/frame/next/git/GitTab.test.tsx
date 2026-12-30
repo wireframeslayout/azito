@@ -15,6 +15,7 @@ import GitTab from './GitTab';
 
 const mocks = vi.hoisted(() => ({
   readOnly: false,
+  serversError: null as string | null,
   notify: new Set<{ current: unknown }>(),
 }));
 
@@ -45,8 +46,11 @@ vi.mock('../../../../hooks/useNotificationChannel', async () => {
 });
 vi.mock('../../../../hooks/useServerStatuses', () => {
   const servers = ['local', 'other'].map((name) => ({ name, type: 'local', hostProfile: { platform: 'linux', arch: 'x64' } }));
-  const value = { servers, serversLoaded: true, serversError: null, refresh: () => {} };
-  return { useServerStatuses: () => value };
+  return {
+    useServerStatuses: () => (mocks.serversError === null
+      ? { servers, serversLoaded: true, serversError: null, refresh: () => Promise.resolve() }
+      : { servers: [], serversLoaded: false, serversError: mocks.serversError, refresh: () => Promise.resolve() }),
+  };
 });
 vi.mock('../../../../hooks/useWorkspaceCatalog', () => {
   const value = { allProjects: [{ id: 1, name: 'alpha' }], projectsLoaded: true, error: null, refresh: () => Promise.resolve() };
@@ -124,6 +128,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('ja');
   Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) });
   mocks.readOnly = false;
+  mocks.serversError = null;
   mocks.notify.clear();
   repo = { files: [file('src/a.ts')], untracked: ['src/new.ts'], truncated: false, failure: null, pulls: { status: 200, body: { pullRequests: [pull] } }, branch: 'feat' };
   asked = [];
@@ -341,5 +346,23 @@ describe('the diff tab of a thread', () => {
     await act(async () => release());
     expect(await screen.findByText('diff of other from base')).toBeTruthy();
     expect(replaced).toHaveBeenLastCalledWith(expect.objectContaining({ serverName: 'other', commit: undefined }));
+  });
+
+  it('says why it waits when the list of servers cannot be read', async () => {
+    mocks.serversError = 'hub away';
+    render(<DiffHarness initial={{ threadId: 9 }} />);
+    expect(await screen.findByText(/hub away/)).toBeTruthy();
+    expect(screen.queryByText(/diff of/)).toBeNull();
+  });
+
+  it('says why the base could not be read, and reads it again when asked', async () => {
+    let fails = true;
+    vi.mocked(callApiWithStatusAt).mockImplementation(((_key: string, path: string) =>
+      (fails && path.endsWith('/runs') ? Promise.resolve({ status: 500, body: { error: 'no runs' } }) : answer(path))) as never);
+    render(<DiffHarness initial={{ threadId: 9 }} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('no runs');
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度' }));
+    expect(await screen.findByText('diff of local from base')).toBeTruthy();
   });
 });

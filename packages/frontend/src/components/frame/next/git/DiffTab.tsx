@@ -14,6 +14,7 @@ import GitPlaceHead from './GitPlaceHead';
 import { readMergeBase } from './gitOverview';
 import { moveTab } from './moveTab';
 import { useGitPlace } from './useGitPlace';
+import { useServersNotice } from './useServersNotice';
 import './gitTab.css';
 
 type DiffProps = TabBodyProps<TabData['diff']>;
@@ -69,6 +70,7 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
     });
   });
   const problem = usePlaceProblem(place, context, true);
+  const serversNotice = useServersNotice();
   const body = () => {
     if (problem) return problem;
     if (failure !== null) {
@@ -78,7 +80,9 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
         </Notice>
       );
     }
-    return isSettled ? <Viewer {...props} /> : <LoadingState />;
+    if (isSettled) return <Viewer {...props} />;
+    // A chosen place waits for the list of servers: its paths are read by the server's OS.
+    return serversNotice ?? <LoadingState />;
   };
   return (
     <div className="git-tab">

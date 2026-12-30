@@ -1,10 +1,7 @@
-import { useContext, useRef, useState } from 'react';
+import { useContext, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
-import { useServerStatuses } from '../../../../hooks/useServerStatuses';
-import { retryServersFetch } from '../../../../lib/serversFetch';
-import { ServersUnavailableNotice } from '../../../files/ServersUnavailableNotice';
 import ReadScopeGate from '../../../ReadScopeGate';
 import { usePlaceProblem } from '../../../threads/PlaceProblem';
 import { ThreadContext } from '../../../threads/threadChatContext';
@@ -18,6 +15,7 @@ import GitSections, { type DiffRequest } from './GitSections';
 import { moveTab } from './moveTab';
 import { useGitOverview } from './useGitOverview';
 import { useGitPlace } from './useGitPlace';
+import { useServersNotice } from './useServersNotice';
 import './gitTab.css';
 
 type GitProps = TabBodyProps<TabData['git']>;
@@ -32,7 +30,6 @@ export default function GitTab(props: GitProps) {
 
 function Git({ data, isVisible, open, setData, replace }: GitProps) {
   const { t } = useTranslation('workspace');
-  const { t: tc } = useTranslation('common');
   const threadContext = useContext(ThreadContext);
   if (!threadContext) throw new Error('A git tab outside a thread');
   const { threadId } = data;
@@ -40,12 +37,11 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
     moveTab('git', gitTabId, { data, setData, replace }, threadId,
       { threadId, projectId: next.projectId, serverName: next.serverName, path: next.root, outside: next.outside });
   });
-  const { serversLoaded, serversError, refresh } = useServerStatuses();
   const serverPathApi = useServerPathApi();
-  const [retrying, setRetrying] = useState(false);
   const folder = useRef<HTMLDivElement>(null);
   const pressed = usePressedTarget();
   const problem = usePlaceProblem(place, context, true);
+  const serversNotice = useServersNotice();
   const api = isSettled ? serverPathApi(data.serverName!) : null;
   const overview = useGitOverview(
     isSettled && !problem && api ? { threadId, projectId: data.projectId!, serverName: data.serverName!, path: data.path!, api } : null,
@@ -83,17 +79,7 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
   );
 
   const body = () => {
-    if (!serversLoaded && serversError) {
-      return (
-        <ServersUnavailableNotice
-          message={t('threadFiles.serversUnavailable', { reason: serversError })}
-          retryLabel={tc('actions.retry')}
-          retryingLabel={tc('actions.retrying')}
-          onRetry={() => { void retryServersFetch(refresh, setRetrying); }}
-          retrying={retrying}
-        />
-      );
-    }
+    if (serversNotice) return serversNotice;
     if (problem) return problem;
     if (!isSettled) return <LoadingState />;
     return (

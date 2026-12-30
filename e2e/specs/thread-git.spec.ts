@@ -80,9 +80,17 @@ test.describe('on a phone', () => {
     await openGit(page, '電話で Git');
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
-    await page.route('**/api/servers/*/git/diff?*', async (route) => { await held; await route.continue(); });
+    // The answers are fetched at once and handed over on release: a finger held too long is no tap.
+    let fetched = 0;
+    await page.route('**/api/servers/*/git/diff?*', async (route) => {
+      const response = await route.fetch();
+      fetched += 1;
+      await held;
+      await route.fulfill({ response });
+    });
     write('aab.txt', 'comes in above\n');
     await page.getByRole('button', { name: '読み直す' }).tap();
+    await expect.poll(() => fetched).toBeGreaterThanOrEqual(2);
 
     // Held on the last row of the files while one is added above it.
     const box = (await row(page, 'new.txt').boundingBox())!;

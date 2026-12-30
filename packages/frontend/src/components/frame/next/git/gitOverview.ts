@@ -1,6 +1,7 @@
 import type { RouteResponse } from '@azito/contract';
 import type { HostPathApi } from '@azito/shared';
 import { callApiWithStatusAt } from '../../../../api/contractClient';
+import { refusalOf } from '../../../chat/sessionErrors';
 import type { FileDiff } from '../../../diff/types';
 
 /** Changed files shown in the Git tab; the rest are counted. */
@@ -17,7 +18,7 @@ export interface Repository {
 /** A request that was refused: its answer is handed on as it is. */
 export class Refused extends Error {
   constructor(readonly status: number, readonly body: unknown) {
-    super(`HTTP ${status}`);
+    super(refusalOf(body)?.error ?? `HTTP ${status}`);
   }
 }
 
