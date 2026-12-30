@@ -259,7 +259,8 @@ function begin(uuid, message) {
   const bg = /bg:(\S+)/.exec(text);
   if (text === '/clear') return clearConversation(uuid);
   if (/\borphan\b/.test(text)) {
-    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });
+    // The store's path says whose it is: the fixture ends only what it can tell is its own.
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', store], { stdio: 'inherit' });
     log({ orphanChild: child.pid });
     process.exit(1);
   }

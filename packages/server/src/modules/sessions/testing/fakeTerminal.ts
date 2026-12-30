@@ -151,7 +151,14 @@ export class FakeTerminal {
   /** Ends what is left; the windows belong to the test. */
   destroy(): void {
     for (const name of [...this.shells.keys()]) this.close(name);
-    for (const pid of this.live()) process.kill(pid, 'SIGKILL');
+    for (const pid of this.live()) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (err) {
+        // The kill of its window's group may have reached it only now.
+        if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+      }
+    }
   }
 
   private close(name: string): void {
