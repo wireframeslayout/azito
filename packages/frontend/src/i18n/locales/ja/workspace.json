@@ -953,7 +953,9 @@
         "restore": "この版の内容に戻す",
         "replaceTitle": "保存していない文を、この版の内容に置き換えますか",
         "replace": "置き換える"
-      }
+      },
+      "left_one": "残り {{count}} 字",
+      "over_one": "{{max}} 字を {{count}} 字超えています。短くすると保存できます。"
     },
     "errors": {
       "invalid_target": "http か https の URL を入力してください。ユーザー名やパスワードを含む URL は追加できません。",

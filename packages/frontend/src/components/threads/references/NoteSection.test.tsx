@@ -288,7 +288,7 @@ describe('writing the note', () => {
     expect(screen.getByText('0 characters left')).toBeTruthy();
     expect(saveButton().disabled).toBe(false);
     await type('😀'.repeat(100_001));
-    expect(screen.getByText(/^1 characters over/)).toBeTruthy();
+    expect(screen.getByText(/^1 character over/)).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
     fireEvent.keyDown(editor(), { key: 's', ctrlKey: true });
     await settle();
@@ -394,6 +394,26 @@ describe('a note changed elsewhere', () => {
     await notified();
     expect(editor().value).toBe('mine');
     expect(screen.getByText(/updated elsewhere \(version 3\)/)).toBeTruthy();
+  });
+
+  it('offers to read again when the newer note could not be read, and takes nothing away meanwhile', async () => {
+    write('612', 'start');
+    await edit();
+    write('612', 'second');
+    let failed = false;
+    vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input: never) => {
+      // The section reads first, to hear of the version; the editor's own read is the one that is lost.
+      if (route === 'GET /api/threads/:id/note' && !failed && vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route).length === 4) {
+        failed = true;
+        throw new TypeError('lost');
+      }
+      return hub(route, input);
+    }) as never);
+    await notified();
+    expect(failed).toBe(true);
+    expect(editor().value).toBe('start');
+    await click('Try again');
+    expect(editor().value).toBe('second');
   });
 
   it('says nothing of the notice of its own save', async () => {

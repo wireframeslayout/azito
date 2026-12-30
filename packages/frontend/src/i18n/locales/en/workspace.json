@@ -953,7 +953,9 @@
         "restore": "Restore this version",
         "replaceTitle": "Replace your unsaved text with this version?",
         "replace": "Replace"
-      }
+      },
+      "left_one": "{{count}} character left",
+      "over_one": "{{count}} character over the limit of {{max}}. Shorten the note to save it."
     },
     "errors": {
       "invalid_target": "Enter an http or https URL. A URL with a user name or password cannot be added.",
