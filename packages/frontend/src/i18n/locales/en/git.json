@@ -8,6 +8,9 @@
     "all": "All",
     "refresh": "Refresh list",
     "searchPlaceholder": "Search issues...",
+    "pullSearchPlaceholder": "Search loaded pull requests...",
+    "pullSearchLoaded": "Searching pull requests loaded so far. Load more to include additional results.",
+    "noMatchingLoaded": "No match in what has been loaded",
     "noMatching": "No matching issues",
     "noIssues": "No issues found",
     "viewTask": "View Task",
@@ -33,7 +36,10 @@
       "noIssues": "No issues found",
       "selectRepository": "Select a repository",
       "loadMore": "Load more"
-    }
+    },
+    "startThread": "Start a thread from this issue",
+    "viewThread": "Open thread: {{title}}",
+    "archivedThread": "archived"
   },
   "diff": {
     "openInEditor": "Open in editor",
@@ -108,6 +114,12 @@
     "providerRequired": "Select a provider",
     "chipTokenSet": "Token set",
     "chipTokenNone": "No token",
-    "chipDistributionSource": "Distribution source"
+    "chipDistributionSource": "Distribution source",
+    "editRepository": "Edit repository",
+    "editCredentialReset": "Changing the repository URL or provider clears its saved token. Enter a token for the new repository if needed.",
+    "clearSavedToken": "Clear saved token",
+    "discovered": "Found in working folders",
+    "repository": "Repository",
+    "discoveryFailed": "Could not check this working folder. Check that its server is online and repository access is configured, then retry."
   }
 }

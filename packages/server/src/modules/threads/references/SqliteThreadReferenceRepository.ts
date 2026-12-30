@@ -3,7 +3,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { SqliteThreadRepository } from '../SqliteThreadRepository';
 import { ThreadError } from '../Thread';
 import { ThreadReferenceError, type ReferenceAuthor } from './ThreadReference';
-import { automaticIssueTarget, automaticPullRequestTarget, normalizeTarget, type NormalizedTarget } from './referenceTarget';
+import { automaticIssueTarget, automaticPullRequestTarget, issueLookupKeys, normalizeTarget, type NormalizedTarget } from './referenceTarget';
 
 const MAX_REFERENCES = 500;
 
@@ -43,6 +43,17 @@ export class SqliteThreadReferenceRepository {
 
   constructor(private readonly db: SqliteDatabase) {
     this.threads = new SqliteThreadRepository(db);
+  }
+
+  /** The threads that refer to the issue at `url`, those put away last. */
+  findIssueThreads(url: string): Array<{ id: number; title: string; archived: boolean }> {
+    const keys = issueLookupKeys(url);
+    const rows = this.db.prepare(`SELECT t.id, COALESCE(NULLIF(t.title, ''), MAX(r.title)) AS title, t.archived_at AS archived_at
+      FROM thread_references r JOIN tasks t ON t.id = r.thread_id
+      WHERE (r.kind = 'issue' AND r.target_key IN (SELECT value FROM json_each(?))) OR (r.kind = 'url' AND r.target_key = ?)
+      GROUP BY t.id ORDER BY (t.archived_at IS NOT NULL), t.updated_at DESC, t.id DESC`)
+      .all(JSON.stringify(keys.issue), keys.url) as Array<{ id: number; title: string; archived_at: string | null }>;
+    return rows.map(({ id, title, archived_at }) => ({ id, title, archived: archived_at !== null }));
   }
 
   list(threadId: number): ThreadReference[] {

@@ -8,3 +8,15 @@
 .project-threads { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .project-threads-head { display: flex; justify-content: flex-end; flex-shrink: 0; padding: var(--space-2) var(--space-2) 0; }
 .project-threads-list { flex: 1; min-height: 0; overflow-y: auto; }
+.project-repositories { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--bg); }
+.project-repositories-sidebar { display: flex; flex: 0 1 min(17rem, 38%); flex-direction: column; gap: var(--space-2); min-width: 0; overflow-y: auto; padding: var(--space-2); border-right: 1px solid var(--border); }
+.project-repositories-discovered { padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.project-repositories-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+/* The list scrolls inside itself. */
+.project-repositories-list { height: 100%; }
+@media (max-width: 40rem) {
+  .project-repositories { flex-direction: column; }
+  .project-repositories-sidebar { flex: 0 0 auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .project-repositories.has-issue .project-repositories-sidebar { display: none; }
+  .project-repositories.has-issue .project-repositories-content { flex: 1; }
+}

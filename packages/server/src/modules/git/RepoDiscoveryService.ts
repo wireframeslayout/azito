@@ -1,7 +1,8 @@
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { mapWithConcurrency } from '../../shared/utils/mapWithConcurrency';
 import type { ServerConfig } from '../servers/Server';
-import { parseRemoteUrl, normalizeRemoteUrl, type ParsedRemote, type RepositoryProvider } from './parseRemoteUrl';
+import { normalizeRemoteUrl } from '@azito/shared';
+import { parseRemoteUrl, type ParsedRemote, type RepositoryProvider } from './parseRemoteUrl';
 import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
 import { hostPathFor } from '@azito/shared';
 import { pathApiFor } from '../../shared/os/hostPath';

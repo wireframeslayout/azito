@@ -13,6 +13,7 @@ import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
 export { taskStatusSchema, type TaskStatus } from './routes/tasks';
+export { issueReferenceSchema } from './routes/threads';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';

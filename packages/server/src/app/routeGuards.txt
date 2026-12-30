@@ -39,6 +39,7 @@ GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
 GET /api/threads/:id/references preHandler=1
 GET /api/threads/:id/workflow-runs/:runId preHandler=1
+GET /api/threads/by-issue preHandler=1
 GET /api/waiting-items preHandler=1
 GET /api/waiting-items/:source/:itemId preHandler=1
 GET /api/wiki/history preHandler=1
@@ -121,6 +122,7 @@ POST /api/ws-ticket classes=client operation=ws.ticket
 PUT /api/execution-profiles/:name preHandler=1
 PUT /api/files/upload-settings preHandler=1
 PUT /api/messages/enabled preHandler=1
+PUT /api/projects/:id/repositories/:rid preHandler=1
 PUT /api/projects/:id/storage/object bodyLimit=29360128
 PUT /api/servers/:name/files/binary bodyLimit=29360128
 PUT /api/servers/:name/files/content bodyLimit=1048576

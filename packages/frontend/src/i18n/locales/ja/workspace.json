@@ -991,7 +991,9 @@
     "made": "スレッドを作りました",
     "open": "開く",
     "notSent": "スレッドを作りましたが、まだ送れていません。開くと送り直せます。",
-    "failed": "スレッドを作れませんでした: {{reason}}"
+    "failed": "スレッドを作れませんでした: {{reason}}",
+    "issueReference": "イシュー参照",
+    "removeIssueReference": "イシュー参照を外す"
   },
   "threadActivity": {
     "title": "アクティビティ",
@@ -1098,7 +1100,8 @@
       "files": "ファイル",
       "git": "Git",
       "threads": "スレッド",
-      "settings": "設定"
+      "settings": "設定",
+      "repositories": "リポジトリ"
     },
     "notFound": "このプロジェクトは見つかりません",
     "startHere": "この場所でスレッドを始める",

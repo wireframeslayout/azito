@@ -11,6 +11,10 @@ import { ThreadError, type Thread } from './Thread';
 import type { SqliteThreadRepository } from './SqliteThreadRepository';
 import type { KeptThreadWorktree, ThreadArchiveService } from './ThreadArchiveService';
 import type { ThreadViews } from './ThreadViews';
+import type { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
+import type { AddReferenceBody } from '@azito/contract';
+import { ThreadReferenceError } from './references/ThreadReference';
+import { issueReferenceOf } from './references/referenceTarget';
 
 export interface ThreadRouteOptions {
   threadArchiveService: ThreadArchiveService;
@@ -18,6 +22,7 @@ export interface ThreadRouteOptions {
   threadViews: ThreadViews;
   sessionService: SessionService;
   notificationBus: NotificationBus;
+  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads'>;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -28,6 +33,10 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
   } catch (err) {
     if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
     if (err instanceof SessionError) return reply.status(err.status).send({ error: err.message, code: err.code, ...err.details });
+    if (err instanceof ThreadReferenceError) {
+      const status = err.code === 'invalid_target' ? 400 : 409;
+      return reply.status(status).send({ error: err.message, code: err.code });
+    }
     if (!(err instanceof ThreadError)) throw err;
     const status = err.code === 'thread_not_found' || err.code === 'session_not_found' || err.code === 'project_not_found' || err.code === 'parent_not_found'
       ? 404
@@ -83,7 +92,7 @@ async function withChangedArchiveNotifications(work: () => Promise<void>, id: nu
   }
 }
 
-const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus }, done) => {
+const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus, referenceRepo }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
   registerRoute(fastify, 'GET /api/threads', async (request, reply) => answer(reply, () => {
@@ -103,16 +112,20 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     return detail;
   }), options);
 
-  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody) => {
+  registerRoute(fastify, 'GET /api/threads/by-issue', async (request, reply) => answer(reply, () => ({
+    threads: referenceRepo.findIssueThreads(request.query.url),
+  })), options);
+
+  const createWithConversation = async (projectId: number | null, title: string | null, conversation: ConversationBody, issueReference?: AddReferenceBody) => {
     const input = conversationInput(conversation, firstProjectOf(projectId, conversation.projectId), null);
-    const session = await sessionService.create({ ...input, newThread: { projectId, title } });
+    const session = await sessionService.create({ ...input, newThread: { projectId, title, issueReference } });
     return { threadId: session.taskId!, conversationId: session.id };
   };
 
   registerRoute(fastify, 'POST /api/threads', async (request, reply) => answer(reply, async () => {
-    const { title, projectId, conversation } = request.body;
+    const { title, projectId, conversation, issueReference } = request.body;
     const { threadId, conversationId } = conversation
-      ? await createWithConversation(projectId, title?.trim() ?? null, conversation)
+      ? await createWithConversation(projectId, title?.trim() ?? null, conversation, issueReference && issueReferenceOf(issueReference))
       // The contract asks for a title when there is no conversation.
       : { threadId: (await threadArchiveService.create({ title: title!.trim(), projectId })).id, conversationId: null };
     const detail = threadViews.detail(threadId);

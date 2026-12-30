@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESET_THEMES } from './presets';
-import { appTextColors, floatingTextColor, SURFACE_MIX as mixes } from './textColors';
+import { appTextColors, floatingTextColor, markdownLinkColor, SURFACE_MIX as mixes } from './textColors';
 import { pickUiAccent } from '../hooks/useTerminalTheme';
 import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
@@ -137,5 +137,42 @@ describe('floatingTextColor', () => {
     const elevated = [255, 255, 255].map(v => v * (1 - cssMixes.elevated) + 34 * cssMixes.elevated);
     const highlighted = elevated.map((v, i) => v * (1 - cssMixes.accent) + [0, 85, 170][i] * cssMixes.accent);
     expect(ratio(text, highlighted)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('markdownLinkColor', () => {
+  it.each(PRESET_THEMES)('$name: leaves the dark theme link color unchanged', ({ palette }) => {
+    const accent = pickUiAccent(palette);
+    const color = markdownLinkColor(palette.background, palette.foreground, accent)!;
+    expect(color).toBe(`rgb(${rgb(accent).join(', ')})`);
+  });
+
+  it.each([
+    ['white', '#ffffff', '#222222', '#0055aa'],
+    ['warm light', '#f7f1e5', '#25221d', '#bd93f9'],
+  ])('%s: derives an accessible link from the user palette', (_name, background, foreground, accent) => {
+    const color = markdownLinkColor(background, foreground, accent)!;
+    const base = rgb(background), fg = rgb(foreground);
+    const tone = (amount: number) => blend(base, fg, amount);
+    const surfaces = [
+      ...surfacesOf(background, foreground, accent).resting,
+      tone(cssMixes.solid), tone(cssMixes.elevated), tone(0.14),
+    ];
+    for (const surface of surfaces) expect(ratio(channels(color), surface)).toBeGreaterThanOrEqual(4.5);
+    expect(css).toMatch(/\.md-content a \{ color: var\(--md-link\); text-decoration: none; \}/);
+    expect(css).toMatch(/\.md-content a:hover \{ text-decoration: underline; \}/);
+    expect(css).toMatch(/\.md-content blockquote a \{ text-decoration: underline; text-decoration-color: var\(--text-dim\); text-underline-offset: 0\.15em; \}/);
+  });
+
+  it('stays the color of the accent, not that of the words around it, where a pale accent has to be darkened', () => {
+    const [red, green, blue] = channels(markdownLinkColor('#f7f1e5', '#25221d', '#bd93f9')!);
+    // Links have no underline: a color of their own is all that tells them.
+    expect(blue - green).toBeGreaterThan(40);
+    expect(red).toBeGreaterThan(green);
+  });
+
+  it('uses the rendered app surface when a light palette only styles the terminal', () => {
+    const accent = '#0055aa';
+    expect(markdownLinkColor('#0d1117', '#e6edf3', accent)).toBe(`rgb(${rgb(accent).join(', ')})`);
   });
 });

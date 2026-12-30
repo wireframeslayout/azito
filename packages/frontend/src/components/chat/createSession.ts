@@ -1,4 +1,4 @@
-import type { RouteResponse } from '@azito/contract';
+import type { RouteBody, RouteResponse } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { refusalOf, type SessionRefusal } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
@@ -18,6 +18,7 @@ export interface NewSession {
 export type MadeConversation = Pick<ChatSession, 'id' | 'taskId' | 'title'>;
 
 export type Created = { session: MadeConversation } | { refusal: SessionRefusal };
+type ThreadIssueReference = NonNullable<RouteBody<'POST /api/threads'>['issueReference']>;
 
 const createdOf = ({ status, body }: { status: number; body: unknown }): Created =>
   (status === 201 ? { session: body as ChatSession } : { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } });
@@ -35,8 +36,8 @@ export async function createThreadConversation(threadId: number, input: NewSessi
  * A thread made along with its first conversation; `projectId` null: a thread across projects. The answer says all that is
  * needed, so nothing that was made is left unknown by a second request. The same `requestId` sent again gets the same ones.
  */
-export async function createThread(projectId: number | null, conversation: NewSession): Promise<Created> {
-  const { status, body } = await callApiWithStatus('POST /api/threads', { body: { projectId, conversation } });
+export async function createThread(projectId: number | null, conversation: NewSession, options?: { title?: string; issueReference?: ThreadIssueReference }): Promise<Created> {
+  const { status, body } = await callApiWithStatus('POST /api/threads', { body: { projectId, conversation, ...options } });
   if (status !== 201) return { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } };
   const thread = body as RouteResponse<'POST /api/threads'>;
   // Not null: a conversation was asked for. Another one may have been made the thread's first since.

@@ -169,7 +169,7 @@ const parseFiles = shape<FilesData>({
 
 const parseProjectGit = shape<NonNullable<TabData['project']['git']>>({ serverName: optional(text), path: optional(text) });
 
-const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, settings: true };
+const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, repositories: true, settings: true };
 
 /** What cannot be read of a project's tab is left out by itself: the tab is not lost with it. */
 function parseProject(value: unknown): TabData['project'] | null {
@@ -185,7 +185,11 @@ function parseProject(value: unknown): TabData['project'] | null {
     files = { source: files.source, listHidden: files.listHidden, listWidth: files.listWidth };
   }
   const git = parseProjectGit(saved.git);
-  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }) };
+  const repositoriesRecord = asRecord(saved.repositories);
+  const repositoryId = repositoriesRecord?.repositoryId;
+  const repositories = repositoriesRecord && (repositoryId === undefined || optional(count)(repositoryId))
+    ? { ...(repositoryId !== undefined && { repositoryId: repositoryId as number }) } : undefined;
+  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }), ...(repositories && { repositories }) };
 }
 
 const projectTabId = (data: TabData['project']): string => `project:${data.projectId ?? 'all'}`;

@@ -5,6 +5,7 @@
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
 import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
+import { forgetIssueTarget } from '../components/threads/newThreadDraft';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
@@ -65,6 +66,7 @@ const FORGOTTEN_PREFIXES = [
   'azito.transcript.sentAttachments.',
   'azito.transcript.handOver.',
   'azito.transcript.newRequest.',
+  // Also the new thread's issue, which is held on the screen too (`forgetIssueTarget`).
   'azito.transcript.draftChoices.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
@@ -188,6 +190,7 @@ export function applyStorageScope(scope: BrowserScope): void {
   if (scope === 'read' && (confirmedScope() !== 'read' || sessionStorage.getItem(BROWSER_SCOPE_KEY) === 'full')) {
     sweep(localStorage);
     sweep(sessionStorage);
+    forgetIssueTarget();
   }
   recordScope(scope);
   trySet(sessionStorage, BROWSER_SCOPE_KEY, scope);
