@@ -18,8 +18,9 @@ export interface Checklist {
 export function addCopyButtons(root: HTMLElement, nonce: string, codes: string[], words: CodeCopy, onCopy: CodeCopy['onCopy']): void {
   codes.forEach((source, index) => {
     const wrapper = root.querySelector<HTMLElement>(`.md-copy-${nonce}-${index}`);
-    if (!wrapper) return;
-    const block = wrapper.querySelector('pre')!;
+    // A diagram that is drawn has no text to copy from.
+    const block = wrapper?.querySelector('pre');
+    if (!wrapper || !block) return;
     const bar = document.createElement('div');
     bar.className = 'md-copy-bar';
     if (splitUnusual(source).some((piece) => piece.code)) {

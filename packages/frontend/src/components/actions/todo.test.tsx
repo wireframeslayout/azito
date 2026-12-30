@@ -6,6 +6,7 @@ import i18n from 'i18next';
 import '../../i18n';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { ToastProvider } from '../../hooks/useToast';
+import { MIN_READ_GAP_MS } from '../threads/activity/useThreadActivity';
 import ActionsTab from './ActionsTab';
 import type { WaitingItem } from './actionTypes';
 import type { ClosedAction } from './closedText';
@@ -42,6 +43,7 @@ let hub: FakeHub;
 let closed: ClosedAction[];
 let closedQueries: unknown[];
 let archivedAt: string | null;
+let sessionReads: number;
 
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -103,12 +105,14 @@ beforeEach(async () => {
   closed = [];
   closedQueries = [];
   archivedAt = null;
+  sessionReads = 0;
   mocks.call = async (route, input) => {
     if (route === 'GET /api/actions') {
       closedQueries.push((input as { query?: unknown }).query);
       return { status: 200, body: structuredClone(closed) };
     }
     if (route === 'GET /api/sessions/:id') {
+      sessionReads += 1;
       return { status: 200, body: { session: { id: 7, number: 907, projectId: 1, title: 'Conversation', archivedAt } } };
     }
     return hub.call(route, input);
@@ -208,6 +212,18 @@ describe('saying a to-do is done', () => {
     expect(detail()).toHaveTextContent('The conversation is archived');
   });
 
+  it('reads the conversation once for notices that come close together', async () => {
+    await mountTodo(todo(1));
+    const before = sessionReads;
+    for (let n = 0; n < 5; n += 1) act(() => { for (const handlers of mocks.channel) handlers.onAgentSessionUpdated?.(7); });
+    await settle();
+    expect(sessionReads).toBe(before);
+    archivedAt = '2026-01-02 00:00:00';
+    await wait(MIN_READ_GAP_MS);
+    expect(sessionReads).toBe(before + 1);
+    expect(within(detail()).queryByRole('button', { name: 'Ask a question' })).toBeNull();
+  });
+
   it('says it is only recorded where nothing asked', async () => {
     await mountTodo(todo(1, { sessionId: null }));
     expect(detail()).toHaveTextContent('only recorded as done');
@@ -273,6 +289,13 @@ describe('the steps', () => {
     cleanup();
     await mountTodo(todo(1, { rev: '2' }), content);
     expect(boxes().map((box) => (box as HTMLInputElement).checked)).toEqual([false, true]);
+  });
+
+  it('puts a box on each task of a loose and nested list, named by its own words', async () => {
+    await mountTodo(todo(1), { detail: '- [ ] first\n\n- [x] second\n  - [ ] under it\n\n1. [ ] numbered' });
+    for (const name of ['first', 'second', 'under it', 'numbered']) expect(within(detail()).getByRole('checkbox', { name })).toBeInTheDocument();
+    await click(within(detail()).getByRole('checkbox', { name: 'under it' }));
+    expect(JSON.parse(localStorage.getItem(CHECKS_KEY)!).items['action:1'].checked).toEqual([1, 2]);
   });
 
   it('draws no control the text asks for, and loads nothing', async () => {
