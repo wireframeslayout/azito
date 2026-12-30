@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
-import { Chip, LoadingState, EmptyState, Notice } from './ui';
+import { Button, Chip, LoadingState, EmptyState, Notice } from './ui';
 import type { ChipTone } from './ui';
 import { Icon } from './ui/Icon';
 import { isImeKey } from '../lib/ime';
@@ -247,15 +247,15 @@ export default function IssueListPanel({
             )}
           </div>
         </div>
-        {tabMode === 'pulls' && search.trim() && hasMore && <div className="issue-search-hint">{t('issues.pullSearchLoaded')}</div>}
+        {tabMode === 'pulls' && search.trim() && hasMore && <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--font-sm)', color: 'var(--text-dim)' }}>{t('issues.pullSearchLoaded')}</div>}
       </div>
 
       {/* List */}
       <div {...heldHandlers} {...guard.handlers} style={{ flex: 1, overflowY: 'auto' }}>
-        {loadError && retryPage === null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
+        {loadError && retryPage === null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<Button type="button" size="sm" onClick={handleRetry}>{t('common:actions.retry')}</Button>}>{loadError}</Notice></div>}
         {tabMode === 'issues' ? (
           <>
-            {issues.length === 0 && !loading && (
+            {issues.length === 0 && !loading && !loadError && (
               <EmptyState title={isSearchMode ? t('issues.noMatching') : t('issues.noIssues')} />
             )}
             {shownIssues.map(({ key, issue, gone }) => (
@@ -309,14 +309,14 @@ export default function IssueListPanel({
           </>
         ) : (
           <>
-            {matchingPullRequests.length === 0 && !loading && (
+            {matchingPullRequests.length === 0 && !loading && !loadError && (
               <EmptyState title={search.trim() ? t(hasMore ? 'issues.noMatchingLoaded' : 'issues.noMatching') : t('issues.noPullRequests')} />
             )}
             {matchingPullRequests.map(({ key, pullRequest: pr }) => (
               <a key={key} data-press={pressValue('open-pull', key, projectId, repository.id)} href={isWebUrl(pr.htmlUrl) ? pr.htmlUrl : undefined} target="_blank" rel="noopener noreferrer"
                 className="row-hover"
-                style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 }}
-                >
+                style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12, color: 'var(--text)', textDecoration: 'none' }}
+              >
                 {pr.user.avatarUrl ? (
                   <img src={pr.user.avatarUrl} alt="" style={{ width: 24, height: 24, borderRadius: '50%', marginTop: 2, flexShrink: 0 }} />
                 ) : (
@@ -325,7 +325,7 @@ export default function IssueListPanel({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 'var(--font-base)', fontWeight: 500, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>#{pr.number}</span>
-                    <span style={{ color: 'var(--text)', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pr.title}</span>
                     {prStateBadge(pr.state, pr.draft)}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--font-sm)' }}>
@@ -346,7 +346,7 @@ export default function IssueListPanel({
             ))}
           </>
         )}
-        {loadError && retryPage !== null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRetry}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>}
+        {loadError && retryPage !== null && <div style={{ padding: 'var(--space-3)' }}><Notice tone="danger" role="alert" action={<Button type="button" size="sm" onClick={handleRetry}>{t('common:actions.retry')}</Button>}>{loadError}</Notice></div>}
         {loading && <LoadingState />}
         {hasMore && !loading && (
           <button onClick={handleLoadMore}

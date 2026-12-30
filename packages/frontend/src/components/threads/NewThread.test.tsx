@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectOutbox, outgoingOf, resetOutbox } from '../../lib/chatOutbox';
 import { kindFor } from '../frame/next/tabs/tabKinds';
 import NewThread from './NewThread';
+import { takeNewThreadRequest } from './newThreadDraft';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -102,12 +103,21 @@ describe('the form of a new thread', () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it('shows the issue reference, removes its title with it, and never sends issue content as the first message', async () => {
+  const ONE = { provider: 'github' as const, ref: 'acme/repo#1', url: 'https://github.com/acme/repo/issues/1', title: 'First' };
+  const TWO = { provider: 'github' as const, ref: 'acme/repo#2', url: 'https://github.com/acme/repo/issues/2', title: 'Second' };
+  /** A request arrives, as `useTabRequests` hands it over. */
+  const ask = (request: Parameters<typeof takeNewThreadRequest>[0]) => act(async () => { takeNewThreadRequest(request); });
+  const line = () => screen.queryByRole('group', { name: 'newThread.issueReference' });
+  const takeOff = () => fireEvent.click(screen.getByRole('button', { name: 'newThread.removeIssueReference' }));
+
+  it('shows the issue and the title it gives, and takes both off together', async () => {
     hub();
-    show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Issue title' } });
-    expect(screen.getByText(/acme\/repo#12.*Issue title/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'common:actions.remove' }));
-    expect(screen.queryByText(/acme\/repo#12.*Issue title/)).not.toBeInTheDocument();
+    await ask({ issueReference: ONE });
+    show();
+    expect(line()).toHaveTextContent('acme/repo#1 · First');
+    takeOff();
+    expect(line()).not.toBeInTheDocument();
+    expect(box()).toHaveFocus();
     write('my own message');
     await start();
     expect(sent[0].body).not.toHaveProperty('title');
@@ -115,95 +125,105 @@ describe('the form of a new thread', () => {
     expect(outgoingOf(31).map((message) => message.text)).toEqual(['my own message']);
   });
 
-  it('replaces a live issue request while keeping the unsent text', async () => {
+  it('takes the issue of another request, and none from a request without one; the text stays', async () => {
     hub();
-    const view = show({ issueReference: { provider: 'github', ref: 'acme/one#1', title: 'First' } });
-    write('keep this text');
-    view.again({ issueReference: { provider: 'github', ref: 'acme/two#2', title: 'Second' } });
-    expect(screen.getByText(/acme\/two#2.*Second/)).toBeInTheDocument();
-    expect(box()).toHaveValue('keep this text');
-    await start();
-    expect(sent[0].body).toMatchObject({ title: 'Second', issueReference: { ref: 'acme/two#2', title: 'Second' } });
-  });
-
-  it('restores the issue choice with a draft after reload and sends that same issue', async () => {
-    hub();
-    const view = show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Long issue' } });
-    writeDraftBefore('restore this answer');
-    view.unmount();
+    await ask({ issueReference: ONE });
     show();
-    expect(screen.getByText(/acme\/repo#12.*Long issue/)).toBeInTheDocument();
-    await start();
-    expect(sent[0].body).toMatchObject({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Long issue' } });
+    write('keep this text');
+    await ask({ issueReference: TWO });
+    expect(line()).toHaveTextContent('acme/repo#2 · Second');
+    await ask({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(line()).not.toBeInTheDocument();
+    expect(box()).toHaveValue('keep this text');
   });
 
-  it('bounds an issue title by code point and makes invisible characters visible before sending', async () => {
+  it('sends the issue of a draft that was closed and opened again, and drops it once sent', async () => {
     hub();
-    const title = `\u200b${'😀'.repeat(205)}`;
-    show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title } });
-    write('start from this issue');
-    await start();
-    const sentTitle = sent[0].body.title ?? '';
-    expect(sentTitle.length).toBeLessThanOrEqual(200);
-    expect(sentTitle).not.toContain('\u200b');
-    expect(sentTitle).toContain('⟨U+200B⟩');
-  });
-
-  it('keeps the issue reference with the written text when the form closes and opens again', async () => {
-    hub();
-    const reference = { provider: 'github' as const, ref: 'acme/repo#23', url: 'https://github.com/acme/repo/issues/23', title: 'Keep me linked' };
-    const first = show({ issueReference: reference });
+    await ask({ issueReference: ONE });
+    const first = show();
     write('draft that belongs to this issue');
     first.unmount();
-
     show();
     expect(box()).toHaveValue('draft that belongs to this issue');
-    expect(screen.getByText(/acme\/repo#23/)).toBeInTheDocument();
     await start();
-    expect(sent[0].body.issueReference).toEqual(reference);
+    expect(sent[0].body).toMatchObject({ title: 'First', issueReference: ONE });
+    expect(line()).not.toBeInTheDocument();
   });
 
-  it('clears a saved issue target for a new targetless request while keeping its message', async () => {
+  it('keeps the issue while the text is emptied', async () => {
     hub();
-    localStorage.setItem('azito.transcript.draftChoices.new-thread', JSON.stringify({
-      projectId: 1, serverName: 'local', cwd: '/p', message: 'keep my message',
-      issueReference: { provider: 'github', ref: 'acme/repo#26', title: 'Old issue' }, title: 'Old issue',
-    }));
-    show({ requestNonce: 3, clearIssueReference: true });
-    expect(box()).toHaveValue('keep my message');
-    expect(screen.queryByText(/acme\/repo#26/)).not.toBeInTheDocument();
+    await ask({ issueReference: ONE });
+    show();
+    write('x');
+    write('');
+    write('again');
     await start();
-    expect(sent[0].body.issueReference).toBeUndefined();
+    expect(sent[0].body.issueReference).toEqual(ONE);
   });
 
-  it('keeps a removed issue reference removed through a lost answer, reload, and retry', async () => {
-    hub(lost);
-    const first = show({ issueReference: { provider: 'github', ref: 'acme/repo#24', title: 'Remove me' } });
-    fireEvent.click(screen.getByRole('button', { name: 'common:actions.remove' }));
-    write('no issue reference now');
-    await start();
-    expect(sent[0].body.issueReference).toBeUndefined();
-    first.unmount();
+  it('drops the issue when the form is cancelled', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    const view = show();
+    fireEvent.click(screen.getByRole('button', { name: 'common:actions.cancel' }));
+    expect(view.onCancel).toHaveBeenCalled();
+    view.unmount();
+    show();
+    expect(line()).not.toBeInTheDocument();
+  });
 
+  it.each([['with', false], ['without', true]])('asks the same again after a lost answer and a reload, %s the issue', async (_what, removed) => {
+    hub(lost);
+    await ask({ issueReference: ONE });
+    const first = show();
+    if (removed) takeOff();
+    write('only once');
+    await start();
+    first.unmount();
     hub();
     show();
-    expect(box()).toHaveValue('no issue reference now');
-    expect(screen.queryByText(/acme\/repo#24/)).not.toBeInTheDocument();
+    expect(box()).toHaveValue('only once');
+    expect(!!line()).toBe(!removed);
     await start();
-    expect(sent[1].body.issueReference).toBeUndefined();
+    expect(sent[1].body.issueReference).toEqual(removed ? undefined : ONE);
     expect(sent[1].body.conversation.requestId).toBe(sent[0].body.conversation.requestId);
   });
 
-  it('keeps an emoji title within the contract UTF-16 limit', async () => {
+  it('keeps an issue asked for while the earlier send was under way', async () => {
+    const answer = slowHub();
+    await ask({ issueReference: ONE });
+    show();
+    write('first');
+    await start();
+    await ask({ issueReference: TWO });
+    await answer(made());
+    expect(line()).toHaveTextContent('acme/repo#2');
+  });
+
+  it('keeps the project a request named through a reload, also without a folder', async () => {
     hub();
-    const title = '😀'.repeat(140);
-    const reference = { provider: 'github' as const, ref: 'acme/repo#25', title };
-    show({ issueReference: reference });
+    const first = show();
+    write('for project one');
+    first.unmount();
+    await ask({ projectId: 2, issueReference: ONE });
+    const second = show({ projectId: 2 });
+    second.unmount();
+    show();
+    expect(project().value).toBe('2');
+  });
+
+  it('makes the title one line that shows what cannot be seen, within what the contract counts', async () => {
+    hub();
+    await ask({ issueReference: { ...ONE, title: `\u200b\n${'😀'.repeat(140)}` } });
+    show();
     write('start');
     await start();
-    expect(sent[0].body.issueReference?.title.length).toBeLessThanOrEqual(200);
+    const { title, issueReference } = sent[0].body;
+    expect(title).toBe(issueReference!.title);
+    expect(title).toContain('⟨U+200B⟩');
+    expect(title).not.toContain('\n');
     const { issueReferenceSchema } = await import('../../../../contract/src/routes/threads');
-    expect(issueReferenceSchema.safeParse(sent[0].body.issueReference).success).toBe(true);
+    expect(issueReferenceSchema.safeParse(issueReference).success).toBe(true);
   });
 
   it.each([

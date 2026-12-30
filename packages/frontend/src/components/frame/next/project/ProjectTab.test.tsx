@@ -234,7 +234,14 @@ describe('the sections of a project', () => {
     await act(async () => { fireEvent.click(screen.getByText('A bug', { selector: '.row-hover span' })); });
     await screen.findByText('unsafe?', {}, { timeout: 700 });
     expect(document.querySelector('script')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open thread: Existing thread' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open thread: Existing thread' }));
+    expect(mocks.openThread).toHaveBeenCalledWith(expect.objectContaining({ title: 'Existing thread', focus: true }));
+    // Back in sight, the issue's threads are asked for again.
+    const lookups = () => asked.filter((path) => path.startsWith('/threads/by-issue')).length;
+    const before = lookups();
+    await section('Files');
+    await section('Repositories');
+    await waitFor(() => expect(lookups()).toBe(before + 1));
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start a thread from this issue' }, { timeout: 700 })); });
     expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', url: 'https://github.com/acme/repo/issues/12', title: 'A bug' } }));
   });

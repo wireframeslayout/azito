@@ -115,13 +115,22 @@ describe('POST /api/threads with a conversation', () => {
     expect(new SqliteThreadReferenceRepository(hub.db).list(thread.id)).toMatchObject([
       { kind: 'issue', title: 'Issue title', automatic: false, target: { provider: 'github', ref: 'owner/repo#12' } },
     ]);
-    expect((await app.inject({ method: 'GET', url: '/api/threads/by-issue?provider=github&ref=owner%2Frepo%2312' })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title', archived: false });
+    expect((await app.inject({ method: 'GET', url: `/api/threads/by-issue?url=${encodeURIComponent('https://github.com/owner/repo/issues/12')}` })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title', archived: false });
 
     hub.db.exec("CREATE TRIGGER refuse_issue_reference BEFORE INSERT ON thread_references BEGIN SELECT RAISE(ABORT, 'refused'); END");
     const failed = await post({ ...payload, conversation: conversation({ requestId: randomUUID() }) });
     expect(failed.statusCode).toBe(500);
     expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
     expect(hub.db.prepare('SELECT COUNT(*) AS n FROM thread_references').get()).toEqual({ n: 1 });
+  });
+
+  it.each([
+    'https://github.com/owner/repo/issues/12',
+    'https://git.example.test/group/sub/repo/-/issues/12',
+  ])('keeps a URL that reads as an issue as an issue reference (%s)', async (url) => {
+    const made = await post({ projectId: 1, issueReference: { url, title: 'Issue' }, conversation: conversation({ requestId: randomUUID() }) });
+    expect(made.statusCode).toBe(201);
+    expect(new SqliteThreadReferenceRepository(hub.db).list(made.json().id)).toMatchObject([{ kind: 'issue', target: { url } }]);
   });
 
   it('keeps a nonstandard GitLab work item URL as a URL reference', async () => {

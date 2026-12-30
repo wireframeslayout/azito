@@ -127,9 +127,19 @@ it('saves metadata for an unchanged legacy git URL without trying to validate or
   render(<HotkeyProvider><EditRepositoryModal open projectId={1} repository={{ id: 8, url: 'git://example.test/o/r', name: 'old', provider: 'other', owner: null, repoName: null }} onSaved={onSaved} onClose={vi.fn()} /></HotkeyProvider>);
   fireEvent.change(screen.getByPlaceholderText('repo.displayNamePlaceholder'), { target: { value: 'friendly name' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'common:actions.save' })); });
-  expect(mocks.api).toHaveBeenCalledWith('/projects/1/repositories/8', { method: 'PUT', body: JSON.stringify({ name: 'friendly name', clear_token: false }) });
+  expect(mocks.api).toHaveBeenCalledWith('/projects/1/repositories/8', { method: 'PUT', body: JSON.stringify({ name: 'friendly name', provider: 'other', owner: '', repo_name: '', clear_token: false }) });
   expect(JSON.parse(mocks.api.mock.calls.at(-1)?.[1].body as string)).not.toHaveProperty('url');
   expect(onSaved).toHaveBeenCalledOnce();
+});
+
+it('does not keep the owner and name of the previous URL when another one is typed', () => {
+  render(<HotkeyProvider><EditRepositoryModal open projectId={1} repository={{ id: 8, url: 'https://github.com/o/r', name: 'n', provider: 'github', owner: 'o', repoName: 'r' }} onSaved={vi.fn()} onClose={vi.fn()} /></HotkeyProvider>);
+  const url = () => screen.getByPlaceholderText('repo.repositoryUrlPlaceholder');
+  const owner = () => screen.getByPlaceholderText('repo.ownerPlaceholder');
+  fireEvent.change(url(), { target: { value: 'https://git.example.test/a/b' } });
+  expect(owner()).toHaveValue('');
+  fireEvent.change(url(), { target: { value: 'https://github.com/o/r' } });
+  expect(owner()).toHaveValue('o');
 });
 
 it('removing a repository from the sidebar reports the refusal', async () => {

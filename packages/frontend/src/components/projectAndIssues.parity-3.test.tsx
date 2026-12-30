@@ -160,7 +160,7 @@ describe('issues', () => {
     const imported = vi.fn();
     const opened = vi.fn();
     const detail = (linked?: { id: number; title: string }) => (
-      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" issueProvider="github" onViewThread={vi.fn()} onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
+      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onViewThread={vi.fn()} onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
     );
     const view = render(detail());
     await act(async () => {});

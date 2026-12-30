@@ -29,9 +29,18 @@ describe('SqliteThreadReferenceRepository', () => {
     repo.add(threadId, { kind: 'issue', target: { url: 'https://git.example.test/group/repo/issues/3' }, title: 'Self hosted' }, BY);
     repo.add(archived, { kind: 'issue', target: { url: 'https://git.example.test/group/repo/issues/3' }, title: 'Archived issue' }, BY);
     threads.markArchived(archived, false);
-    expect(repo.findIssueThreads(undefined, undefined, 'https://git.example.test/group/repo/issues/3')).toEqual([
+    expect(repo.findIssueThreads('https://git.example.test/group/repo/issues/3')).toEqual([
       { id: threadId, title: 't', archived: false }, { id: archived, title: 'Archived', archived: true },
     ]);
+  });
+
+  it('finds an issue by its URL whether it was written as an issue, as a URL or, of gitlab.com, as a ref', () => {
+    const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
+    repo.add(threadId, { kind: 'url', target: { url } }, BY);
+    expect(repo.findIssueThreads(url).map((thread) => thread.id)).toEqual([threadId]);
+    repo.add(threadId, { kind: 'issue', target: { provider: 'gitlab', ref: 'group/repo#7' } }, BY);
+    expect(repo.findIssueThreads('https://gitlab.com/group/repo/-/issues/7').map((thread) => thread.id)).toEqual([threadId]);
+    expect(repo.findIssueThreads('https://gitlab.example.test/group/repo/-/issues/7')).toEqual([]);
   });
 
   it('holds one reference per target and returns the earlier one, in the order added', () => {
