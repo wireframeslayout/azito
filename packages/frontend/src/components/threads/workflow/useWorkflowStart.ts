@@ -52,19 +52,28 @@ function readPending(key: string): PendingStart | null {
   return { ...(JSON.parse(kept.target) as Pick<PendingStart, 'body' | 'after'>), requestId: kept.id };
 }
 
+/** Null when `work` has not been answered in time; what it was doing is not called off. */
+async function withinTimeout<T>(work: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), START_TIMEOUT_MS); });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function newestRun(threadId: number): Promise<number> {
-  const answer = await callApiWithStatus('GET /api/tasks/:id/runs', { params: { id: String(threadId) } });
-  if (answer.status !== 200) throw new Error(`HTTP ${answer.status}`);
+  const answer = await withinTimeout(callApiWithStatus('GET /api/tasks/:id/runs', { params: { id: String(threadId) } }));
+  if (answer?.status !== 200) throw new Error(answer ? `HTTP ${answer.status}` : 'no answer');
   return Math.max(0, ...(answer.body as Array<{ id: number; engine: string }>).filter((run) => run.engine === 'steps').map((run) => run.id));
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 async function post(threadId: number, body: WorkflowRunStart): Promise<StartOutcome> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), START_TIMEOUT_MS); });
   try {
-    const answer = await Promise.race([callApiWithStatus('POST /api/threads/:id/workflow-runs', { params: { id: String(threadId) }, body }), late]);
+    const answer = await withinTimeout(callApiWithStatus('POST /api/threads/:id/workflow-runs', { params: { id: String(threadId) }, body }));
     // A gateway's answer does not say what the hub did.
     if (!answer || answer.status === 502 || answer.status === 504) return { kind: 'unanswered' };
     if (answer.status === 201) return { kind: 'started', runId: (answer.body as { run: { id: number } }).run.id };
@@ -73,8 +82,6 @@ async function post(threadId: number, body: WorkflowRunStart): Promise<StartOutc
     return { kind: 'refused', refusal: refusalOf(answer.body) ?? { error: `HTTP ${answer.status}` } };
   } catch {
     return { kind: 'unanswered' };
-  } finally {
-    clearTimeout(timer);
   }
 }
 

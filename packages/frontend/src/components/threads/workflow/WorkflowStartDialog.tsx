@@ -16,6 +16,7 @@ import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
 import { Button, FormTextarea, LoadingState, Notice, VisibleText } from '../../ui';
 import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
+import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
@@ -315,19 +316,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             )}
             <StepPreviewList steps={preview.steps} problems={preview.problems} />
             {preview.externalText && (
-              <Notice tone="warning">
-                <p className="workflow-external-label">{t('workflow.start.external')}</p>
-                <div className="workflow-external">
-                  <p><VisibleText text={preview.externalText.title} /></p>
-                  <p><VisibleText text={preview.externalText.description} /></p>
-                </div>
-              </Notice>
-            )}
-            {external !== null && (
-              <label className="workflow-option">
-                <input ref={externalCheck} type="checkbox" checked={!unread} onChange={(event) => setReadExternal(event.target.checked ? external : null)} />
-                <span>{t('workflow.start.externalRead')}</span>
-              </label>
+              <ExternalTextCheck
+                text={preview.externalText}
+                checked={!unread}
+                onChange={(checked) => setReadExternal(checked ? external : null)}
+                checkRef={externalCheck}
+              />
             )}
           </div>
         )}

@@ -83,3 +83,22 @@ test('starts a workflow, keeps a pressed row in place while the run changes, and
   await page.getByRole('alertdialog').getByRole('button', { name: '止める' }).tap();
   await expect(page.getByText('終わりました（止めたか、失敗しました）')).toBeVisible();
 });
+
+test('opens the permission request a step waits with from the step', async ({ page }) => {
+  test.setTimeout(150_000);
+  await post('/execution-profiles', { name: 'asks', label: '確認する', harness: 'claude', model: null, effort: null, permissionMode: 'default', extraArgs: [] });
+  threadId = (await post<{ id: number }>('/threads', { title: '許可を求める仕事', projectId: hub.projectId })).id;
+  await openThread(page);
+  await openDialog(page);
+  await dialog(page).getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
+  // The scripted `claude` asks to run the command named after `permit:`.
+  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');
+  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await expect(dialog(page)).toBeHidden();
+
+  await page.getByRole('button', { name: '確認の項目を開く' }).tap({ timeout: 90_000 });
+  // The item of that request, with the buttons that answer it.
+  await expect(page.getByRole('radio', { name: '1 回だけ' })).toBeVisible();
+  await expect(page.getByText('Bash の許可')).toBeVisible();
+  await expect(page.getByText('もう終わっています。')).toHaveCount(0);
+});
