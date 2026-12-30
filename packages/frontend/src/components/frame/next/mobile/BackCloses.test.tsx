@@ -10,7 +10,10 @@ const setters = new Map<string, (open: boolean) => void>();
 function Sheet({ name, busy = false }: { name: string; busy?: boolean }) {
   const [open, setOpen] = useState(false);
   setters.set(name, setOpen);
-  useCloseOnBack(open, () => { if (!busy) setOpen(false); });
+  useCloseOnBack(open, () => {
+    if (busy) return false;
+    setOpen(false);
+  });
   return open ? <p>{name}</p> : null;
 }
 
@@ -78,10 +81,24 @@ describe('"back" over sheets and dialogs', () => {
     const before = index();
     await set('first', true);
     await back();
-    // The entry is given again once it is seen to have stayed.
+    // Given again by an effect, which runs as `act` ends: seen on the next wait.
     await wait();
     expect(shown('first')).toBe(true);
     expect(index()).toBe(before + 1);
+  });
+
+  it('does not pass one that is busy when "back" is pressed twice in a moment', async () => {
+    const router = await mount(true);
+    // Something behind, which the second press would go to.
+    await act(async () => { await router.navigate('/over'); });
+    await set('first', true);
+    const at = index();
+    await act(async () => { window.history.back(); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    await back();
+    await wait();
+    expect(shown('first')).toBe(true);
+    expect([window.location.pathname, index()]).toEqual(['/over', at]);
   });
 
   it('brings nothing back with "forward"', async () => {

@@ -5,6 +5,7 @@ import type { Window, Task, Project } from '../pages/workspace/types';
 import { resolveWindowRegistrationRef, muxRefJson, type TerminalRef } from '../lib/terminalRef';
 import type { MuxDriverKind } from '@azito/shared';
 import type { Session } from '../pages/workspace/types';
+import { useCloseOnBack } from '../hooks/useCloseOnBack';
 import type { ServerStatus } from '../hooks/useServerManagement';
 import { useToast } from '../hooks/useToast';
 import { useServerStatuses } from '../hooks/useServerStatuses';
@@ -200,6 +201,11 @@ export function WindowStatusDropdown({ serverName, target, sessions, muxKind, te
   const isUnlisted = !!win && serverStatus === 'online' && !!sessions && !findSessionWindow(win, sessions);
   const confirmation = useListingConfirmation(serverName, open && isUnlisted, sessions);
   const liveStatus = win ? resolveWindowStatus({ win, serverStatus, sessions, confirmation }) : null;
+
+  useCloseOnBack(open, () => {
+    setOpen(false);
+    btnRef.current?.focus();
+  });
 
   useEffect(() => {
     if (!open) return;

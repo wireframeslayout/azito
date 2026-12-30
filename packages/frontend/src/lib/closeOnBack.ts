@@ -2,7 +2,8 @@
 // (`useBackCloses`). Kept outside React: a dialog may be drawn outside the frame that asks for this.
 
 export interface Closable {
-  close(): void;
+  /** `false`: it cannot be closed just now, and stays. */
+  close(): boolean | void;
 }
 
 interface Watcher {

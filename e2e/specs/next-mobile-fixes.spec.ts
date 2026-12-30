@@ -157,6 +157,20 @@ test('closes the "+" of a thread with "back", without leaving the app', async ({
   await context.close();
 });
 
+test('closes the menu at a button with "back", without leaving the app', async ({ browser }) => {
+  const { id } = await thread('ボタンのメニューの仕事');
+  const { context, page } = await phone(browser);
+  await page.goto('about:blank');
+  await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
+  await page.getByRole('button', { name: 'スレッドのメニュー' }).filter({ visible: true }).tap();
+  const opened = page.getByRole('menu');
+  await expect(opened).toBeVisible();
+  await back(page);
+  await expect(opened).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /ボタンのメニューの仕事/ })).toBeVisible();
+  await context.close();
+});
+
 test('has rows of the active windows a finger can press', async ({ browser }) => {
   const ended = [{ serverName: 'local', target: 'past:1', label: '履歴の窓', finishedAt: Date.now(), seenAt: Date.now() }];
   const { context, page } = await phone(browser, { storage: { 'active-windows-finished': JSON.stringify(ended) } });

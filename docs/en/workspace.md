@@ -47,7 +47,7 @@ At 768px and below, a menu of five at the bottom takes the sidebar's place: Thre
 - **Threads**: the thread list over the whole screen. Choosing a thread opens it; pressing "Threads" again returns to the list where it was. It shows the newest 30 at first (the sidebar shows 7). With nothing open, the list is what is shown. It is marked with new replies and the number of things waiting for you. While the list is shown the tabs under it count as unseen; a terminal is disconnected and connects again on the way back.
 - **Actions** (with the number waiting), **New** (what was written is kept) and **Projects** (the list).
 - **Menu**: search, environments ("+" adds one), settings, the archive, active windows, usage, server health, and back to the current screen.
-- The browser's "back" closes what is open (the list, a sheet, a dialog) first, and does not leave the app. On a confirmation it is "Cancel".
+- The browser's "back" closes what is open (the list, a sheet, a dialog, a menu) first, and does not leave the app. On a confirmation it is "Cancel".
 - The menu is hidden while the on-screen keyboard or a terminal's row of keys is shown.
 - A row of tabs scrolls sideways. With two tabs or more it ends with a button for the list of tabs; the tab switcher of a terminal's keys opens the same list, which also leads to the thread list.
 - Going to a wide screen and back (turning the phone, say) keeps what was open, what was written and the list's place.

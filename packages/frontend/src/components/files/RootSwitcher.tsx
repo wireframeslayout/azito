@@ -6,6 +6,7 @@ import { isGitNotFoundAnswer } from '../../lib/hostFeature';
 import { Badge } from '../ui/Badge';
 import { Icon } from '../ui/Icon';
 import { WorktreePickerItem, getWorktreeName } from './WorktreePickerItem';
+import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 import { useServerPath } from '../../hooks/useServerPath';
 import { findByPath } from '../../lib/serverPath';
 import { isImeKey } from '../../lib/ime';
@@ -90,6 +91,11 @@ function RootSwitcherReady({ serverName, projectId, selectedPath, onSelect, onWo
     fetchWorktrees();
     setTimeout(() => filterRef.current?.focus(), 0);
   }, [open, fetchWorktrees]);
+
+  useCloseOnBack(open, () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  });
 
   useEffect(() => {
     if (!open) return;

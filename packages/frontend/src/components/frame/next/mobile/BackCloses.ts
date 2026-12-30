@@ -2,9 +2,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { isOpen, watchClosables, type Closable } from '../../../../lib/closeOnBack';
 
-/** How long a thing that was told to close has to be gone, before it is taken to have stayed. */
-const CLOSE_WAIT_MS = 100;
-
 /** Grows over reloads too: an entry of before is never taken for one of now. */
 let lastMarker = Date.now();
 
@@ -69,11 +66,15 @@ export default function BackCloses(): null {
     const marker = markerOf(location.state);
     // Those opened after the entry that was come to, the last first.
     const above = [...held.current].filter(([, own]) => marker === null || own > marker).sort((a, b) => b[1] - a[1]);
+    const stayed: Closable[] = [];
     for (const [item] of above) {
       held.current.delete(item);
-      item.close();
-      // One that stayed (it is busy) gets an entry again, or the next "back" would go past it.
-      setTimeout(() => { if (isOpen(item) && !held.current.has(item)) push(item); }, CLOSE_WAIT_MS);
+      if (item.close() === false) stayed.push(item);
+    }
+    // One that stays (it is busy) has its entry again at once: a second "back" may come in the next moment.
+    if (stayed.length > 0) {
+      stayed.reverse().forEach(push);
+      return;
     }
     // The entry of something that is gone: there is nothing to see on it.
     if (marker !== null && ![...held.current.values()].includes(marker)) navigate(back ? -1 : 1);
