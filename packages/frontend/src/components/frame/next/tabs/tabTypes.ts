@@ -23,6 +23,8 @@ export interface TabData {
   'new-chat': { threadId: number };
   /** The archived threads. */
   'thread-archive': Record<string, never>;
+  /** What a thread uses, and its note, inside its own tabs only. */
+  references: { threadId: number };
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
   /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */

@@ -827,7 +827,12 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
 
     it('is stopped again when what it changed is left after it was sent back, and goes on when it was taken back', async () => {
       await start();
-      const run = await runActing((cwd) => fs.writeFileSync(path.join(cwd, 'kept.txt'), 'two\n'));
+      // As git checked it out: with CRLF where `core.autocrlf` is on.
+      let original = '';
+      const run = await runActing((cwd) => {
+        original = fs.readFileSync(path.join(cwd, 'kept.txt'), 'utf8');
+        fs.writeFileSync(path.join(cwd, 'kept.txt'), 'two\n');
+      });
       const sendBack = async (row: Row): Promise<void> => {
         await execution.runner.confirm(run, { stepId: 'a', attempt: row.attempt, rowIds: [row.id] }, { type: 'reject', comment: 'undo' });
       };
@@ -844,7 +849,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       fs.rmSync(flag('a'));
       await sendBack(rowOf('a')!);
       const third = await handedOver('a', 0, 3);
-      fs.writeFileSync(path.join(cwdOf(third.sessionId!), 'kept.txt'), 'one\n');
+      fs.writeFileSync(path.join(cwdOf(third.sessionId!), 'kept.txt'), original);
       report(third);
       release('a');
       await until(() => runStatus(run) === 'review', 'the run to end');

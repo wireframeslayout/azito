@@ -65,7 +65,10 @@ export function useHeldArchiveRows(threads: ThreadSummary[], onRefused: (pressed
         touch();
       },
       onPointerEnter: stillHandlers.onPointerEnter,
-      onPointerMove: (event: PointerEvent) => { if (event.pointerType === 'mouse') stir(); },
+      onPointerMove: (event: PointerEvent) => {
+        stillHandlers.onPointerMove(event);
+        if (event.pointerType === 'mouse') stir();
+      },
       onPointerLeave: (event: PointerEvent) => {
         stillHandlers.onPointerLeave();
         // A finger "leaves" each time it is lifted.

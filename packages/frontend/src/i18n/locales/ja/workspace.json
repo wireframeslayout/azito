@@ -835,7 +835,9 @@
       "conversation": "この会話は開けません",
       "run": "実行は開けません",
       "server": "サーバーの情報を読み込み中です",
-      "references": "参照とメモのタブは準備中です"
+      "storage": "このキーのファイルは開けません",
+      "loading": "読み込み中です",
+      "conversations": "会話の一覧を読み込めません"
     },
     "turn": {
       "completed": "返事が終わりました",
@@ -897,5 +899,64 @@
     "outside": "このフォルダーは読めますが、保存・作成・検索はプロジェクトの作業フォルダーの中だけです。",
     "toWorkingDirectory": "作業フォルダーへ移る",
     "retry": "もう一度"
+  },
+  "threadReferences": {
+    "title": "参照とメモ",
+    "filter": "参照を絞り込む",
+    "empty": "参照はまだありません",
+    "noMatch": "当てはまるものはありません",
+    "loadFailed": "読み込めませんでした",
+    "retry": "もう一度",
+    "archived": "しまってあるスレッドです。読むことだけできます。",
+    "menu": "{{name}} の操作",
+    "open": "開く",
+    "rename": "題を変える",
+    "markArtifact": "成果物にする",
+    "unmarkArtifact": "成果物から外す",
+    "remove": "外す",
+    "removeTitle": "参照を外しますか",
+    "removeMessage": "「{{name}}」をこのスレッドの参照から外します。宛先は消えません。",
+    "removed": "参照を外しました",
+    "added": "参照を追加しました",
+    "alreadyAdded": "追加済みです",
+    "gone": "外されています",
+    "artifact": "成果物",
+    "automatic": "自動で追加（イシューと実行の PR は外せません）",
+    "pressedChanged": "行の内容が変わったため、実行しませんでした。もう一度押してください。",
+    "titleLabel": "題",
+    "titleHint": "空にすると、宛先から作った題になります",
+    "add": {
+      "title": "参照を追加",
+      "input": "URL・番号",
+      "wiki": "Wiki",
+      "thread": "スレッド",
+      "inputLabel": "URL、#スレッドの番号、W-ウィンドウの番号",
+      "hint": "イシューやプルリクエストは、URL を貼ると種類が決まります",
+      "willBe": "種類: {{kind}}",
+      "submit": "追加",
+      "searchWiki": "Wiki のページを検索",
+      "searchThread": "スレッドを絞り込む",
+      "typeToSearch": "言葉を入力すると、ページを探します"
+    },
+    "note": {
+      "empty": "メモはまだありません",
+      "you": "自分",
+      "conversation": "会話",
+      "loadFailed": "メモを読み込めませんでした",
+      "loadImage": "画像を読み込む: {{url}}"
+    },
+    "errors": {
+      "invalid_target": "http か https の URL を入力してください。ユーザー名やパスワードを含む URL は追加できません。",
+      "target_not_found": "その番号のものはありません",
+      "self_reference": "このスレッド自身は追加できません",
+      "reference_limit": "参照は 1 つのスレッドに 500 件までです",
+      "automatic_reference": "自動で追加された参照は外せません",
+      "reference_not_found": "この参照は外されています",
+      "thread_archived": "スレッドがしまわれたため、変更できません",
+      "thread_not_found": "このスレッドは見つかりません",
+      "network": "ハブに届いたか分かりません。接続を確かめて、もう一度お試しください。",
+      "invalid_request": "入力した内容を受け付けられません",
+      "unknown": "変更できませんでした"
+    }
   }
 }
