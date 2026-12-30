@@ -141,7 +141,7 @@ export class ScheduleFile {
   private earlierLaunches(): Launch[] {
     const folder = path.dirname(this.file);
     return fs.readdirSync(folder, { recursive: true, encoding: 'utf8' })
-      .flatMap((entry) => {
+      .flatMap((entry): Launch[] => {
         const instance = Number(LAUNCH_FILE.exec(path.basename(entry))?.[1]);
         if (!(instance < this.instance)) return [];
         try {

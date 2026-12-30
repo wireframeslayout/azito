@@ -34,7 +34,7 @@ it('checks and stops a chat without a number, reading the database only', async 
       // As the hub machine's own directory does: it asks the row for its IDs.
       local: {
         storedSessionIds: async () => [id],
-        whatRuns: async (each) => (running ? { reason: sessions.conversationIds(each).join() } : null),
+        whatRuns: async (each: number) => (running ? { reason: sessions.conversationIds(each).join() } : null),
         isRunning: async () => running,
         probe: async () => null,
         stop: async () => { running = false; },
