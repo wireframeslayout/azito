@@ -372,6 +372,18 @@ describe('the form of a new thread', () => {
     expect(project().value).toBe('2');
   });
 
+  it('keeps the chosen server and folder where only the kind of thread changes', () => {
+    writeDraftBefore('for one');
+    const chosen = { projectId: 1, serverName: 'other', cwd: '/elsewhere' };
+    localStorage.setItem('azito.frame.next.newThread', JSON.stringify({ v: 1, projectId: 1, cross: false }));
+    localStorage.setItem('azito.transcript.draftChoices.new-thread', JSON.stringify(chosen));
+    show();
+    fireEvent.change(project(), { target: { value: 'cross' } });
+    expect(JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!)).toEqual(chosen);
+    fireEvent.change(project(), { target: { value: '2' } });
+    expect(JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!)).toMatchObject({ projectId: 2, serverName: '', cwd: '' });
+  });
+
   it('takes what was written since, with its project, once the send of a closed form is over', async () => {
     const answer = slowHub();
     const closed = show();

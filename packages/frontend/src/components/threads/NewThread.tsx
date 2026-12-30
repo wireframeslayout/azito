@@ -73,7 +73,10 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
     saveNewThreadChoice(next);
     // Also with what is written: the form keeps it there only once that project's folders are read.
     if (loadDraft(DRAFT_KEY) === '') return;
-    saveDraftChoices(DRAFT_KEY, { projectId: next.projectId, serverName: '', cwd: '', settings: loadDraftChoices(DRAFT_KEY)?.settings });
+    const kept = loadDraftChoices(DRAFT_KEY);
+    // The server and the folder are that project's: they stay where only the kind of thread changed.
+    if (kept?.projectId === next.projectId) return;
+    saveDraftChoices(DRAFT_KEY, { projectId: next.projectId, serverName: '', cwd: '', settings: kept?.settings });
   };
   // Decided once: a project that goes away is not silently replaced by another.
   if (!choice && projectsLoaded) {
