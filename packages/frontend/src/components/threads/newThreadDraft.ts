@@ -16,8 +16,11 @@ export const NEW_THREAD_DRAFT = 'new-thread';
 /** The issue a thread is started from; its title is also the thread's. */
 export type IssueTarget = NonNullable<RouteBody<'POST /api/threads'>['issueReference']>;
 
-/** Under the prefix of the choices, so that it is forgotten with them when the device changes hands. */
+// Under the prefix of the choices, so that both are forgotten with them when the device changes hands.
+/** In the session storage: a reload keeps it, and each tab of the browser has its own. */
 const ISSUE_KEY = 'azito.transcript.draftChoices.new-thread.issue';
+/** In the local storage: the request whose issue was last sent, which a duplicate of the sending tab holds too. */
+const SENT_KEY = 'azito.transcript.draftChoices.new-thread.sent';
 
 /** The issue of the draft, and the request it came with: what was sent for one request takes nothing from another. */
 interface Held {
@@ -27,16 +30,15 @@ interface Held {
 
 const NONE: Held = { request: '', target: null };
 const listeners = new Set<() => void>();
-/**
- * What this tab of the browser holds is what its form shows and sends. The copy in the storage is only for a reload:
- * what another tab writes there does not change what is held here.
- */
+/** What the form shows and sends. The copy in the session storage is only for a reload. */
 let held: Held | null = null;
 let received = 0;
+/** The request whose text another tab of the browser removed: gone with the text if that tab says it sent it. */
+let textRemoved = '';
 
 function stored(): Held {
   try {
-    const saved = JSON.parse(localStorage.getItem(ISSUE_KEY) ?? 'null') as Held | null;
+    const saved = JSON.parse(sessionStorage.getItem(ISSUE_KEY) ?? 'null') as Held | null;
     return typeof saved?.target?.title === 'string' ? saved : NONE;
   } catch {
     return NONE;
@@ -50,12 +52,12 @@ function current(): Held {
 
 function store(value: Held): void {
   try {
-    if (!value.target) localStorage.removeItem(ISSUE_KEY);
-    else if (!conversationWritesClosed()) localStorage.setItem(ISSUE_KEY, JSON.stringify(value));
+    if (!value.target) sessionStorage.removeItem(ISSUE_KEY);
+    else if (!conversationWritesClosed()) sessionStorage.setItem(ISSUE_KEY, JSON.stringify(value));
   } catch {
     // An older copy must not come back after a reload as this one.
     try {
-      localStorage.removeItem(ISSUE_KEY);
+      sessionStorage.removeItem(ISSUE_KEY);
     } catch {
       // No storage at all: nothing comes back from it either.
     }
@@ -67,10 +69,19 @@ function hold(value: Held): void {
   for (const listener of listeners) listener();
 }
 
+function heardSent(event: StorageEvent): void {
+  if (event.key !== SENT_KEY || event.newValue !== textRemoved || event.newValue !== current().request) return;
+  const value = { request: event.newValue, target: null };
+  store(value);
+  hold(value);
+}
+
 function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', heardSent);
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('storage', heardSent);
   };
 }
 
@@ -85,15 +96,22 @@ export function removeIssueTarget(): void {
   hold(value);
 }
 
-/** After a send of the issue of `request`. A request made since, here or in another tab, keeps its own. */
+/** After a send of the issue of `request`. A request made since keeps its own. */
 export function dropSentIssueTarget(request: string): void {
-  if (stored().request === request) store(NONE);
-  if (current().request === request) hold({ request, target: null });
+  try {
+    if (!conversationWritesClosed()) localStorage.setItem(SENT_KEY, request);
+  } catch {
+    // A duplicate of this tab keeps showing the issue, where the person can take it off.
+  }
+  if (current().request !== request) return;
+  const value = { request, target: null };
+  store(value);
+  hold(value);
 }
 
-/** The text of the draft was sent or emptied in another tab of the browser: the issue follows what was done there. */
-export function followIssueTarget(): void {
-  hold(stored());
+/** The text of the draft was sent or emptied in another tab of the browser. Emptied, the issue stays; sent, it goes. */
+export function noteTextRemovedElsewhere(): void {
+  textRemoved = current().request;
 }
 
 /** A request for a new thread decides what the draft is about, once: when it arrives. What is written stays. */
@@ -109,9 +127,16 @@ export function requestsReceived(): number {
   return received;
 }
 
+/** The device may no longer keep what was written, or has changed hands: nothing of it stays on the screen. */
+export function forgetIssueTarget(): void {
+  store(NONE);
+  hold(NONE);
+}
+
 /** As after a reload of the page; for tests. */
 export function resetNewThreadDraft(): void {
   held = null;
+  textRemoved = '';
 }
 
 export function keptProjectId(): number | undefined {

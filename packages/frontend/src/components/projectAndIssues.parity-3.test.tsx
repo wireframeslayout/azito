@@ -136,6 +136,17 @@ describe('issues', () => {
     expect(screen.queryByRole('button', { name: /issues.viewThread/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+  it('keeps the keyboard on the way back while the issue arrives', async () => {
+    let arrive!: (value: unknown) => void;
+    mocks.api.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onBackToList={vi.fn()} />);
+    const back = screen.getByTitle('issues.backToList');
+    back.focus();
+    await act(async () => { arrive(issue); });
+    expect(screen.getByText('broken thing')).toBeInTheDocument();
+    expect(document.activeElement).toBe(back);
+  });
+
   it('reads again what is shown, keeping the pages read and the search', async () => {
     let title = 'before';
     mocks.api.mockImplementation(async (path: string) => {

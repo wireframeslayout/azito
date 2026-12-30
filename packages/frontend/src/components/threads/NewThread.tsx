@@ -15,7 +15,7 @@ import { loadDraft } from '../transcript/transcriptDrafts';
 import { revealUnusual } from '../../lib/unusualCharacters';
 import { Button, LoadingState, Notice, VisibleText } from '../ui';
 import {
-  dropSentIssueTarget, followIssueTarget, keepPlace, keepProject, keptProjectId, NEW_THREAD_DRAFT as DRAFT_KEY, removeIssueTarget, requestsReceived, useIssueTarget,
+  dropSentIssueTarget, keepPlace, keepProject, keptProjectId, NEW_THREAD_DRAFT as DRAFT_KEY, noteTextRemovedElsewhere, removeIssueTarget, requestsReceived, useIssueTarget,
 } from './newThreadDraft';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
@@ -165,10 +165,10 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   // The title of the issue is the title of the thread: the two come and go together.
   const reference = issue && { ...issue, title: boundedTitle(issue.title) };
 
-  /** How many requests had arrived when this was sent. */
-  let requestsAtSend = requestsReceived();
+  /** How many requests had arrived when the person sent this: not counted anew when it is sent again by itself. */
+  let requestsAtSend: number | undefined;
   const create = async (input: NewSession): Promise<Created> => {
-    requestsAtSend = requestsReceived();
+    requestsAtSend ??= requestsReceived();
     setSending(true);
     try {
       return await createThread(current.cross ? null : input.projectId, input, reference ? { title: reference.title, issueReference: reference } : {});
@@ -252,7 +252,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
         initialRefusal={initialRefusal}
         onCreated={(session, title) => void created(session, title)}
         onCancel={cancel}
-        onRemovedElsewhere={followIssueTarget}
+        onRemovedElsewhere={noteTextRemovedElsewhere}
       />
     </div>
   );

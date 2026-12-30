@@ -2,7 +2,7 @@
 // from an issue through a real hub and a scripted `claude`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
@@ -292,11 +292,36 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   await expect(search).toHaveValue('retain this filter');
   // The keyboard is back on the row it left from.
   await expect(page.locator('[data-project-issue="30"]')).toBeFocused();
-  await page.locator('[data-project-issue="30"]').click();
+  await page.locator('[data-project-issue="30"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Issue details')).toBeVisible();
   await expect(page.locator('[data-issue-back]')).toBeFocused();
   await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
   await expect(reference(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // The form ends above the menu; the menu goes to the threads and back to the form, which keeps what it has.
+  const menu = page.getByRole('navigation', { name: '下のメニュー' });
+  const menuTop = async () => (await menu.boundingBox())!.y;
+  const bottomOf = async (locator: Locator) => { const rect = (await locator.boundingBox())!; return rect.y + rect.height; };
+  await expect(menu).toBeVisible();
+  for (const part of [box(page), page.getByRole('button', { name: '開始' }), reference(page)]) expect(await bottomOf(part)).toBeLessThanOrEqual(await menuTop());
+  await box(page).fill('on a phone');
+  await menu.getByRole('button', { name: /^スレッド/ }).click();
+  await expect(page.getByRole('region', { name: 'スレッドの一覧' })).toBeVisible();
+  await menu.getByRole('button', { name: /^新規/ }).click();
+  await expect(box(page)).toHaveValue('on a phone');
+  // The menu's new thread is a plain one, as the sidebar's is.
+  await expect(reference(page)).toHaveCount(0);
+  // Back in the section: the last row can be reached above the menu, and the way back from an issue works.
+  await page.getByRole('button', { name: /タブの一覧/ }).filter({ visible: true }).click();
+  await page.getByRole('dialog', { name: '開いているタブ' }).getByRole('button', { name: /^repo-narrow/ }).first().click();
+  await expect(page.getByText('Issue details')).toBeVisible();
+  await page.locator('[data-issue-back]').click();
+  await page.locator('[data-project-issue="30"]').scrollIntoViewIfNeeded();
+  expect(await bottomOf(page.locator('[data-project-issue="30"]'))).toBeLessThanOrEqual(await menuTop());
+  await page.locator('[data-project-issue="30"]').click();
+  await expect(page.getByRole('button', { name: 'このイシューでスレッドを始める' })).toBeVisible();
 });
 
 test('two tabs of the browser each send their own issue', async ({ context, page }) => {
@@ -341,7 +366,21 @@ test('two tabs of the browser each send their own issue', async ({ context, page
   await expect(box(other)).toHaveValue('');
   await expect(reference(other)).toContainText('acme/repo#21');
   // The copy it would take after a reload is its own too. (A reload itself would show the tabs the first one saved.)
-  expect(await other.evaluate(() => localStorage.getItem('azito.transcript.draftChoices.new-thread.issue'))).toContain(issueUrl(21));
+  expect(await other.evaluate(() => sessionStorage.getItem('azito.transcript.draftChoices.new-thread.issue'))).toContain(issueUrl(21));
+});
+
+test('an issue taken off in one tab of the browser stays with the other, also through its reload', async ({ context, page }) => {
+  const id = await project('repo-own-copy');
+  await fakeForge(context, id);
+  await signIn(context);
+  await startFromIssue(page, 'repo-own-copy');
+  const other = await context.newPage();
+  await openProject(other, 'repo-own-copy');
+  await openIssue(other);
+  await other.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await reference(other).getByRole('button', { name: 'イシュー参照を外す' }).click();
+  await page.reload();
+  await expect(reference(page)).toContainText('acme/repo#12');
 });
 
 test('another issue asked for during a send keeps the screen', async ({ page }) => {

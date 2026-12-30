@@ -84,40 +84,36 @@ export default function IssueDetailPanel({
   const failed = error !== null && (
     <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice>
   );
-  if (loading || !issue) {
-    return (
-      <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-        {back}
-        {loading ? <LoadingState message={t('issues.loading', { number: issueNumber })} /> : failed}
-      </div>
-    );
-  }
-
+  const shown = loading ? null : issue;
+  // One tree for every state, so that the button that has the keyboard is not made anew when the issue arrives.
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       {/* Header */}
-      <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+      <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', flexShrink: 0, display: back || shown ? undefined : 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: shown ? 8 : 0, flexWrap: 'wrap' }}>
           {back}
-          <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, color: 'var(--text-dim)' }}>#{issue.number}</span>
-          <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{issue.title}</span>
-          <span className={issue.state === 'open' ? 'raised-surface' : undefined} style={{
+          {shown && <>
+          <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, color: 'var(--text-dim)' }}>#{shown.number}</span>
+          <span style={{ fontSize: 'var(--font-lg)', fontWeight: 600, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shown.title}</span>
+          <span className={shown.state === 'open' ? 'raised-surface' : undefined} style={{
             padding: '3px 10px', borderRadius: 'var(--radius-lg)', fontSize: 'var(--font-sm)', fontWeight: 500,
-            background: issue.state === 'open' ? 'var(--success-a15)' : 'rgba(163,113,247,0.15)',
-            color: issue.state === 'open' ? 'var(--success)' : 'var(--purple, #a371f7)',
-          }}>{issue.state === 'open' || issue.state === 'closed' ? t(`issues.${issue.state}`) : issue.state}</span>
+            background: shown.state === 'open' ? 'var(--success-a15)' : 'rgba(163,113,247,0.15)',
+            color: shown.state === 'open' ? 'var(--success)' : 'var(--purple, #a371f7)',
+          }}>{shown.state === 'open' || shown.state === 'closed' ? t(`issues.${shown.state}`) : shown.state}</span>
+          </>}
         </div>
+        {shown && <>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 'var(--font-md)', color: 'var(--text-dim)', flexWrap: 'wrap' }}>
           <span>{owner}/{repo}</span>
-          <span>{issue.user.login}</span>
-          <span>{timeAgo(issue.createdAt)}</span>
+          <span>{shown.user.login}</span>
+          <span>{timeAgo(shown.createdAt)}</span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            {isWebUrl(issue.htmlUrl) && <a href={issue.htmlUrl} target="_blank" rel="noopener noreferrer"
+            {isWebUrl(shown.htmlUrl) && <a href={shown.htmlUrl} target="_blank" rel="noopener noreferrer"
               style={{ padding: '4px 12px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)', textDecoration: 'none', cursor: 'pointer' }}>
               {t('issues.openOnGitHub')}
             </a>}
             {onStartThread && (
-              <button onClick={() => onStartThread(issue)} className="raised-surface"
+              <button onClick={() => onStartThread(shown)} className="raised-surface"
                 style={{ padding: '4px 12px', background: 'var(--accent)', border: 'none', borderRadius: 'var(--radius-sm)', color: 'var(--text-on-accent, #fff)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
                 {t('issues.startThread')}
               </button>
@@ -128,7 +124,7 @@ export default function IssueDetailPanel({
                 {t('issues.viewTask')}
               </button>
             ) : onImportAsTask ? (
-              <button onClick={() => onImportAsTask(issue)}
+              <button onClick={() => onImportAsTask(shown)}
                 style={{ padding: '4px 12px', background: 'var(--accent)', border: 'none', borderRadius: 'var(--radius-sm)', color: '#fff' /* lint-allow: hex - white text on solid accent fill; no on-color token yet */, fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
                 {t('issues.createTaskFull')}
               </button>
@@ -145,12 +141,16 @@ export default function IssueDetailPanel({
             ))}
           </div>
         )}
+        </>}
       </div>
 
+      {!shown ? (
+        <div style={{ padding: 'var(--space-4)' }}>{loading ? <LoadingState message={t('issues.loading', { number: issueNumber })} /> : failed}</div>
+      ) : <>
       {/* Labels */}
-      {issue.labels.length > 0 && (
+      {shown.labels.length > 0 && (
         <div style={{ padding: '10px 24px', borderBottom: '1px solid var(--border)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {issue.labels.map((l) => (
+          {shown.labels.map((l) => (
             <span key={l.name} style={{ padding: '2px 8px', borderRadius: 'var(--radius-md)', fontSize: 'var(--font-sm)', background: l.color ? `#${l.color}20` : 'var(--bg-card)', color: l.color ? `#${l.color}` : 'var(--text-dim)', border: `1px solid ${l.color ? `#${l.color}40` : 'var(--border)'}` }}>{l.name}</span>
           ))}
         </div>
@@ -160,12 +160,13 @@ export default function IssueDetailPanel({
 
       {/* Body */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
-        {issue.body ? (
-          <MarkdownRenderer content={issue.body} />
+        {shown.body ? (
+          <MarkdownRenderer content={shown.body} />
         ) : (
           <div style={{ color: 'var(--text-dim)', fontStyle: 'italic', fontSize: 'var(--font-base)' }}>{t('common:states.noDescription')}</div>
         )}
       </div>
+      </>}
     </div>
   );
 }

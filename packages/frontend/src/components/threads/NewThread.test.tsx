@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectOutbox, outgoingOf, resetOutbox } from '../../lib/chatOutbox';
+import { applyStorageScope } from '../../lib/conversationStorage';
 import { kindFor } from '../frame/next/tabs/tabKinds';
 import NewThread from './NewThread';
 import { resetNewThreadDraft, takeNewThreadRequest } from './newThreadDraft';
@@ -68,7 +69,7 @@ beforeEach(() => {
   mocks.recentIds = [];
   mocks.readOnly = false;
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); resetOutbox(); resetNewThreadDraft(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); resetOutbox(); resetNewThreadDraft(); });
 
 function show(props: Partial<Parameters<typeof NewThread>[0]> = {}) {
   const all = { isVisible: true, onPlaceTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
@@ -201,6 +202,7 @@ describe('the form of a new thread', () => {
     expect(line()).toHaveTextContent('acme/repo#2');
   });
 
+  /** What another tab of the browser does to the storage all tabs share. */
   const otherTab = (key: string, value: string | null) => act(async () => {
     const oldValue = localStorage.getItem(key);
     if (value === null) localStorage.removeItem(key);
@@ -208,19 +210,13 @@ describe('the form of a new thread', () => {
     window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue: value }));
   });
   const ISSUE_KEY = 'azito.transcript.draftChoices.new-thread.issue';
+  const SENT_KEY = 'azito.transcript.draftChoices.new-thread.sent';
   const TEXT_KEY = 'azito.transcript.draft.new-thread';
 
-  it.each([['another issue', JSON.stringify({ request: 'b', target: TWO })], ['none', null]])('sends its own issue when another tab of the browser has asked for %s', async (_what, value) => {
-    hub();
+  it("keeps the issue's copy for a reload in this tab of the browser only", async () => {
     await ask({ issueReference: ONE });
-    show();
-    write('written here');
-    await otherTab(ISSUE_KEY, value);
-    expect(line()).toHaveTextContent('acme/repo#1');
-    await start();
-    expect(sent[0].body.issueReference).toEqual(ONE);
-    // What the other tab kept for its reload is left to it.
-    expect(localStorage.getItem(ISSUE_KEY)).toBe(value);
+    expect(sessionStorage.getItem(ISSUE_KEY)).toContain(ONE.url);
+    expect(localStorage.getItem(ISSUE_KEY)).toBeNull();
   });
 
   it('keeps the same issue asked for again while the earlier send was under way', async () => {
@@ -249,6 +245,27 @@ describe('the form of a new thread', () => {
     expect(line()).toHaveTextContent('acme/repo#2');
   });
 
+  it('leaves the screen to what was asked for since, also when the send is made again once the folder is trusted', async () => {
+    let answer!: (response: Response) => void;
+    let posts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/threads') {
+        posts += 1;
+        return posts === 1 ? new Promise<Response>((resolve) => { answer = resolve; }) : made();
+      }
+      return url === '/api/sessions/trust' ? json(200, {}) : json(202, {});
+    }));
+    await ask({ issueReference: ONE });
+    const view = show();
+    write('first');
+    await start();
+    await ask({ issueReference: TWO });
+    await act(async () => { answer(json(409, { error: 'trust', code: 'trust_required', path: '/p' })); });
+    expect(posts).toBe(2);
+    expect(view.onMade).not.toHaveBeenCalled();
+    expect(line()).toHaveTextContent('acme/repo#2');
+  });
+
   it('does not take up an older issue when the browser cannot keep the one asked for', async () => {
     hub();
     await ask({ issueReference: ONE });
@@ -267,14 +284,40 @@ describe('the form of a new thread', () => {
     expect(line()).not.toBeInTheDocument();
   });
 
-  it('lets the issue go with a text that another tab of the browser has sent', async () => {
+  it.each([
+    ['sent', true],
+    ['emptied', false],
+  ])('after its text was %s in a duplicate of this tab of the browser, keeps the issue only if it was not sent', async (_what, sentThere) => {
     hub();
     await ask({ issueReference: ONE });
     show();
-    write('sent over there');
-    await otherTab(ISSUE_KEY, null);
+    write('shared with the duplicate');
+    const { request } = JSON.parse(sessionStorage.getItem(ISSUE_KEY)!) as { request: string };
     await otherTab(TEXT_KEY, null);
+    if (sentThere) await otherTab(SENT_KEY, request);
     expect(box()).toHaveValue('');
+    expect(!!line()).toBe(!sentThere);
+  });
+
+  it('keeps its issue when another tab of the browser sends its own', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    write('written here');
+    await otherTab(TEXT_KEY, null);
+    await otherTab(SENT_KEY, 'another request');
+    expect(line()).toHaveTextContent('acme/repo#1');
+  });
+
+  it('keeps nothing of the issue once the device may only read', async () => {
+    await ask({ issueReference: ONE });
+    const view = show();
+    await act(async () => { applyStorageScope('read'); });
+    expect(line()).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(ISSUE_KEY)).toBeNull();
+    view.unmount();
+    await act(async () => { applyStorageScope('full'); });
+    show();
     expect(line()).not.toBeInTheDocument();
   });
 
