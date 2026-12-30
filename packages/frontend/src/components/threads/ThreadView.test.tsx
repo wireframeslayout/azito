@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
+vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 // More than one hook of the view listens: a notice goes to each.
 vi.mock('../../hooks/useNotificationChannel', async () => {
@@ -79,6 +80,7 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
       <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
       <output>{sessionId ?? 'none'}</output>
       <ThreadView
+        open={() => {}} setDirty={() => {}} setWatched={() => {}}
         threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
         onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
       />
@@ -96,6 +98,7 @@ const click = (element: Element) => act(async () => { fireEvent.click(element); 
 const notified = (run: () => void) => act(async () => { run(); await vi.advanceTimersByTimeAsync(RELOAD_DELAY_MS); });
 
 beforeEach(async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('CSS', { escape: (value: string) => value });

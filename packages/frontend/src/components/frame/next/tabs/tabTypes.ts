@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import type { TFunction } from 'i18next';
 import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
+import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
 import type { IconName } from '../../../ui/Icon';
 
@@ -15,11 +16,19 @@ export interface TabData {
   diff: { serverName: string; path: string; baseBranch?: string; projectId?: number };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** The conversations of a thread, inside its own tabs only. */
+  conversations: { threadId: number };
+  /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
+  'new-thread': { projectId?: number };
 }
 
 export type TabKindName = keyof TabData;
 
-export type OpenTab = <K extends TabKindName>(kind: K, data: TabData[K], title?: string | null) => void;
+/** Where a tab is opened: in the pane last touched, or beside or under it. */
+export type OpenPlace = 'here' | 'right' | 'down';
+
+/** The screen's own tabs are not put under one another. */
+export type OpenTab<P extends OpenPlace = 'here' | 'right'> = <K extends TabKindName>(kind: K, data: TabData[K], title?: string | null, place?: P) => void;
 
 export interface CloseConfirm {
   title: string;
@@ -32,17 +41,27 @@ export interface TabBodyProps<D> {
   isVisible: boolean;
   open: OpenTab;
   close(): void;
+  /** Puts another tab where this one is, in its pane; the selection stays where it was. */
+  replace: OpenTab;
   /** Changes what this tab keeps, without selecting it: a field named with `undefined` is let go. */
   setData(data: D): void;
   setTitle(title: string): void;
-  setDirty(dirty: boolean): void;
+  /** `names`: what would be lost, where the tab's own title does not say it. */
+  setDirty(dirty: boolean, names?: readonly string[]): void;
+  /** What counts as watched while the tab is selected, in place of what its saved value says; null for that again. */
+  setWatched(id: string | null): void;
 }
 
 export interface TabTitleContext {
   t: TFunction;
   /** The open conversations: a tab not drawn yet follows a rename too. */
   chats: readonly ChatSession[];
+  /** The listed threads, likewise. */
+  threads: readonly ThreadSummary[];
 }
+
+/** Where a kind of tab may be: among the screen's own tabs only, inside a thread only, or both. */
+export type KindLevel = 'screen' | 'thread' | 'any';
 
 export interface TabKind<D> {
   /** Reads a saved value; null when its shape is not this kind's (the tab is kept as it is). */
@@ -51,11 +70,17 @@ export interface TabKind<D> {
   idOf(data: D): string;
   /** The id that counts as watched while the tab is selected (`chat:<n>` hushes that conversation). */
   watchedId(data: D): string;
+  /** The thread all of which counts as watched; null for a tab of something else. */
+  threadOf(data: D): number | null;
   /** The data with a merged server's old name replaced by the current one. */
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
+  /** The name a list gives it now, to be saved too: the list may stop naming it. Null when none does. */
+  listedName?(data: D, context: TabTitleContext): string | null;
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
+  closable: boolean;
+  level: KindLevel;
   /** What to ask before closing; null to close without asking. */
   closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
 }
@@ -85,7 +110,7 @@ export interface UnknownTabEntry extends TabCommon {
 
 export type NextTab = KnownTab | UnknownTabEntry;
 
-/** How the tabs are split between the panes (left, right). The selected tab of a pane is the pane's `activeTabId`. */
+/** How the tabs are split between the panes. The selected tab of a pane is the pane's `activeTabId`. */
 export interface TabsLayout {
   root: LayoutNode;
   /** The pane last touched: its selected tab is the one that counts as selected. */

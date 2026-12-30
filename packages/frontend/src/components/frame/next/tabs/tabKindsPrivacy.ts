@@ -8,4 +8,6 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   'storage-file': false,
   diff: false,
   actions: false,
+  conversations: false,
+  'new-thread': false,
 };

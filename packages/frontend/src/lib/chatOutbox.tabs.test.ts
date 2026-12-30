@@ -38,9 +38,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe('two tabs writing at once', () => {
   it('lose nothing of one another', async () => {
     const [a, b] = [await tab(), await tab()];
-    a.enqueue(1, 'from a');
-    b.enqueue(1, 'from b');
-    a.enqueue(1, 'from a again');
+    a.enqueue(1, 'from a', crypto.randomUUID());
+    b.enqueue(1, 'from b', crypto.randomUUID());
+    a.enqueue(1, 'from a again', crypto.randomUUID());
     const third = await tab();
     const kept = third.outgoingOf(1).map((message) => message.text);
     expect([...kept].sort()).toEqual(['from a', 'from a again', 'from b']);
@@ -50,7 +50,7 @@ describe('two tabs writing at once', () => {
 
   it('do not bring back what the other has finished with, when an answer comes late', async () => {
     const [a, b] = [await tab(), await tab()];
-    a.enqueue(1, 'hello');
+    a.enqueue(1, 'hello', crypto.randomUUID());
     connect(a, 'a');
     await turn();
     b.forgetListed(1, new Set([sent[0].id]));
@@ -67,7 +67,7 @@ describe('which tab sends', () => {
     const [a, b] = [await tab(), await tab()];
     const closeA = connect(a, 'a');
     connect(b, 'b');
-    a.enqueue(1, 'hello');
+    a.enqueue(1, 'hello', crypto.randomUUID());
     void a.submit(1, 'and more', 'no room');
     tellTabs();
     await turn();
@@ -101,7 +101,7 @@ describe('giving back what was never sent', () => {
   it('is done by one of the tabs that find out at once', async () => {
     vi.stubGlobal('navigator', { locks: fakeLocks().locks });
     const [a, b] = [await tab(), await tab()];
-    a.enqueue(1, 'hello');
+    a.enqueue(1, 'hello', crypto.randomUUID());
     const given: string[] = [];
     a.returnAllUnsent('older hub', (_id, restore) => given.push(...restore.map((text) => `a ${text}`)));
     b.returnAllUnsent('older hub', (_id, restore) => given.push(...restore.map((text) => `b ${text}`)));
@@ -114,8 +114,8 @@ describe('giving back what was never sent', () => {
   it('waits for the tab that is sending it, and leaves alone what may have arrived', async () => {
     vi.stubGlobal('navigator', { locks: fakeLocks().locks });
     const [a, b] = [await tab(), await tab()];
-    a.enqueue(1, 'first');
-    a.enqueue(1, 'second');
+    a.enqueue(1, 'first', crypto.randomUUID());
+    a.enqueue(1, 'second', crypto.randomUUID());
     const given: string[] = [];
     // Found out in the moment before the other tab begins to send.
     connect(a, 'a');

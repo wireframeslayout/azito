@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { actionAnswerSchema } from '@azito/contract';
 import { openDatabase, type SqliteDatabase } from '../../../shared/db/Database';
 import { ActionService } from '../../actions/ActionService';
@@ -36,7 +37,7 @@ beforeEach(() => {
   clock = new FakeClock();
   source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });
@@ -46,7 +47,7 @@ afterEach(() => {
   db.close();
 });
 
-const hold = (answer: ActionAnswer = ANSWER) => service.hold({ id: ID, source: 'action', itemId: '1', rev: '1', answer });
+const hold = (answer: ActionAnswer = ANSWER) => service.hold({ id: ID, source: 'action', itemId: '1', rev: '1', answer }, OPERATOR_PRINCIPAL);
 
 describe('the ledger as a source', () => {
   it('lists the open actions', () => {
@@ -58,7 +59,7 @@ describe('the ledger as a source', () => {
     expect(actions.require(1).state).toBe('open');
     await clock.advance(5000);
     expect(actions.require(1)).toMatchObject({ state: 'done', answer: ANSWER });
-    await expect(source.answer('1', { rev: '1', answer: ANSWER, answerId: ID })).resolves.toBeUndefined();
+    await expect(source.answer('1', { rev: '1', answer: ANSWER, answerId: ID, actor: OPERATOR_PRINCIPAL })).resolves.toBeUndefined();
   });
 
   it('takes an answer as given when only the telling of it failed', async () => {

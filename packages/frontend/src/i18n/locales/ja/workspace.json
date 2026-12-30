@@ -421,7 +421,8 @@
     "confirm": {
       "title": "画面を切り替えますか？",
       "message": "切り替えると、次のものは失われます: {{names}}。このほかの、入力の途中のものも消えることがあります。",
-      "confirm": "破棄して切り替える"
+      "confirm": "破棄して切り替える",
+      "more": "ほか {{count}} 件"
     },
     "saveFailed": "このブラウザーに保存できないため、切り替えはこの表示の間だけです。再読み込みすると元に戻ります。",
     "next": {
@@ -431,9 +432,25 @@
       "back": "いまの画面に戻す",
       "nav": {
         "label": "行き先",
+        "newThread": "新しいスレッド",
         "projects": "プロジェクト",
         "environments": "環境",
         "actions": "アクション"
+      },
+      "threads": {
+        "label": "スレッド",
+        "crossProject": "横断",
+        "more": "ほか {{count}} 件",
+        "empty": "まだスレッドはありません",
+        "failed": "スレッドを読み込めません",
+        "pressedGone": "その行は、もうありません",
+        "stale": "更新できていません",
+        "mark": {
+          "stopped": "止まっています",
+          "mine": "自分の番が {{count}} 件",
+          "working": "動いています",
+          "fresh": "新しい返事があります"
+        }
       },
       "addEnvironment": "環境を追加",
       "search": "検索",
@@ -461,7 +478,13 @@
         "moveLeft": "左へ移す",
         "splitter": "区画の境目",
         "narrow": "画面が狭いため、分割の操作はできません",
-        "needTwo": "タブが 2 枚以上あると分けられます"
+        "needTwo": "タブが 2 枚以上あると分けられます",
+        "conversations": "チャット",
+        "splitDown": "下に分ける",
+        "moveDown": "下へ移す",
+        "moveUp": "上へ移す",
+        "paneLabel": "区画 {{n}} のタブ",
+        "noRoom": "これ以上は分けられません"
       }
     },
     "loadFailed": {
@@ -539,7 +562,9 @@
     "checking": "状態を確かめています…",
     "readTimedOut": "ハブが 10 秒返事をしないため、やめました。何も変えていません。",
     "answerLost": "返事が届きませんでした",
-    "actions": "このスレッドのアクション"
+    "actions": "このスレッドのアクション",
+    "openRight": "右に開く",
+    "gone": "このスレッドは見つかりません。開いているタブは残してあります。"
   },
   "actions": {
     "title": "アクション",
@@ -635,6 +660,7 @@
       "action": "確認と ToDo",
       "session_request": "会話の質問と許可",
       "wiki_proposal": "Wiki の提案",
+      "execution_approval": "実行の承認",
       "run_decision": "実行の計画と質問",
       "run_step": "ワークフローの確認と質問"
     },
@@ -650,5 +676,19 @@
       "close": "閉じる"
     },
     "queued": "送信待ち"
+  },
+  "newThread": {
+    "title": "新しいスレッド",
+    "cross": "横断",
+    "runProject": "最初の会話を動かすプロジェクト",
+    "noProjects": "スレッドを始めるには、プロジェクトが要ります。会話は、プロジェクトに登録したフォルダーで動きます。",
+    "createProject": "プロジェクトを作る",
+    "sending": "送信中…",
+    "sendingHint": "前に送った文で、スレッドを作っています。終わるまでお待ちください。",
+    "unknown": "通信が切れたため、作れたか分かりません。文は残っています。もう一度送ってください。",
+    "made": "スレッドを作りました",
+    "open": "開く",
+    "notSent": "スレッドを作りましたが、まだ送れていません。開くと送り直せます。",
+    "failed": "スレッドを作れませんでした: {{reason}}"
   }
 }

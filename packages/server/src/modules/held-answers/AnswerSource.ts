@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import type { titleKeySchema } from '@azito/contract';
+import type { Principal } from '../../shared/auth/Principal';
 
-export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'run_step';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
 
 /** An answer that can be given from a list, as it is sent. */
 export interface AnswerChoice {
@@ -43,8 +44,8 @@ export interface AnswerSource<A> {
   detail(itemId: string): Promise<unknown | null>;
   /** Whether the answer can be given. Writes nothing; `SourceRefusal` when it does not fit. */
   check(itemId: string, answer: A): void;
-  /** Gives the answer. Called any number of times with the same `answerId`, it is taken once. A refusal is a `SourceRefusal`. */
-  answer(itemId: string, input: { rev: string; answer: A; answerId: string }): Promise<void>;
+  /** Gives the answer, decided by `actor`. Called any number of times with the same `answerId`, it is taken once. A refusal is a `SourceRefusal`. */
+  answer(itemId: string, input: { rev: string; answer: A; answerId: string; actor: Principal }): Promise<void>;
 }
 
 /** The source did not take an answer. The message never holds what was answered. */

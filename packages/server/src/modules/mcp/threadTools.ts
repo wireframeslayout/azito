@@ -76,7 +76,7 @@ export const THREAD_TOOLS: ReadonlyArray<Tool<z.ZodType>> = [
     name: 'create_subthread',
     description: 'Create a subthread under the thread of this conversation, in this project. No conversation is started in it. '
       + 'An active subthread of the same title and project is returned instead (created: false). A subthread cannot have subthreads.',
-    input: z.strictObject({ title: contract['POST /api/threads'].body.shape.title }),
+    input: z.strictObject({ title: contract['POST /api/threads/:id/subthreads'].body.shape.title }),
     run: (threads, access, args) => threads.createSubthread(access, args.title),
   }),
 ];

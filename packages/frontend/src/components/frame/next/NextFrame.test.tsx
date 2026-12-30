@@ -35,7 +35,7 @@ vi.mock('../../../api/contractClient', () => ({
     ? { status: 200, body: { conversationList: mocks.listed.map((id) => ({ id })) } }
     : mocks.readSession(args.params.id)),
 }));
-vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
+vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats, RETRY_DELAYS_MS: [60_000] }));
 vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
 vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.
@@ -189,6 +189,34 @@ describe('a request to open something', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await drawn();
+  });
+});
+
+describe('the tab of a new thread', () => {
+  const form = () => screen.getAllByRole('tab', { name: 'New thread' });
+
+  it('is opened from the empty screen', async () => {
+    await mount('/workspace/3');
+    await drawn();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New thread' })); });
+    expect(form()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Create a project' })).toBeInTheDocument();
+  });
+
+  it('is opened once by the location, which is then cleared', async () => {
+    const router = await mount({ pathname: '/', state: { openNewThread: {} } });
+    await act(async () => { await router.navigate('/', { state: { openNewThread: {} } }); });
+    expect(form()).toHaveLength(1);
+    expect(form()[0]).toHaveAttribute('aria-selected', 'true');
+    expect(router.state.location.state).toEqual({});
+  });
+});
+
+describe('a request to open a thread from what goes away', () => {
+  it('takes the keyboard to the tab', async () => {
+    await mount({ pathname: '/', state: { openThread: { threadId: 7, focus: true } } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
   });
 });
 

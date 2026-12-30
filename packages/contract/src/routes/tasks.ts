@@ -80,7 +80,7 @@ const logSchema = z.object({
 });
 
 /** What the approver of an untrusted task is shown; `fingerprint` goes back with the approval. */
-const approvalSchema = z.object({
+export const approvalSchema = z.object({
   taskId: z.number(),
   title: z.string(),
   description: z.string().nullable(),

@@ -61,7 +61,7 @@ describe('going on with a task after an execution of it was refused', () => {
     repo.updateStatus(first, 'review');
     const waiting = repo.prepareRun(taskId);
     block(waiting);
-    repo.consumePendingApproval(waiting, { status: 'failed' }); // denied
+    repo.consumePendingApproval(waiting, { approvalRound: repo.approvalRound(waiting), status: 'failed' }); // denied
 
     expect(repo.continueRun(taskId)).toEqual(first);
     expect(runCount()).toBe(1);

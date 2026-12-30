@@ -94,13 +94,13 @@ describe('SqliteTaskRepository archived_at invariant', () => {
     expect(repo.findById(taskId)?.status).toBe('pending_approval');
     expect(archiveColumns()).toEqual({ archived_at: null, archived_with_parent: 0 });
 
-    expect(repo.consumePendingApproval(run, { status: 'archived' })).toBe(true);
+    expect(repo.consumePendingApproval(run, { approvalRound: repo.approvalRound(run), status: 'archived' })).toBe(true);
     expect(archiveColumns().archived_at).toEqual(expect.any(String));
 
     expect(repo.recordExecutionGateBlock(run, { pendingOperation: 'restore', priorStatus: 'archived', manifestHash: 'h2' })).toBe(true);
     expect(archiveColumns().archived_at).toBeNull();
 
-    expect(repo.consumePendingApproval(run, { status: 'failed' })).toBe(true);
+    expect(repo.consumePendingApproval(run, { approvalRound: repo.approvalRound(run), status: 'failed' })).toBe(true);
     expect(repo.findById(taskId)?.status).toBe('failed');
     expect(archiveColumns()).toEqual({ archived_at: null, archived_with_parent: 0 });
   });

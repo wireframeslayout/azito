@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../../api/contractClient';
+import { useSharedState } from '../../../hooks/useSharedState';
 import { refusalOf, sessionErrorText } from '../sessionErrors';
 import type { RequestAnswer, SessionRequest } from '../sessionTypes';
 
@@ -13,10 +13,14 @@ export type AnswerState =
   /** Someone else answered first. */
   | { phase: 'elsewhere' };
 
+/** What the views of one request on this screen share is kept under this. */
+export const requestKey = (sessionId: number, requestId: number): string => `request:${sessionId}:${requestId}`;
+
 /** Sends the answer to one request. Sending again is safe: only the first answer counts. */
 export function useRequestAnswer(sessionId: number, requestId: number, onSettled: () => void) {
   const { t } = useTranslation('chat');
-  const [state, setState] = useState<AnswerState>({ phase: 'idle' });
+  const [state, setShared] = useSharedState<AnswerState>(`${requestKey(sessionId, requestId)}:answer`, () => ({ phase: 'idle' }));
+  const setState = (next: AnswerState) => setShared(() => next);
 
   const send = async (answer: RequestAnswer) => {
     setState({ phase: 'sending' });

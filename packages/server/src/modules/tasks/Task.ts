@@ -341,6 +341,14 @@ export type RunStateField =
   | 'pendingFollowUpBody' | 'pendingFollowUpPhases';
 
 /** A delivery identifier belongs to one run's decision, not to the task itself. */
+/** What consuming a pending approval writes; it happens only while the run is still at the wait `approvalRound`. */
+export interface PendingApprovalConsumption {
+  approvalRound: number;
+  status?: TaskStatus;
+  executionApprovedFingerprintHash?: string;
+  decisionAnswerId?: string | null;
+}
+
 export type TaskRunUpdate = Partial<Pick<Task, RunStateField>> & { decisionAnswerId?: string | null };
 
 /** The fields of a task read from its run, not stored on the task: they are never written through the task repository. */
@@ -423,7 +431,11 @@ export interface ITaskRepository {
    * neither needs to clear an existing hash, so the type no longer offers a
    * capability ("pass null to clear") the implementation doesn't provide.
    */
-  consumePendingApproval(run: RunRef, fields: { status?: TaskStatus; executionApprovedFingerprintHash?: string }): boolean;
+  consumePendingApproval(run: RunRef, fields: PendingApprovalConsumption): boolean;
+  /** Which wait for approval the run is at: counted up each time it begins one. */
+  approvalRound(run: RunRef): number;
+  /** The ID of the held answer that last decided something of the run. */
+  findDecisionAnswerId(run: RunRef): string | null;
   /**
    * Atomically records that the untrusted-input execution gate has blocked
    * `id` pending human approval (Issue #328 review round) — the compare-and-

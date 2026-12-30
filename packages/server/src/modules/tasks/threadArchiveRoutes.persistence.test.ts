@@ -519,7 +519,7 @@ describe('denying a restore approval tidies active children under the archived p
 
     const outcome = await decideExecutionApproval(
       approvalDeps(),
-      { taskId: root, unitId: 7, approved: false },
+      { taskId: root, unitId: 7, approved: false, answerId: null },
       { error: vi.fn(), warn: vi.fn() },
     );
 
@@ -539,7 +539,7 @@ describe('denying a restore approval tidies active children under the archived p
 
     const outcome = await decideExecutionApproval(
       approvalDeps(),
-      { taskId: root, unitId: 7, approved: false },
+      { taskId: root, unitId: 7, approved: false, answerId: null },
       { error: vi.fn(), warn: vi.fn() },
     );
 
@@ -557,7 +557,7 @@ describe('denying a restore approval tidies active children under the archived p
       db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ?").run(threadId);
     });
 
-    const outcome = await decideExecutionApproval(approvalDeps(), { taskId: root, unitId: 7, approved: false }, { error: vi.fn(), warn: vi.fn() });
+    const outcome = await decideExecutionApproval(approvalDeps(), { taskId: root, unitId: 7, approved: false, answerId: null }, { error: vi.fn(), warn: vi.fn() });
 
     expect(outcome.status).toBe(200);
     expect(close).toHaveBeenCalledWith(root, { endConversations: false });
@@ -569,7 +569,7 @@ describe('denying a restore approval tidies active children under the archived p
 
     const outcome = await decideExecutionApproval(
       approvalDeps(),
-      { taskId: root, unitId: 7, approved: false },
+      { taskId: root, unitId: 7, approved: false, answerId: null },
       { error: vi.fn(), warn: vi.fn() },
     );
 

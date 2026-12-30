@@ -126,6 +126,12 @@ describe('the list', () => {
     expect(dialog).toHaveTextContent('In this version, answer it on the current screen.');
   });
 
+  it('shows an execution approval as something to open, not to answer from the list', async () => {
+    hub.items = [confirmation(1, { source: 'execution_approval', title: 'imported', titleKey: 'execution', openFirst: true, irreversible: true, choices: [] })];
+    await mount();
+    expect(within(row('imported')).getAllByRole('button').map((button) => button.textContent)).toEqual(['imported', 'Open']);
+  });
+
   it('counts a closed group and its chosen rows', async () => {
     hub.items = [confirmation(1), confirmation(2)];
     await mount();

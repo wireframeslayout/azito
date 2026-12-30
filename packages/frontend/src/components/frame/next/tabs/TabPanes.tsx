@@ -7,10 +7,10 @@ import { SplitLayout } from '../../../workspace/SplitLayout';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import NextTabBar from './NextTabBar';
-import { MIN_PANE_PX, paneView } from './paneView';
+import { MIN_PANE_HEIGHT_PX, MIN_PANE_PX, paneView } from './paneView';
 import TabHost from './TabHost';
 import type { Side } from './tabsState';
-import { useContainerWidth } from './useContainerWidth';
+import { useContainerSize } from './useContainerSize';
 import type { NextTabs } from './useNextTabs';
 import { useTabDrag } from './useTabDrag';
 import { useTabFocus } from './useTabFocus';
@@ -24,32 +24,49 @@ function RowAction({ icon, label, disabledReason, onClick }: { icon: IconName; l
   );
 }
 
-/** The tabs in one pane, or two side by side: a row of tabs for each, and their content laid over them. */
-export default function TabPanes({ tabs }: { tabs: NextTabs }) {
+const EDGES: Record<'row' | 'col', Side[]> = { row: ['left', 'right'], col: ['top', 'bottom'] };
+const MOVE_LABELS: Record<Side, string> = {
+  right: 'frame.next.tabs.moveRight',
+  left: 'frame.next.tabs.moveLeft',
+  bottom: 'frame.next.tabs.moveDown',
+  top: 'frame.next.tabs.moveUp',
+};
+const MENU_ORDER: Side[] = ['right', 'left', 'bottom', 'top'];
+
+interface TabPanesProps {
+  tabs: NextTabs;
+  /** Set for tabs inside a tab: what keeps their ids apart, and whether the tab around them is seen. */
+  nested?: { scope: string; isVisible: boolean };
+}
+
+/** The tabs in one pane or several: a row of tabs for each, and their content laid over them. */
+export default function TabPanes({ tabs, nested }: TabPanesProps) {
   const { t } = useTranslation('workspace');
   const rects = usePaneRects();
-  const width = useContainerWidth(rects.containerRef);
-  const view = paneView(tabs.layout, tabs.items.map((item) => item.key), tabs.activeId, width);
+  const size = useContainerSize(rects.containerRef);
+  tabs.measured(size);
+  const scope = nested?.scope ?? '';
+  const view = paneView(tabs.layout, tabs.items.map((item) => item.key), tabs.activeId, size);
   const drawnPanes = listPanes(view.root);
   const panes = listPanes(tabs.layout.root);
   const isSplit = panes.length > 1;
+  // One tab that cannot be closed is not a choice: it is drawn without a row.
+  const hasRow = tabs.items.length > 1 || tabs.items.some((item) => item.closable);
   const { drag, start, end } = useTabDrag();
   const { menu, showAt, hide } = useContextMenu();
-  const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId);
+  const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId, scope);
+  const sides = tabs.dirs.flatMap((dir) => EDGES[dir]);
 
-  const sideOf = (key: string): Side => (panes[0].tabIds.includes(key) ? 'left' : 'right');
-  const canMove = (key: string, side: Side): boolean => {
-    if (view.isNarrow) return false;
-    return isSplit ? sideOf(key) !== side : side === 'right' && tabs.items.length > 1;
-  };
-  const moveTo = (key: string, side: Side, index?: number) => {
+  const canMove = (key: string, side: Side): boolean => !view.isNarrow && tabs.canMove(key, side);
+  const moveTo = (key: string, side: Side) => {
     follow.moved(key);
-    tabs.moveTo(key, side, index);
+    tabs.moveTo(key, side);
   };
-  /** `rowIndex` is the place in the row on screen; a narrow one holds both panes, and a tab stays in its own. */
+  /** `rowIndex` is the place in the row on screen; a narrow one holds all panes, and a tab stays in its own. */
   const reorder = (key: string, rowIndex: number) => {
     const pane = findPaneByTab(tabs.layout.root, key)!;
-    const to = view.isNarrow && isSplit && pane.id === panes[1].id ? rowIndex - panes[0].tabIds.length : rowIndex;
+    const before = view.isNarrow ? panes.slice(0, panes.findIndex((p) => p.id === pane.id)).reduce((sum, p) => sum + p.tabIds.length, 0) : 0;
+    const to = rowIndex - before;
     if (to === pane.tabIds.indexOf(key) || to < 0 || to >= pane.tabIds.length) return;
     follow.moved(key);
     tabs.move(key, to);
@@ -60,11 +77,13 @@ export default function TabPanes({ tabs }: { tabs: NextTabs }) {
     const key = drag.tabId;
     end();
     const target = drawnPanes.find((pane) => pane.id === paneId)!;
-    // An edge is offered only while there is one pane, and splits it on that side.
-    if (zone === 'left' || zone === 'right') {
-      moveTo(key, zone);
+    // Only the edges that can be split on are offered.
+    if (zone !== 'tabbar' && zone !== 'center') {
+      follow.moved(key);
+      tabs.split(key, paneId, zone);
     } else if (!target.tabIds.includes(key)) {
-      moveTo(key, sideOf(target.tabIds[0]), index);
+      follow.moved(key);
+      tabs.moveToPane(key, paneId, index);
     } else if (index !== undefined) {
       // `index` counts the dragged tab where it still is.
       reorder(key, index > target.tabIds.indexOf(key) ? index - 1 : index);
@@ -72,40 +91,57 @@ export default function TabPanes({ tabs }: { tabs: NextTabs }) {
   };
 
   const openMenu = (key: string, x: number, y: number) => {
-    const item = (side: Side, label: string) => ({
-      label,
+    showAt(x, y, MENU_ORDER.filter((side) => sides.includes(side)).map((side) => ({
+      label: t(MOVE_LABELS[side]),
       disabled: !canMove(key, side),
       title: view.isNarrow ? t('frame.next.tabs.narrow') : undefined,
       onClick: () => moveTo(key, side),
-    });
-    showAt(x, y, [item('right', t('frame.next.tabs.moveRight')), item('left', t('frame.next.tabs.moveLeft'))]);
+    })));
+  };
+
+  const splitAction = (side: Side, icon: IconName, label: string) => {
+    const reason = view.isNarrow ? t('frame.next.tabs.narrow')
+      : tabs.items.length < 2 ? t('frame.next.tabs.needTwo')
+        : !tabs.canMove(tabs.activeId!, side) ? t('frame.next.tabs.noRoom') : null;
+    return <RowAction icon={icon} label={label} disabledReason={reason} onClick={() => moveTo(tabs.activeId!, side)} />;
   };
 
   const rowAction = (pane: PaneNode) => {
-    const narrow = view.isNarrow ? t('frame.next.tabs.narrow') : null;
     if (!isSplit) {
-      const reason = narrow ?? (tabs.items.length < 2 ? t('frame.next.tabs.needTwo') : null);
-      return <RowAction icon="split-h" label={t('frame.next.tabs.splitRight')} disabledReason={reason} onClick={() => moveTo(tabs.activeId!, 'right')} />;
+      return (
+        <>
+          {splitAction('right', 'split-h', t('frame.next.tabs.splitRight'))}
+          {tabs.dirs.includes('col') && splitAction('bottom', 'split-v', t('frame.next.tabs.splitDown'))}
+        </>
+      );
     }
     if (pane.id !== drawnPanes[drawnPanes.length - 1].id) return null;
     const merge = () => {
       follow.moved(tabs.activeId!);
       tabs.merge();
     };
-    return <RowAction icon="merge" label={t('frame.next.tabs.unsplit')} disabledReason={narrow} onClick={merge} />;
+    return <RowAction icon="merge" label={t('frame.next.tabs.unsplit')} disabledReason={view.isNarrow ? t('frame.next.tabs.narrow') : null} onClick={merge} />;
   };
 
   const rowLabel = (pane: PaneNode): string => {
     if (drawnPanes.length < 2) return t('frame.next.tabs.label');
-    return pane.id === drawnPanes[0].id ? t('frame.next.tabs.leftLabel') : t('frame.next.tabs.rightLabel');
+    const index = drawnPanes.findIndex((p) => p.id === pane.id);
+    if (drawnPanes.length === 2 && view.root.type === 'split' && view.root.dir === 'row') {
+      return index === 0 ? t('frame.next.tabs.leftLabel') : t('frame.next.tabs.rightLabel');
+    }
+    return t('frame.next.tabs.paneLabel', { n: index + 1 });
   };
 
   const enter = (key: string) => {
     tabs.select(key);
-    focusWhenUsable(() => document.getElementById(panelDomId(key)));
+    focusWhenUsable(() => document.getElementById(panelDomId(scope, key)));
   };
 
-  const dropZones: DropZone[] = !isSplit && !view.isNarrow && tabs.items.length > 1 ? ['tabbar', 'center', 'left', 'right'] : ['tabbar', 'center'];
+  const dropZones = (paneId: string): DropZone[] => [
+    'tabbar',
+    'center',
+    ...(drag && !view.isNarrow ? sides.filter((side) => tabs.canSplit(drag.tabId, paneId, side)) : []),
+  ];
 
   return (
     <div className="next-tab-split" ref={rects.containerRef}>
@@ -114,14 +150,16 @@ export default function TabPanes({ tabs }: { tabs: NextTabs }) {
         focusedPaneId={view.focusedPaneId}
         drag={drag}
         minPanePx={MIN_PANE_PX}
+        minPaneHeightPx={MIN_PANE_HEIGHT_PX}
         dropZones={dropZones}
         splitterLabel={t('frame.next.tabs.splitter')}
         onFocusPane={tabs.focusPane}
         onResize={tabs.resize}
         onDrop={onDrop}
         onPaneBodyRef={rects.onPaneBodyRef}
-        renderPaneBar={(pane) => (
+        renderPaneBar={(pane) => hasRow && (
           <NextTabBar
+            scope={scope}
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
             activeId={pane.activeTabId}
             label={rowLabel(pane)}
@@ -140,7 +178,7 @@ export default function TabPanes({ tabs }: { tabs: NextTabs }) {
           />
         )}
       />
-      <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} />
+      <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} />
       {menu && <ContextMenu menu={menu} onClose={hide} />}
     </div>
   );

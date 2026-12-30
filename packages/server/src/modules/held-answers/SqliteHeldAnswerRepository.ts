@@ -1,3 +1,4 @@
+import { OPERATOR_PRINCIPAL, type Principal, type PrincipalClass } from '../../shared/auth/Principal';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { SourceKind } from './AnswerSource';
 import type { HeldAnswer, HeldAnswerState, NewHeldAnswer } from './HeldAnswer';
@@ -10,6 +11,8 @@ interface HeldAnswerRow {
   title: string | null;
   answer: string | null;
   answer_hash: string;
+  actor_class: PrincipalClass | null;
+  actor_id: number | null;
   state: HeldAnswerState;
   reason_code: string | null;
   reason: string | null;
@@ -18,10 +21,21 @@ interface HeldAnswerRow {
   closed_at: string | null;
 }
 
+function actorOf({ actor_class, actor_id }: HeldAnswerRow): Principal {
+  // Rows from before this was kept were all answered with the UI token.
+  if (actor_class === null) return OPERATOR_PRINCIPAL;
+  return {
+    class: actor_class,
+    ...(actor_id !== null && { id: actor_id }),
+    // Holding an answer takes an operator or a client with that scope, so that is the scope a client had.
+    ...(actor_class === 'client' && { scope: 'operator' as const }),
+  };
+}
+
 function toHeldAnswer(row: HeldAnswerRow): HeldAnswer {
   return {
     id: row.id, source: row.source, itemId: row.item_id, rev: row.rev, title: row.title,
-    answer: row.answer === null ? null : (JSON.parse(row.answer) as unknown), answerHash: row.answer_hash, state: row.state,
+    answer: row.answer === null ? null : (JSON.parse(row.answer) as unknown), answerHash: row.answer_hash, actor: actorOf(row), state: row.state,
     reasonCode: row.reason_code, reason: row.reason, sendAt: row.send_at, createdAt: row.created_at, closedAt: row.closed_at,
   };
 }
@@ -55,11 +69,11 @@ export class SqliteHeldAnswerRepository {
     return this.where("state IN ('held', 'sending')");
   }
 
-  insert({ answer, ...row }: NewHeldAnswer): HeldAnswer {
+  insert({ answer, actor, ...row }: NewHeldAnswer): HeldAnswer {
     this.db.prepare(`
-      INSERT INTO held_answers (id, source, item_id, rev, title, answer, answer_hash, state, send_at)
-      VALUES (@id, @source, @itemId, @rev, @title, @answer, @answerHash, 'held', @sendAt)
-    `).run({ ...row, answer: JSON.stringify(answer) });
+      INSERT INTO held_answers (id, source, item_id, rev, title, answer, answer_hash, actor_class, actor_id, state, send_at)
+      VALUES (@id, @source, @itemId, @rev, @title, @answer, @answerHash, @actorClass, @actorId, 'held', @sendAt)
+    `).run({ ...row, answer: JSON.stringify(answer), actorClass: actor.class, actorId: actor.id ?? null });
     return this.find(row.id)!;
   }
 

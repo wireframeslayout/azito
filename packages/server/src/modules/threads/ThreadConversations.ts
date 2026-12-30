@@ -8,6 +8,15 @@ export interface ConversationPlace {
   projectId: number;
   /** A workflow step's conversation: it needs a thread and is never the one to open first. */
   forStep: boolean;
+  /** With `threadId` null: the thread is one the user makes along with its first conversation, not a chat's own. */
+  newThread?: NewConversationThread;
+}
+
+export interface NewConversationThread {
+  /** Null: across projects. */
+  projectId: number | null;
+  /** Null: the thread is named after its conversation. */
+  title: string | null;
 }
 
 interface LooseConversation {
@@ -33,7 +42,7 @@ export class ThreadConversations {
   /** Writes a conversation into its thread in one transaction; `insert` gets the thread's id and writes the row. */
   add<T extends { id: number }>(place: ConversationPlace, insert: (threadId: number) => T): T {
     return this.db.transaction((): T => {
-      const threadId = place.threadId === null ? this.makeThread(place.projectId) : this.openThread(place.threadId, place.projectId);
+      const threadId = this.threadOf(place);
       const conversation = insert(threadId);
       // A step's conversation is never picked (`FIRST_CONVERSATION`).
       this.fillMain(threadId);
@@ -116,6 +125,11 @@ export class ThreadConversations {
     })();
   }
 
+  private threadOf({ threadId, projectId, newThread }: ConversationPlace): number {
+    if (threadId !== null) return this.openThread(threadId, projectId);
+    return newThread ? this.makeUserThread(newThread) : this.makeChatThread(projectId);
+  }
+
   private openThread(threadId: number, projectId: number): number {
     const thread = this.db.prepare('SELECT project_id, archived_at FROM tasks WHERE id = ?').get(threadId) as
       | { project_id: number | null; archived_at: string | null }
@@ -128,10 +142,18 @@ export class ThreadConversations {
     return threadId;
   }
 
-  private makeThread(projectId: number): number {
+  private makeChatThread(projectId: number): number {
     const made = this.db
       .prepare("INSERT INTO tasks (project_id, title, thread_origin, title_from_main) VALUES (?, '', 'chat', 1)")
       .run(projectId);
+    return Number(made.lastInsertRowid);
+  }
+
+  /** Of origin `thread`: archiving its last chat does not take it along (`archiveOne`). */
+  private makeUserThread({ projectId, title }: NewConversationThread): number {
+    const made = this.db
+      .prepare("INSERT INTO tasks (project_id, title, thread_origin, title_from_main) VALUES (?, ?, 'thread', ?)")
+      .run(projectId, title ?? '', title === null ? 1 : 0);
     return Number(made.lastInsertRowid);
   }
 
