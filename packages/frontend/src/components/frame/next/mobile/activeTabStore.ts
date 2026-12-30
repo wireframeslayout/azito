@@ -1,0 +1,32 @@
+// What the screen's tabs tell the narrow screen's menu and list, which stand outside them.
+
+import { useSyncExternalStore } from 'react';
+import type { TabKindName } from '../tabs/tabTypes';
+
+export interface ActiveTab {
+  tabCount: number;
+  /** Null: no tab is selected, or it cannot be read. */
+  kind: TabKindName | null;
+  /** The thread and the conversation looked at in the selected tab, whether it is covered or not. */
+  watchedId: string | null;
+  threadId: number | null;
+}
+
+let current: ActiveTab | null = null;
+const listeners = new Set<() => void>();
+
+export function publishActiveTab(next: ActiveTab | null): void {
+  if (JSON.stringify(next) === JSON.stringify(current)) return;
+  current = next;
+  listeners.forEach((listener) => listener());
+}
+
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+/** Null until the tabs have said what they hold. */
+export function useActiveTab(): ActiveTab | null {
+  return useSyncExternalStore(subscribe, () => current);
+}

@@ -42,7 +42,4 @@
 .next-sidebar-resize:focus-visible { outline: none; }
 .next-sidebar-resize:focus-visible::after { background: var(--accent); }
 
-.next-sidebar-bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2); background: var(--bg-card); }
-.next-sidebar-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-xs); color: var(--text-dim); }
-
 @media (prefers-reduced-motion: reduce) { .next-sidebar-resize::after { transition: none; } }

@@ -12,6 +12,8 @@ import NextFrameHost from './NextFrameHost';
 import NextSidebarHost from './NextSidebarHost';
 import WorkspaceLoadFailure from './WorkspaceLoadFailure';
 import { useKeepCurrentProject } from './useReturnToCurrentFrame';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import BackCloses from './next/mobile/BackCloses';
 import { ThreadsProvider } from '../../hooks/useThreads';
 
 // Only a failed load is taken here (after an update of the hub the file of the old name is gone); an error in drawing
@@ -32,6 +34,7 @@ export default function FrameHost() {
   const isGlobal = isGlobalPagePath(location.pathname);
   const { frame, destination, arrive } = useFrame();
   const current = frame === 'current';
+  const isMobile = useIsMobile();
   // Until it has arrived, the URL is still the new screen's.
   useKeepCurrentProject(current && !destination, location.pathname);
 
@@ -39,7 +42,8 @@ export default function FrameHost() {
     // Around both the sidebar and the content, and always there: switching the frame makes nothing anew.
     <WaitingItemsProvider enabled={!current}>
     <ThreadsProvider enabled={!current}>
-      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', background: 'var(--bg-card)' }}>
+      {/* The narrow screen's list of threads is laid over this row. */}
+      <div style={{ flex: 1, overflow: 'hidden', display: 'flex', position: 'relative', background: 'var(--bg-card)' }}>
         {current && (
           <div className="project-sidebar-desktop" style={{ height: '100%' }}>
             <ProjectSidebar />
@@ -47,6 +51,8 @@ export default function FrameHost() {
         )}
         {/* Outside the content column, which a global page hides: the sidebar stays. */}
         {!current && <NextSidebarHost />}
+        {/* Only there: the current screen keeps "back" as it was. */}
+        {!current && isMobile && <BackCloses />}
         <div className="workspace-panel" style={{ flex: 1, minWidth: 0, overflow: 'hidden', position: 'relative', isolation: 'isolate', display: 'flex', flexDirection: 'column' }}>
           <TerminalBackdrop variant="app" />
           {/* SP チップ行の常設スロット（Issue #69 T8b）: Workspace／WorkspaceLayout が

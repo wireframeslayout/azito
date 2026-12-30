@@ -160,6 +160,60 @@ function EmptySection({ title }: { title: string }) {
   );
 }
 
+/** The usage of each agent, read each time it is opened. */
+export function useUsage(open: boolean): { data: UsageResponse | null; loading: boolean; error: string | null } {
+  const [data, setData] = useState<UsageResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLoading(true);
+    setError(null);
+    callApi('GET /api/usage')
+      .then(setData)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  return { data, loading, error };
+}
+
+const totalOf = (data: UsageResponse | null): number =>
+  ((data?.['claude'] as ClaudeUsage | undefined)?.totalTokens ?? 0) + ((data?.['codex'] as CodexUsage | undefined)?.totalTokens ?? 0);
+
+export function UsageBody({ data, loading, error }: ReturnType<typeof useUsage>) {
+  const { t } = useTranslation('common');
+  const claudeUsage = data?.['claude'] as ClaudeUsage | undefined;
+  const codexUsage = data?.['codex'] as CodexUsage | undefined;
+
+  return (
+    <>
+      {loading && <LoadingState />}
+
+      {error && (
+        <div role="alert" style={{ padding: '12px', color: 'var(--danger)', fontSize: 'var(--font-sm)' }}>
+          {error}
+        </div>
+      )}
+
+      {!loading && !error && data && (
+        <>
+          {claudeUsage ? <ClaudeSection usage={claudeUsage} /> : <EmptySection title="Claude Code" />}
+          <div style={{ borderTop: '1px solid var(--border)' }} />
+          {codexUsage ? <CodexSection usage={codexUsage} /> : <EmptySection title="Codex" />}
+        </>
+      )}
+
+      {!loading && !error && !data && (
+        <div style={{ padding: '16px 12px', textAlign: 'center' }}>
+          <span style={{ color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('usage.notMeasured')}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 interface UsageDropdownProps {
   /** パネルをトリガーのどちら基準で開くか。'right' = 右端基準（従来のヘッダー用途）、'left' = 左端基準（左側サイドバー等の埋め込み用途） */
   align?: 'right' | 'left';
@@ -168,9 +222,7 @@ interface UsageDropdownProps {
 export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<UsageResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const usage = useUsage(open);
   const ref = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const [panelPos, setPanelPos] = useState<{ top: number; left?: number; right?: number }>({ top: 0, right: 0 });
@@ -182,16 +234,6 @@ export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    setError(null);
-    callApi('GET /api/usage')
-      .then(setData)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
   }, [open]);
 
   const handleToggle = () => {
@@ -208,9 +250,7 @@ export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
     setOpen(!open);
   };
 
-  const claudeUsage = data?.['claude'] as ClaudeUsage | undefined;
-  const codexUsage = data?.['codex'] as CodexUsage | undefined;
-  const totalTokens = (claudeUsage?.totalTokens ?? 0) + (codexUsage?.totalTokens ?? 0);
+  const totalTokens = totalOf(usage.data);
 
   return (
     <div ref={ref}>
@@ -229,7 +269,7 @@ export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
         }}
       >
         <Icon name="chip" size={14} />
-        {data && totalTokens > 0 && (
+        {totalTokens > 0 && (
           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatTokens(totalTokens)}</span>
         )}
       </button>
@@ -254,27 +294,7 @@ export default function UsageDropdown({ align = 'right' }: UsageDropdownProps) {
             {t('usage.title')}
           </div>
 
-          {loading && <LoadingState />}
-
-          {error && (
-            <div style={{ padding: '12px', color: 'var(--danger)', fontSize: 'var(--font-sm)' }}>
-              {error}
-            </div>
-          )}
-
-          {!loading && !error && data && (
-            <>
-              {claudeUsage ? <ClaudeSection usage={claudeUsage} /> : <EmptySection title="Claude Code" />}
-              <div style={{ borderTop: '1px solid var(--border)' }} />
-              {codexUsage ? <CodexSection usage={codexUsage} /> : <EmptySection title="Codex" />}
-            </>
-          )}
-
-          {!loading && !error && !data && (
-            <div style={{ padding: '16px 12px', textAlign: 'center' }}>
-              <span style={{ color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>{t('usage.notMeasured')}</span>
-            </div>
-          )}
+          <UsageBody {...usage} />
         </div>
       )}
     </div>

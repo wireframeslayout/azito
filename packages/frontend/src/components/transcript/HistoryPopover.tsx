@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 import { messageLabel } from '../../lib/messageAttachments';
 
 const MAX_SHOWN = 10;
@@ -29,6 +30,7 @@ interface HistoryPopoverProps {
 export function HistoryPopover({ entries: allEntries, onSelect, onClose }: HistoryPopoverProps) {
   const { t } = useTranslation('transcript');
   const ref = useClickOutside<HTMLDivElement>(onClose);
+  useCloseOnBack(true, onClose);
   const entries = allEntries.slice(0, MAX_SHOWN);
 
   return (

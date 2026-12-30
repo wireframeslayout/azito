@@ -5,6 +5,7 @@ import { useHotkey, useHotkeyBindings, useOverlayStack, type HotkeyAction } from
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
 import { cycleFocus, getFocusableElements } from './overlayLogic';
 import { shouldCloseOnKey } from '../modalEscape';
+import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 
 interface OverlayProps {
   open: boolean;
@@ -32,6 +33,10 @@ export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog
   const spaceChord = spec?.steps.length === 2 && spec.steps.every(step => step.key === 'space');
   useHotkey({ action: toggleAction ?? 'local:disabled-toggle', scope: 'overlay', overlayId: id, when: spaceChord ? 'not-editable' : 'always', handler: () => onClose() }, open && !!toggleAction);
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: event => { if (shouldCloseOnKey(event)) onClose(); } }, open && !closeDisabled && !busy);
+  useCloseOnBack(open, () => {
+    if (closeDisabled || busy) return false;
+    onClose();
+  });
 
   useEffect(() => {
     if (!open) return;

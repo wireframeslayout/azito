@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useClickOutside } from '../hooks/useClickOutside';
+import { useCloseOnBack } from '../hooks/useCloseOnBack';
 import { lastInputModality } from '../lib/inputModality';
 import { MenuItemContent } from './ui/MenuItemContent';
 
@@ -115,6 +116,8 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
     document.addEventListener('keydown', handleKey, true);
     return () => document.removeEventListener('keydown', handleKey, true);
   }, [ref]);
+
+  useCloseOnBack(true, () => { restoreFocus(); onClose(); });
 
   function enter(element: HTMLElement, end: 'first' | 'last') {
     if (!element.contains(document.activeElement)) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;

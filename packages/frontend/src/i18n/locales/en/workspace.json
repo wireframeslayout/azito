@@ -457,7 +457,6 @@
       "collapse": "Collapse the sidebar",
       "expand": "Open the sidebar",
       "resize": "Sidebar width",
-      "menu": "Menu",
       "emptyTitle": "Nothing here yet",
       "emptyDescription": "The new screen is still being built. You can go on working in the current screen.",
       "tabs": {
@@ -521,6 +520,23 @@
       "exclusive": {
         "elsewhere": "Shown in another place",
         "showHere": "Show here"
+      },
+      "mobile": {
+        "nav": {
+          "label": "Bottom menu",
+          "threads": "Threads",
+          "actions": "Actions",
+          "newThread": "New",
+          "projects": "Projects",
+          "menu": "Menu"
+        },
+        "list": "Thread list",
+        "usage": "Usage",
+        "tabs": {
+          "open": "List of tabs",
+          "title": "Open tabs",
+          "threadList": "Thread list"
+        }
       }
     },
     "loadFailed": {
