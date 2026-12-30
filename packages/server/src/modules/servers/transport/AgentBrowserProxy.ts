@@ -87,8 +87,21 @@ export function proxyBrowserToAgent(
     }
   });
 
-  agentWs.on('close', () => {
-    if (ws.readyState === ws.OPEN) ws.close();
+  agentWs.on('close', (code: number, reason: Buffer) => {
+    if (ws.readyState !== ws.OPEN) return;
+    // RFC 6455 reserves 1005/1006 and the ws package rejects those if passed
+    // to close(). Only relay application codes in the 4000 range, and only
+    // reasons that fit the protocol's 123-byte limit.
+    if (code >= 4000 && code <= 4999) {
+      const closeReason = reason.toString();
+      if (Buffer.byteLength(closeReason, 'utf8') <= 123) {
+        ws.close(code, closeReason);
+      } else {
+        ws.close(code);
+      }
+    } else {
+      ws.close();
+    }
   });
 
   agentWs.on('error', () => {
