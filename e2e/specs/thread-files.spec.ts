@@ -46,6 +46,10 @@ test('a file is edited, kept when the person stays, saved, and back after a relo
   await expect(content(page)).toContainText('左の一覧からファイルを選択');
   // By the keyboard alone.
   await row(page, 'alpha.txt').focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByRole('menuitem', { name: '名前の変更' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await row(page, 'alpha.txt').focus();
   await page.keyboard.press('Enter');
   await expect(editor(page)).toContainText('alpha');
   await expect(fileTab(page, 'alpha.txt')).toBeVisible();
