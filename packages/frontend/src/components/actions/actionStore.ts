@@ -374,7 +374,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
         update({ error });
         return;
       }
-      update({ listSeq: dataSeq });
       overrides = Object.fromEntries(Object.entries(overrides).filter(([, override]) => override.seq > dataSeq));
       const held = effectiveHeld(list, overrides);
       const returned = Object.entries(held).filter(([key, answer]) => (
@@ -383,7 +382,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       const came = returned.length;
       // What came back because the content changed has to be opened again, whether or not its `rev` tells the change.
       const opened = returned.filter(([, answer]) => answer.reasonCode === 'changed').reduce((kept, [key]) => without(kept, key), state.opened);
-      update({ list, error, held, opened, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
+      // The list and the number of its read together: one is never seen without the other.
+      update({ list, listSeq: dataSeq, error, held, opened, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
       if (came > 0) announce('returned', came);
       reconcile(list, held);
     },
