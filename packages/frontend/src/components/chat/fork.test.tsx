@@ -280,15 +280,24 @@ describe('the log of a fork', () => {
 });
 
 describe('a fork an earlier version started as an empty conversation', () => {
-  it('says that nothing was carried over, with nothing to unfold', () => {
-    const forkedFrom = { sessionId: 1, number: 7, title: 'Source', state: 'open', entryUuid: 'a1', sourceConversationId: 'old', conversationId: 'new', pending: false, carried: false };
+  const view = (carried: boolean | undefined) => {
+    const forkedFrom = { sessionId: 1, number: 7, title: 'Source', state: 'open', entryUuid: 'a1', sourceConversationId: 'old', conversationId: 'new', pending: false, carried };
     const { result } = renderHook(() => useForkView({
       detail: { session: { forkedFrom }, forks: [] } as unknown as SessionDetail,
       shown: 'new', entries: [], logRef: { current: null }, allowFork: true, onFork: vi.fn(), onOpen: vi.fn(),
     }));
     render(<>{result.current.fork!.divider}</>);
+    return result.current.fork!;
+  };
+
+  it('says that nothing was carried over, with nothing to unfold', () => {
+    expect(view(false).folded).toBeFalsy();
     expect(screen.getByText('fork.notCarried')).toBeTruthy();
-    expect(result.current.fork!.folded).toBeFalsy();
+  });
+
+  it('says nothing of it for a hub that does not tell', () => {
+    view(undefined);
+    expect(screen.queryByText('fork.notCarried')).toBeNull();
   });
 });
 

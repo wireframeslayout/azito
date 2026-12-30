@@ -94,7 +94,8 @@ export function useForkView({ detail, shown, entries, logRef, allowFork, onFork,
   if (from) {
     const name = from.title ?? t('untitled', { number: from.number });
     const unread = needsSource && (history.notFound || history.error !== null);
-    const note = !from.carried ? t('fork.notCarried')
+    // Compared, not negated: a hub put back to v0.15.0-rc.1 sends none to a screen still open.
+    const note = from.carried === false ? t('fork.notCarried')
       : unread ? t('fork.historyFailed')
       : from.state === 'archived' ? t('fork.sourceArchived')
         : from.state === 'deleted' ? t('fork.sourceDeleted') : undefined;
