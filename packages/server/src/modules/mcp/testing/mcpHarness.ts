@@ -8,6 +8,7 @@ import { AuditLogService } from '../../../shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../../../shared/audit/AuditLogRepository';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { ActionDelivery } from '../../actions/ActionDelivery';
 import { ActionService } from '../../actions/ActionService';
 import { SqliteActionRepository } from '../../actions/SqliteActionRepository';
 import { Conversations } from '../../messages/Conversations';
@@ -53,6 +54,8 @@ export interface McpHarness {
   events: NotificationEvent[];
   threadGate: ThreadGate;
   actions: ActionService;
+  /** Not started: an answer reaches a conversation only by a tool that reads it. */
+  delivery: ActionDelivery;
   /** Holds the next git command of the wiki until released, so that a write is in progress. */
   holdGit: Promise<void> | null;
   starts(): Array<{ start: string[]; key: string; pid: number }>;
@@ -106,6 +109,7 @@ export async function createMcpHarness(): Promise<McpHarness> {
     threads,
     archive,
     actions,
+    answers: { handOver: (id) => harness.delivery.handOver(id) },
     references: new SqliteThreadReferenceRepository(db),
     notes: new ThreadNoteService(new SqliteThreadNoteRepository(db), notificationBus),
     notificationBus,
@@ -122,6 +126,13 @@ export async function createMcpHarness(): Promise<McpHarness> {
   });
   harness.sessions = createSessions({ ...sessionsDeps(fixture, db), tools: mcp.tools, warn });
   await harness.sessions.recover();
+  harness.delivery = new ActionDelivery({
+    actions,
+    sessions: harness.sessions.service,
+    isWaitingForUser: (id) => harness.sessions.requests.isWaitingForUser(id),
+    isBlocked: () => false,
+    warn,
+  });
   const app = Fastify({ logger: { level: 'trace', stream: { write: (line: string) => { logged.push(line); } } } });
   registerAuthHook(app, {
     verifyUiToken: (header) => header === `Bearer ${UI_TOKEN}`,

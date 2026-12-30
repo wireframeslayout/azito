@@ -786,6 +786,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   // fails because of the stop is not returned, but sent at the next start.
   app.addHook('preClose', async () => {
     wiring.heldAnswers.stop();
+    wiring.actionDelivery.stop();
   });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
