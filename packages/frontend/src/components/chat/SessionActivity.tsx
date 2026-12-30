@@ -65,7 +65,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   return (
     <div className="chat-activity">
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
-      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} onSettled={onSettled} />}
+      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} running={going} onSettled={onSettled} />}
       {going && (
         <div className="chat-running">
           <Spinner size={14} />
