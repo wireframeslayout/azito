@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   detailMode: 'ready' as 'ready' | 'loading' | 'error',
   detail: {
     session: {
-      id: 1, taskId: null, projectId: 2, serverName: 's', harness: 'claude', harnessSessionId: 's1', cwd: '/work', configDir: null,
+      id: 1, taskId: null, projectId: 2, serverName: 's', harness: 'claude', hasTerminal: true, harnessSessionId: 's1', cwd: '/work', configDir: null,
       model: null, effort: null, permissionMode: 'bypassPermissions', owner: 'chat', generation: 1, windowId: null,
       cliSessionId: null, runnerInstance: 0, title: 'A conversation', problem: null, createdAt: '', updatedAt: '', archivedAt: null,
       activity: 'idle', background: [], schedules: [], schedulesUnknown: false, applied: null, lastTurn: null, lastTurnId: null, lastTurnEndedAt: null, forkedFrom: null,

@@ -149,6 +149,36 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
 - When the content is narrow they are shown in one row, as above.
 
+### Notes with an answer
+
+- On a confirmation that an agent registered, press **Note** or `N` to open a field of up to 10,000 characters. The note goes with the choice you send. You can also send the note without a choice; such a row counts as chosen.
+- Other kinds of items, and items that have to be opened first, have no field.
+- A note you are writing stays when you move between rows, switch tabs or panes, or reload. The note of an answer you took back, or that came back, stays too.
+- A choice you made is not dropped just because its item left the list.
+- A note is deleted only when you leave its field empty, when its answer has been delivered, or when the item is closed. It survives archiving and restoring the thread, and working on the same item in another tab of the browser.
+- A note sent by itself is not sent if the item changed after you began it. Check the item and press **Keep the note for what it says now**.
+
+### Choose the rest as suggested
+
+- **Choose the rest as suggested** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
+- It never chooses what cannot be undone, what has to be opened first, an item without a suggestion, one with a held answer, or one that changed and needs choosing again.
+- **Undo choosing** takes away only what that press chose; rows you changed afterwards stay. In a thread's list it works inside that list only.
+
+### Answering with the keyboard
+
+The keys work while you are on a row of the list (not in a text field, while an input method is composing, or while a dialog or menu is open).
+
+| Key | Action |
+|---|---|
+| `↑` `↓` | Previous / next row (closed groups are skipped) |
+| `1`–`6` | Choose that row's option, counted from the left; press again to take it away. You stay on the row |
+| `N` | Open the note field and move to it |
+| `Enter` | Open the details |
+| `Ctrl+Enter` (`⌘Enter` on a Mac) | Send what is chosen (you can take it back for 5 seconds) |
+| `Esc` | From the note field back to the row; the text stays |
+
+A number on a row that has to be opened first says "Open it to answer".
+
 ## Sidebar Modes
 
 Click icons in the Activity Bar to switch between sidebar modes.

@@ -56,6 +56,7 @@ export function actionSource({ actions, threads, warn }: ActionSourceDeps): Answ
     kind: action.kind,
     openFirst: action.irreversible,
     choices: choicesOf(action),
+    commentable: action.kind === 'todo' ? 'with_choice' : 'alone',
     sessionId: action.sessionId,
   });
 

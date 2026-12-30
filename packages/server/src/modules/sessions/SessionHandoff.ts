@@ -6,9 +6,10 @@ import { chatWindowName } from '../../shared/resourceNames';
 import type { CliCertainty } from './unreportedConversation';
 import { asRecorded, conversationKey, forkOf, resumesConversation } from './startMode';
 import type { ClaudeFolderOf } from './claudeFolder';
-import { conversationHarness, terminalOf } from './harness/conversationHarnesses';
+import { conversationHarness, hasTerminal, terminalOf } from './harness/conversationHarnesses';
 import { SessionError, type Session } from './Session';
 import type { ConversationTools } from './ConversationTools';
+import type { UnseenHandback } from './unseenHandback';
 import type { HandoffRecords } from './handoffRecords';
 import type { SessionDelivery } from './SessionDelivery';
 import { assertNoProblem, RunnerBusyError, type SessionRunners } from './SessionRunners';
@@ -32,6 +33,7 @@ export interface SessionHandoffDeps {
   tools: Pick<ConversationTools, 'handedBack' | 'cliAlive'>;
   claudeFolder: ClaudeFolderOf;
   records: HandoffRecords;
+  unseen: UnseenHandback;
   /** Whether what is recorded of the CLI's conversation may be gone on with. */
   cliCertain: CliCertainty;
   changed(sessionId: number): void;
@@ -177,6 +179,10 @@ export class SessionHandoff {
     return this.deps.delivery.exclusive(sessionId, async () => {
       let session = this.require(sessionId);
       if (session.owner === 'chat') return;
+      if (!hasTerminal(session.harness)) {
+        await this.deps.unseen.assertNothingLeft(session, this.serverOf(session));
+        return this.deps.unseen.handBack(sessionId);
+      }
       // Before the window is touched: what follows reads the conversation as its harness keeps it.
       const terminal = terminalOf(session.harness);
       const server = this.serverOf(session);

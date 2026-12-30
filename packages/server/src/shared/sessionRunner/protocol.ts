@@ -145,7 +145,8 @@ export type HubMessage =
 export type RunnerMessage =
   | { type: 'challenge'; nonce: string; mac: string }
   | { type: 'refused'; reason: string }
-  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork; features?: string[] }
+  /** `harness`: which one the runner runs (`RunnerSpec.harness`); not said by a runner from before it. */
+  | { type: 'welcome'; busy: boolean; lastSeq: number; launchSignature: string; openRequests: Record<string, unknown>[]; work: RunnerWork; features?: string[]; harness?: string }
   | { type: 'work'; work: RunnerWork }
   /** What the running `claude` is set to changed without a new start. */
   | { type: 'settings'; launchSignature: string }

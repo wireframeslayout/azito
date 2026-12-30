@@ -31,6 +31,11 @@ export interface SourceItem {
   openFirst: boolean;
   /** The answers that can be chosen from a list, the recommended one first; none: it is opened to be answered. */
   choices: AnswerChoice[];
+  /**
+   * Whether a note can go with the answer. `with_choice`: as `{ ...choice.answer, comment }`; `alone`: also without a choice, as
+   * `{ action: 'comment', comment }`. Only what `check` takes in these forms has a value.
+   */
+  commentable: 'with_choice' | 'alone' | null;
   /** The conversation that asked. */
   sessionId: number | null;
 }

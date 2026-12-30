@@ -101,7 +101,7 @@ export function runDecisionSource(deps: RunDecisionSourceDeps): AnswerSource<Run
         && (isPlan || (row.status === 'waiting_input' && row.pendingQuestions !== null)),
       rev: hash(row.status, isPlan ? row.planMarkdown : row.pendingQuestions), irreversible: false,
       createdAt: row.createdAt, kind: isPlan ? 'confirm' : 'todo', openFirst: isPlan,
-      choices: isPlan ? [] : questionChoices(parsed.value), sessionId: null,
+      choices: isPlan ? [] : questionChoices(parsed.value), commentable: null, sessionId: null,
     };
   };
   const requireRow = (itemId: string): Row => {

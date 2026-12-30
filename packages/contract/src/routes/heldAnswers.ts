@@ -86,6 +86,11 @@ export const itemSchema = z.object({
   openFirst: z.boolean(),
   /** Each `answer` can be sent as it is, the recommended one first; none: open the item to answer it. */
   choices: z.array(z.object({ id: z.string(), label: z.string(), recommended: z.boolean(), answer: z.record(z.string(), z.unknown()) })),
+  /**
+   * Whether a note can go with the answer. `with_choice`: as `{ ...choice.answer, comment }`; `alone`: also without a choice, as
+   * `{ action: 'comment', comment }`; null: not at all.
+   */
+  commentable: z.enum(['with_choice', 'alone']).nullable(),
   sessionId: z.number().nullable(),
 });
 
