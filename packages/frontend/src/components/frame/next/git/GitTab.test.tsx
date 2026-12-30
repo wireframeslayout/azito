@@ -8,7 +8,9 @@ import { callApiAt, callApiWithStatusAt } from '../../../../api/contractClient';
 import type { NotificationHandlers } from '../../../../hooks/useNotificationChannel';
 import { ThreadActivityContext, type ActivityHost } from '../../../threads/activity/threadActivityContext';
 import { ThreadContext, type ThreadContextValue } from '../../../threads/threadChatContext';
-import { gitTabId } from './gitTabIds';
+import { threadTabScope } from '../../../threads/domIds';
+import { panelDomId } from '../tabs/domIds';
+import { diffTabId, gitTabId } from './gitTabIds';
 import type { TabData } from '../tabs/tabTypes';
 import DiffTab from './DiffTab';
 import GitTab from './GitTab';
@@ -26,7 +28,13 @@ vi.mock('../../../../api/contractClient', () => ({
   contractPathAt: (_key: string, path: string) => path,
 }));
 vi.mock('../../../diff', () => ({
-  DiffViewer: ({ serverName, baseBranch }: { serverName: string; baseBranch?: string }) => <p>diff of {serverName} from {baseBranch}</p>,
+  DiffViewer: (props: { serverName: string; baseBranch?: string; untracked?: boolean; worktree?: boolean; reloadRequest?: number; onWorktreeGone?: () => void }) => (
+    <>
+      <p>diff of {props.serverName} from {props.baseBranch}</p>
+      <p>untracked {String(props.untracked)} worktree {String(props.worktree)} reload {String(props.reloadRequest)}</p>
+      <button type="button" onClick={props.onWorktreeGone}>lose the tree</button>
+    </>
+  ),
 }));
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [], useChatSessionsRead: () => true }));
@@ -85,13 +93,21 @@ async function answer(path: string): Promise<Answer> {
   if (repo.failure) return repo.failure;
   const scope = url.searchParams.get('scope');
   const listed = server === 'other' ? [file('other-server.ts')] : repo.files;
-  const untracked = scope === 'uncommitted' ? repo.untracked.map((name) => file(name, { status: 'A', group: 'untracked' })) : [];
+  const untracked = scope === 'uncommitted' || url.searchParams.get('untracked') === '1' ? repo.untracked.map((name) => file(name, { status: 'A', group: 'untracked' })) : [];
   return { status: 200, body: { headBranch: repo.branch ?? 'HEAD', baseBranch: 'base', truncated: repo.truncated, files: [...listed, ...untracked] } };
 }
 
 const open = vi.fn();
 const settled = vi.fn();
 const SAVED: TabData['git'] = { threadId: 9, projectId: 1, serverName: 'local', path: '/work' };
+
+const panelOf = (data: TabData['diff']) => {
+  const panel = document.createElement('div');
+  panel.id = panelDomId(threadTabScope(9), diffTabId(data));
+  panel.tabIndex = -1;
+  document.body.append(panel);
+  return panel;
+};
 
 const threadContext = { thread: { id: 9, projectId: 1, mainSessionId: null, conversationList: [], subthreads: [] } } as unknown as ThreadContextValue;
 
@@ -159,11 +175,11 @@ describe('what the Git tab shows', () => {
     draw();
     await screen.findByText('a.ts');
     fireEvent.click(row('a.ts'));
-    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ file: 'src/a.ts', baseBranch: 'base', threadId: 9, fileRequest: expect.any(Number) }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: 'base', threadId: 9, request: { at: expect.any(Number), file: 'src/a.ts' } }));
     fireEvent.click(row('new.ts'));
-    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ file: 'src/new.ts', baseBranch: undefined }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: undefined, request: { at: expect.any(Number), file: 'src/new.ts' } }));
     fireEvent.click(row('first change'));
-    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ commit: commit.hash, file: undefined }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ commit: commit.hash, request: { at: expect.any(Number) } }));
   });
 
   it('shows 300 files and counts the rest, and says the diff was cut', async () => {
@@ -218,6 +234,66 @@ describe('what the Git tab shows', () => {
   });
 });
 
+describe('what must not be missed or mistaken', () => {
+  it('asks for the whole diff again, with no file, by "show diff"', async () => {
+    draw();
+    await screen.findByText('a.ts');
+    fireEvent.click(screen.getByRole('button', { name: '差分を表示' }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ request: { at: expect.any(Number) } }));
+  });
+
+  it('keeps both rows of a path that was removed and made again', async () => {
+    repo = { ...repo, files: [file('src/a.ts', { status: 'D' })], untracked: ['src/a.ts'] };
+    draw();
+    await waitFor(() => expect(screen.getAllByText('a.ts')).toHaveLength(2));
+    fireEvent.click(screen.getAllByText('a.ts')[1].closest('button')!);
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: undefined }));
+  });
+
+  it('does not say there is no difference when the diff was cut', async () => {
+    repo = { ...repo, files: [], untracked: [], truncated: true };
+    draw();
+    expect(await screen.findByText(/途中で切れています/)).toBeTruthy();
+    expect(screen.queryByText('base との差分はありません')).toBeNull();
+  });
+
+  it('says a working tree was removed instead of showing what is around it', async () => {
+    repo = { ...repo, failure: { status: 409, body: { error: 'The working tree was removed', code: 'worktree_gone' } } };
+    draw({ initial: { ...SAVED, path: '/work/.worktrees/w1' } });
+    expect(await screen.findByText('作業ツリーが片付けられました')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '場所を選び直す' })).toBeTruthy();
+    expect(asked.filter((path) => /git\/(diff|commits)/.test(path)).every((path) => path.includes('worktree=1'))).toBe(true);
+  });
+
+  it('reads the working folder of the project as a folder of its repository', async () => {
+    draw();
+    await screen.findByText('a.ts');
+    expect(asked.some((path) => path.includes('worktree=1'))).toBe(false);
+  });
+
+  it('moves the keyboard to the diff it opens', async () => {
+    const panel = panelOf({ serverName: 'local', path: '/work', baseBranch: 'base' });
+    draw();
+    await screen.findByText('a.ts');
+    row('a.ts').focus();
+    fireEvent.click(row('a.ts'));
+    await waitFor(() => expect(document.activeElement).toBe(panel));
+    panel.remove();
+  });
+
+  it('reads once when a place was found while it was not seen', async () => {
+    const view = draw({ isVisible: false });
+    await act(async () => {});
+    for (const handlers of mocks.notify) (handlers.current as NotificationHandlers).onConnected?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((path) => path.includes('/git/diff') || path.endsWith('/runs'))).toEqual([]);
+    view.again({ isVisible: true });
+    await screen.findByText('a.ts');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(diffReads()).toBe(1);
+  });
+});
+
 describe('when it reads again', () => {
   const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -226,7 +302,7 @@ describe('when it reads again', () => {
     let release: () => void = () => {};
     const view = draw({ run: 'running' });
     await tick(0);
-    expect(diffReads()).toBe(2);
+    expect(diffReads()).toBe(1);
     gate = (path) => (path.endsWith('/runs') ? new Promise<void>((resolve) => { release = resolve; }) : undefined);
     await tick(2000);
     for (const run of ['review', 'running', 'review', 'running', 'review']) {
@@ -252,7 +328,7 @@ describe('when it reads again', () => {
     expect(asked.length).toBe(before);
     view.again({ isVisible: true, run: 'review' });
     await tick(3000);
-    expect(diffReads()).toBe(4);
+    expect(diffReads()).toBe(2);
   });
 
   it('keeps what was read and says why when a later read fails', async () => {
@@ -283,7 +359,7 @@ describe('another place', () => {
     await screen.findByText('a.ts');
     gate = (path) => (path.startsWith('/servers/local/git/diff') ? new Promise<void>((resolve) => { release = resolve; }) : undefined);
     fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
-    await waitFor(() => expect(asked.filter((path) => path.startsWith('/servers/local/git/diff')).length).toBeGreaterThan(2));
+    await waitFor(() => expect(asked.filter((path) => path.startsWith('/servers/local/git/diff')).length).toBeGreaterThan(1));
     // The same path on another server.
     chooseServer('other');
     expect(screen.queryByText('a.ts')).toBeNull();
@@ -308,7 +384,7 @@ describe('another place', () => {
     await act(async () => { fireEvent.click(row('b.ts')); });
     expect(pressed.isConnected).toBe(true);
     expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ file: 'c.ts' }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ request: { at: expect.any(Number), file: 'c.ts' } }));
   });
 });
 
@@ -329,6 +405,28 @@ describe('the diff tab of a thread', () => {
   }
 
   beforeEach(() => replaced.mockReset());
+
+  it('shows the untracked files too, reads again by hand, and says a removed working tree', async () => {
+    render(<DiffHarness initial={{ threadId: 9, projectId: 1, serverName: 'local', path: '/work/.worktrees/w1' }} />);
+    expect(await screen.findByText('untracked true worktree true reload 0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    expect(screen.getByText('untracked true worktree true reload 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'lose the tree' }));
+    expect(screen.getByText('作業ツリーが片付けられました')).toBeTruthy();
+    expect(screen.queryByText(/diff of/)).toBeNull();
+    expect(screen.getByRole('button', { name: '場所を選び直す' })).toBeTruthy();
+  });
+
+  it.each([
+    ['saved inside a thread', { threadId: 9, projectId: 1, serverName: 'local', path: '/work' }],
+    ['saved before', { serverName: 'local', path: '/work' }],
+  ])('asks nothing for a read device (%s)', async (_name, initial) => {
+    mocks.readOnly = true;
+    render(<DiffHarness initial={initial} />);
+    await act(async () => {});
+    expect(asked).toEqual([]);
+    expect(screen.queryByText(/diff of|\/work/)).toBeNull();
+  });
 
   it('finds its place and base when opened from "+"', async () => {
     render(<DiffHarness initial={{ threadId: 9 }} />);

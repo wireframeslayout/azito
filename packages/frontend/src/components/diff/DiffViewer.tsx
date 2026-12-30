@@ -15,12 +15,19 @@ interface DiffViewerProps {
   baseBranch?: string;
   commit?: string;
   initialFile?: string | null;
-  /** A new value asks for `initialFile` again: the diff is read anew and shown at it. */
+  /** A new value asks again for what was given: the range and commit go back to it, and `initialFile` is shown. */
   fileRequest?: number;
+  /** A new value reads again what is chosen. */
+  reloadRequest?: number;
+  /** A diff against a base lists the untracked files too. */
+  untracked?: boolean;
+  /** The folder is a working tree of its own: one that was removed is not read as what is around it. */
+  worktree?: boolean;
+  onWorktreeGone?: () => void;
   onOpenFile?: (relPath: string) => void;
 }
 
-export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, fileRequest, onOpenFile }: DiffViewerProps) {
+export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, fileRequest, reloadRequest, untracked, worktree, onWorktreeGone, onOpenFile }: DiffViewerProps) {
   const { t } = useTranslation('git');
 
   // Derive initial scope from props
@@ -37,6 +44,18 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [fileListOpen, setFileListOpen] = useState(() => !window.matchMedia('(max-width: 768px)').matches);
   const fileRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const reads = useRef(0);
+  const goneRef = useRef(onWorktreeGone);
+  goneRef.current = onWorktreeGone;
+  const [asked, setAsked] = useState(fileRequest);
+  // While drawing, so that the diff is read once, with what was given.
+  if (asked !== fileRequest) {
+    setAsked(fileRequest);
+    setScope(initialScope);
+    setSelectedCommit(commitProp || null);
+    setIncludeUncommitted(true);
+    setCommitDropdownOpen(false);
+  }
 
   // Build fetch params based on scope
   const fetchDiff = useCallback(() => {
@@ -45,8 +64,10 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
     setData(null);
     setActiveFile(null);
     fileRefs.current.clear();
+    const read = ++reads.current;
 
     const params = new URLSearchParams({ path });
+    if (worktree) params.set('worktree', '1');
 
     if (scope === 'uncommitted') {
       params.set('scope', 'uncommitted');
@@ -54,6 +75,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
       if (baseBranch) params.set('base', baseBranch);
       params.set('scope', 'base');
       params.set('includeUncommitted', String(includeUncommitted));
+      if (untracked && includeUncommitted) params.set('untracked', '1');
     } else if (scope === 'commit') {
       if (!selectedCommit) {
         setLoading(false);
@@ -65,13 +87,15 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
 
     callApiAt('GET /api/servers/:name/git/diff', `/servers/${serverName}/git/diff?${params.toString()}`)
       .then((res) => {
+        if (read !== reads.current) return;
+        if ((res as { code?: string }).code === 'worktree_gone') goneRef.current?.();
         if (res.error) throw new Error(res.error);
         if (!Array.isArray(res.files)) throw new Error(t('diff.errors.invalidResponse'));
         setData(res);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : t('diff.errors.loadFailed')))
-      .finally(() => setLoading(false));
-  }, [serverName, path, baseBranch, scope, includeUncommitted, selectedCommit, t, fileRequest]);
+      .catch((err) => { if (read === reads.current) setError(err instanceof Error ? err.message : t('diff.errors.loadFailed')); })
+      .finally(() => { if (read === reads.current) setLoading(false); });
+  }, [serverName, path, baseBranch, scope, includeUncommitted, selectedCommit, t, fileRequest, reloadRequest, untracked, worktree]);
 
   useEffect(() => {
     fetchDiff();
@@ -269,6 +293,7 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
               serverName={serverName}
               path={path}
               baseBranch={baseBranch}
+              worktree={worktree}
               selectedHash={selectedCommit}
               onSelectCommit={handleCommitSelect}
             />
@@ -287,7 +312,12 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
           </div>
         </div>
       ) : (!data || !data.files || data.files.length === 0) ? (
-        <div style={{ flex: 1 }}><EmptyState title={t('diff.noChanges')} description={t('diff.noChangesDescription')} /></div>
+        <div style={{ flex: 1 }}>
+          {untracked && data?.truncated
+            // Cut short: that nothing is listed does not say that nothing changed.
+            ? <EmptyState title={t('diff.truncatedEmpty')} />
+            : <EmptyState title={t('diff.noChanges')} description={t('diff.noChangesDescription')} />}
+        </div>
       ) : (
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
           {/* File list sidebar */}

@@ -129,12 +129,22 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  const tabs = value.tabs.map((tab: unknown) => {
+  // A Git or diff tab is of a folder, which its id names too: none of it is kept.
+  const isOfAFolder = (tab: unknown): tab is Record<string, unknown> => isRecord(tab) && (tab.kind === 'git' || tab.kind === 'diff');
+  const gone = new Set<unknown>(value.tabs.filter(isOfAFolder).map((tab) => tab.id));
+  const tabs = value.tabs.filter((tab: unknown) => !isOfAFolder(tab)).map((tab: unknown) => {
     if (!isRecord(tab)) return tab;
     if (tab.kind === 'files') return withoutPaths(tab);
     return isPrivate(tab.kind) ? { ...tab, title: null } : tab;
   });
-  return JSON.stringify({ ...value, tabs });
+  return JSON.stringify(withoutIds({ ...value, tabs }, gone));
+}
+
+/** The saved value with no mention of those tabs: in the panes, as the selection or as an opener. */
+function withoutIds(value: unknown, ids: ReadonlySet<unknown>): unknown {
+  if (Array.isArray(value)) return value.filter((item) => !ids.has(item)).map((item) => withoutIds(item, ids));
+  if (!isRecord(value)) return ids.has(value) ? null : value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutIds(item, ids)]));
 }
 
 function sweep(storage: Storage): void {

@@ -133,10 +133,15 @@ const chatId = (data: TabData['chat']): string => (data.sessionId === undefined 
 const threadTabId = (data: TabData['thread']): string => `thread:${data.threadId}`;
 const storageFileId = (data: TabData['storage-file']): string => `storage-file:${data.projectId}:${data.filename}`;
 
+const diffRequest: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && count(saved.at) && optional(text)(saved.file);
+};
+
 /** A diff is of a folder; only one of a thread may still be without it. */
 const parseDiff = shape<TabData['diff']>({
   serverName: optional(text), path: optional(text), baseBranch: optional(text), projectId: optional(count),
-  threadId: optional(count), commit: optional(text), file: optional(text), fileRequest: optional(count), outside: optional(flag),
+  threadId: optional(count), commit: optional(text), request: optional(diffRequest), outside: optional(flag),
 });
 
 /** The one tab there is for making a thread. */

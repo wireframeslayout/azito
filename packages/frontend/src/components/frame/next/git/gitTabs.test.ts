@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { applyStorageScope } from '../../../../lib/conversationStorage';
 import { threadRules } from '../../../threads/threadRules';
+import { threadTabsKey } from '../../../threads/threadTabsStorage';
 import { diffTabId, gitTabId } from './gitTabIds';
 import { TAB_KINDS } from '../tabs/tabKinds';
 import { renameServers } from '../tabs/tabsRename';
@@ -51,5 +53,22 @@ describe('a saved Git or diff tab', () => {
     // One that has no folder yet names no server.
     const waiting = openTab(emptyState(), git({ threadId: 9 }));
     expect(renameServers(waiting, new Map([['old', 'local']]))).toBe(waiting);
+  });
+
+  it('leaves nothing of its folder, its id included, in a browser that turned read-only', () => {
+    const data = { threadId: 9, projectId: 1, serverName: 'host-a', path: '/secret/work' };
+    let state = openTab(emptyState(), { key: 'chat:3', kind: 'chat', data: { projectId: 1, sessionId: 3 }, title: null });
+    state = openTab(state, git(data));
+    state = openTab(state, { key: diffTabId(data), kind: 'diff', data: { ...data, request: { at: 1, file: 'secret/a.ts' } }, title: null });
+    for (const key of [threadTabsKey(9), TABS_KEY]) {
+      localStorage.clear();
+      saveTabs(key, { state, envelope: {} });
+      expect(localStorage.getItem(key)).toContain('/secret/work');
+      sessionStorage.clear();
+      applyStorageScope('read');
+      const left = localStorage.getItem(key)!;
+      expect(left).not.toMatch(/secret|host-a/);
+      expect(loadTabs(key).state.tabs.map((tab) => tab.key)).toEqual(['chat:3']);
+    }
   });
 });

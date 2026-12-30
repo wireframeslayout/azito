@@ -901,6 +901,7 @@
     "retry": "もう一度"
   },
   "threadGit": {
+    "gone": "作業ツリーが片付けられました",
     "git": "Git",
     "diff": "差分",
     "reload": "読み直す",

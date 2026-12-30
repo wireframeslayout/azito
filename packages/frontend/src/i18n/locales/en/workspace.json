@@ -901,6 +901,7 @@
     "retry": "Retry"
   },
   "threadGit": {
+    "gone": "The working tree was removed",
     "git": "Git",
     "diff": "Diff",
     "reload": "Reload",

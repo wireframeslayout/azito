@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { serverPathApi } from '../../../../lib/serverPath';
-import { changedFiles, isDefaultBranch, isWebUrl, mergeBaseOf, pickPull, repositoryOf, type ProjectServer, type Pull, type Run } from './gitOverview';
+import { changedFiles, isDefaultBranch, isWebUrl, isWorktreePlace, mergeBaseOf, pickPull, repositoryOf, type ProjectServer, type Pull, type Run } from './gitOverview';
 
 const api = serverPathApi('linux');
 const run = (over: Partial<Run>) => ({ serverName: 'local', worktreePath: '/work', baseBranch: 'mission', ...over }) as Run;
@@ -53,9 +53,14 @@ describe('the pull request of a branch', () => {
 describe('the changed files', () => {
   const file = (name: string, group?: 'untracked' | 'unstaged') => ({ file: name, status: 'A' as const, additions: 1, deletions: 0, hunks: [], isBinary: false, group });
 
-  it('adds the untracked files a diff against a base leaves out, once', () => {
-    expect(changedFiles([file('a')], [file('a', 'unstaged'), file('b', 'untracked'), file('c', 'unstaged')]).map((f) => [f.file, f.untracked]))
-      .toEqual([['a', false], ['b', true]]);
-    expect(changedFiles([file('b', 'untracked')], [])[0].untracked).toBe(true);
+  it('keeps every entry, also two of one path, and marks the untracked ones', () => {
+    expect(changedFiles([file('a'), file('a', 'untracked')]).map((f) => [f.file, f.untracked])).toEqual([['a', false], ['a', true]]);
+  });
+
+  it('is of a working tree beside the working folder only when the path differs from it', () => {
+    const at = (workingDirectory: string | null) => ({ workingDirectory }) as ProjectServer;
+    expect(isWorktreePlace(at('/work/'), '/work', api)).toBe(false);
+    expect(isWorktreePlace(at('/work'), '/work/.worktrees/w1', api)).toBe(true);
+    expect(isWorktreePlace(at(null), '/work', api)).toBe(true);
   });
 });

@@ -22,15 +22,15 @@ const fileDiffSchema = z.object({
 
 export const gitRouteContract = {
   'GET /api/servers/:name/git/commits': {
-    summary: 'The commits since the base branch.', params: name, query: z.object({ path: z.string(), base: z.string().optional() }),
+    summary: 'The commits since the base branch.', params: name, query: z.object({ path: z.string(), base: z.string().optional(), worktree: z.string().optional() }),
     response: z.array(z.object({ hash: z.string(), shortHash: z.string(), author: z.string(), date: z.string(), subject: z.string() })),
-    errors,
+    errors: { ...errors, 409: apiErrorSchema },
   },
   'GET /api/servers/:name/git/diff': {
     summary: 'The changes of a working directory.', params: name,
-    query: z.object({ path: z.string(), base: z.string().optional(), commit: z.string().optional(), scope: z.string().optional(), includeUncommitted: z.string().optional() }),
+    query: z.object({ path: z.string(), base: z.string().optional(), commit: z.string().optional(), scope: z.string().optional(), includeUncommitted: z.string().optional(), untracked: z.string().optional(), worktree: z.string().optional() }),
     response: z.object({ baseBranch: z.string(), headBranch: z.string(), files: z.array(fileDiffSchema), truncated: z.boolean() }),
-    errors,
+    errors: { ...errors, 409: apiErrorSchema },
   },
   'GET /api/servers/:name/git/worktrees': {
     summary: 'The worktrees of the project, with the task of each.', params: name, query: z.object({ project_id: z.string() }),

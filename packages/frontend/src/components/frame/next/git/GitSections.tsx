@@ -93,7 +93,7 @@ export default function GitSections({ overview, onOpenDiff }: { overview: GitOve
         <h3 id="git-files-heading">{t('threadGit.files')}<span className="git-count">{files.length}</span></h3>
         {base === null && <p className="git-dim">{t('threadGit.uncommittedOnly')}</p>}
         {truncated && <Notice tone="warning" style={{ margin: '0 var(--space-3) var(--space-2)' }}>{t('threadGit.truncated')}</Notice>}
-        {files.length === 0 ? (
+        {files.length === 0 ? !truncated && (
           <p className="git-dim">{base === null ? t('threadGit.noChanges') : t('threadGit.noDifference', { base })}</p>
         ) : (
           <ul className="git-list">

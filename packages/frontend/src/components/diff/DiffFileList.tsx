@@ -94,7 +94,7 @@ export default function DiffFileList({ files, activeFile, onFileClick, onOpenFil
 
               return (
                 <button
-                  key={f.file}
+                  key={`${f.group ?? ''}:${f.file}`}
                   role="option"
                   aria-selected={isActive}
                   className={isActive ? 'raised-surface' : 'raised-hover'}

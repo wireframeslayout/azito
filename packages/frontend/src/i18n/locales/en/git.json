@@ -44,6 +44,7 @@
     "fileCount_one": "{{count}} file",
     "fileCount_other": "{{count}} files",
     "truncated": "(truncated)",
+    "truncatedEmpty": "The diff is too large to show here",
     "hideFileList": "Hide file list",
     "showFileList": "Show file list",
     "changedFiles": "Changed files",

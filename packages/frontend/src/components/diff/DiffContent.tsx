@@ -92,7 +92,7 @@ export default function DiffContent({ files, activeFile, fileRefs }: DiffContent
 
         return (
           <div
-            key={f.file}
+            key={`${f.group ?? ''}:${f.file}`}
             ref={(el) => {
               if (el) fileRefs.current.set(f.file, el);
             }}

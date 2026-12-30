@@ -7,7 +7,10 @@ import { usePlaceProblem } from '../../../threads/PlaceProblem';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import { Button, LoadingState, Notice } from '../../../ui';
 import { Icon } from '../../../ui/Icon';
-import { gitTabId } from './gitTabIds';
+import { threadTabScope } from '../../../threads/domIds';
+import { panelDomId } from '../tabs/domIds';
+import { focusWhenUsable } from '../tabs/focusWhenUsable';
+import { diffTabId, gitTabId } from './gitTabIds';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import GitPlaceHead from './GitPlaceHead';
 import { isWebUrl } from './gitOverview';
@@ -47,7 +50,8 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
     isSettled && !problem && api ? { threadId, projectId: data.projectId!, serverName: data.serverName!, path: data.path!, api } : null,
     isVisible,
   );
-  const shown = isSettled && !problem ? overview.data : null;
+  const isGone = (overview.error as { code?: string } | null)?.code === 'worktree_gone';
+  const shown = isSettled && !problem && !isGone ? overview.data : null;
 
   const openDiff = ({ file, commit }: DiffRequest) => {
     const { projectId, serverName, path, outside } = data;
@@ -55,11 +59,12 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
     const baseBranch = file?.untracked ? undefined : shown!.base ?? undefined;
     const next: TabData['diff'] = {
       threadId, projectId, serverName, path, outside, baseBranch, commit,
-      file: file?.file,
-      // A tab that is already open goes to the file again, and reads what is there now.
-      fileRequest: file ? Date.now() : undefined,
+      // A tab that is already open reads what is there now, at the file asked for or none.
+      request: { at: Date.now(), ...(file && { file: file.file }) },
     };
     open('diff', next);
+    // The row that had the keyboard is put away with this tab.
+    focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(threadId), diffTabId(next))));
   };
   const pull = shown?.pull.kind === 'found' ? shown.pull.pull : null;
 
@@ -88,7 +93,7 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
           <Notice
             tone="danger"
             role="alert"
-            sub={overview.error.error}
+            sub={isGone ? undefined : overview.error.error}
             style={{ margin: 'var(--space-2)' }}
             action={(
               <span className="git-notice-actions">
@@ -97,10 +102,10 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
               </span>
             )}
           >
-            {t('threadGit.loadFailed')}
+            {t(isGone ? 'threadGit.gone' : 'threadGit.loadFailed')}
           </Notice>
         )}
-        {shown ? <GitSections overview={shown} onOpenDiff={openDiff} /> : !overview.error && <LoadingState />}
+        {isGone ? null : shown ? <GitSections overview={shown} onOpenDiff={openDiff} /> : !overview.error && <LoadingState />}
       </>
     );
   };

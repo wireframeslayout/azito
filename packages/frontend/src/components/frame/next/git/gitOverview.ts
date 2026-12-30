@@ -74,10 +74,12 @@ export interface ChangedFile extends Pick<FileDiff, 'file' | 'status' | 'additio
   untracked: boolean;
 }
 
-/** The files of the diff, and the untracked ones of the uncommitted changes, which a diff against a base leaves out. */
-export function changedFiles(diff: readonly FileDiff[], uncommitted: readonly FileDiff[]): ChangedFile[] {
-  const listed = new Set(diff.map((file) => file.file));
-  const added = uncommitted.filter((file) => file.group === 'untracked' && !listed.has(file.file));
-  return [...diff, ...added].map(({ file, status, additions, deletions, isBinary, group }) =>
+export function changedFiles(diff: readonly FileDiff[]): ChangedFile[] {
+  return diff.map(({ file, status, additions, deletions, isBinary, group }) =>
     ({ file, status, additions, deletions, isBinary, untracked: group === 'untracked' }));
+}
+
+/** Whether a folder of a project is a working tree chosen beside its working folder. */
+export function isWorktreePlace(row: ProjectServer | undefined, path: string, api: HostPathApi): boolean {
+  return !row?.workingDirectory || !api.samePath(row.workingDirectory, path);
 }

@@ -7,7 +7,7 @@ import type { DiffResponse } from '../../../diff/types';
 import { ThreadActivityContext } from '../../../threads/activity/threadActivityContext';
 import { useSectionRead, useWorkEnded } from '../../../threads/activity/useThreadActivity';
 import {
-  changedFiles, isDefaultBranch, okBody, pickPull, readMergeBase, Refused, repositoryOf,
+  changedFiles, isDefaultBranch, isWorktreePlace, okBody, pickPull, readMergeBase, Refused, repositoryOf,
   type ChangedFile, type ProjectServer, type Pull,
 } from './gitOverview';
 
@@ -61,14 +61,12 @@ async function readOverview(target: GitTarget, fresh: boolean): Promise<GitOverv
   const { threadId, projectId, serverName, path, api } = target;
   const server = encodeURIComponent(serverName);
   const { base, row } = await readMergeBase(threadId, projectId, serverName, path, api);
-  const diffOf = (params: Record<string, string>) => okBody<DiffResponse>(
-    callApiWithStatusAt('GET /api/servers/:name/git/diff', `/servers/${server}/git/diff?${new URLSearchParams({ path, ...params })}`),
-  );
-  const [project, diff, uncommitted, commits, listed] = await Promise.all([
+  const place: Record<string, string> = isWorktreePlace(row, path, api) ? { path, worktree: '1' } : { path };
+  const range: Record<string, string> = base ? { scope: 'base', base, includeUncommitted: 'true', untracked: '1' } : { scope: 'uncommitted' };
+  const [project, diff, commits, listed] = await Promise.all([
     okBody<Project>(callApiWithStatusAt('GET /api/projects/:id', `/projects/${projectId}`)),
-    diffOf(base ? { scope: 'base', base, includeUncommitted: 'true' } : { scope: 'uncommitted' }),
-    base ? diffOf({ scope: 'uncommitted' }) : null,
-    okBody<Commit[]>(callApiWithStatusAt('GET /api/servers/:name/git/commits', `/servers/${server}/git/commits?${new URLSearchParams(base ? { path, base } : { path })}`)),
+    okBody<DiffResponse>(callApiWithStatusAt('GET /api/servers/:name/git/diff', `/servers/${server}/git/diff?${new URLSearchParams({ ...place, ...range })}`)),
+    okBody<Commit[]>(callApiWithStatusAt('GET /api/servers/:name/git/commits', `/servers/${server}/git/commits?${new URLSearchParams(base ? { ...place, base } : place)}`)),
     // Only for the commit of a detached head: without the list, the diff still names the branch.
     okBody<Worktrees>(callApiWithStatusAt('GET /api/servers/:name/git/worktrees', `/servers/${server}/git/worktrees?project_id=${projectId}`))
       .then(({ worktrees }) => findByPath(api, worktrees, path), () => null),
@@ -80,8 +78,8 @@ async function readOverview(target: GitTarget, fresh: boolean): Promise<GitOverv
     branch,
     base,
     pull: await readPull(project, row, branch.name, fresh),
-    files: changedFiles(diff.files, uncommitted?.files ?? []),
-    truncated: diff.truncated || (uncommitted?.truncated ?? false),
+    files: changedFiles(diff.files),
+    truncated: diff.truncated === true,
     commits,
   };
 }
@@ -94,9 +92,13 @@ export function useGitOverview(target: GitTarget | null, isVisible: boolean) {
   const host = useContext(ThreadActivityContext);
   if (!host) throw new Error('A git tab outside a thread');
   const fresh = useRef(false);
-  const key = target ? [target.threadId, target.projectId, target.serverName, target.path].join('\n') : '';
+  const wanted = target ? [target.threadId, target.projectId, target.serverName, target.path].join('\n') : '';
+  // A place found while the tab is not seen is read once it is.
+  const seen = useRef('');
+  if (isVisible) seen.current = wanted;
+  const key = seen.current === wanted ? wanted : '';
   const read = useSectionRead<GitOverview | null>(key, isVisible, async () => {
-    if (!target) return { status: 200, body: null };
+    if (!target || !key) return { status: 200, body: null };
     const asked = fresh.current;
     fresh.current = false;
     try {
@@ -105,7 +107,7 @@ export function useGitOverview(target: GitTarget | null, isVisible: boolean) {
       if (error instanceof Refused) return { status: error.status, body: error.body };
       throw error;
     }
-  }, { poll: false });
+  }, { poll: false, idle: !key });
   useWorkEnded(host, read.request);
   return {
     data: read.data,

@@ -5,7 +5,7 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { IProjectRepository } from '../projects/Project';
-import { GitDiffService, SAFE_BRANCH, SAFE_HASH, type DiffScope } from './GitDiffService';
+import { GitDiffService, SAFE_BRANCH, SAFE_HASH, WorktreeGoneError, type DiffScope } from './GitDiffService';
 import type { WorktreeServiceFactory } from './WorktreeServiceFactory';
 import type { GitProviderService } from './providers/GitProviderService';
 import type { ProviderFilter } from './RepositoryCandidateService';
@@ -70,10 +70,10 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
       if (base && !SAFE_BRANCH.test(base)) return reply.status(400).send({ error: 'Invalid base branch' });
 
       try {
-        return await gitDiffService.getCommits(srv, dirPath, base || undefined);
+        return await gitDiffService.getCommits(srv, dirPath, base || undefined, { worktree: request.query.worktree === '1' });
       } catch (e) {
         // Git for Windows missing is a reason of its own (mapAppError -> 501 git_not_found), not a failed read.
-        if (e instanceof GitNotFoundError) throw e;
+        if (e instanceof GitNotFoundError || e instanceof WorktreeGoneError) throw e;
         return reply.status(500).send({ error: e instanceof Error ? e.message : 'Failed to get commits' });
       }
     },
@@ -106,9 +106,11 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         return await gitDiffService.getDiff(srv, dirPath, base, commit || undefined, {
           scope: scope || undefined,
           includeUncommitted,
+          untracked: request.query.untracked === '1',
+          worktree: request.query.worktree === '1',
         });
       } catch (e) {
-        if (e instanceof GitNotFoundError) throw e;
+        if (e instanceof GitNotFoundError || e instanceof WorktreeGoneError) throw e;
         return reply.status(500).send({ error: e instanceof Error ? e.message : 'Failed to get diff' });
       }
     },
