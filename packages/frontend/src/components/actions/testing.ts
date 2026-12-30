@@ -79,7 +79,7 @@ export class FakeHub {
     }
     if (route === 'GET /api/sessions/:id') {
       const id = Number(input!.params!.id);
-      return { status: 200, body: { session: { id, number: 900 + id, projectId: 1, title: 'Conversation' } } };
+      return { status: 200, body: { session: { id, number: 900 + id, projectId: 1, title: 'Conversation', archivedAt: null } } };
     }
     const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;
     if (route === 'POST /api/held-answers/:id/cancel') {

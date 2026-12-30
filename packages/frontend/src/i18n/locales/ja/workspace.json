@@ -626,10 +626,11 @@
       "confirm": "確認 {{count}}",
       "todo": "ToDo {{count}}",
       "confirmUnknown": "確認",
-      "todoUnknown": "ToDo"
+      "todoUnknown": "ToDo",
+      "closed": "済んだもの"
     },
     "empty": "いま決めることはありません",
-    "emptyTodo": "ToDo はありません",
+    "emptyTodo": "することはありません",
     "loading": "読み込んでいます",
     "loadFailed": "一覧を読み込めません",
     "noAnswer": "ハブから返事がありません",
@@ -681,7 +682,8 @@
       "not_found": "項目がなくなっていました",
       "unreachable": "会話のある端末に届きませんでした",
       "failed": "送れませんでした",
-      "snapshot_mismatch": "実行が進められなくなっていました"
+      "snapshot_mismatch": "実行が進められなくなっていました",
+      "already_done": "ほかで済みになりました"
     },
     "note": {
       "changed": "選んだあとに内容が変わりました",
@@ -691,13 +693,16 @@
       "cancelFailed": "取り消せませんでした",
       "refused": "送れませんでした: {{reason}}",
       "pressedChanged": "内容が変わりました。もう一度選んでください",
-      "openToAnswer": "開いて答えてください"
+      "openToAnswer": "開いて答えてください",
+      "pressAgain": "内容が変わりました。もう一度押してください"
     },
     "gone": {
       "sent": "送信しました",
       "elsewhere": "ほかで答えが出ました",
       "answered": "答えが出ました",
-      "unread": "読み込めません"
+      "unread": "読み込めません",
+      "doneElsewhere": "ほかで済みになりました",
+      "withdrawn": "取り下げられました"
     },
     "bar": {
       "selected_one": "{{count}} 件を選択",
@@ -729,7 +734,9 @@
       "unpicked_other": "「{{name}}」を外しました",
       "openToAnswer_other": "開いて答えてください",
       "recommended_one": "{{count}} 件を選びました",
-      "recommended_other": "{{count}} 件を選びました"
+      "recommended_other": "{{count}} 件を選びました",
+      "pressAgain_one": "内容が変わりました。もう一度押してください",
+      "pressAgain_other": "内容が変わりました。もう一度押してください"
     },
     "source": {
       "action": "確認と ToDo",
@@ -883,6 +890,65 @@
       "earlierFor": "「{{question}}」に書いた答え（前に書いた答え。送りません）",
       "earlierDropped": "古い控えは消えました（残るのは新しい 10 件です）",
       "wideTable": "横に長い表があります。右に続きがあります（横に動かせます）"
+    },
+    "todo": {
+      "done": "済みにする",
+      "after": "押してから 5 秒は取り消せます。そのあと、エージェントに届けます。",
+      "afterArchived": "押してから 5 秒は取り消せます。会話はアーカイブ済みなので、戻すまで届かずに待ちます。",
+      "noConversation": "会話から出た ToDo ではないので、済んだことを記録するだけです。",
+      "ask": "質問する",
+      "note": "一言（省けます）"
+    },
+    "copy": {
+      "button": "コピー",
+      "copied": "コピーしました",
+      "selected": "コピーできませんでした。文を選んだ状態にしたので、手でコピーしてください。",
+      "selectedMarked": "コピーできませんでした。文を選びましたが、見えない文字は印に置き換わっています。このまま写すと中身が変わります。",
+      "hidden": "⚠ 見えない文字を含みます（コピーにも入ります）"
+    },
+    "closed": {
+      "heading": "済んだ確認と ToDo",
+      "about": "新しい順に {{limit}} 件まで。会話の質問、Wiki の提案、実行の承認は出ません。",
+      "empty": "済んだ確認と ToDo はありません",
+      "failed": "読み込めません: {{reason}}",
+      "withdrawn": "取り下げ",
+      "openConversation": "会話 W-{{number}} を開く",
+      "kind": {
+        "confirm": "確認",
+        "todo": "ToDo"
+      },
+      "status": {
+        "delivering": "エージェントに届けています",
+        "arrived": "届きました",
+        "cutOff": "会話に渡りましたが、作業が始まる前に切れました",
+        "unknown": "届いたか確かめられませんでした",
+        "recorded": "記録しました（会話はありません）",
+        "done": "済み",
+        "notDelivered": "届けられていません",
+        "waiting": {
+          "waiting_input": "会話が返事を待っているため、待っています",
+          "needs_resolution": "会話が途切れた発言の扱いを待っているため、待っています",
+          "server_unreachable": "サーバーにつながらないため、待っています",
+          "in_terminal": "CLI で使用中のため、待っています",
+          "archived": "会話がアーカイブ済みのため、待っています",
+          "not_delivered_yet": "会話の順番を待っています",
+          "earlier_pending": "先の発言の順番を待っています",
+          "settings_pending": "会話の設定の反映を待っています",
+          "too_many_conversations": "動いている会話が多いため、待っています",
+          "open_elsewhere": "ほかの場所で開いているため、待っています",
+          "blocked": "ハブが送れない状態のため、待っています"
+        },
+        "failed": {
+          "conversation_gone": "会話がなくなったため、届けられませんでした",
+          "archived": "会話がアーカイブされたため、届けられませんでした",
+          "not_sent_after_break": "送る前に切れたため、届けられませんでした",
+          "harness_unsupported": "この会話のハーネスに送れないため、届けられませんでした",
+          "unwritable_answer": "答えを文にできないため、届けられませんでした",
+          "send_failed": "送れなかったため、届けられませんでした",
+          "conversation_conflict": "会話の記録が食い違ったため、届けられませんでした"
+        },
+        "answered": "答えました"
+      }
     }
   },
   "newThread": {

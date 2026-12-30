@@ -6,6 +6,7 @@
 
 import { Lexer, Marked, type Tokens } from 'marked';
 import { isNumericCell } from './markdownCells';
+import { codeSources, type CodeSource } from './markdownCodeSource';
 
 /** Deeper than anyone writes: a drawing of more would stall the tab. */
 const QUOTE_DEPTH_MAX = 50;
@@ -51,7 +52,17 @@ const lines = (text: string) => escapeHtml(text).replace(/\n/g, '<br>\n');
 /** The last character drawn before what is being read; empty at the start. */
 const lastOf = (tokens: unknown) => ((tokens as { raw: string }[]).at(-1)?.raw ?? '').slice(-1);
 
+/** Where the screen adds controls of its own. `nonce` is in the class of each place, so that no text can name one. */
+export interface Marks {
+  nonce: string;
+  copy: boolean;
+  tasks: boolean;
+}
+
 export interface LiteralDrawing {
+  /** The text of each marked code block as it was written, and whether each marked task was ticked. */
+  codes: string[];
+  tasks: boolean[];
   html: string;
   /** The source with the line marks of its quotes taken off, as the quotes are drawn. */
   source: string;
@@ -60,10 +71,14 @@ export interface LiteralDrawing {
 const unindented = (text: string) => text.replace(/^[ \t]+/gm, '').trimEnd();
 
 /** Throws for a text too deeply nested to draw. */
-export function buildLiteralHtml(content: string): LiteralDrawing {
+export function buildLiteralHtml(content: string, controls?: Marks): LiteralDrawing {
   if (new RegExp(`^(?:[ \\t]*>){${QUOTE_DEPTH_MAX},}`, 'm').test(content)) throw new RangeError('quoted too deeply');
   /** What a structure wrote on every line of its own, and the text it drew from. */
   const drawnFrom: [string, string][] = [];
+  const codes: string[] = [];
+  const tasks: boolean[] = [];
+  /** The source of each code block that may be copied. */
+  const sources = new Map<Tokens.Code, CodeSource>();
   const literal = new Marked();
   literal.use({
     // None of these is read: what they would have taken stands as it was written.
@@ -115,8 +130,12 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
       text(token: Tokens.Text | Tokens.Escape) {
         return 'tokens' in token && token.tokens ? this.parser.parseInline(token.tokens) : lines(token.text);
       },
-      code({ raw, text, lang }: Tokens.Code) {
+      code(token: Tokens.Code) {
+        const { raw, lang } = token;
         drawnFrom.push([raw, raw]);
+        // Inside a list `marked` rewrites tabs: a block to be copied is drawn from the source.
+        const source = sources.get(token);
+        const text = source?.shown ?? token.text;
         const fenced = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(raw);
         const [, fence = '', about = ''] = fenced ?? [];
         const closing = fence && new RegExp(`\\n {0,3}(${fence[0]}{${fence.length},})[ \\t]*\\n*$`).exec(raw)?.[1];
@@ -124,7 +143,8 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
         // What follows the fence is said above the block: Markdown draws none of it.
         const label = about.trim() ? `<div class="md-code-lang">${escapeHtml(about.trim())}</div>` : '';
         const code = `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ''}>${escapeHtml(text)}</code></pre>`;
-        return `<div${marks(fence, closing || '')}>${label}${code}</div>\n`;
+        const block = `<div${marks(fence, closing || '')}>${label}${code}</div>\n`;
+        return source ? `<div class="md-copy md-copy-${controls!.nonce}-${codes.push(source.written) - 1}">${block}</div>\n` : block;
       },
       codespan({ raw }: Tokens.Codespan) {
         const ticks = /^`*/.exec(raw)![0];
@@ -156,7 +176,8 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
           : `<li${marks(marker)}>${inner}</li>\n`;
       },
       checkbox({ raw, checked }: Tokens.Checkbox) {
-        return `<span class="md-extra"${marks(raw.trim())}>${checked ? '☑' : '☐'} </span>`;
+        const place = controls?.tasks ? ` md-task-${controls.nonce}-${tasks.push(checked) - 1}` : '';
+        return `<span class="md-extra${place}"${marks(raw.trim())}>${checked ? '☑' : '☐'} </span>`;
       },
       table({ raw, header, rows, align }: Tokens.Table) {
         const [head, alignment, ...body] = raw.trim().split('\n');
@@ -183,13 +204,21 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
       },
     },
   });
-  const html = literal.parse(content, { async: false });
-  let source = unindented(content.replace(/\r\n?/g, '\n'));
+  const read = literal.lexer(content);
+  if (controls?.copy) {
+    const blocks: Tokens.Code[] = [];
+    literal.walkTokens(read, (token) => { if (token.type === 'code') blocks.push(token as Tokens.Code); });
+    codeSources(content, blocks)?.forEach((found, index) => sources.set(blocks[index]!, found));
+  }
+  const html = literal.parser(read);
+  // `marked` gives what is in a list with its tabs made spaces: the two are compared as the same.
+  const spaced = (text: string) => unindented(text).replace(/\t/g, '    ');
+  let source = spaced(content.replace(/\r\n?/g, '\n'));
   // In the order they were drawn (an outer quote before what is inside it), each looked for behind the one before: the same
   // lines in a code block are not the quote.
   let from = 0;
   for (const [raw, text] of drawnFrom) {
-    const [written, drawn] = [unindented(raw), unindented(text)];
+    const [written, drawn] = [spaced(raw), spaced(text)];
     let at = source.indexOf(written, from);
     while (at > 0 && source[at - 1] !== '\n') at = source.indexOf(written, at + 1);
     if (at < 0) continue;
@@ -197,5 +226,5 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
     // What is kept as it was is passed over; a quote is looked into again, for the quotes inside it.
     from = written === drawn ? at + written.length : at;
   }
-  return { html, source };
+  return { html, source, codes, tasks };
 }

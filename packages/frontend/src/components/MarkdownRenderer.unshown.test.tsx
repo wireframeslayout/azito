@@ -4,7 +4,7 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import MarkdownRenderer from './MarkdownRenderer';
 
-vi.mock('./literalMarkdown', () => ({ buildLiteralHtml: () => ({ html: '<p>shown</p>', source: 'shown lost' }) }));
+vi.mock('./literalMarkdown', () => ({ buildLiteralHtml: () => ({ html: '<p>shown</p>', source: 'shown lost', codes: [], tasks: [] }) }));
 
 afterEach(cleanup);
 

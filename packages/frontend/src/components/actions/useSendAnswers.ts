@@ -99,8 +99,9 @@ function lineUp(store: ActionStore, key: string): string | null {
   // Another tab of the browser changed it, and this one has not shown it: what was not looked at is not sent.
   if (!draft || !sameContent(draft, shown)) {
     store.adopt(key);
-    store.setNote(key, { kind: 'pressedChanged' });
-    store.announce('pressedChanged', 1);
+    const kind = shown.answer?.action === 'done' ? 'pressAgain' : 'pressedChanged';
+    store.setNote(key, { kind });
+    store.announce(kind, 1);
     return null;
   }
   const holdId = draft.holdId ?? randomUuid();
@@ -202,6 +203,17 @@ async function cancel(store: ActionStore, keys: string[]): Promise<void> {
   else if (taken > 0) store.announce('cancelled', taken);
 }
 
+/** For this long after an answer is sent off, a press where it was sent from is the second of a double press. */
+export const CANCEL_ARM_MS = 500;
+
+/** The undo of a row or of the detail: it appears where the answer was just sent from. */
+function cancelInPlace(store: ActionStore, key: string): void {
+  const { held, sending } = store.getState();
+  const id = held[key]?.state === 'held' ? held[key].id : sending[key];
+  const sentAt = id === undefined ? undefined : store.sentAt.get(id);
+  if (sentAt === undefined || performance.now() - sentAt >= CANCEL_ARM_MS) void cancel(store, [key]);
+}
+
 /** Puts a returned answer away. */
 async function dismiss(store: ActionStore, key: string): Promise<void> {
   const answer = store.getState().held[key];
@@ -246,6 +258,7 @@ export function useSendAnswers(store: ActionStore) {
   return useMemo(() => ({
     send: (keys: string[], as?: Answer) => send(store, keys, as),
     cancel: (keys: string[]) => cancel(store, keys),
+    cancelInPlace: (key: string) => cancelInPlace(store, key),
     dismiss: (key: string) => dismiss(store, key),
     resend: (key: string) => resend(store, key),
   }), [store]);

@@ -3,12 +3,20 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Checklist, CodeCopy } from '../../markdownActions';
 import MarkdownRenderer from '../../MarkdownRenderer';
 import { Button, VisibleText } from '../../ui';
 import SourceText from './SourceText';
 
-function AgentMarkdown({ content, onUnshown }: { content: string; onUnshown: (unshown: boolean) => void }) {
+interface AgentTextProps {
+  content: string;
+  codeCopy?: CodeCopy;
+  checklist?: Checklist;
+}
+
+function AgentMarkdown(props: AgentTextProps & { onUnshown: (unshown: boolean) => void }) {
   const { t, i18n } = useTranslation('workspace');
+  const { content } = props;
   const drawn = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
 
@@ -25,7 +33,7 @@ function AgentMarkdown({ content, onUnshown }: { content: string; onUnshown: (un
   return (
     <div ref={drawn}>
       {wide && <p className="action-unshown">{t('actions.detail.wideTable')}</p>}
-      <MarkdownRenderer key={i18n.language} content={content} quoted onUnshown={onUnshown} />
+      <MarkdownRenderer key={i18n.language} {...props} quoted />
     </div>
   );
 }
@@ -37,12 +45,13 @@ function Unshown() {
 }
 
 /** Text somebody else wrote, drawn, with the way to read it as it was written. */
-export function AgentText({ content }: { content: string }) {
+export function AgentText(props: AgentTextProps) {
   const [unshown, setUnshown] = useState(false);
+  const { content } = props;
   return (
     <>
       {unshown && <Unshown />}
-      <AgentMarkdown content={content} onUnshown={setUnshown} />
+      <AgentMarkdown {...props} onUnshown={setUnshown} />
       <SourceText text={content} />
     </>
   );

@@ -63,12 +63,11 @@ export function buildGroups(items: WaitingItem[], held: Record<string, Held>, th
     if (group.kind !== 'wiki' || group.name !== null) continue;
     group.rows = group.rows.map((row) => ({ ...row, context: row.item?.project?.name ?? null }));
   }
-  if (kind === 'confirm') {
-    const listed = new Set(items.map(itemKey));
-    for (const [key, answer] of Object.entries(held)) {
-      if (listed.has(key)) continue;
-      add({ id: 'orphan', kind: 'orphan', name: null, number: null }, { key, item: null, title: answer.title ?? '', context: null, gone: false });
-    }
+  const listed = new Set(items.map(itemKey));
+  for (const [key, answer] of Object.entries(held)) {
+    // An answer says nothing of its item's kind but by what it answers: `done` is only a to-do's.
+    if (listed.has(key) || (answer.answer?.action === 'done' ? 'todo' : 'confirm') !== kind) continue;
+    add({ id: 'orphan', kind: 'orphan', name: null, number: null }, { key, item: null, title: answer.title ?? '', context: null, gone: false });
   }
   return [...groups.values()];
 }

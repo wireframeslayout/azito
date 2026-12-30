@@ -1,16 +1,18 @@
 import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
-import { formatDateTime } from '../../../storage/entryText';
-import { choiceLabel } from '../../actionTypes';
-import QuoteCard, { AgentText } from '../QuoteCard';
+import { choiceLabel, itemKey } from '../../actionTypes';
+import Evidence from '../Evidence';
+import { AgentText } from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
+import TodoBody from '../TodoBody';
 import { defineKind, type DetailProps } from '../kindTypes';
 
 type Action = RouteResponse<'GET /api/actions/:id'>;
-type ActionDraft = { action: 'choose'; optionId: string };
+type ActionDraft = { action: 'choose'; optionId: string } | { action: 'done' };
 
-function Content({ detail }: DetailProps<Action, ActionDraft>) {
-  const { t, i18n } = useTranslation('workspace');
+function Content({ item, detail }: DetailProps<Action, ActionDraft>) {
+  const { t } = useTranslation('workspace');
+  if (item.kind === 'todo') return <TodoBody itemKey={itemKey(item)} detail={detail} />;
   return (
     <>
       {detail.detail && <div className="action-surface"><AgentText content={detail.detail} /></div>}
@@ -20,18 +22,7 @@ function Content({ detail }: DetailProps<Action, ActionDraft>) {
           <div className="action-surface"><AgentText content={detail.blocks} /></div>
         </section>
       )}
-      {detail.evidence.length > 0 && (
-        <section className="action-section">
-          <h4>{t('actions.detail.evidence')}</h4>
-          {detail.evidence.map((entry, index) => (entry.type === 'reason'
-            ? <QuoteCard key={index} label={t('actions.detail.reason')} content={entry.text} />
-            : (
-              <QuoteCard key={index} label={t('actions.detail.quote')} content={entry.text} source={entry.source} url={entry.url}
-                when={entry.capturedAt ? t('actions.detail.capturedAt', { at: formatDateTime(entry.capturedAt, i18n.language) }) : t('actions.detail.capturedUnknown')}
-              />
-            )))}
-        </section>
-      )}
+      <Evidence evidence={detail.evidence} />
     </>
   );
 }
@@ -62,7 +53,9 @@ function Answer({ item, detail, draft, setDraft, press, disabled, outdated }: De
 export const actionKind = defineKind<Action, ActionDraft>({
   Content,
   Answer,
-  missing: (_detail, draft) => (draft ? null : 'choose'),
+  // A to-do has one answer: the press that sends it is what chooses it.
+  fixedAnswer: (item) => (item.kind === 'todo' ? item.choices[0]!.answer as ActionDraft : null),
+  missing: (_detail, draft, item) => (draft || item.kind === 'todo' ? null : 'choose'),
   contentOf: ({ title, detail, options, recommended, evidence, blocks, irreversible }) => ({
     title,
     detail,
@@ -71,6 +64,4 @@ export const actionKind = defineKind<Action, ActionDraft>({
     blocks: blocks ?? '',
     irreversible: String(irreversible),
   }),
-  // A to-do is read here; saying it is done has no screen yet.
-  unanswerable: (item) => (item.kind === 'todo' ? 'noAnswerScreen' : null),
 });
