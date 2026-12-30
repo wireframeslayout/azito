@@ -21,12 +21,14 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   togglePress?: string;
   working?: boolean;
   mark: ReactNode;
-  /** The row's menu (#1028). */
-  menu?: ReactNode;
+  /** Opens the row's menu at its "⋯", which is for the pointer: the keyboard has Shift+F10. Undefined: no menu. */
+  onMenu?: (anchor: HTMLElement) => void;
+  /** `data-press` of the "⋯" (`usePressGuard`). */
+  menuPress?: string;
 }
 
 /** One `treeitem` of the thread list: a thread (two lines) or a conversation (one). */
-export default function ThreadRow({ ref, level, posinset, setsize, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, menu, ...rest }: ThreadRowProps) {
+export default function ThreadRow({ ref, level, posinset, setsize, title, detail, meta, expanded, onToggle, togglePress, selected, gone, working, mark, onMenu, menuPress, ...rest }: ThreadRowProps) {
   const classes = ['thread-row', gone ? 'is-gone' : 'row-hover', selected && 'row-selected', working && 'aw-row-working'].filter(Boolean).join(' ');
   return (
     <div
@@ -39,6 +41,7 @@ export default function ThreadRow({ ref, level, posinset, setsize, title, detail
       aria-expanded={expanded}
       aria-selected={selected}
       aria-disabled={gone || undefined}
+      aria-keyshortcuts={onMenu && 'Shift+F10'}
       className={classes}
       data-level={level}
     >
@@ -59,7 +62,16 @@ export default function ThreadRow({ ref, level, posinset, setsize, title, detail
         {detail !== undefined && <span className="thread-row-detail">{detail}</span>}
       </span>
       {mark}
-      {menu}
+      {onMenu && (
+        <span
+          className="thread-row-more"
+          aria-hidden="true"
+          data-press={menuPress}
+          onClick={(event) => { event.stopPropagation(); onMenu(event.currentTarget); }}
+        >
+          <Icon name="more" size={14} />
+        </span>
+      )}
     </div>
   );
 }

@@ -17,11 +17,12 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
   actions: { threadId: 612 },
   conversations: { threadId: 612 },
+  'thread-archive': {},
   'new-thread': { projectId: 1 },
   'new-chat': { threadId: 612 },
 };
 /** Kinds whose data may be empty. */
-const ALL_OPTIONAL: TabKindName[] = ['actions', 'new-thread'];
+const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
 const EMPTY = emptyState();
 const idOf = (kind: TabKindName) => kindFor({ kind }).idOf(SAMPLES[kind]);

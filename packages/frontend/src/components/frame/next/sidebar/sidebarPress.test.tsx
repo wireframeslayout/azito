@@ -32,6 +32,9 @@ vi.mock('../../../../hooks/useTerminalTargetOpener', () => ({ useOpenTerminalTar
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
 vi.mock('../../useReturnToCurrentFrame', () => ({ useReturnToCurrentFrame: () => mocks.back }));
 vi.mock('../useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
+vi.mock('../../../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
 
 const ended = (id: number, seenAt: number) => ({ serverName: 'local', target: `s:${id}`, windowId: id, label: `past ${id}`, finishedAt: Date.now(), seenAt });
 const button = (name: string | RegExp) => screen.getByRole('button', { name });

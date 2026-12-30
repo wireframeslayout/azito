@@ -8,6 +8,7 @@ import { DiffViewer } from '../../../diff';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
+import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import { threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
@@ -118,6 +119,16 @@ const actionsId = (data: TabData['actions']): string => (data.threadId === undef
 function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
   return <ActionsTab threadId={data.threadId} />;
 }
+
+function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']>) {
+  return (
+    <ReadScopeGate>
+      <ThreadArchive isVisible={isVisible} />
+    </ReadScopeGate>
+  );
+}
+
+const THREAD_ARCHIVE_TAB = 'thread-archive';
 
 function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
   return (
@@ -300,6 +311,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'thread',
+  },
+  'thread-archive': {
+    parse: shape<TabData['thread-archive']>({}),
+    idOf: () => THREAD_ARCHIVE_TAB,
+    watchedId: () => THREAD_ARCHIVE_TAB,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadArchive.title'),
+    icon: () => ({ name: 'archive' }),
+    Body: ThreadArchiveBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
   },
   'new-thread': {
     parse: shape<TabData['new-thread']>({ projectId: optional(count) }),

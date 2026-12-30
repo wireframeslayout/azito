@@ -28,9 +28,10 @@ export interface ThreadRequest {
   focus?: boolean;
 }
 
-export interface ActionsRequest {
-  /** Not set: everything. */
-  threadId?: number;
+/** A tab asked for by kind: read as a saved one is, before it is opened. */
+export interface TabRequest {
+  kind: string;
+  data: unknown;
 }
 
 export interface NewThreadRequest {
@@ -40,7 +41,7 @@ export interface NewThreadRequest {
 
 interface LocationState {
   openNewThread?: NewThreadRequest;
-  openActions?: ActionsRequest;
+  openTab?: TabRequest;
   openThread?: ThreadRequest;
   openTaskId?: number;
   openTaskTitle?: string;
@@ -64,9 +65,9 @@ const positiveId = (value: string | null): number | undefined => {
   return Number.isInteger(id) && id > 0 ? id : undefined;
 };
 
-/** The list of actions the location asks to open. Only the new screen has it. */
-export function actionsRequestFromLocation(state: unknown): ActionsRequest | null {
-  return (state as LocationState | null)?.openActions ?? null;
+/** The tab the location asks to open, if it asks for one by kind. Only the new screen has it. */
+export function tabRequestFromLocation(state: unknown): TabRequest | null {
+  return (state as LocationState | null)?.openTab ?? null;
 }
 
 /** The form for a new thread, if the location asks for it. Only the new screen has it. */

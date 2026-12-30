@@ -32,4 +32,12 @@
 .thread-skeleton span:not(.sr-only) { width: 70%; height: var(--space-3); border-radius: var(--space-1); background: var(--bg-hover); }
 .thread-skeleton span:not(.sr-only):last-child { width: 40%; height: var(--space-2); }
 
-@media (pointer: coarse) { .thread-row, .thread-more { min-height: var(--touch-target); } }
+.thread-row-more { display: none; flex-shrink: 0; align-self: stretch; align-items: center; justify-content: center; width: var(--space-6); margin-left: var(--space-1); border-radius: var(--radius-sm); color: var(--text-dim); }
+.thread-row-more:hover { color: var(--text); }
+.thread-row:hover .thread-row-more, .thread-row:focus-visible .thread-row-more { display: inline-flex; }
+/* Without a pointer that hovers, it is always there. */
+@media (hover: none) { .thread-row-more { display: inline-flex; } }
+@media (pointer: coarse) {
+  .thread-row, .thread-more { min-height: var(--touch-target); }
+  .thread-row-more { width: var(--touch-target); }
+}
