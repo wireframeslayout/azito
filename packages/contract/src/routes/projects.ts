@@ -93,6 +93,12 @@ export const projectRouteContract = {
     errors: { 400: apiErrorSchema, 404: apiErrorSchema },
   },
   'DELETE /api/projects/:id/repositories/:rid': { summary: 'Remove a repository.', params: z.object({ id: z.string(), rid: z.string() }), response: okSchema },
+  'PUT /api/projects/:id/repositories/:rid': {
+    summary: 'Change a repository without changing its credential.', params: z.object({ id: z.string(), rid: z.string() }),
+    body: z.object({ url: z.string().min(1).optional(), name: z.string().optional(), provider: repositoryProviderSchema.optional(), owner: z.string().optional(), repo_name: z.string().optional() })
+      .refine((body) => Object.values(body).some((value) => value !== undefined), 'a repository field is required'),
+    response: okSchema, errors: { 400: apiErrorSchema, 404: apiErrorSchema },
+  },
   'POST /api/projects/:id/repositories/bulk': {
     summary: 'Register several repositories.',
     params: id,

@@ -45,6 +45,13 @@ export class SqliteThreadReferenceRepository {
     this.threads = new SqliteThreadRepository(db);
   }
 
+  findIssueThreads(provider: 'github' | 'gitlab', ref: string): Array<{ id: number; title: string }> {
+    const target = normalizeTarget({ kind: 'issue', target: { provider, ref } });
+    return this.db.prepare(`SELECT t.id, COALESCE(NULLIF(t.title, ''), r.title) AS title FROM thread_references r JOIN tasks t ON t.id = r.thread_id
+      WHERE r.kind = 'issue' AND r.target_key = ? AND t.archived_at IS NULL ORDER BY t.updated_at DESC, t.id DESC`)
+      .all(target.key) as Array<{ id: number; title: string }>;
+  }
+
   list(threadId: number): ThreadReference[] {
     this.requireThread(threadId);
     const rows = this.db.prepare('SELECT * FROM thread_references WHERE thread_id = ? ORDER BY id').all(threadId) as ReferenceRow[];

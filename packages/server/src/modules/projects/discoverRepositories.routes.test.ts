@@ -61,6 +61,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     },
@@ -404,6 +405,28 @@ describe('GET discover-repositories', () => {
   });
 });
 
+describe('PUT repository metadata', () => {
+  it('updates visible fields without requiring or accepting a credential value', async () => {
+    const updateRepository = vi.fn();
+    const opts = makeOpts({
+      projectRepo: {
+        ...makeOpts().projectRepo,
+        findById: vi.fn(() => ({
+          id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null,
+          color: null, defaultUnitId: null, servers: [], repositories: [{ id: 23, name: null, url: 'https://github.com/acme/repo', provider: 'github', owner: 'acme', repoName: 'repo', hasToken: true }], windows: [], createdAt: '', updatedAt: '',
+        })),
+        updateRepository,
+      } as unknown as ProjectsRouteOptions['projectRepo'],
+    });
+    const app = Fastify();
+    await app.register(projectsRoutes, opts);
+    const response = await app.inject({ method: 'PUT', url: '/api/projects/10/repositories/23', payload: { name: 'Renamed' } });
+    expect(response.statusCode).toBe(200);
+    expect(updateRepository).toHaveBeenCalledWith(23, 10, { url: undefined, name: 'Renamed', provider: undefined, owner: undefined, repoName: undefined });
+    await app.close();
+  });
+});
+
 describe('POST /api/projects/:id/repositories/bulk', () => {
   it('rejects a batch containing a credentialed URL', async () => {
     const opts = makeOpts();
@@ -584,6 +607,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -621,6 +645,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -664,6 +689,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -704,6 +730,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -745,6 +772,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -785,6 +813,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn((_id: number, token: string) => { currentToken = token; }),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -842,6 +871,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -880,6 +910,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -917,6 +948,7 @@ describe('POST /api/projects/:id/repositories (reuse-aware)', () => {
         addRepository: vi.fn(() => 999),
         findRepositoryById: vi.fn(() => null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },
@@ -958,6 +990,7 @@ describe('POST clone-local', () => {
           id: 5, name: null, url: 'https://github.com/acme/widgets.git', provider: 'github' as const, owner: 'acme', repoName: 'widgets', token: 'dummy-token',
         } : null),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },

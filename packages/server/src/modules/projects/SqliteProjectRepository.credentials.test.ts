@@ -58,6 +58,19 @@ describe('SqliteProjectRepository.findRepositoryCredentialsByIds', () => {
     expect(row).toMatchObject({ id: 1, url: 'https://github.com/acme/widgets.git', provider: 'github', owner: 'acme', repoName: 'widgets', credentialStatus: 'ok', token: 'ghp_secret' });
   });
 
+  it('edits repository identity fields without changing its encrypted credential', () => {
+    insertRepo(1, seal('ghp_secret'));
+    repo.updateRepository(1, 1, { url: 'https://github.com/acme/renamed', name: 'Renamed', provider: 'github', owner: 'acme', repoName: 'renamed' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ url: 'https://github.com/acme/renamed', name: 'Renamed', token: 'ghp_secret' });
+  });
+
+  it('leaves an embedded credentialed URL untouched when only visible metadata is edited', () => {
+    const secretUrl = 'https://user:token@github.com/acme/widgets.git';
+    insertRepo(1, null, secretUrl);
+    repo.updateRepository(1, 1, { name: 'Renamed' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ url: secretUrl, name: 'Renamed' });
+  });
+
   it('returns credentialStatus "absent" (never a throw) when no token is stored', () => {
     insertRepo(1, null);
     expect(repo.findRepositoryCredentialsByIds([1])[0]).toMatchObject({ credentialStatus: 'absent', token: null });

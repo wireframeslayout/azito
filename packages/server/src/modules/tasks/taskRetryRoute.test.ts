@@ -129,6 +129,7 @@ function makeOpts(
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     },

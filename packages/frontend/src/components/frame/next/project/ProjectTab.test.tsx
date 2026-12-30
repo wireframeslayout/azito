@@ -62,12 +62,17 @@ let repo: { branch: string; missing: boolean };
 let serverName = 'local';
 let listing: Record<string, { name: string; type: 'file' | 'directory' }[]>;
 let workingDirectory: string | null = '/work';
+let projectRepositories: Array<{ id: number; url: string; name: string; provider: string; owner: string; repoName: string; hasToken: boolean }> = [];
 
 function answer(path: string): Answer {
   asked.push(path);
   const url = new URL(path, 'http://hub');
   if (url.pathname === '/projects/1/servers') return { status: 200, body: [{ serverName, workingDirectory, distributionRepositoryId: null }] };
-  if (url.pathname === '/projects/1') return { status: 200, body: { id: 1, defaultBranch: 'main', repositories: [] } };
+  if (url.pathname === '/projects/1') return { status: 200, body: { id: 1, defaultBranch: 'main', repositories: projectRepositories } };
+  if (url.pathname === '/projects/1/servers/local/discover-repositories') return { status: 200, body: { repositories: [] } };
+  if (url.pathname === '/projects/1/remote-issues') return { status: 200, body: { issues: [{ number: 12, title: 'A bug', body: null, state: 'open', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' }], hasMore: false } };
+  if (url.pathname === '/projects/1/remote-issues/12') return { status: 200, body: { number: 12, title: 'A bug', body: 'unsafe? <script>bad()</script>', state: 'closed', labels: [], user: { login: 'alice', avatarUrl: '' }, createdAt: '2026-01-01', updatedAt: '2026-01-01', htmlUrl: 'https://github.com/acme/repo/issues/12' } };
+  if (url.pathname === '/threads/by-issue') return { status: 200, body: { threads: [] } };
   if (url.pathname.endsWith('/files')) {
     const dir = url.searchParams.get('path')!;
     return { status: 200, body: (listing[dir] ?? []).map((entry) => ({ ...entry, path: `${dir}/${entry.name}`, size: 1 })) };
@@ -130,6 +135,7 @@ beforeEach(async () => {
   serverName = 'local';
   workingDirectory = '/work';
   listing = { '/work': [{ name: 'a.txt', type: 'file' }] };
+  projectRepositories = [];
   vi.mocked(callApiWithStatusAt).mockImplementation((async (_key: string, path: string) => answer(path)) as never);
   vi.mocked(callApiAt).mockImplementation((async (_key: string, path: string) => answer(path).body) as never);
 });
@@ -187,6 +193,19 @@ describe('the sections of a project', () => {
     mount({});
     expect(screen.getByText('threads of null')).toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  });
+
+  it('opens an issue in the repository section and asks for a thread with its removable reference', async () => {
+    projectRepositories = [{ id: 5, url: 'https://github.com/acme/repo', name: 'repo', provider: 'github', owner: 'acme', repoName: 'repo', hasToken: false }];
+    mount();
+    await section('Repositories');
+    await screen.findByRole('button', { name: 'repo' }, { timeout: 700 });
+    await screen.findByText('A bug', { selector: '.row-hover span' }, { timeout: 700 });
+    await act(async () => { fireEvent.click(screen.getByText('A bug', { selector: '.row-hover span' })); });
+    await screen.findByText('unsafe?', {}, { timeout: 700 });
+    expect(document.querySelector('script')).toBeNull();
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start a thread from this issue' }, { timeout: 700 })); });
+    expect(mocks.newThread).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'A bug' } }));
   });
 
   it('starts a thread from the folder shown', async () => {

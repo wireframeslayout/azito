@@ -15,6 +15,7 @@ import { ThreadArchiveService } from './ThreadArchiveService';
 import { ThreadGate } from './ThreadGate';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
@@ -44,6 +45,7 @@ beforeEach(async () => {
     threadViews: new ThreadViews(new SqliteThreadViewRepository(hub.db), (ids) => new Map(ids.map((id) => [id, 'idle' as const]))),
     sessionService: hub.sessions.service,
     notificationBus,
+    referenceRepo: new SqliteThreadReferenceRepository(hub.db),
   });
 });
 
@@ -99,6 +101,27 @@ describe('POST /api/threads with a conversation', () => {
     const other = await post({ ...payload, projectId: 1 });
     expect(other.json()).toMatchObject({ code: 'id_reused' });
     expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+  });
+
+  it('saves the issue reference with the thread and conversation, and rolls all three back if the reference write fails', async () => {
+    const payload = {
+      projectId: 1,
+      issueReference: { provider: 'github', ref: 'owner/repo#12', title: 'Issue title' },
+      conversation: conversation({ requestId: randomUUID() }),
+    };
+    const made = await post(payload);
+    expect(made.statusCode).toBe(201);
+    const thread = made.json();
+    expect(new SqliteThreadReferenceRepository(hub.db).list(thread.id)).toMatchObject([
+      { kind: 'issue', title: 'Issue title', automatic: false, target: { provider: 'github', ref: 'owner/repo#12' } },
+    ]);
+    expect((await app.inject({ method: 'GET', url: '/api/threads/by-issue?provider=github&ref=owner%2Frepo%2312' })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title' });
+
+    hub.db.exec("CREATE TRIGGER refuse_issue_reference BEFORE INSERT ON thread_references BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    const failed = await post({ ...payload, conversation: conversation({ requestId: randomUUID() }) });
+    expect(failed.statusCode).toBe(500);
+    expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+    expect(hub.db.prepare('SELECT COUNT(*) AS n FROM thread_references').get()).toEqual({ n: 1 });
   });
 
   it('names the conversation the request made, also once another is the first of the thread', async () => {

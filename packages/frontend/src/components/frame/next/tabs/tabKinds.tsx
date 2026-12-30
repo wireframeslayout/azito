@@ -35,6 +35,10 @@ const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
 const flag: Guard = (value) => typeof value === 'boolean';
 const source: Guard = (value) => value === 'folder' || value === 'storage';
+const issueReference: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && (saved.provider === 'github' || saved.provider === 'gitlab') && text(saved.ref) && text(saved.title);
+};
 const place: Guard = (value) => {
   const saved = asRecord(value);
   return !!saved && count(saved.projectId) && optional(text)(saved.serverName) && optional(text)(saved.root) && optional(flag)(saved.outside);
@@ -159,7 +163,7 @@ const parseFiles = shape<FilesData>({
 
 const parseProjectGit = shape<NonNullable<TabData['project']['git']>>({ serverName: optional(text), path: optional(text) });
 
-const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, settings: true };
+const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, repositories: true, settings: true };
 
 /** What cannot be read of a project's tab is left out by itself: the tab is not lost with it. */
 function parseProject(value: unknown): TabData['project'] | null {
@@ -206,8 +210,9 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
         projectId={data.projectId}
         serverName={data.serverName}
         cwd={data.cwd}
+        issueReference={data.issueReference}
         isVisible={isVisible}
-        onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined })}
+        onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined, issueReference: undefined })}
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;
@@ -463,7 +468,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'thread',
   },
   'new-thread': {
-    parse: shape<TabData['new-thread']>({ projectId: optional(count), serverName: optional(text), cwd: optional(text) }),
+    parse: shape<TabData['new-thread']>({ projectId: optional(count), serverName: optional(text), cwd: optional(text), issueReference: optional(issueReference) }),
     idOf: () => NEW_THREAD_TAB,
     watchedId: () => NEW_THREAD_TAB,
     threadOf: () => null,

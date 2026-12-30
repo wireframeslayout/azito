@@ -80,6 +80,7 @@ export const routeAccess = {
   // agent-sessions (headless conversations)
   'GET /api/sessions': operatorAlways,
   'GET /api/threads': operatorAlways,
+  'GET /api/threads/by-issue': operatorAlways,
   'GET /api/threads/:id': operatorAlways,
   'GET /api/threads/:id/changes': operatorAlways,
   'GET /api/threads/:id/activity': operatorAlways,
@@ -183,6 +184,7 @@ export const routeAccess = {
   'GET /api/projects/:id/remote-pulls': operator,
   'GET /api/projects/:id/remote-pulls/:number': operator,
   'POST /api/projects/:id/repositories': operator,
+  'PUT /api/projects/:id/repositories/:rid': operator,
   'DELETE /api/projects/:id/repositories/:rid': operator,
   'POST /api/projects/:id/repositories/bulk': operator,
   'GET /api/projects/:id/secrets': operator,

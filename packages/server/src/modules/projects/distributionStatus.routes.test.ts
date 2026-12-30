@@ -95,6 +95,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       create: vi.fn(() => 10), update: vi.fn(), delete: vi.fn(), addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => { throw new Error('the listing must never take the throwing single-row path'); }),
       updateRepositoryToken: vi.fn(), removeRepository: vi.fn(),
+      updateRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn((ids: number[]) => ids.map((id) => makeCredential({ id }))),
     },
     projectServerRepo: {

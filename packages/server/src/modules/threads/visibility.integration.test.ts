@@ -13,6 +13,7 @@ import { ThreadArchiveService } from './ThreadArchiveService';
 import { ThreadGate } from './ThreadGate';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 import tasksRoutes from '../tasks/routes';
 import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
@@ -49,6 +50,7 @@ describe('thread visibility and batched activity', () => {
       threadViews: views,
       sessionService: harness.sessions.service,
       notificationBus: notifications,
+      referenceRepo: new SqliteThreadReferenceRepository(db),
     });
     await app.register(tasksRoutes, {
       taskRepo, windowRepo,

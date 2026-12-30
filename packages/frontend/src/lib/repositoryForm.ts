@@ -30,6 +30,22 @@ export const EMPTY_REPOSITORY_FORM: RepositoryFormValues = {
   url: '', provider: '', displayName: '', owner: '', repoName: '', token: '',
 };
 
+/** A repository URL suitable for a visible field: never expose user information, query strings, or fragments. */
+export function repositoryUrlForForm(value: string | null): string {
+  if (!value) return '';
+  if (URL.canParse(value)) {
+    const url = new URL(value);
+    if (!['http:', 'https:', 'ssh:'].includes(url.protocol)) return '';
+    url.username = '';
+    url.password = '';
+    url.search = '';
+    url.hash = '';
+    return url.href.replace(/\/$/, '');
+  }
+  const scp = /^(?:[^@/]+@)?([^:/]+):(.+)$/.exec(value);
+  return scp ? `https://${scp[1]}/${scp[2]}` : '';
+}
+
 /**
  * URL から provider / owner / repoName を解決する。lib/gitProvider.ts の
  * `parseRepoUrl` が唯一の解析実装で、ここはそれを登録ペイロードの形

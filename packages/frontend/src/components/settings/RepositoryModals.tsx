@@ -6,7 +6,7 @@ import Modal from '../Modal';
 import { Button } from '../ui';
 import { useToast } from '../../hooks/useToast';
 import RepositoryFormFields from './RepositoryFormFields';
-import { buildRepositoryCreatePayload, EMPTY_REPOSITORY_FORM, type RepositoryFormError, type RepositoryFormValues } from '../../lib/repositoryForm';
+import { buildRepositoryCreatePayload, EMPTY_REPOSITORY_FORM, repositoryUrlForForm, type RepositoryFormError, type RepositoryFormProvider, type RepositoryFormValues } from '../../lib/repositoryForm';
 
 interface AddRepositoryModalProps {
   open: boolean;
@@ -85,4 +85,39 @@ export function AddRepositoryModal({ open, projectId, onAdded, onClose }: AddRep
       />
     </Modal>
   );
+}
+
+export function EditRepositoryModal({ open, projectId, repository, onSaved, onClose }: {
+  open: boolean;
+  projectId: number;
+  repository: { id: number; url: string | null; name: string | null; provider: string; owner: string | null; repoName: string | null };
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation(['git', 'common']);
+  const { showToast } = useToast();
+  const safeUrl = repositoryUrlForForm(repository.url);
+  const [values, setValues] = useState<RepositoryFormValues>(() => ({
+    url: safeUrl, provider: repository.provider as RepositoryFormValues['provider'], displayName: repository.name ?? '', owner: repository.owner ?? '', repoName: repository.repoName ?? '', token: '',
+  }));
+  const [urlChanged, setUrlChanged] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<RepositoryFormError | null>(null);
+  const submit = useCallback(async () => {
+    const result = urlChanged ? buildRepositoryCreatePayload(values) : null;
+    if (result && !result.ok) { setError(result.error); return; }
+    setSaving(true);
+    const failure = await failureOf(callApiAt('PUT /api/projects/:id/repositories/:rid', `/projects/${projectId}/repositories/${repository.id}`, { body: {
+      ...(result?.ok ? { url: result.payload.url } : {}), name: values.displayName.trim() || undefined,
+      provider: values.provider === '' ? (repository.provider as RepositoryFormProvider) : values.provider, owner: values.owner.trim() || undefined, repo_name: values.repoName.trim() || undefined,
+    } }));
+    setSaving(false);
+    if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
+    onSaved();
+  }, [values, urlChanged, projectId, repository.id, repository.provider, onSaved, showToast, t]);
+  return <Modal title={t('repo.editRepository')} open={open} onClose={onClose} maxWidth={560} actions={(
+    <Button variant="primary" onClick={() => void submit()} loading={saving} loadingLabel={t('common:actions.saving')}>{t('common:actions.save')}</Button>
+  )}>
+    <RepositoryFormFields values={values} onChange={(next) => { setValues(next); setUrlChanged(next.url !== safeUrl); setError(null); }} urlError={error === 'url_required' ? t('repo.urlRequired') : undefined} providerError={error === 'provider_required' ? t('repo.providerRequired') : undefined} disabled={saving} />
+  </Modal>;
 }

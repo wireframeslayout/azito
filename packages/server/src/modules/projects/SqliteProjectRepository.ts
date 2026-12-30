@@ -101,6 +101,11 @@ export class SqliteProjectRepository implements IProjectRepository {
     this.updateRepoTokenStmt.run(seal(token), id);
   }
 
+  updateRepository(id: number, projectId: number, input: { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repoName?: string }): void {
+    this.db.prepare('UPDATE project_repositories SET url = COALESCE(?, url), name = ?, provider = ?, owner = ?, repo_name = ? WHERE id = ? AND project_id = ?')
+      .run(input.url ?? null, input.name ?? null, input.provider ?? 'github', input.owner ?? null, input.repoName ?? null, id, projectId);
+  }
+
   removeRepository(id: number, projectId: number): void {
     this.deleteRepoStmt.run(id, projectId);
   }

@@ -124,6 +124,7 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     },

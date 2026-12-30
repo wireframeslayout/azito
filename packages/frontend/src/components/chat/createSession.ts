@@ -35,8 +35,8 @@ export async function createThreadConversation(threadId: number, input: NewSessi
  * A thread made along with its first conversation; `projectId` null: a thread across projects. The answer says all that is
  * needed, so nothing that was made is left unknown by a second request. The same `requestId` sent again gets the same ones.
  */
-export async function createThread(projectId: number | null, conversation: NewSession): Promise<Created> {
-  const { status, body } = await callApiWithStatus('POST /api/threads', { body: { projectId, conversation } });
+export async function createThread(projectId: number | null, conversation: NewSession, options?: { title?: string; issueReference?: { provider: 'github' | 'gitlab'; ref: string; title: string } }): Promise<Created> {
+  const { status, body } = await callApiWithStatus('POST /api/threads', { body: { projectId, conversation, ...options } });
   if (status !== 201) return { refusal: refusalOf(body) ?? { error: `HTTP ${status}` } };
   const thread = body as RouteResponse<'POST /api/threads'>;
   // Not null: a conversation was asked for. Another one may have been made the thread's first since.

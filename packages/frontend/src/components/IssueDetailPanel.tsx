@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
 import MarkdownRenderer from './MarkdownRenderer';
-import { LoadingState } from './ui';
+import { Button, LoadingState, Notice } from './ui';
 
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; updatedAt: string; htmlUrl: string; }
 
 export default function IssueDetailPanel({
   projectId, repoId, owner, repo, issueNumber, onImportAsTask, onBackToList, linkedTask, onOpenTask,
+  issueProvider, onStartThread,
 }: {
   projectId: number;
   repoId: number;
   owner: string;
   repo: string;
   issueNumber: number;
-  onImportAsTask: (issue: RemoteIssue) => void;
+  onImportAsTask?: (issue: RemoteIssue) => void;
+  issueProvider?: 'github' | 'gitlab';
+  onStartThread?: (issue: RemoteIssue) => void;
   onBackToList?: () => void;
   linkedTask?: { id: number; title: string } | null;
   onOpenTask?: (taskId: number, title: string) => void;
@@ -24,26 +27,45 @@ export default function IssueDetailPanel({
   const [issue, setIssue] = useState<RemoteIssue | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [linkedThreads, setLinkedThreads] = useState<Array<{ id: number; title: string }>>([]);
+  const [threadLookupError, setThreadLookupError] = useState<string | null>(null);
+  const [threadLookupRetry, setThreadLookupRetry] = useState(0);
+  const request = useRef(0);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    const id = ++request.current;
     setLoading(true);
     setError(null);
     callApiAt('GET /api/projects/:id/remote-issues/:number', `/projects/${projectId}/remote-issues/${issueNumber}?repo_id=${repoId}`)
-      .then(setIssue)
+      .then((next) => { if (id === request.current) setIssue(next); })
       .catch((err: Error) => {
+        if (id !== request.current) return;
         setError(err.message);
         setIssue(null);
       })
-      .finally(() => setLoading(false));
-  }, [projectId, repoId, issueNumber]);
+      .finally(() => { if (id === request.current) setLoading(false); });
+  }, [projectId, repoId, issueNumber, retry]);
+
+  useEffect(() => {
+    if (!issueProvider || !owner || !repo) return;
+    let active = true;
+    setLinkedThreads([]);
+    setThreadLookupError(null);
+    callApiAt('GET /api/threads/by-issue', `/threads/by-issue?provider=${issueProvider}&ref=${encodeURIComponent(`${owner}/${repo}#${issueNumber}`)}`)
+      .then((response) => { if (active) setLinkedThreads(response.threads); })
+      .catch((error: Error) => { if (active) setThreadLookupError(error.message); });
+    return () => { active = false; };
+  }, [issueProvider, owner, repo, issueNumber, threadLookupRetry]);
 
   if (loading) return <LoadingState message={t('issues.loading', { number: issueNumber })} />;
-  if (error || !issue) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)', background: 'var(--ws-surface)', height: '100%' }}>{t('issues.loadFailed', { error })}</div>;
+  if (error || !issue) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{t('issues.loadFailed', { error })}</Notice></div>;
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       {/* Header */}
       <div style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)', flexShrink: 0 }}>
+        {threadLookupError && <Notice tone="danger" role="alert" action={<Button size="sm" onClick={() => setThreadLookupRetry((value) => value + 1)}>{t('common:actions.retry')}</Button>}>{threadLookupError}</Notice>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
           {onBackToList && (
             <button onClick={onBackToList} title={t('issues.backToList')}
@@ -68,17 +90,29 @@ export default function IssueDetailPanel({
               style={{ padding: '4px 12px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', fontSize: 'var(--font-sm)', textDecoration: 'none', cursor: 'pointer' }}>
               {t('issues.openOnGitHub')}
             </a>
+            {onStartThread && (
+              <button onClick={() => onStartThread(issue)} className="raised-surface"
+                style={{ padding: '4px 12px', background: 'var(--accent)', border: 'none', borderRadius: 'var(--radius-sm)', color: 'var(--text-on-accent, #fff)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
+                {t('issues.startThread')}
+              </button>
+            )}
+            {linkedThreads.map((thread) => (
+              <a key={thread.id} href={`/projects/${projectId}?thread=${thread.id}`} className="raised-surface"
+                style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, textDecoration: 'none' }}>
+                {t('issues.viewThread', { title: thread.title || `#${thread.id}` })}
+              </a>
+            ))}
             {linkedTask && onOpenTask ? (
               <button className="raised-surface" onClick={() => onOpenTask(linkedTask.id, linkedTask.title)}
                 style={{ padding: '4px 12px', background: 'var(--accent-a15)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
                 {t('issues.viewTask')}
               </button>
-            ) : (
+            ) : onImportAsTask ? (
               <button onClick={() => onImportAsTask(issue)}
                 style={{ padding: '4px 12px', background: 'var(--accent)', border: 'none', borderRadius: 'var(--radius-sm)', color: '#fff' /* lint-allow: hex - white text on solid accent fill; no on-color token yet */, fontSize: 'var(--font-sm)', fontWeight: 500, cursor: 'pointer' }}>
                 {t('issues.createTaskFull')}
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

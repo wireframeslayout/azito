@@ -108,6 +108,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     },

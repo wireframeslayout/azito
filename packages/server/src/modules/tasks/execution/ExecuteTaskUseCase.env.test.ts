@@ -371,6 +371,7 @@ function buildUseCase(opts: {
     addRepository: vi.fn(() => 1),
     findRepositoryById: vi.fn(() => opts.repository ? { ...opts.repository, name: null } : null),
     updateRepositoryToken: vi.fn(),
+    updateRepository: vi.fn(),
     removeRepository: vi.fn(),
     findRepositoryCredentialsByIds: vi.fn(() => []),
   };
@@ -1826,6 +1827,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     };
@@ -3017,6 +3019,7 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => null),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     };

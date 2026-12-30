@@ -310,6 +310,21 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
     },
   );
 
+  registerRoute(fastify, 'PUT /api/projects/:id/repositories/:rid', async (request, reply) => {
+    const id = Number(request.params.id);
+    const rid = Number(request.params.rid);
+    const project = projectRepo.findById(id);
+    if (!project) return reply.status(404).send({ error: 'Project not found' });
+    if (!project.repositories.some((repo) => repo.id === rid)) return reply.status(404).send({ error: 'Repository not found' });
+    const body = request.body as { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repo_name?: string };
+    if (body.url !== undefined && !body.url.trim()) return reply.status(400).send({ error: 'URL required' });
+    projectRepo.updateRepository(rid, id, {
+      url: body.url?.trim(), name: body.name, provider: body.provider,
+      owner: body.owner, repoName: body.repo_name,
+    });
+    return { ok: true as const };
+  });
+
   // ── GET /api/projects/:id/servers ──
   registerRoute(fastify, 'GET /api/projects/:id/servers',
     async (request, reply) => {

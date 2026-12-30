@@ -972,7 +972,8 @@
     "made": "Thread created",
     "open": "Open",
     "notSent": "The thread was made, but your message has not been sent. Open it to send it again.",
-    "failed": "The thread could not be made: {{reason}}"
+    "failed": "The thread could not be made: {{reason}}",
+    "issueReference": "Issue reference"
   },
   "threadActivity": {
     "title": "Activity",
@@ -1078,7 +1079,8 @@
       "files": "Files",
       "git": "Git",
       "threads": "Threads",
-      "settings": "Settings"
+      "settings": "Settings",
+      "repositories": "Repositories"
     },
     "notFound": "This project was not found",
     "startHere": "Start a thread here",

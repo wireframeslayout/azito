@@ -33,7 +33,9 @@
       "noIssues": "No issues found",
       "selectRepository": "Select a repository",
       "loadMore": "Load more"
-    }
+    },
+    "startThread": "Start a thread from this issue",
+    "viewThread": "Open thread: {{title}}"
   },
   "diff": {
     "openInEditor": "Open in editor",
@@ -108,6 +110,10 @@
     "providerRequired": "Select a provider",
     "chipTokenSet": "Token set",
     "chipTokenNone": "No token",
-    "chipDistributionSource": "Distribution source"
+    "chipDistributionSource": "Distribution source",
+    "editRepository": "Edit repository",
+    "discovered": "Found in working folders",
+    "repository": "Repository",
+    "discoveryFailed": "Could not check this working folder. Check that its server is online and repository access is configured, then retry."
   }
 }

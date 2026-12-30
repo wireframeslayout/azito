@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
-import { Chip, LoadingState, EmptyState } from './ui';
+import { Chip, LoadingState, EmptyState, Notice } from './ui';
 import type { ChipTone } from './ui';
 import { Icon } from './ui/Icon';
-import { useToast } from '../hooks/useToast';
 import { isImeKey } from '../lib/ime';
+import { useHeldStill } from '../hooks/useHeldStill';
+import { useKeptPlaces } from '../hooks/useKeptPlaces';
+import { pressValue, usePressGuard } from '../hooks/usePressGuard';
 
 interface Repository { id: number; url: string; name?: string; provider?: string; owner?: string; repoName?: string; }
 interface RemoteIssue { number: number; title: string; body: string | null; state: string; labels: { name: string; color: string }[]; user: { login: string; avatarUrl: string }; createdAt: string; htmlUrl: string; }
@@ -16,11 +18,13 @@ type TabMode = 'issues' | 'pulls';
 
 export default function IssueListPanel({
   projectId, repository, onOpenIssue, onImportIssue, linkedTasksByRef, onOpenTask,
+  showImportAction = true,
 }: {
   projectId: number;
   repository: Repository;
   onOpenIssue: (issue: RemoteIssue) => void;
-  onImportIssue: (issue: RemoteIssue) => void;
+  onImportIssue?: (issue: RemoteIssue) => void;
+  showImportAction?: boolean;
   linkedTasksByRef?: Map<string, { id: number; title: string }>;
   onOpenTask?: (taskId: number, title: string) => void;
 }) {
@@ -34,56 +38,77 @@ export default function IssueListPanel({
   const [state, setState] = useState<'open' | 'closed' | 'all'>('open');
   const [search, setSearch] = useState('');
   const [isSearchMode, setIsSearchMode] = useState(false);
-  const { showToast } = useToast();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const request = useRef(0);
+  const { still, handlers: heldHandlers } = useHeldStill();
+  const guard = usePressGuard(() => {});
+  const issueGroups = useKeptPlaces([{ id: 'issues', rows: issues.map((issue) => ({ key: String(issue.number), gone: false, issue })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}`);
+  const shownIssues = issueGroups[0]?.rows ?? [];
+  const pullGroups = useKeptPlaces([{ id: 'pulls', rows: pullRequests.map((pullRequest) => ({ key: String(pullRequest.number), gone: false, pullRequest })) }], still, `${projectId}:${repository.id}:${tabMode}:${state}`);
+  const shownPullRequests = pullGroups[0]?.rows ?? [];
+  const matchingPullRequests = shownPullRequests.filter(({ pullRequest }) => {
+    const query = search.trim().toLowerCase();
+    return query === '' || [pullRequest.number, pullRequest.title, pullRequest.headBranch, pullRequest.baseBranch, pullRequest.user.login]
+      .some((value) => String(value).toLowerCase().includes(query));
+  });
 
   const loadIssues = useCallback(async (p: number, s: string, fresh = false) => {
+    const id = ++request.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const freshParam = fresh ? '&fresh=1' : '';
       const res = await callApiAt('GET /api/projects/:id/remote-issues', `/projects/${projectId}/remote-issues?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
       const items = res.issues || [];
+      if (id !== request.current) return;
       setIssues((prev) => p === 1 ? items : [...prev, ...items]);
       setHasMore(res.hasMore ?? false);
       setPage(p);
       setIsSearchMode(false);
     } catch (err: unknown) {
-      showToast((err as Error).message);
+      if (id === request.current) setLoadError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [projectId, repository.id, showToast]);
+  }, [projectId, repository.id]);
 
   const loadPullRequests = useCallback(async (p: number, s: string, fresh = false) => {
+    const id = ++request.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const freshParam = fresh ? '&fresh=1' : '';
       const res = await callApiAt('GET /api/projects/:id/remote-pulls', `/projects/${projectId}/remote-pulls?repo_id=${repository.id}&state=${s}&page=${p}&per_page=20${freshParam}`);
       const items = res.pullRequests || [];
+      if (id !== request.current) return;
       setPullRequests((prev) => p === 1 ? items : [...prev, ...items]);
       setHasMore(res.hasMore ?? false);
       setPage(p);
       setIsSearchMode(false);
     } catch (err: unknown) {
-      showToast((err as Error).message);
+      if (id === request.current) setLoadError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [projectId, repository.id, showToast]);
+  }, [projectId, repository.id]);
 
   const doSearch = useCallback(async (query: string) => {
     if (!query.trim()) { loadIssues(1, state); return; }
+    const id = ++request.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await callApiAt('GET /api/projects/:id/remote-issues/search', `/projects/${projectId}/remote-issues/search?repo_id=${repository.id}&q=${encodeURIComponent(query.trim())}`);
+      if (id !== request.current) return;
       setIssues(res.issues || []);
       setHasMore(false);
       setIsSearchMode(true);
     } catch (err: unknown) {
-      showToast((err as Error).message);
+      if (id === request.current) setLoadError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, [projectId, repository.id, loadIssues, state, showToast]);
+  }, [projectId, repository.id, loadIssues, state]);
 
   useEffect(() => {
     setIssues([]);
@@ -122,6 +147,8 @@ export default function IssueListPanel({
       loadPullRequests(1, state, true);
     }
   }, [tabMode, state, loadIssues, loadPullRequests]);
+
+  if (loadError) return <div style={{ padding: 'var(--space-4)' }}><Notice tone="danger" role="alert" action={<button type="button" onClick={handleRefresh}>{t('common:actions.retry')}</button>}>{loadError}</Notice></div>;
 
   const tabStyle = (active: boolean): React.CSSProperties => ({
     padding: '6px 14px',
@@ -180,29 +207,37 @@ export default function IssueListPanel({
             }}>
             <Icon name="refresh" size={14} />
           </button>
-          {tabMode === 'issues' && (
-            <div style={{ flex: 1, display: 'flex', gap: 6 }}>
+          <div style={{ flex: 1, display: 'flex', gap: 6 }}>
               <input value={search} onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e.nativeEvent)) handleSearchSubmit(); }}
                 placeholder={t('issues.searchPlaceholder')}
                 style={{ flex: 1, padding: '6px 10px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', fontSize: 'var(--font-md)', outline: 'none', minWidth: 0 }} />
+            {tabMode === 'issues' && (
               <button onClick={handleSearchSubmit}
                 style={{ padding: '6px 12px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text-dim)', fontSize: 'var(--font-md)', cursor: 'pointer' }}>{t('common:actions.search')}</button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
       {/* List */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div {...heldHandlers} {...guard.handlers} style={{ flex: 1, overflowY: 'auto' }}>
         {tabMode === 'issues' ? (
           <>
             {issues.length === 0 && !loading && (
               <EmptyState title={isSearchMode ? t('issues.noMatching') : t('issues.noIssues')} />
             )}
-            {issues.map((issue) => (
+            {shownIssues.map(({ key, issue }) => (
               <div key={issue.number}
                 className="row-hover"
+                data-press={pressValue('open-issue', key, projectId, repository.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                  event.preventDefault();
+                  onOpenIssue(issue);
+                }}
                 style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 }}
                 onClick={() => onOpenIssue(issue)}>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', marginTop: 6, flexShrink: 0, background: issue.state === 'open' ? 'var(--success, #3fb950)' : 'var(--purple, #a371f7)' }} />
@@ -229,26 +264,26 @@ export default function IssueListPanel({
                       </button>
                     );
                   }
-                  return (
+                  return showImportAction && onImportIssue ? (
                     <button onClick={(e) => { e.stopPropagation(); onImportIssue(issue); }} title={t('issues.createTaskFromIssue')}
                       style={{ padding: '4px 10px', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: 'var(--font-sm)', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}>
                       {t('issues.createTask')}
                     </button>
-                  );
+                  ) : null;
                 })()}
               </div>
             ))}
           </>
         ) : (
           <>
-            {pullRequests.length === 0 && !loading && (
-              <EmptyState title={t('issues.noPullRequests')} />
+            {matchingPullRequests.length === 0 && !loading && (
+              <EmptyState title={search.trim() ? t('issues.noMatching') : t('issues.noPullRequests')} />
             )}
-            {pullRequests.map((pr) => (
-              <div key={pr.number}
+            {matchingPullRequests.map(({ key, pullRequest: pr }) => (
+              <a key={key} data-press={pressValue('open-pull', key, projectId, repository.id)} href={pr.htmlUrl} target="_blank" rel="noopener noreferrer"
                 className="row-hover"
                 style={{ padding: '12px 24px', borderBottom: '1px solid var(--border)', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 12 }}
-                onClick={() => window.open(pr.htmlUrl, '_blank')}>
+                >
                 {pr.user.avatarUrl ? (
                   <img src={pr.user.avatarUrl} alt="" style={{ width: 24, height: 24, borderRadius: '50%', marginTop: 2, flexShrink: 0 }} />
                 ) : (
@@ -274,7 +309,7 @@ export default function IssueListPanel({
                     <span style={{ color: 'var(--text-dim)', marginLeft: 'auto', flexShrink: 0 }}>{pr.user.login} &middot; {timeAgo(pr.createdAt)}</span>
                   </div>
                 </div>
-              </div>
+              </a>
             ))}
           </>
         )}

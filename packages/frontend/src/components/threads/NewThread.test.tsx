@@ -102,6 +102,19 @@ describe('the form of a new thread', () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
+  it('shows the issue reference, lets it be removed, keeps the issue title, and never sends issue content as the first message', async () => {
+    hub();
+    show({ issueReference: { provider: 'github', ref: 'acme/repo#12', title: 'Issue title' } });
+    expect(screen.getByText(/acme\/repo#12.*Issue title/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'common:actions.remove' }));
+    expect(screen.queryByText(/acme\/repo#12.*Issue title/)).not.toBeInTheDocument();
+    write('my own message');
+    await start();
+    expect(sent[0].body).toMatchObject({ title: 'Issue title' });
+    expect(sent[0].body).not.toHaveProperty('issueReference');
+    expect(outgoingOf(31).map((message) => message.text)).toEqual(['my own message']);
+  });
+
   it.each([
     ['the saved one', { v: 1, projectId: 2, cross: false }, [], '2'],
     ['the one last used when the saved one is gone', { v: 1, projectId: 9, cross: false }, [8, 2], '2'],

@@ -27,6 +27,7 @@ interface NewThreadProps {
   projectId?: number;
   serverName?: string;
   cwd?: string;
+  issueReference?: { provider: 'github' | 'gitlab'; ref: string; title: string };
   isVisible: boolean;
   onPlaceTaken: () => void;
   /** The thread and its conversation are made; not called once the form is gone. */
@@ -59,7 +60,7 @@ export default function NewThread(props: NewThreadProps) {
   );
 }
 
-function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
+function NewThreadForm({ projectId, serverName, cwd, issueReference: requestedReference, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -69,6 +70,8 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [choice, setChoice] = useState<Choice | null>(null);
+  const [issueReference, setIssueReference] = useState(requestedReference);
+  const [threadTitle] = useState(requestedReference?.title);
   // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
   const choose = (next: NewThreadChoice) => {
     setChoice(next);
@@ -148,7 +151,10 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
 
   const create = async (input: NewSession): Promise<Created> => {
     try {
-      return await createThread(current.cross ? null : input.projectId, input);
+      return await createThread(current.cross ? null : input.projectId, input, {
+        ...(threadTitle ? { title: threadTitle } : {}),
+        ...(issueReference ? { issueReference } : {}),
+      });
     } catch {
       return { refusal: { error: t('newThread.unknown') } };
     }
@@ -195,8 +201,18 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
         projectId={current.projectId}
         draftKey={DRAFT_KEY}
         create={create}
-        createScope={current.cross ? 'cross' : 'project'}
-        place={place}
+        createScope={`${current.cross ? 'cross' : 'project'}:${threadTitle ?? 'no-title'}:${issueReference ? `${issueReference.provider}:${issueReference.ref}` : 'no-issue'}`}
+        place={(
+          <>
+            {issueReference && (
+              <div className="new-thread-run" aria-label={t('newThread.issueReference')}>
+                <span>{t('newThread.issueReference')}: {issueReference.ref} · {issueReference.title}</span>
+                <Button type="button" size="sm" onClick={() => setIssueReference(undefined)}>{t('common:actions.remove')}</Button>
+              </div>
+            )}
+            {place}
+          </>
+        )}
         earlierSend={wording}
         initialRefusal={initialRefusal}
         onCreated={(session, title) => void created(session, title)}

@@ -71,6 +71,7 @@ export interface IProjectRepository {
   delete(id: number): void;
   addRepository(projectId: number, url: string, name?: string, provider?: RepositoryProvider, owner?: string, repoName?: string, token?: string): number;
   updateRepositoryToken(id: number, token: string): void;
+  updateRepository(id: number, projectId: number, input: { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repoName?: string }): void;
   findRepositoryById(id: number): ProjectRepositoryWithToken | null;
   /**
    * The rows for `ids` in ONE query, each carrying its credential's

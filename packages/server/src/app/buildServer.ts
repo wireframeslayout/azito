@@ -769,6 +769,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     threadViews,
     sessionService: wiring.sessions.service,
     notificationBus,
+    referenceRepo: wiring.threadReferenceRepo,
   });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
