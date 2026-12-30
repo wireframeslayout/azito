@@ -5,7 +5,7 @@ import { itemKey, sameAnswer, withDeadline, type Held, type HeldAnswer, type Wai
 import { loadDrafts, loadDraftsOnOpen, mergeSaved, saveDraft, type Draft, type Drafts } from './answerDrafts';
 import { isClosed } from './askClosed';
 import {
-  draftOfAnswer, isBlankNote, noteLeft, onceLeft, reboundTo, withChoice, withComment, writtenHere,
+  draftOfAnswer, isBlankNote, noteLeft, onceLeft, reboundTo, saysNothing, withChoice, withComment, writtenHere,
 } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
@@ -79,7 +79,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
-    list: null, error: null, drafts: loadDraftsOnOpen(storage, isBlankNote), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
+    list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
     elsewhere: 0, saveFailed: false, announcement: null,
   };
   let overrides: Record<string, Override> = {};

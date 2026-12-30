@@ -13,6 +13,8 @@ export interface Draft {
   /** The chosen choice's; empty without one. */
   label: string;
   comment?: string;
+  /** The note of an answer that came back was erased: it is not shown again. */
+  erased?: true;
   /** The ID the answer is sent with, made before the first send; null until then. */
   holdId: string | null;
   /** The hub has taken it under `holdId`. */
@@ -31,7 +33,7 @@ function isDraft(value: unknown): value is Draft {
   const chosen = typeof draft.choiceId === 'string' && typeof draft.answer === 'object' && draft.answer !== null;
   const noteOnly = draft.choiceId === null && draft.answer === null && typeof draft.comment === 'string';
   return typeof draft.rev === 'string' && typeof draft.label === 'string' && (chosen || noteOnly)
-    && (draft.comment === undefined || typeof draft.comment === 'string')
+    && (draft.comment === undefined || typeof draft.comment === 'string') && (draft.erased === undefined || draft.erased === true)
     && (draft.holdId === null || typeof draft.holdId === 'string') && typeof draft.accepted === 'boolean' && typeof draft.returned === 'boolean';
 }
 

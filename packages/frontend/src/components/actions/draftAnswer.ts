@@ -52,6 +52,11 @@ export function isBlankNote(draft: Draft): boolean {
   return draft.choiceId === null && !hasComment(draft.comment);
 }
 
+/** A draft a page that opens has no use for. An erased note is one: without it, the note that came back would show again. */
+export function saysNothing(draft: Draft): boolean {
+  return isBlankNote(draft) && !draft.erased;
+}
+
 /** What stays when the answer a draft was is done away with: its note. */
 export function noteLeft(draft: Draft): Draft | null {
   return hasComment(draft.comment) ? noteOnly(draft.rev, draft.comment) : null;
@@ -62,7 +67,8 @@ export function noteLeft(draft: Draft): Draft | null {
  * would show again.
  */
 export function onceLeft(draft: Draft, hasReturned: boolean): Draft | null {
-  return isBlankNote(draft) && !hasReturned ? null : draft;
+  if (!isBlankNote(draft)) return draft;
+  return hasReturned ? { ...draft, erased: true } : null;
 }
 
 /**
@@ -73,7 +79,8 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
   if (!choice) {
     if (!draft) return null;
     // Over an answer that came back, an erased note is kept too.
-    return returnedId !== undefined && draft.comment !== undefined ? noteOnly(draft.rev, draft.comment) : noteLeft(draft);
+    if (returnedId === undefined || draft.comment === undefined) return noteLeft(draft);
+    return onceLeft(noteOnly(draft.rev, draft.comment), true);
   }
   // The ID belongs to one answer to one state of the item.
   const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
@@ -101,7 +108,7 @@ export function writtenHere(here: Draft | undefined, saved: Draft | undefined): 
  */
 export function withComment(draft: Draft | undefined, item: WaitingItem, text: string): Draft | null {
   if (!draft) return text === '' ? null : noteOnly(item.rev, text);
-  return { ...draft, comment: text, ...unsent };
+  return { ...draft, comment: text, erased: undefined, ...unsent };
 }
 
 /** The note tied to what the item says now. */

@@ -9,7 +9,8 @@ import '../../i18n';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import ActionRow from './ActionRow';
 import ActionsTab from './ActionsTab';
-import { DRAFTS_KEY } from './answerDrafts';
+import { DRAFTS_KEY, loadDraftsOnOpen } from './answerDrafts';
+import { saysNothing } from './draftAnswer';
 import { confirmation, FakeHub } from './testing';
 import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
 
@@ -1143,6 +1144,9 @@ describe('a note that is taken apart again', () => {
     expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
     await key('Escape');
     expect(screen.queryByRole('textbox')).toBeNull();
+    const { items } = JSON.parse(localStorage.getItem(DRAFTS_KEY)!);
+    expect(loadDraftsOnOpen(() => localStorage, saysNothing)).toEqual(items);
+    expect(Object.keys(items)).toHaveLength(1);
     await press('Dismiss', row('Question 1'));
     expect(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).items).toEqual({});
   });

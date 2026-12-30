@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { draftOfAnswer, noteLeft, onceLeft, sentAnswer, splitAnswer, withChoice, withComment, writtenHere } from './draftAnswer';
+import { draftOfAnswer, noteLeft, onceLeft, saysNothing, sentAnswer, splitAnswer, withChoice, withComment, writtenHere } from './draftAnswer';
 import { confirmation } from './testing';
 
 const item = confirmation(1);
@@ -33,7 +33,10 @@ describe('a draft', () => {
     expect(emptied).toMatchObject({ rev: '1', comment: '' });
     expect(onceLeft(emptied, false)).toBeNull();
     // Over an answer that came back it stays, so that the note of that answer does not show again.
-    expect(onceLeft(emptied, true)).toBe(emptied);
+    expect(onceLeft(emptied, true)).toEqual({ ...emptied, erased: true });
+    expect(saysNothing(emptied)).toBe(true);
+    expect(saysNothing(onceLeft(emptied, true)!)).toBe(false);
+    expect(withComment(onceLeft(emptied, true)!, item, 'again')!.erased).toBeUndefined();
     expect(withChoice(withChoice(undefined, item, yes, undefined)!, item, null, undefined)).toBeNull();
     expect(withComment(undefined, item, '')).toBeNull();
   });
