@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RepoDiscoveryService, toDiscoveryResponse } from './RepoDiscoveryService';
-import { normalizeRemoteUrl } from './parseRemoteUrl';
+import { normalizeRemoteUrl } from '@azito/shared';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ServerConfig } from '../servers/Server';
 import { CommandSpawnError, CommandTimeoutError, type CommandResult, type CommandSpec } from '../../shared/exec/commandSpec';

@@ -8,9 +8,24 @@ import {
   detectRepositoryProvider,
   EMPTY_REPOSITORY_FORM,
   resolveRepositoryRegistration,
+  repositoryUrlForForm,
   type RepositoryCreatePayload,
   type RepositoryFormValues,
 } from './repositoryForm';
+
+describe('repositoryUrlForForm', () => {
+  it('removes web URL credentials, queries, and fragments before they reach a visible field', () => {
+    expect(repositoryUrlForForm('https://user:token@example.com/acme/repo?access_token=secret#token')).toBe('https://example.com/acme/repo');
+  });
+
+  it('turns scp-style remotes into a credential-free HTTPS display URL', () => {
+    expect(repositoryUrlForForm('git@github.com:acme/repo.git')).toBe('https://github.com/acme/repo.git');
+  });
+
+  it('does not display an unparseable URL', () => {
+    expect(repositoryUrlForForm('not a remote')).toBe('');
+  });
+});
 
 /** テスト用: 成功を前提にペイロードだけ取り出す。 */
 function payloadOf(values: RepositoryFormValues): RepositoryCreatePayload {

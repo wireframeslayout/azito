@@ -1,3 +1,4 @@
+import type { IssueTarget } from '../../threads/newThreadDraft';
 import { matchPath } from 'react-router-dom';
 import { paths, projectIdOfPath } from '../../../paths';
 import type { TerminalOpenTarget } from '../../../lib/terminalTargetOpen';
@@ -43,6 +44,8 @@ export interface NewThreadRequest {
   /** The folder it is asked for from: a server of that project, and a folder there. */
   serverName?: string;
   cwd?: string;
+  /** The issue the thread is about. A request without one takes away the one the draft had. */
+  issueReference?: IssueTarget;
 }
 
 interface LocationState {

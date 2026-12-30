@@ -1,6 +1,8 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { followMainTitle } from './SqliteThreadRepository';
 import { ThreadError } from './Thread';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
+import type { AddReferenceBody } from '@azito/contract';
 
 export interface ConversationPlace {
   /** Null: a thread is made for the conversation. */
@@ -17,6 +19,7 @@ export interface NewConversationThread {
   projectId: number | null;
   /** Null: the thread is named after its conversation. */
   title: string | null;
+  issueReference?: AddReferenceBody;
 }
 
 interface LooseConversation {
@@ -37,12 +40,17 @@ const FIRST_CONVERSATION =
  * checks and the write, and a step's conversation is made from inside a run that may hold it.
  */
 export class ThreadConversations {
-  constructor(private readonly db: SqliteDatabase) {}
+  private readonly references: SqliteThreadReferenceRepository;
+
+  constructor(private readonly db: SqliteDatabase, references = new SqliteThreadReferenceRepository(db)) {
+    this.references = references;
+  }
 
   /** Writes a conversation into its thread in one transaction; `insert` gets the thread's id and writes the row. */
   add<T extends { id: number }>(place: ConversationPlace, insert: (threadId: number) => T): T {
     return this.db.transaction((): T => {
       const threadId = this.threadOf(place);
+      if (place.newThread?.issueReference) this.references.add(threadId, place.newThread.issueReference, { kind: 'operator' });
       const conversation = insert(threadId);
       // A step's conversation is never picked (`FIRST_CONVERSATION`).
       this.fillMain(threadId);

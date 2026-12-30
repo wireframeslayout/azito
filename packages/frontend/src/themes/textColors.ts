@@ -77,6 +77,23 @@ function parseTheme(background: string, foreground: string, accent: string) {
   return { base, fg, ...themeSurfaces(base, fg, accentRgb) };
 }
 
+/** A theme-derived Markdown link color readable on every surface used by Markdown cards. */
+export function markdownLinkColor(background: string, foreground: string, accent: string): string | null {
+  const theme = parseTheme(background, foreground, accent);
+  if (!theme) return null;
+  const base = theme.base, fg = theme.fg, accentRgb = parseHex(accent)!;
+  const tone = (amount: number) => mix(base, fg, amount);
+  const surfaces = [
+    ...theme.page,
+    tone(SURFACE_MIX.solid), tone(SURFACE_MIX.elevated),
+    tone(0.14),
+  ];
+  if (luminance(base) < 0.5) return toCss(accentRgb);
+  const accentContrast = Math.min(...surfaces.map((surface) => contrast(accentRgb, surface)));
+  // Towards black, not the text's color: more of the accent's own color is left, by which a link is told.
+  return toCss(accentContrast >= 4.6 ? accentRgb : readableColor(surfaces, accentRgb, [0, 0, 0]));
+}
+
 /** A muted theme color that remains readable on floating surfaces and on hovered or selected rows. */
 export function floatingTextColor(background: string, foreground: string, accent: string): string | null {
   const theme = parseTheme(background, foreground, accent);

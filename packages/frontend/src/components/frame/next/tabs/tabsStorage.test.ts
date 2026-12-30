@@ -241,6 +241,12 @@ describe('where the kinds are told apart', () => {
 });
 
 describe('the tab of a project', () => {
+  it('round-trips the selected repository in a project tab', () => {
+    const project = kindFor({ kind: 'project' });
+    expect(project.parse({ projectId: 1, section: 'repositories', repositories: { repositoryId: 19 } })).toEqual({
+      projectId: 1, section: 'repositories', repositories: { repositoryId: 19 },
+    });
+  });
   const { parse, idOf, renameServer, title, listed } = kindFor({ kind: 'project' });
   const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }] };
 

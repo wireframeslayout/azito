@@ -85,7 +85,7 @@ export default function MaxChatsField({ serverName, value, onSaved }: MaxChatsFi
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 'var(--font-xs)' }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>
             {savedValue === null ? t('overview.maxChatsUnlimited') : savedValue}
           </span>
           <Button type="button" size="sm" variant="ghost" onClick={startEdit}>

@@ -31,7 +31,7 @@ export default function DangerSection({ server, onDeleted }: DangerSectionProps)
   return (
     <div>
       <h3 style={{
-        fontFamily: 'var(--mono)',
+        fontFamily: 'var(--font-mono)',
         fontSize: 'var(--font-xs)',
         letterSpacing: '.12em',
         textTransform: 'uppercase',

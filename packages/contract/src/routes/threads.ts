@@ -7,6 +7,8 @@ import { taskStatusSchema } from './tasks';
 const positiveIdText = z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number.isSafeInteger(Number(value)));
 const idParam = z.object({ id: positiveIdText });
 const titleSchema = z.string().trim().min(1).max(200);
+export const issueReferenceSchema = z.object({ provider: z.enum(['github', 'gitlab']).optional(), ref: z.string().min(1).max(200).optional(), url: z.string().url().max(2048).optional(), title: z.string().max(200) })
+  .refine((value) => !!value.url || (!!value.provider && !!value.ref));
 const filterId = z.union([
   positiveIdText,
   z.literal('none'),
@@ -65,6 +67,7 @@ const conversationErrors = {
   502: sessionRefusalSchema,
   503: apiErrorSchema,
 };
+const threadReferenceErrorSchema = apiErrorSchema.extend({ code: z.enum(['reference_limit', 'invalid_target']) });
 
 export const threadRouteContract = {
   'GET /api/threads': {
@@ -80,6 +83,12 @@ export const threadRouteContract = {
     errors: { 400: invalidRequestSchema, 500: apiErrorSchema },
     validateInput: true,
   },
+  'GET /api/threads/by-issue': {
+    summary: 'Threads that have a reference to an issue.',
+    query: z.object({ url: z.string().url().max(2048) }),
+    response: z.object({ threads: z.array(z.object({ id: z.number(), title: z.string(), archived: z.boolean() })) }),
+    errors: { 400: invalidRequestSchema, 500: apiErrorSchema }, validateInput: true,
+  },
   'GET /api/threads/:id': {
     summary: 'A thread, its subthreads and conversations.', params: idParam,
     response: threadDetailSchema, errors: { 404: threadErrorSchema, 500: apiErrorSchema }, validateInput: true,
@@ -87,12 +96,14 @@ export const threadRouteContract = {
   'POST /api/threads': {
     summary: 'Create a thread, with its first conversation (`conversationId`) when `conversation` is given: both or neither. '
       + 'Without a title, the thread is named after that conversation.',
-    body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional() })
-      .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' }),
+    body: z.object({ title: titleSchema.optional(), projectId: z.number().int().positive().nullable(), conversation: conversationBodySchema.optional(),
+      issueReference: issueReferenceSchema.optional() })
+      .refine((body) => body.title !== undefined || body.conversation !== undefined, { message: 'title or conversation is required' })
+      .refine((body) => body.issueReference === undefined || body.conversation !== undefined, { message: 'issueReference requires a conversation' }),
     status: 201,
     // The conversation this request made (also when it is sent again); null without one.
     response: threadDetailSchema.extend({ conversationId: z.number().int().positive().nullable() }),
-    errors: { ...conversationErrors, 500: apiErrorSchema }, validateInput: true,
+    errors: { ...conversationErrors, 400: z.union([invalidRequestSchema, sessionRefusalSchema, threadReferenceErrorSchema]), 409: z.union([sessionResourceErrorSchema, sessionRefusalSchema, threadReferenceErrorSchema]), 500: apiErrorSchema }, validateInput: true,
   },
   'PATCH /api/threads/:id': {
     summary: 'Rename a thread or choose its first conversation.',
