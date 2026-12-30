@@ -155,6 +155,21 @@ describe('TextFileEditor and line endings', () => {
     expect(screen.getByText('LF')).toBeTruthy();
     expect(screen.getByText('CRLF')).toBeTruthy();
   });
+  it('asks once for one press of Ctrl+S that reaches the handler twice', async () => {
+    const lines = Array.from({ length: 8_000 }, (_, index) => `line ${index}`);
+    const backend = conflicting(lines.map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join(''), '');
+    render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
+    const editor = await screen.findByRole('textbox', { name: 'editor' });
+    fireEvent.change(editor, { target: { value: [...lines].reverse().join('\n') } });
+    let answer!: (yes: boolean) => void;
+    confirm.mockClear();
+    confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
+    fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    answer(true);
+    await waitFor(() => expect(backend.save).toHaveBeenCalledTimes(1));
+  });
   it('asks before a mixed file is saved with one ending', async () => {
     const lines = Array.from({ length: 8_000 }, (_, index) => `line ${index}`);
     const backend = conflicting(lines.map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join(''), '');

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { decodeBase64 } from '../files/backend/binaryCodec';
 import { restoreLineEndings } from '../../utils/lineEndings';
 import { InvalidCsvEncodingError, parseCsv, serializeCsv, type CsvDocument } from './csvCodec';
 
 interface Bytes {
   bytes: Uint8Array | null;
-  /** The file as it was last read or saved. */
-  savedBytes: Uint8Array | null;
+  /** The file as it was last read or saved, its content in base64. */
+  document: { content: string } | null;
   loadRevision: number;
   changeBytes: (value: Uint8Array) => void;
 }
@@ -34,14 +35,15 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
   }, [document.loadRevision, path, restoreCount]);
 
   /** The saved file as text: what a change takes its line endings from. */
-  const savedText = () => new TextDecoder().decode(document.savedBytes ?? new Uint8Array());
+  const saved = document.document?.content;
+  const savedText = useMemo(() => new TextDecoder().decode(decodeBase64(saved ?? '')), [saved]);
 
   const update = async (next: CsvDocument) => {
     const current = ++generation.current;
     canSave.current = false; setParsing(true); setTable(next);
     try {
       if (!next.truncated) {
-        const bytes = await serializeCsv({ ...next, source: savedText() });
+        const bytes = await serializeCsv({ ...next, source: savedText });
         if (current === generation.current) { document.changeBytes(bytes); canSave.current = true; }
       }
     } catch { if (current === generation.current) setParseError(true); }
@@ -50,7 +52,7 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
 
   const editText = (text: string) => {
     if (!table) return;
-    const bytes = new TextEncoder().encode((table.bom ? '\ufeff' : '') + restoreLineEndings(savedText(), text).text);
+    const bytes = new TextEncoder().encode((table.bom ? '\ufeff' : '') + restoreLineEndings(savedText, text).text);
     const current = ++generation.current;
     canSave.current = false; setParsing(true); document.changeBytes(bytes);
     void parseCsv(bytes, table.delimiter)

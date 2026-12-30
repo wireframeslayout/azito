@@ -90,5 +90,11 @@ test.describe('on a phone', () => {
     await openFile(page, 'run.bat');
     await expect(statusBar(page)).toContainText('CRLF');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // At the narrowest width, with the unsaved mark beside it, nothing of the bar is cut off.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await typeAfter(page, 'echo two', '!');
+    await expect(statusBar(page)).toContainText('未保存');
+    expect(await statusBar(page).evaluate((bar) => bar.scrollWidth <= bar.clientWidth)).toBe(true);
   });
 });

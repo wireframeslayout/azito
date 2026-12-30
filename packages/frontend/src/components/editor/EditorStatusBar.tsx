@@ -39,7 +39,8 @@ export default function EditorStatusBar({
       style={{
         display: 'flex',
         alignItems: 'center',
-        height: 24,
+        flexWrap: 'wrap',
+        minHeight: 24,
         padding: '0 12px',
         background: 'var(--bg-card)',
         borderTop: '1px solid var(--border)',
@@ -50,7 +51,6 @@ export default function EditorStatusBar({
         flexShrink: 0,
         userSelect: 'none',
         whiteSpace: 'nowrap',
-        overflow: 'hidden',
       }}
       role="status"
       aria-label={t('editor.statusBar.label')}

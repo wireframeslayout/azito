@@ -34,7 +34,7 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const { table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText } = useCsvTable(document, path, restoreCount);
 
   const text = () => toLF(new TextDecoder().decode(document.bytes ?? new Uint8Array()));
-  const save = (force = false) => { if (canSave.current) mayWrite(savedText(), text(), () => void document.save(force)); };
+  const save = (force = false) => { if (canSave.current) mayWrite(savedText, text(), () => void document.save(force)); };
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -85,7 +85,7 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const details = [
     { label: t('viewer.info.format'), value: /\.tsv$/i.test(path) ? 'TSV' : 'CSV' },
     { label: t('viewer.info.encoding'), value: table.bom ? t('office.utf8Bom') : 'UTF-8' },
-    { label: t('viewer.info.lineEnding'), value: lineEndingLabel(savedText(), t) },
+    { label: t('viewer.info.lineEnding'), value: lineEndingLabel(savedText, t) },
     { label: t('viewer.info.lines'), value: t('editor.lineCount', { count: table.rows.length }) },
   ];
 
