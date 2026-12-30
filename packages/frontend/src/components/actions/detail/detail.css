@@ -44,4 +44,6 @@
 .action-source pre { align-self: stretch; max-height: 40vh; margin: 0; overflow: auto; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--bg); font-family: var(--font-mono); font-size: var(--font-xs); white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; }
 .action-unshown { margin: 0; color: color-mix(in srgb, var(--warning) 55%, var(--text)); font-size: var(--font-xs); }
 .action-detail .md-link-dest, .action-detail .md-raw { color: var(--text-dim); }
-.action-detail .md-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What runs off to the right is not seen to be there: code wraps too. */
+.action-detail .md-content pre, .action-detail .md-content pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.action-detail .md-code-lang { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-xs); overflow-wrap: anywhere; }

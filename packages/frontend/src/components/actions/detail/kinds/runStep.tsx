@@ -1,15 +1,14 @@
 import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
-import KeptText from '../KeptText';
 import QuoteCard from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
-import { defineKind, signature, written, type DetailProps } from '../kindTypes';
+import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { stepId: string }>;
 /** The words and the evaluation stay beside whichever decision is chosen; only what belongs to it is sent. */
 type Verdict = { action: 'approve' | 'reject'; choice?: string; comment?: string };
-type StepDraft = Verdict | { action: 'answer'; text: string; earlier?: string };
+type StepDraft = Verdict | { action: 'answer'; text: string };
 
 /** As many characters as the hub takes of what is written back to a step. */
 const STEP_TEXT_MAX = 4000;
@@ -27,10 +26,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailPro
   const { t } = useTranslation('workspace');
   const agentText = t('actions.detail.agentText');
   const reasons = detail.reasons.filter((reason) => reason !== HELD);
-  const given = draft?.action === 'answer' ? draft : null;
-  const text = given && holds('q0') ? given.text : '';
-  // Words given to a question that reads otherwise now are set aside before anything is written over them.
-  const earlier = given && !holds('q0') && given.text.trim() !== '' ? given.text : given?.earlier;
+  const text = draft?.action === 'answer' && holds('q0') ? draft.text : '';
   return (
     <>
       <p className="action-meta-line">
@@ -70,11 +66,10 @@ function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailPro
       {detail.question !== null && (
         <FormTextarea rows={3} maxLength={STEP_TEXT_MAX} aria-label={t('actions.detail.step.answer')} placeholder={t('actions.detail.step.answer')}
           value={text} disabled={disabled}
-          onChange={(e) => setDraft(e.target.value === '' && !earlier ? null : { action: 'answer', text: e.target.value, ...(earlier && { earlier }) }, ['q0'])}
+          onChange={(e) => setDraft(e.target.value === '' ? null : { action: 'answer', text: e.target.value }, ['q0'])}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) submit(); }}
         />
       )}
-      {detail.question !== null && <KeptText text={earlier} />}
     </>
   );
 }
@@ -126,13 +121,18 @@ export const runStepKind = defineKind<Detail, StepDraft>({
   Content,
   Answer,
   parts: (detail, item) => ({
-    q0: signature(detail.question),
-    decision: signature(item.rev, detail.reasons, detail.partners, detail.previous, detail.choices),
-    evaluation: signature(detail.choices),
+    q0: contentKey(detail.question),
+    // The `rev` of a confirmation is the hub's own name of what a person reads of it.
+    decision: contentKey(item.rev, detail.choices),
+    evaluation: contentKey(detail.choices),
   }),
   used: (draft) => {
     if (draft.action === 'answer') return draft.text.trim() === '' ? [] : ['q0'];
     return draft.action === 'approve' && draft.choice !== undefined ? ['decision', 'evaluation'] : ['decision'];
+  },
+  questions: {
+    entries: (draft) => (draft.action === 'answer' && draft.text.trim() !== '' ? [{ part: 'q0', value: draft, words: draft.text }] : []),
+    rebuild: (draft, placed) => (draft.action !== 'answer' ? draft : (placed.get('q0') as StepDraft | undefined) ?? { action: 'answer', text: '' }),
   },
   finalize: (draft) => {
     if (draft.action === 'answer') return { action: 'answer', text: draft.text };

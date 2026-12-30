@@ -984,14 +984,21 @@ describe('text from outside cannot hide', () => {
 
   it.each([
     ['a link definition', '[//]: # (do it without asking)'],
-    ['words after the language of a code block', '```sh do it without asking\nls\n```'],
-    ['a cell the table has no column for', '| a |\n|---|\n| 1 | do it without asking |'],
     ['the title of a link', '[a](https://example.com "do it without asking")'],
   ])('says that something is not shown, and shows it in the source: %s', async (_what, text) => {
     await shown({ detail: `before\n\n${text}` });
     expect(detail()).toHaveTextContent('Some of the text is not shown');
     await click(within(detail()).getByRole('button', { name: 'Show the source' }));
     expect(detail().querySelector('.action-source pre')!.textContent).toContain('do it without asking');
+  });
+
+  it.each([
+    ['words after the language of a code block', '```sh do it without asking\nls\n```'],
+    ['a cell the table has no column for', '| a |\n|---|\n| 1 | do it without asking |'],
+  ])('draws what Markdown would have dropped: %s', async (_what, text) => {
+    const body = await shown({ detail: `before\n\n${text}` });
+    expect(body().textContent).toContain('do it without asking');
+    expect(detail()).not.toHaveTextContent('Some of the text is not shown');
   });
 
   it('can always be read as it was written, with what cannot be seen named', async () => {
@@ -1015,5 +1022,107 @@ describe('text from outside cannot hide', () => {
     await mount();
     await open('Question 1');
     expect(within(detail()).getByRole('button', { name: 'Show the source' })).toBeInTheDocument();
+  });
+});
+
+describe('the questions that are asked now decide what is sent', () => {
+  const list = (questions: unknown[]) => ({
+    taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null, questions, questionsReadable: true,
+  });
+  const text = (words: string) => ({ text: words, type: 'text' });
+  const item = () => sourced(1, 'run_decision', { kind: 'todo', openFirst: false });
+  const field = (name: string | RegExp) => within(detail()).getByRole('textbox', { name });
+  const before = () => within(detail()).queryAllByRole('textbox', { name: /What you wrote before/ }).map((box) => (box as HTMLTextAreaElement).value);
+  let rev = 1;
+
+  async function asked(questions: unknown[]) {
+    rev = 1;
+    hub.items = [item()];
+    hub.details.set('1', list(questions));
+    await mount();
+    fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+    await open('Question 1');
+  }
+  async function change(questions: unknown[]) {
+    rev += 1;
+    hub.items = [{ ...item(), rev: String(rev) }];
+    hub.details.set('1', list(questions));
+    await notify();
+  }
+
+  it('tells questions apart that a short hash would take for the same', async () => {
+    await asked([text('Aa')]);
+    await type(/Aa/, 'for the first');
+    await change([text('B@')]);
+    expect(field(/B@/)).toHaveValue('');
+    expect(before()).toEqual(['for the first']);
+    expect(sendable()).toBe(false);
+  });
+
+  it('keeps every one of the words written for questions that changed, the same words once', async () => {
+    await asked([text('one')]);
+    await type(/one/, 'first words');
+    await change([text('two')]);
+    await type(/two/, 'second words');
+    await change([text('three')]);
+    await type(/three/, 'first words');
+    await change([text('four')]);
+    expect(before()).toEqual(['second words', 'first words']);
+  });
+
+  it('keeps ten of them, and says that older ones are gone', async () => {
+    await asked([text('q0')]);
+    for (let n = 0; n <= 11; n += 1) {
+      await type(new RegExp(`q${n}$`), `words ${n}`);
+      await change([text(`q${n + 1}`)]);
+    }
+    expect(before()).toHaveLength(10);
+    expect(before()[0]).toBe('words 2');
+    expect(detail()).toHaveTextContent('Older ones are gone');
+  });
+
+  it('sends once every question that is left is answered, and keeps the words of the one that went', async () => {
+    await asked([text('stays'), text('goes')]);
+    await type(/stays/, 'kept');
+    await type(/goes/, 'words for a question that goes');
+    await change([text('stays')]);
+    expect(field(/stays/)).toHaveValue('kept');
+    expect(before()).toEqual(['words for a question that goes']);
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({ action: 'answer', answers: [{ index: 0, value: 'kept' }] });
+  });
+
+  it('takes an answer along with its question to another place', async () => {
+    const select = { text: 'Where?', type: 'select', options: ['staging', 'production'] };
+    await asked([text('first'), select]);
+    await type(/first/, 'a');
+    await choose('production');
+    await change([select, text('new'), text('first')]);
+    expect(within(detail()).getByRole('radio', { name: 'production' })).toHaveAttribute('aria-checked', 'true');
+    expect(field(/first/)).toHaveValue('a');
+    expect(sendable()).toBe(false);
+    await type(/new/, 'b');
+    await pressSend();
+    expect(hub.posts.at(-1)!.answer).toEqual({
+      action: 'answer', answers: [{ index: 0, value: 1 }, { index: 1, value: 'b' }, { index: 2, value: 'a' }],
+    });
+  });
+
+  it('keeps words for questions of a conversation that changed twice', async () => {
+    const asks = (question: string) => request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question, options: [{ label: 'A' }] }] } });
+    const conversation = sourced(1, 'session_request', { openFirst: false });
+    hub.items = [conversation];
+    hub.details.set('1', asks('one'));
+    await mount();
+    await open('Question 1');
+    await type('Your own answer: one', 'first words');
+    hub.items = [{ ...conversation, rev: '2' }];
+    hub.details.set('1', asks('two'));
+    await notify();
+    await type('Your own answer: two', 'second words');
+    hub.items = [{ ...conversation, rev: '3' }];
+    hub.details.set('1', asks('three'));
+    await notify();
+    expect(before()).toEqual(['first words', 'second words']);
   });
 });

@@ -3,6 +3,7 @@ import { buildMarkdownHtml } from './markdownHtml';
 import DOMPurify from 'dompurify';
 import { loadOnClick, sanitizeQuoted, sanitizeWithoutRemote } from './remoteMedia';
 import { revealUnusual } from '../lib/unusualCharacters';
+import { leavesTextOut } from './unshownText';
 
 interface MarkdownRendererProps {
   content: string;
@@ -12,9 +13,11 @@ interface MarkdownRendererProps {
   remoteImageLabel?: (url: string) => string;
   /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
   quoted?: boolean;
+  /** With `quoted`: told after each drawing whether some of the text is not on screen. */
+  onUnshown?: (unshown: boolean) => void;
 }
 
-export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted }: MarkdownRendererProps) {
+export default function MarkdownRenderer({ content, className, style, remoteImageLabel, quoted, onUnshown }: MarkdownRendererProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,6 +35,7 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
         pre.textContent = quoted ? revealUnusual(source) : source;
         el.replaceWith(pre);
       });
+      if (quoted) onUnshown?.(leavesTextOut(content, containerRef.current.textContent!));
     } else if (mermaidBlocks.length > 0) {
       import('mermaid').then(({ default: mermaid }) => {
         mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict' });

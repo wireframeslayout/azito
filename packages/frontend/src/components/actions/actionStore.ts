@@ -232,7 +232,9 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   };
 
   /** What `read` of a detail gave; null: there is no such thing any more. */
-  const setDetail = (key: string, seq: number, read: DetailRead | null, fields: Record<string, string>) => {
+  const setDetail = (
+    key: string, seq: number, read: DetailRead | null, fields: Record<string, string>, realign?: (draft: Draft) => Draft,
+  ) => {
     const counted = detailReads[key];
     if (seq < counted.taken) return;
     counted.taken = seq;
@@ -251,14 +253,18 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       ...(changed && { opened: without(state.opened, key) }),
       details: { ...state.details, [key]: { read, version, fields, closed: false, changed: changed ? names : known?.changed ?? null } },
     });
-    // Confirmations hold for what was read: after a reload there is no telling what that was.
-    if (known && !changed) return;
     // What is on its way was answered already; taken back, its boxes are to be ticked anew all the same.
     const onItsWay = state.sending[key] !== undefined || (state.held[key] !== undefined && state.held[key].state !== 'returned');
-    editDraft(key, (current) => {
-      if (!current) return null;
-      return onItsWay ? withoutConfirmations(current) : outdatedDraft(current, changed);
-    });
+    // Confirmations hold for what was read: after a reload there is no telling what that was.
+    const unread = !known || changed;
+    const current = kept(key);
+    if (!current) return;
+    let next = current;
+    if (onItsWay) next = unread ? withoutConfirmations(current) : current;
+    // Answers to questions follow their questions at every read, also one that was not looked at while the answer was on its way.
+    else if (realign) next = realign(current);
+    else if (unread) next = outdatedDraft(current, changed);
+    if (next !== current) setDraft(key, next);
   };
 
   return {

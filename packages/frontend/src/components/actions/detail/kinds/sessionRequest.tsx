@@ -6,13 +6,12 @@ import { askedQuestions, type AskedQuestion } from '../../../chat/requests/quest
 import SessionAllowance from '../../../chat/requests/SessionAllowance';
 import ToolInput from '../../../chat/requests/ToolInput';
 import { ChoiceButtons, FormInput, VisibleText } from '../../../ui';
-import KeptText from '../KeptText';
 import RadioChoices from '../RadioChoices';
 import SourceText from '../SourceText';
-import { defineKind, signature, written, type DetailProps } from '../kindTypes';
+import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = { request: RouteResponse<'GET /api/sessions/:id'>['requests'][number]; session: { id: number; number: number; title: string | null } };
-type QuestionReply = { selected: string[]; text?: string; earlier?: string };
+type QuestionReply = { selected: string[]; text?: string };
 /** The answers and the reason stay beside whichever decision is chosen; only what belongs to it is sent. */
 type RequestDraft =
   | { action: 'answer'; answers: QuestionReply[] }
@@ -44,11 +43,6 @@ const repliesOf = (questions: AskedQuestion[], draft: RequestDraft | null, holds
   })
 );
 
-/** Words given to a question that reads otherwise now are set aside: they are shown to be copied, and not sent. */
-const earlierOf = (answer: QuestionReply | undefined, holds: boolean): string | undefined => (
-  !holds && written(answer?.text) !== undefined ? answer!.text : answer?.earlier
-);
-
 function Content({ detail, draft, setDraft, holds, press, disabled, submit }: DetailProps<Detail, RequestDraft>) {
   const { t } = useTranslation('chat');
   const { kind, tool, input } = detail.request;
@@ -76,19 +70,11 @@ function Content({ detail, draft, setDraft, holds, press, disabled, submit }: De
     const answers = questions.map((question, index): QuestionReply => {
       if (index !== changed) return previous[index] ?? { selected: [] };
       const { selected, text } = next[index];
-      const earlier = earlierOf(previous[index], holds(`q${index}`));
-      return {
-        selected: selected.map((position) => question.options[position].label), ...(text !== '' && { text }), ...(earlier && { earlier }),
-      };
+      return { selected: selected.map((position) => question.options[position].label), ...(text !== '' && { text }) };
     });
     setDraft({ action: 'answer', answers }, [`q${changed}`]);
   };
-  return (
-    <>
-      <QuestionAnswerForm questions={questions.map(shown)} replies={replies} disabled={disabled} press={press} onChange={write} onSubmit={submit} />
-      {questions.map((_, index) => <KeptText key={index} text={earlierOf(previous[index], holds(`q${index}`))} />)}
-    </>
-  );
+  return <QuestionAnswerForm questions={questions.map(shown)} replies={replies} disabled={disabled} press={press} onChange={write} onSubmit={submit} />;
 }
 
 function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps<Detail, RequestDraft>) {
@@ -146,18 +132,26 @@ export const sessionRequestKind = defineKind<Detail, RequestDraft>({
   parts: ({ request }, item) => {
     const questions = askedQuestions(request.input);
     if (request.kind === 'permission' || !questions) {
-      return { decision: signature(request.tool, request.input, request.canAllowForSession, request.sessionAllowance) };
+      return { decision: contentKey(request.tool, request.input, request.canAllowForSession, request.sessionAllowance) };
     }
     return {
-      decision: signature(item.rev),
+      decision: contentKey(null, item.rev),
       ...Object.fromEntries(questions.map(({ question, multiSelect, options, previews }, index) => (
-        [`q${index}`, signature(question, multiSelect, options, previews)]
+        [`q${index}`, contentKey(question, multiSelect, options, previews)]
       ))),
     };
   },
   used: (draft) => (draft.action === 'answer'
     ? draft.answers.flatMap((answer, index) => (isAnswered(answer) ? [`q${index}`] : []))
     : ['decision']),
+  questions: {
+    entries: (draft) => answersOf(draft).flatMap((reply, index) => (isAnswered(reply) ? [{ part: `q${index}`, value: reply, words: reply.text }] : [])),
+    rebuild: (draft, placed, parts) => {
+      if (draft.action === 'allow' || !draft.answers) return draft;
+      const asked = Object.keys(parts).filter((part) => part !== 'decision').length;
+      return { ...draft, answers: Array.from({ length: asked }, (_, index) => (placed.get(`q${index}`) as QuestionReply | undefined) ?? { selected: [] }) };
+    },
+  },
   missing: (detail, draft) => {
     if (detail.request.kind === 'permission') return draft ? null : 'choose';
     if (draft?.action === 'deny') return null;

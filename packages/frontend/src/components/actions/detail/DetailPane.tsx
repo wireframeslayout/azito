@@ -17,6 +17,7 @@ import RowComment from '../RowComment';
 import type { SendAnswers } from '../useSendAnswers';
 import { useActionState } from '../useWaitingItems';
 import DetailHeader from './DetailHeader';
+import KeptText from './KeptText';
 import { kindOf } from './detailKinds';
 import type { DetailProps } from './kindTypes';
 import { sendDetail } from './sendDetail';
@@ -172,6 +173,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
             </label>
           )}
           {kind && props && <kind.Content {...props} />}
+        {!gone && <KeptText draft={draft} />}
           {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
         </div>
         {!gone && (
