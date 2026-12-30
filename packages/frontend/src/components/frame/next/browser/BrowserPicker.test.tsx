@@ -48,7 +48,7 @@ afterEach(cleanup);
 
 it('opens a new browser without asking with one server that has none', async () => {
   await mount();
-  expect(open).toHaveBeenCalledExactlyOnceWith('browser', { serverName: 'local', groupId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/), made: true }, null, 'right');
+  expect(open).toHaveBeenCalledExactlyOnceWith('browser', { serverName: 'local', groupId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) }, null, 'right');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 

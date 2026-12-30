@@ -42,12 +42,9 @@ function savedTabs(savedAs: string, rules: TabRules): readonly NextTab[] {
   return state ? renameServers(state, serverAliases).tabs : [];
 }
 
-/** `changedSet`: what a set holds now, where it has not told yet. */
-export function collectOpenTabs(changedSet?: { savedAs: string; tabs: readonly NextTab[] }): KnownTab[] {
-  const tabsOf = (savedAs: string, rules: TabRules): KnownTab[] => {
-    const tabs = changedSet?.savedAs === savedAs ? changedSet.tabs : drawn.get(savedAs) ?? savedTabs(savedAs, rules);
-    return tabs.filter((tab): tab is KnownTab => tab.status === 'ok');
-  };
+export function collectOpenTabs(): KnownTab[] {
+  const tabsOf = (savedAs: string, rules: TabRules): KnownTab[] =>
+    (drawn.get(savedAs) ?? savedTabs(savedAs, rules)).filter((tab): tab is KnownTab => tab.status === 'ok');
   const upper = tabsOf(TABS_KEY, UPPER_RULES);
   const inside = upper.flatMap((tab) => {
     const threadId = kindFor(tab).threadOf(tab.data);

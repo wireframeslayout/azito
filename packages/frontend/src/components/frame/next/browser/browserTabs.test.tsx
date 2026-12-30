@@ -4,17 +4,16 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../../../i18n';
-import { callApi, callApiWithStatus } from '../../../../api/contractClient';
+import { callApi } from '../../../../api/contractClient';
 import { ConfirmProvider } from '../../../../hooks/useConfirm';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import { threadTabsKey } from '../../../threads/threadTabsStorage';
 import TabPanes from '../tabs/TabPanes';
 import { TABS_KEY } from '../tabs/tabsStorage';
 import { useNextTabs, type NextTabs } from '../tabs/useNextTabs';
-import { setViewLive } from './liveViews';
 import { useNextBrowserKeepalive } from './useNextBrowserKeepalive';
 
-const mocks = vi.hoisted(() => ({ readOnly: false, connected: {} as Record<string, number>, servers: { servers: [] as { name: string; aliases?: string[] }[], serversLoaded: false } }));
+const mocks = vi.hoisted(() => ({ readOnly: false, toast: vi.fn(), servers: { servers: [] as { name: string; aliases?: string[] }[], serversLoaded: false } }));
 
 vi.mock('../../../../api/contractClient', () => ({ callApi: vi.fn(async () => ({ ok: true })), callApiWithStatus: vi.fn() }));
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
@@ -22,7 +21,7 @@ vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
 vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: () => {}, setWatchedThreadId: () => {} }) }));
 vi.mock('../../../../hooks/useThreads', () => ({ useThreads: () => ({ threads: [] }) }));
-vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
+vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../BrowserView', () => ({
   default: function View({ serverName, groupId, initialTabId, onActiveTabChange, onActiveTabMeta }: {
@@ -41,10 +40,7 @@ vi.mock('../../../BrowserView', () => ({
   },
 }));
 
-/** A tab that opened its browser itself, unless `made` is false. */
-const browser = (groupId: string, title: string | null = groupId, made = true) => ({
-  id: `browser:local/${groupId}`, kind: 'browser', title, openerId: null, data: { serverName: 'local', groupId, ...(made ? { made } : {}) },
-});
+const browser = (groupId: string, title: string | null = groupId) => ({ id: `browser:local/${groupId}`, kind: 'browser', title, openerId: null, data: { serverName: 'local', groupId } });
 const threadEntry = (id: number) => ({ id: `thread:${id}`, kind: 'thread', title: `Thread ${id}`, openerId: null, data: { threadId: id } });
 const save = (key: string, tabs: { id: string }[], activeId = tabs[0]?.id) => localStorage.setItem(key, JSON.stringify({ v: 1, tabs, activeId }));
 
@@ -69,12 +65,7 @@ beforeEach(async () => {
   mocks.readOnly = false;
   mocks.servers = { servers: [], serversLoaded: false };
   vi.mocked(callApi).mockClear();
-  // Every group is listed by the hub, with nobody connected unless a test says so.
-  mocks.connected = {};
-  vi.mocked(callApiWithStatus).mockReset().mockImplementation(async () => ({
-    status: 200,
-    body: { running: true, clientCount: 0, pages: ['g1', 'g2', 'g3'].map((group) => ({ id: `${group}/t1`, group, clientCount: mocks.connected[group] ?? 0, url: null })) },
-  }) as never);
+  mocks.toast.mockClear();
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -82,127 +73,38 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+/** The groups of the keepalive sent on coming back to the page: what is being kept alive now. */
+const keptNow = async () => {
+  const before = kept().length;
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  return kept().slice(before).flatMap((body) => (body as { groups: string[] }).groups);
+};
+const asked = () => screen.queryByRole('alertdialog');
+const menu = async (tab: string) => {
+  await act(async () => { fireEvent.contextMenu(screen.getByRole('tab', { name: tab })); });
+};
+const chooseEnd = () => act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Close the browser too' })); });
+
 describe('closing a browser tab', () => {
-  it('closes the browser on the server once, however often it is asked', async () => {
-    save(TABS_KEY, [browser('g1'), browser('g2')]);
-    mount();
-    await act(async () => { tabs.close('browser:local/g1'); tabs.close('browser:local/g1'); });
-    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
-  });
-
-  it('does not when the tab is only moved or the panes split', async () => {
-    save(TABS_KEY, [browser('g1'), browser('g2')]);
-    mount();
-    await act(async () => { tabs.move('browser:local/g1', 1); });
-    await act(async () => { tabs.moveTo('browser:local/g1', 'right'); });
-    expect(closed()).toEqual([]);
-  });
-
-  it('does not while the same browser has a tab inside an open thread, also one not drawn yet', async () => {
-    save(TABS_KEY, [browser('g1'), threadEntry(7)]);
-    save(threadTabsKey(7), [browser('g1')]);
-    mount();
-    await closeKey('browser:local/g1');
-    expect(closed()).toEqual([]);
-    expect(kept().at(-1)).toEqual({ server: 'local', groups: ['g1'] });
-  });
-
-  it('does not when the thread around it is closed: its tabs come back', async () => {
-    save(TABS_KEY, [threadEntry(7)]);
-    save(threadTabsKey(7), [browser('g1')]);
-    mount();
-    await closeKey('thread:7');
-    expect(closed()).toEqual([]);
-  });
-
-  const asked = () => screen.queryByRole('alertdialog');
-
-  it.each([
-    ['an agent opened', 'agent-1', true, 'An agent is using this browser'],
-    ['this tab did not open', 'g1', false, 'This tab did not open this browser'],
-  ])('is asked first for a browser %s, the tab alone being the choice in front', async (_name, group, made, message) => {
-    save(TABS_KEY, [browser(group, group, made)]);
-    mount();
-    await closeKey(`browser:local/${group}`);
-    expect(asked()).toHaveTextContent(message);
-    expect(screen.getByRole('button', { name: 'Close the tab only' })).toHaveFocus();
-    await press('Close the tab only');
-    expect(screen.queryByRole('tab')).toBeNull();
-    expect(closed()).toEqual([]);
-  });
-
-  it('closes the browser too when that is chosen, and nothing when the question is cancelled', async () => {
-    save(TABS_KEY, [browser('g1', 'g1', false)]);
-    mount();
-    await closeKey('browser:local/g1');
-    await press('Cancel');
-    expect(screen.getByRole('tab', { name: 'g1' })).toBeInTheDocument();
-    expect(closed()).toEqual([]);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
-    await closeKey('browser:local/g1');
-    await press('Close the browser too');
-    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
-  });
-
-  it('is asked first for a browser the current screen has a tab of', async () => {
+  it('closes the tab alone, without asking, and stops keeping the browser alive', async () => {
     localStorage.setItem('workspace-tabs', JSON.stringify([{ id: 'browser:local/g1' }]));
-    save(TABS_KEY, [browser('g1')]);
+    save(TABS_KEY, [browser('g1'), browser('agent-1'), browser('g3')]);
     mount();
     await closeKey('browser:local/g1');
-    expect(asked()).toHaveTextContent('also open in the current screen');
-    expect(closed()).toEqual([]);
-  });
-
-  it('closes its own browser without asking while this view is the only one connected', async () => {
-    save(TABS_KEY, [browser('g1')]);
-    mount();
-    mocks.connected = { g1: 1 };
-    setViewLive('browser:local/g1', true);
-    await closeKey('browser:local/g1');
+    await act(async () => { fireEvent.click(closeButton('agent-1')); });
     expect(asked()).toBeNull();
-    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
-    setViewLive('browser:local/g1', false);
-  });
-
-  it('is asked first for its own browser that another window is connected to', async () => {
-    save(TABS_KEY, [browser('g1')]);
-    mount();
-    mocks.connected = { g1: 2 };
-    setViewLive('browser:local/g1', true);
-    await closeKey('browser:local/g1');
-    expect(asked()).toHaveTextContent('Another window or device is connected');
+    expect(screen.queryByRole('tab', { name: 'agent-1' })).toBeNull();
     expect(closed()).toEqual([]);
-    setViewLive('browser:local/g1', false);
+    expect(await keptNow()).toEqual(['g3']);
   });
 
-  it.each([
-    ['fails', () => Promise.reject(new Error('offline'))],
-    ['lists no such browser (an agent server)', async () => ({ status: 200, body: { running: false, clientCount: 0, pages: [] } })],
-  ])('is asked first when asking who is connected %s', async (_name, answer) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(callApiWithStatus).mockImplementation(answer as never);
-    save(TABS_KEY, [browser('g1')]);
-    mount();
-    await closeKey('browser:local/g1');
-    expect(asked()).toHaveTextContent('could not be checked');
-    expect(closed()).toEqual([]);
-  });
-
-  it('does not go on to the next browser with a second press on the same spot', async () => {
-    save(TABS_KEY, [browser('g1'), browser('g2')]);
-    mount();
-    const at = { detail: 1, clientX: 100, clientY: 10 };
-    await act(async () => { fireEvent.click(closeButton('g1'), at); });
-    await act(async () => { fireEvent.click(closeButton('g2'), at); });
-    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
-  });
-
-  it('does not go on to the next browser while Delete is held down', async () => {
-    save(TABS_KEY, [browser('g1'), browser('g2')]);
+  it('closes nothing on the server with Delete, nor with the thread around it', async () => {
+    save(TABS_KEY, [browser('g1'), threadEntry(7)]);
+    save(threadTabsKey(7), [browser('g2')]);
     mount();
     await act(async () => { fireEvent.keyDown(screen.getByRole('tab', { name: 'g1' }), { key: 'Delete' }); });
-    await act(async () => { fireEvent.keyDown(screen.getByRole('tab', { name: 'g2' }), { key: 'Delete', repeat: true }); });
-    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
+    await closeKey('thread:7');
+    expect(closed()).toEqual([]);
   });
 
   it('does not take a press that began on another tab that has since moved away', async () => {
@@ -210,9 +112,64 @@ describe('closing a browser tab', () => {
     mount();
     fireEvent.pointerDown(closeButton('g1'), { pointerId: 1 });
     await closeKey('browser:local/g1');
-    vi.mocked(callApi).mockClear();
     await act(async () => { fireEvent.click(closeButton('g2'), { detail: 1 }); });
+    expect(screen.getByRole('tab', { name: 'g2' })).toBeInTheDocument();
+  });
+});
+
+describe('"Close the browser too" in the tab\'s menu', () => {
+  it('asks, then closes the tab and the browser once', async () => {
+    save(TABS_KEY, [browser('g1'), browser('g2')]);
+    mount();
+    await menu('g1');
+    await chooseEnd();
+    expect(asked()).toHaveTextContent('If another screen or an agent is using it');
     expect(closed()).toEqual([]);
+    const confirm = screen.getByRole('button', { name: 'Close' });
+    await act(async () => { fireEvent.click(confirm); fireEvent.click(confirm); });
+    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
+    expect(screen.queryByRole('tab', { name: 'g1' })).toBeNull();
+  });
+
+  it('does nothing when the question is cancelled', async () => {
+    save(TABS_KEY, [browser('g1')]);
+    mount();
+    await menu('g1');
+    await chooseEnd();
+    await press('Cancel');
+    expect(screen.getByRole('tab', { name: 'g1' })).toBeInTheDocument();
+    expect(closed()).toEqual([]);
+  });
+
+  it('closes the browser that was pressed although the tabs changed while the question stood', async () => {
+    save(TABS_KEY, [browser('g1'), browser('g2')]);
+    mount();
+    await menu('g1');
+    await chooseEnd();
+    // Gone and opened again, another one in front.
+    await act(async () => { tabs.open('browser', { serverName: 'local', groupId: 'g3' }, 'g3'); });
+    await press('Close');
+    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
+    expect(screen.getByRole('tab', { name: 'g2' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'g3' })).toBeInTheDocument();
+  });
+
+  it('says so when the browser could not be closed', async () => {
+    save(TABS_KEY, [browser('g1')]);
+    mount();
+    vi.mocked(callApi).mockImplementation(async (route) => (route === 'POST /api/browser/close-group' ? { error: 'agent_close_group_failed' } : { ok: true }) as never);
+    await menu('g1');
+    await chooseEnd();
+    await press('Close');
+    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('agent_close_group_failed'), { error: true });
+    vi.mocked(callApi).mockImplementation(async () => ({ ok: true }) as never);
+  });
+
+  it('is not offered for a tab of another kind', async () => {
+    save(TABS_KEY, [threadEntry(7)]);
+    mount();
+    await menu('Thread 7');
+    expect(screen.queryByRole('menuitem', { name: 'Close the browser too' })).toBeNull();
   });
 });
 

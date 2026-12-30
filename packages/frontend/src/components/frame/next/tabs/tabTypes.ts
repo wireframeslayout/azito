@@ -46,8 +46,7 @@ export interface TabData {
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
   /** A browser on a server, with the page last looked at in it. */
-  /** `made`: this tab opened it as a new one; without it, someone else did. */
-  browser: { serverName: string; groupId: string; pageId?: string; made?: boolean };
+  browser: { serverName: string; groupId: string; pageId?: string };
 }
 
 export type TabKindName = keyof TabData;
@@ -62,11 +61,14 @@ export interface CloseConfirm {
   title: string;
   message: string;
   confirmLabel: string;
-  /**
-   * Where given, closing the tab need not let go of what it holds: `confirmLabel` then closes the tab alone, and this
-   * closes it and lets go.
-   */
-  releaseLabel?: string;
+}
+
+/** A second way to close, in the tab's menu: it also ends what the tab shows, for every other place too. */
+export interface TabEnd<D> {
+  label(t: TFunction): string;
+  confirm(t: TFunction): CloseConfirm;
+  /** What to tell the person where it could not be done; null when it was. */
+  run(data: D, t: TFunction): Promise<string | null>;
 }
 
 export interface TabBodyProps<D> {
@@ -114,10 +116,10 @@ export interface TabKind<D> {
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;
   level: KindLevel;
-  /** What to ask before closing; null to close without asking. `isLast`: no other open tab holds the same thing. */
-  closeConfirm(state: { data: D; isLast: boolean; dirty: boolean; name: string; t: TFunction }): CloseConfirm | null | Promise<CloseConfirm | null>;
-  /** The person closed the tab, and no other open tab holds the same thing: what it holds outside the screen is let go. Null: nothing. */
-  onClosed: ((data: D) => void) | null;
+  /** What to ask before closing; null to close without asking. */
+  closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+  /** For a kind whose content lives on after the tab is closed. */
+  end?: TabEnd<D>;
 }
 
 interface TabCommon {

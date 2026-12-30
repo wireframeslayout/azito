@@ -96,12 +96,25 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   };
 
   const openMenu = (key: string, x: number, y: number) => {
-    showAt(x, y, MENU_ORDER.filter((side) => sides.includes(side)).map((side) => ({
+    const { endLabel } = tabs.items.find((item) => item.key === key)!;
+    const moves = MENU_ORDER.filter((side) => sides.includes(side)).map((side) => ({
       label: t(MOVE_LABELS[side]),
       disabled: !canMove(key, side),
       title: view.isNarrow ? t('frame.next.tabs.narrow') : undefined,
       onClick: () => moveTo(key, side),
-    })));
+    }));
+    const end = endLabel === null ? [] : [
+      { label: '', separator: true, onClick: () => {} },
+      {
+        label: endLabel,
+        danger: true,
+        onClick: () => {
+          follow.closed(key, findPaneByTab(view.root, key)!.id);
+          tabs.end(key);
+        },
+      },
+    ];
+    showAt(x, y, [...moves, ...end]);
   };
 
   const splitAction = (side: Side, icon: IconName, label: string) => {

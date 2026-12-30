@@ -3,7 +3,6 @@ import { browserTabKey } from '../../../../lib/browserGroup';
 import BrowserView from '../../../BrowserView';
 import ReadScopeGate from '../../../ReadScopeGate';
 import ExclusiveView from '../tabs/exclusiveView';
-import { setViewLive } from './liveViews';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 
 function Browser({ data, isVisible, setData, setTitle }: TabBodyProps<TabData['browser']>) {
@@ -25,7 +24,6 @@ function Browser({ data, isVisible, setData, setTitle }: TabBodyProps<TabData['b
           onActiveTabChange={keepPage}
           urlDraft={urlDraft.current}
           onUrlDraftChange={(draft) => { urlDraft.current = draft; }}
-          onLiveChange={(isLive) => setViewLive(viewKey, isLive)}
           onActiveTabMeta={({ url, title }) => {
             // Nothing is known of the page before the hub has listed it: the saved name stays until then.
             if (url !== null || title !== null) setTitle(title ?? '');

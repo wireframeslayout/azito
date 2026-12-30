@@ -145,8 +145,6 @@ interface BrowserViewProps {
   urlDraft?: string;
   /** Told what stands typed and unsent in the URL bar; undefined when there is nothing of that. */
   onUrlDraftChange?: (draft: string | undefined) => void;
-  /** Told whether the hub has this view among those connected to the page. */
-  onLiveChange?: (live: boolean) => void;
 }
 
 // {type:'tabs'} からのラベル生成。ページタイトルがあればそれを優先し、無ければ
@@ -169,7 +167,7 @@ function tabTooltip(url: string | null, newTabLabel: string): string {
   return url || newTabLabel;
 }
 
-export default function BrowserView({ serverName, groupId, initialTabId, onActiveTabChange, onActiveTabMeta, onPageReady, urlDraft, onUrlDraftChange, onLiveChange }: BrowserViewProps) {
+export default function BrowserView({ serverName, groupId, initialTabId, onActiveTabChange, onActiveTabMeta, onPageReady, urlDraft, onUrlDraftChange }: BrowserViewProps) {
   const { t } = useTranslation('browser');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hiddenInputRef = useRef<HTMLInputElement>(null);
@@ -247,8 +245,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   const latestUrlRef = useRef('');
   const onUrlDraftChangeRef = useRef(onUrlDraftChange);
   onUrlDraftChangeRef.current = onUrlDraftChange;
-  const onLiveChangeRef = useRef(onLiveChange);
-  onLiveChangeRef.current = onLiveChange;
   // The draft given at mount belongs to the tab shown then; another tab shown drops it.
   const restoredDraftRef = useRef(urlDraft === undefined ? null : { tabId: activeTabId, text: urlDraft });
   const holdDraft = useCallback((draft: string | undefined) => {
@@ -301,7 +297,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       const ctx = prevCanvas.getContext('2d');
       if (ctx) ctx.clearRect(0, 0, prevCanvas.width, prevCanvas.height);
     }
-    return () => onLiveChangeRef.current?.(false);
   }, [serverName, groupId, activeTabId]);
 
   const handleServerMessage = (parsed: unknown) => {
@@ -408,7 +403,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         if (!pageReadyFiredRef.current) {
           pageReadyFiredRef.current = true;
           onPageReadyRef.current?.();
-          onLiveChangeRef.current?.(true);
         }
       } else if (msg.type === 'dialog') {
         setPendingDialog({
@@ -439,7 +433,6 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
   // つなぎ直しのときの初期化: 切断で意味を失う一時状態だけを片付ける。
   // 絵・URL 欄の値（書きかけを含む）・タブ一覧・履歴は消さない。
   const handleSocketDisconnect = () => {
-    onLiveChangeRef.current?.(false);
     setPeerCursors(new Map());
     // #401 暫定対応: 切断で queryEditable の応答は二度と来ないので、応答待ち
     // のまま開きっぱなしになっているソフトキーボードを閉じる。

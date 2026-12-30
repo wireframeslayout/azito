@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../../../../i18n';
 import BrowserTab from './BrowserTab';
-import { isViewLive } from './liveViews';
 
 interface FakeSocket {
   readyState: number;
@@ -32,8 +31,7 @@ vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () 
 
 const socket = () => mocks.sockets.at(-1) as FakeSocket;
 const tell = (message: object) => act(async () => { socket().onmessage!({ data: JSON.stringify(message) }); });
-const listTabs = () => tell({ type: 'tabs', tabs: [{ tabId: 't1', url: 'http://app/', title: 'App', loading: false }] });
-const data = { serverName: 'local', groupId: 'g1', made: true };
+const data = { serverName: 'local', groupId: 'g1' };
 const tabOf = (isVisible: boolean) => (
   <BrowserTab data={data} isVisible={isVisible} open={vi.fn()} close={vi.fn()} replace={vi.fn()} setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} />
 );
@@ -79,11 +77,3 @@ it('shows the page\'s URL where nothing was left typed', async () => {
   expect(urlBar().value).toBe('http://app/next');
 });
 
-it('counts itself connected from the hub\'s list of tabs until it is taken down', async () => {
-  const view = await mount();
-  expect(isViewLive('browser:local/g1')).toBe(false);
-  await listTabs();
-  expect(isViewLive('browser:local/g1')).toBe(true);
-  await act(async () => { view.rerender(tabOf(false)); });
-  expect(isViewLive('browser:local/g1')).toBe(false);
-});

@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
-import { browserTabKey, closeBrowserGroup } from '../../../../lib/browserGroup';
+import { browserTabKey } from '../../../../lib/browserGroup';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
@@ -19,7 +19,7 @@ import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
-import { confirmBrowserClose } from '../browser/confirmBrowserClose';
+import { endBrowser } from '../browser/endBrowser';
 import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
@@ -238,7 +238,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'transcript' }),
     Body: ChatBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'any',
   },
@@ -254,7 +253,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'screen',
   },
@@ -271,7 +269,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     },
     Body: FileBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'any',
   },
@@ -288,7 +285,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     },
     Body: StorageFileBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'any',
   },
@@ -302,7 +298,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'kanban' }),
     Body: DiffBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'any',
   },
@@ -319,7 +314,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: ActionsBody,
     // What was chosen is kept: nothing is lost by closing.
     closeConfirm: () => null,
-    onClosed: null,
     closable: true,
     level: 'screen',
   },
@@ -333,7 +327,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'transcript' }),
     Body: ConversationsBody,
     closeConfirm: () => null,
-    onClosed: null,
     closable: false,
     level: 'thread',
   },
@@ -348,7 +341,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: NewChatBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
-    onClosed: null,
     closable: true,
     level: 'thread',
   },
@@ -362,7 +354,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'archive' }),
     Body: ThreadArchiveBody,
     closeConfirm: () => null,
-    onClosed: null,
     closable: true,
     level: 'screen',
   },
@@ -376,7 +367,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'link' }),
     Body: ReferencesBody,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'thread',
   },
@@ -390,7 +380,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'history' }),
     Body: ActivityBody,
     closeConfirm: () => null,
-    onClosed: null,
     closable: true,
     level: 'thread',
   },
@@ -414,7 +403,6 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     },
     Body: FilesTab,
     closeConfirm: confirmDirtyClose,
-    onClosed: null,
     closable: true,
     level: 'thread',
   },
@@ -429,12 +417,11 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: NewThreadBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
-    onClosed: null,
     closable: true,
     level: 'screen',
   },
   browser: {
-    parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text), made: optional(flag) }),
+    parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text) }),
     idOf: browserId,
     watchedId: browserId,
     threadOf: () => null,
@@ -442,9 +429,9 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     title: (_data, savedTitle, { t }) => savedTitle || t('workspace:frame.next.browser.title'),
     icon: () => ({ name: 'browser' }),
     Body: BrowserTab,
-    closeConfirm: confirmBrowserClose,
-    // A request that fails leaves it to the hub: without keepalives it closes the browser after a while.
-    onClosed: (data) => { void closeBrowserGroup(data.serverName, data.groupId); },
+    // The browser stays on the hub, which closes it a while after the last one has stopped using it.
+    closeConfirm: () => null,
+    end: endBrowser,
     closable: true,
     level: 'any',
   },

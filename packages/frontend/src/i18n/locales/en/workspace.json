@@ -503,15 +503,12 @@
           "noProject": "This thread has no project, so there is nowhere to open a browser",
           "failed": "Could not be read"
         },
-        "close": {
+        "end": {
+          "label": "Close the browser too",
           "title": "Close the browser too?",
-          "agent": "An agent is using this browser. Closing it may stop what the agent is doing.",
-          "otherScreen": "This browser is also open in the current screen. Closing it loses the page of that tab.",
-          "notMade": "This tab did not open this browser. It may be in use elsewhere.",
-          "inUse": "Another window or device is connected to it. Closing it stops what they see.",
-          "unknown": "Whether it is in use elsewhere could not be checked.",
-          "tabOnly": "Close the tab only",
-          "browserToo": "Close the browser too"
+          "message": "This closes the browser on the server. If another screen or an agent is using it, that stops too.",
+          "confirm": "Close",
+          "failed": "The browser could not be closed: {{error}}"
         }
       },
       "exclusive": {

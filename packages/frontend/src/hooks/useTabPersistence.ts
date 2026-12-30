@@ -100,19 +100,6 @@ export interface PersistedTab {
 const STORAGE_KEY = 'workspace-tabs';
 const ACTIVE_KEY = 'workspace-tabs-active';
 
-/** Whether the current screen has that browser among its saved tabs. */
-export function hasSavedBrowserTab(serverName: string, groupId: string): boolean {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === null) return false;
-    const tabs: unknown = JSON.parse(saved);
-    return Array.isArray(tabs) && tabs.some((tab) => (tab as { id?: unknown } | null)?.id === browserTabKey(serverName, groupId));
-  } catch {
-    // What the current screen cannot read it does not show either.
-    return false;
-  }
-}
-
 /**
  * Migrate old per-project tab data into the new global store.
  * Scans localStorage for keys matching `workspace-tabs-<number>`,

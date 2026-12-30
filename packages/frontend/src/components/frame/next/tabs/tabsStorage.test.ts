@@ -22,7 +22,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },
   'new-chat': { threadId: 612 },
-  browser: { serverName: 'local', groupId: 'g-1', pageId: 't2', made: true },
+  browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
   files: { id: 'a1', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts', listWidth: 300 },
 };
 /** Kinds whose data may be empty. */
@@ -69,7 +69,7 @@ describe('the tab of the list of actions', () => {
     expect(parse({})).toEqual({});
     expect(idOf({} as never)).toBe('actions');
     expect(idOf({ threadId: 7 } as never)).toBe('actions:7');
-    expect(closeConfirm({ data: {} as never, isLast: true, dirty: false, name: 'Actions', t: ((key: string) => key) as never })).toBeNull();
+    expect(closeConfirm({ dirty: false, name: 'Actions', t: ((key: string) => key) as never })).toBeNull();
   });
 });
 
