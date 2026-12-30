@@ -183,6 +183,28 @@ describe('saying a to-do is done', () => {
     expect(detail()).not.toHaveTextContent('Choose again');
   });
 
+  it('keeps the keyboard in the detail when the pressed button gives way, and not on undo', async () => {
+    await mountTodo(todo(1));
+    const button = done();
+    act(() => button.focus());
+    await click(button);
+    const heading = within(detail()).getByRole('heading', { level: 3 });
+    expect(heading).toHaveFocus();
+    await wait(CANCEL_ARM_MS);
+    const undo = within(detail()).getByRole('button', { name: 'Undo' });
+    act(() => undo.focus());
+    await click(undo);
+    expect(heading).toHaveFocus();
+  });
+
+  it('leaves the keyboard where it is when it was not on the button', async () => {
+    await mountTodo(todo(1));
+    const word = within(detail()).getByRole('textbox', { name: 'A word (optional)' });
+    act(() => word.focus());
+    await click(done());
+    expect(word).toHaveFocus();
+  });
+
   it('keeps the word over the other list and back', async () => {
     await mountTodo(todo(1));
     fireEvent.change(within(detail()).getByRole('textbox', { name: 'A word (optional)' }), { target: { value: 'half' } });

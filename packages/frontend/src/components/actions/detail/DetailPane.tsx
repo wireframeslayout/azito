@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
@@ -57,6 +57,14 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const conversation = useConversationRef(item?.sessionId ?? null, visible);
   const { openChat } = useCrossProjectNavigation();
   const heading = useRef<HTMLHeadingElement>(null);
+  /** What last had the keyboard below the content, where the buttons give way to one another. */
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    // Not to what took the button's place: the next press of the key would take the answer back.
+    if (document.activeElement === document.body) heading.current!.focus();
+  });
   const pressed = usePressedTarget();
   // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
   const guard = usePressGuard(useCallback(() => {
@@ -201,7 +209,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
           {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
         </div>
         {!gone && (
-          <footer className="action-detail-foot">
+          <footer className="action-detail-foot" onFocus={(event) => { focused.current = event.target; }}>
             {/* What is added goes above: the foot stands at the bottom, so nothing below it moves. */}
             <div className="action-detail-controls">
               <div aria-live="polite" className="action-detail-notices">

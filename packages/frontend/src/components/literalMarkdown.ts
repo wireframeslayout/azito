@@ -6,7 +6,7 @@
 
 import { Lexer, Marked, type Tokens } from 'marked';
 import { isNumericCell } from './markdownCells';
-import { codeSources } from './markdownCodeSource';
+import { codeSources, type CodeSource } from './markdownCodeSource';
 
 /** Deeper than anyone writes: a drawing of more would stall the tab. */
 const QUOTE_DEPTH_MAX = 50;
@@ -77,7 +77,8 @@ export function buildLiteralHtml(content: string, controls?: Marks): LiteralDraw
   const drawnFrom: [string, string][] = [];
   const codes: string[] = [];
   const tasks: boolean[] = [];
-  const sourceOf = controls?.copy ? codeSources(content) : null;
+  /** The source of each code block that may be copied. */
+  const sources = new Map<Tokens.Code, CodeSource>();
   const literal = new Marked();
   literal.use({
     // None of these is read: what they would have taken stands as it was written.
@@ -133,7 +134,7 @@ export function buildLiteralHtml(content: string, controls?: Marks): LiteralDraw
         const { raw, lang } = token;
         drawnFrom.push([raw, raw]);
         // Inside a list `marked` rewrites tabs: a block to be copied is drawn from the source.
-        const source = sourceOf?.(token);
+        const source = sources.get(token);
         const text = source?.shown ?? token.text;
         const fenced = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(raw);
         const [, fence = '', about = ''] = fenced ?? [];
@@ -203,13 +204,21 @@ export function buildLiteralHtml(content: string, controls?: Marks): LiteralDraw
       },
     },
   });
-  const html = literal.parse(content, { async: false });
-  let source = unindented(content.replace(/\r\n?/g, '\n'));
+  const read = literal.lexer(content);
+  if (controls?.copy) {
+    const blocks: Tokens.Code[] = [];
+    literal.walkTokens(read, (token) => { if (token.type === 'code') blocks.push(token as Tokens.Code); });
+    codeSources(content, blocks)?.forEach((found, index) => sources.set(blocks[index]!, found));
+  }
+  const html = literal.parser(read);
+  // `marked` gives what is in a list with its tabs made spaces: the two are compared as the same.
+  const spaced = (text: string) => unindented(text).replace(/\t/g, '    ');
+  let source = spaced(content.replace(/\r\n?/g, '\n'));
   // In the order they were drawn (an outer quote before what is inside it), each looked for behind the one before: the same
   // lines in a code block are not the quote.
   let from = 0;
   for (const [raw, text] of drawnFrom) {
-    const [written, drawn] = [unindented(raw), unindented(text)];
+    const [written, drawn] = [spaced(raw), spaced(text)];
     let at = source.indexOf(written, from);
     while (at > 0 && source[at - 1] !== '\n') at = source.indexOf(written, at + 1);
     if (at < 0) continue;
