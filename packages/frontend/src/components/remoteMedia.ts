@@ -16,11 +16,11 @@ export function sanitizeWithoutRemote(html: string, label: (url: string) => stri
   template.content.querySelectorAll('*').forEach((element) => {
     for (const { name } of [...element.attributes]) if (name.startsWith('data-') && name !== 'data-idx') element.removeAttribute(name);
   });
-  return DOMPurify.sanitize(withoutImages(template.innerHTML, (image) => [label(image.getAttribute('src') ?? '')]), { FORBID_TAGS, FORBID_ATTR });
+  return DOMPurify.sanitize(withoutImages(template.innerHTML, label), { FORBID_TAGS, FORBID_ATTR });
 }
 
-/** The image as a button that names it and loads it when pressed; `words` is what the button says. */
-function withoutImages(html: string, words: (image: HTMLImageElement) => (string | Node)[]): string {
+/** Each image as a button that names it and loads it when pressed. */
+function withoutImages(html: string, label: (url: string) => string): string {
   // The content of a template belongs to a document without a browsing context: nothing in it is fetched (HTML, "template
   // contents"). e2e/specs/wiki-remote.spec.ts counts the requests in a real browser.
   const template = document.createElement('template');
@@ -34,18 +34,18 @@ function withoutImages(html: string, words: (image: HTMLImageElement) => (string
     button.className = BUTTON_CLASS;
     button.dataset.url = image.getAttribute('src') ?? '';
     button.dataset.alt = image.getAttribute('alt') ?? '';
-    button.append(...words(image));
+    button.textContent = label(button.dataset.url);
     image.replaceWith(button);
   });
   return template.innerHTML;
 }
 
-/** What Markdown itself makes, and the button that stands for an image. Nothing else gets through. */
+/** What `buildLiteralHtml` makes. Nothing else gets through. */
 const QUOTED_TAGS = [
-  'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a',
-  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'button',
+  'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span',
 ];
-const QUOTED_ATTR = ['href', 'class', 'align', 'type', 'data-url', 'data-alt', 'data-to', 'data-before', 'data-after', 'data-open', 'data-close'];
+const QUOTED_ATTR = ['href', 'class', 'align', 'data-to', 'data-before', 'data-after'];
 /** The classes the renderer itself writes; any other could make the text look like a part of the screen. */
 const OWN_CLASS = /^(md-|language-)/;
 
@@ -62,30 +62,6 @@ function extra(text: string): HTMLSpanElement {
   return span;
 }
 
-/** An element holding `children`, with the marks that stood before and after them in the source. */
-function marked(before: string, after: string, ...children: (string | Node)[]): HTMLSpanElement {
-  const span = document.createElement('span');
-  if (before) span.setAttribute('data-before', encodeURIComponent(before));
-  if (after) span.setAttribute('data-after', encodeURIComponent(after));
-  span.append(...children);
-  return span;
-}
-
-/** The alternative text and then the address, as they were written. */
-function quotedImage(image: HTMLImageElement, label: (url: string) => string): Node[] {
-  const to = carried(image, 'to') ?? image.getAttribute('src') ?? '';
-  const open = carried(image, 'open');
-  const alt = image.getAttribute('alt') ?? '';
-  const name = marked(carried(image, 'before') ?? '', open ?? carried(image, 'after') ?? '', alt);
-  const said = label(to);
-  const at = said.indexOf(to);
-  // Where the address was not written at the image, all of what the button says of it is the screen's own.
-  const address = open === null || at < 0
-    ? [extra(said)]
-    : [extra(said.slice(0, at)), marked('', carried(image, 'close') ?? '', to), extra(said.slice(at + to.length))];
-  return [name, ...(alt ? [extra(' — ')] : []), ...address];
-}
-
 /** Whether the words of a link say where it goes. */
 function saysWhere(words: string, to: string): boolean {
   const plain = (address: string) => address.replace(/^mailto:/, '').replace(/\/$/, '');
@@ -96,32 +72,27 @@ function saysWhere(words: string, to: string): boolean {
 function quotedLink(link: HTMLAnchorElement): void {
   link.setAttribute('target', '_blank');
   link.setAttribute('rel', 'noopener noreferrer');
-  const to = carried(link, 'to')!;
-  const open = carried(link, 'open');
-  const close = carried(link, 'close') ?? '';
-  for (const name of ['data-to', 'data-open', 'data-close']) link.removeAttribute(name);
-  const mark = (value: string) => link.setAttribute('data-after', encodeURIComponent(value));
+  const to = decodeURIComponent(link.getAttribute('data-to')!);
+  link.removeAttribute('data-to');
   if (saysWhere(link.textContent!, to)) {
-    if (open !== null) mark(`${open}${to}${close}`);
+    link.setAttribute('data-after', encodeURIComponent(`](${to})`));
     return;
   }
-  if (open === null) {
-    link.append(extra(` (${to})`));
-    return;
-  }
-  mark(open);
-  const destination = marked('', close, extra(' ('), to, extra(')'));
+  link.setAttribute('data-after', encodeURIComponent(']('));
+  const destination = document.createElement('span');
   destination.className = 'md-link-dest';
+  destination.setAttribute('data-after', encodeURIComponent(')'));
+  destination.append(extra(' ('), to, extra(')'));
   link.after(destination);
 }
 
 /**
- * For the drawing of `buildLiteralHtml`, of text somebody is about to act on: nothing is loaded, only what Markdown makes is let
- * through, a link says where it goes, and what the eye cannot tell is named.
+ * For the drawing of `buildLiteralHtml`, of text somebody is about to act on: only what that drawing makes is let through, a
+ * link says where it goes, and what the eye cannot tell is named.
  */
-export function sanitizeQuoted(html: string, label: (url: string) => string): string {
+export function sanitizeQuoted(html: string): string {
   const template = document.createElement('template');
-  template.innerHTML = DOMPurify.sanitize(withoutImages(html, (image) => quotedImage(image, label)), {
+  template.innerHTML = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: QUOTED_TAGS, ALLOWED_ATTR: QUOTED_ATTR, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
   });
   template.content.querySelectorAll('[class]').forEach((element) => {

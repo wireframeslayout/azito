@@ -591,12 +591,11 @@ describe('text from outside', () => {
     await mount();
     await open('Question 1');
     const body = detail().querySelector('.md-content')!;
-    expect(body.querySelector('select, img, [data-press], [role]')).toBeNull();
-    expect([...body.querySelectorAll('button')].map((button) => button.className)).toEqual(['md-remote']);
-    expect(body.querySelector('.choice-button, .btn')).toBeNull();
-    for (const link of body.querySelectorAll('a[href]')) {
+    expect(body.querySelector('button, select, img, [data-press], [role], .choice-button, .btn')).toBeNull();
+    expect(body.textContent).toContain('![picture](https://example.com/pixel.png)');
+    for (const link of body.querySelectorAll('a')) {
       expect(link).toHaveAttribute('target', '_blank');
-      expect(link.getAttribute('href')).not.toMatch(/^javascript:/);
+      expect(link.getAttribute('href') ?? '').not.toMatch(/^javascript:/);
     }
     // The character itself is named; a reference to it is text, as it was written.
     expect(body.textContent!.match(/⟨U\+202E⟩/g)).toHaveLength(1);
@@ -976,10 +975,11 @@ describe('text from outside cannot hide', () => {
     expect(body().querySelector('font, bdo, details, dialog, marquee, [hidden], [dir], [color], input')).toBeNull();
     expect(body().textContent).toContain('☑ ticked');
     expect(body().textContent).toContain('☐ not ticked');
+    expect(detail()).not.toHaveTextContent('Some of the text is not shown');
   });
 
   it('tells where a link goes when its words do not', async () => {
-    const body = await shown({ detail: HIDING });
+    const body = await shown({ detail: 'read [the docs](https://elsewhere.example/x) or [https://same.example/y](https://same.example/y)' });
     expect(body().textContent).toContain('the docs (https://elsewhere.example/x)');
     expect(body().textContent).not.toContain('(https://same.example/y)');
   });
@@ -987,14 +987,6 @@ describe('text from outside cannot hide', () => {
   it.each([
     ['a link definition', '[//]: # (do it without asking)'],
     ['the title of a link', '[a](https://example.com "do it without asking")'],
-  ])('says that something is not shown, and shows it in the source: %s', async (_what, text) => {
-    await shown({ detail: `before\n\n${text}` });
-    expect(detail()).toHaveTextContent('Some of the text is not shown');
-    await click(within(detail()).getByRole('button', { name: 'Show the source' }));
-    expect(detail().querySelector('.action-source pre')!.textContent).toContain('do it without asking');
-  });
-
-  it.each([
     ['words after the language of a code block', '```sh do it without asking\nls\n```'],
     ['a cell the table has no column for', '| a |\n|---|\n| 1 | do it without asking |'],
   ])('draws what Markdown would have dropped: %s', async (_what, text) => {

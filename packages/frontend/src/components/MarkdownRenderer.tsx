@@ -7,10 +7,10 @@ import { drawnText, leavesTextOut } from './unshownText';
 import { buildLiteralHtml } from './literalMarkdown';
 
 /** Draws a text somebody is about to act on; true where some of it is not on screen. */
-function drawQuoted(container: HTMLElement, content: string, label: (url: string) => string): boolean {
+function drawQuoted(container: HTMLElement, content: string): boolean {
   try {
     const { html, source } = buildLiteralHtml(content);
-    container.innerHTML = sanitizeQuoted(html, label);
+    container.innerHTML = sanitizeQuoted(html);
     return leavesTextOut(source, drawnText(container));
   } catch {
     // What cannot be drawn is still to be read: the text as it was written.
@@ -28,7 +28,7 @@ interface MarkdownRendererProps {
   style?: React.CSSProperties;
   /** For text someone else wrote: nothing is fetched to show it, and `label` words the button that loads an image. */
   remoteImageLabel?: (url: string) => string;
-  /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
+  /** For text somebody is about to act on: what is written is what is shown (`literalMarkdown.ts`), and nothing is loaded. */
   quoted?: boolean;
   /** With `quoted`: told after each drawing whether some of the text is not on screen. */
   onUnshown?: (unshown: boolean) => void;
@@ -40,8 +40,8 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
   useEffect(() => {
     if (!containerRef.current) return;
 
-    if (quoted && remoteImageLabel) {
-      onUnshown?.(drawQuoted(containerRef.current, content, remoteImageLabel));
+    if (quoted) {
+      onUnshown?.(drawQuoted(containerRef.current, content));
       return;
     }
 

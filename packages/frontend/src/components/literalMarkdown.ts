@@ -1,11 +1,10 @@
-// The drawing of a text somebody is about to act on: what is written is what is shown. Markdown is read only for the structure
-// that makes it easier to read (headings, lists, tables, fences, links, and emphasis that cannot be taken for anything else);
-// backslashes, character references, numbers and HTML stand as they were written.
+// The drawing of a text somebody is about to act on: what is written is what is shown. Markdown is read only for headings,
+// lists, tables, code, quotes, rules, `**bold**` and the plainest link; everything else stands as the characters it is.
 //
 // Each mark of that structure that is not drawn is handed on beside the element it made (`data-before`, `data-after`), so that
 // the drawing can be compared with the source character for character (`unshownText.ts`).
 
-import { Marked, type Tokens } from 'marked';
+import { Lexer, Marked, type Tokens } from 'marked';
 import { isNumericCell } from './markdownCells';
 
 /** Deeper than anyone writes: a drawing of more would stall the tab. */
@@ -33,33 +32,24 @@ function cellsOf(row: string): string[] {
   return cells.map((cell) => cell.trim().replace(/\\\|/g, '|'));
 }
 
-/** What stands around emphasis that is read as such: an end of the line, a space, or Japanese. */
-const CLEAR = /[\s\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}\u3000-\u303f\u30fc\uff00-\uff65]/u;
-const clear = (char: string) => char === '' || CLEAR.test(char);
+/** What may stand before and after bold text: an end of the line, a space, Japanese, or the few marks that open or close. */
+const JAPANESE = String.raw`\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}ー、。`;
+const OPENS = new RegExp(`^$|[\\s${JAPANESE}(「]`, 'u');
+const CLOSES = new RegExp(`^$|[\\s${JAPANESE}:,.)」]`, 'u');
 
-const EMPHASIS = /^(\*\*\*|\*\*|\*|~~)(?![\s*~])([\s\S]*?(?<![\s*~]))\1(?![*~])/;
-const EMPHASIS_TAGS: Record<string, string[]> = { '***': ['strong', 'em'], '**': ['strong'], '*': ['em'], '~~': ['del'] };
+/** Bold, whose words begin and end with a letter or a number: a `*` of a command or a formula is not one of its marks. */
+const BOLD = /^\*\*(?=[\p{L}\p{N}])([\s\S]*?[\p{L}\p{N}])\*\*(?!\*)/u;
 
-/**
- * How a link or an image was written: the address, and the marks around the label and the address. `open` is null where the
- * address is not written at the link.
- */
-function written(raw: string, label: string, href: string, image: boolean): { to: string; before: string; after: string; open: string | null; close: string } {
-  const start = image ? '![' : '[';
-  if (raw.startsWith(start) && raw.endsWith(')')) {
-    const tail = raw.slice(raw.lastIndexOf('](') + 2, -1).trim();
-    const angled = tail.startsWith('<');
-    const to = angled ? tail.slice(1, tail.indexOf('>')) : tail.split(/\s+/)[0];
-    return { to, before: start, after: '', open: angled ? '](<' : '](', close: angled ? '>)' : ')' };
-  }
-  if (raw.startsWith(start)) return { to: href, before: start, after: raw.endsWith('][]') ? '][]' : ']', open: null, close: '' };
-  if (raw.startsWith('<')) return { to: raw.slice(1, -1), before: '<', after: '>', open: null, close: '' };
-  return { to: label, before: '', after: '', open: null, close: '' };
-}
+/** A link in its plainest form: a label without brackets, and an address without spaces, quotes or brackets. */
+const LINK = /^\[([^[\]\\\n]+)\]\(([^\s"'()[\]<>\\]+)\)/;
+/** A `[` right behind one of these is an index (`x[1](1)`) or an image, not a link. */
+const NOT_BEFORE_A_LINK = /[\p{sc=Latin}\p{N}!]/u;
 
-const linkData = ({ to, before, after, open, close }: ReturnType<typeof written>) => (
-  carried('to', to) + marks(before, after) + carried('open', open ?? '') + carried('close', close)
-);
+/** Text with its line ends kept: two commands on two lines must not read as one. */
+const lines = (text: string) => escapeHtml(text).replace(/\n/g, '<br>\n');
+
+/** The last character drawn before what is being read; empty at the start. */
+const lastOf = (tokens: unknown) => ((tokens as { raw: string }[]).at(-1)?.raw ?? '').slice(-1);
 
 export interface LiteralDrawing {
   html: string;
@@ -76,37 +66,57 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
   const drawnFrom: [string, string][] = [];
   const literal = new Marked();
   literal.use({
+    // None of these is read: what they would have taken stands as it was written.
     tokenizer: {
-      // Read by the extension below, and nowhere else.
       emStrong: () => undefined,
       del: () => undefined,
-      // A backslash is a character like any other.
       escape: () => undefined,
+      link: () => undefined,
+      reflink: () => undefined,
+      autolink: () => undefined,
+      url: () => undefined,
+      def: () => undefined,
       br: (src: string) => (src.startsWith('\\') ? undefined : false),
     },
     extensions: [{
-      name: 'clearEmphasis',
+      name: 'bold',
       level: 'inline',
       tokenizer(src, tokens) {
-        const found = EMPHASIS.exec(src);
-        const last = (tokens as { raw: string }[]).at(-1)?.raw ?? '';
-        if (!found || !clear(last.slice(-1)) || !clear(src.charAt(found[0].length))) return undefined;
-        return { type: 'clearEmphasis', raw: found[0], mark: found[1], tokens: this.lexer.inlineTokens(found[2]) };
+        const found = BOLD.exec(src);
+        if (!found || !OPENS.test(lastOf(tokens)) || !CLOSES.test(src.charAt(found[0].length))) return undefined;
+        return { type: 'bold', raw: found[0], tokens: this.lexer.inlineTokens(found[1]) };
       },
       renderer(token) {
-        const tags = EMPHASIS_TAGS[token.mark as string];
-        const inner = this.parser.parseInline(token.tokens!);
-        const [outer, within] = tags;
-        const drawn = within ? `<${within}>${inner}</${within}>` : inner;
-        return `<${outer}${marks(token.mark as string, token.mark as string)}>${drawn}</${outer}>`;
+        return `<strong${marks('**', '**')}>${this.parser.parseInline(token.tokens!)}</strong>`;
+      },
+    }, {
+      name: 'plainLink',
+      level: 'inline',
+      tokenizer(src, tokens) {
+        const found = LINK.exec(src);
+        if (!found || !found[1].trim() || NOT_BEFORE_A_LINK.test(lastOf(tokens))) return undefined;
+        const [raw, label, address] = found;
+        // Only where `marked` itself reads the same link to the same address.
+        const [read] = Lexer.lexInline(raw);
+        if (read.type !== 'link' || read.raw !== raw || read.href !== address) return undefined;
+        return { type: 'plainLink', raw, address, tokens: this.lexer.inlineTokens(label) };
+      },
+      renderer(token) {
+        const address = token.address as string;
+        return `<a href="${addressOf(address)}"${carried('to', address)}${marks('[')}>${this.parser.parseInline(token.tokens!)}</a>`;
       },
     }],
     renderer: {
-      html: ({ text, block }: Tokens.HTML | Tokens.Tag) => (block ? `<pre class="md-raw">${escapeHtml(text)}</pre>` : escapeHtml(text)),
+      html({ raw, text, block }: Tokens.HTML | Tokens.Tag) {
+        if (!block) return lines(text);
+        drawnFrom.push([raw, raw]);
+        return `<pre class="md-raw">${escapeHtml(text)}</pre>`;
+      },
       text(token: Tokens.Text | Tokens.Escape) {
-        return 'tokens' in token && token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text);
+        return 'tokens' in token && token.tokens ? this.parser.parseInline(token.tokens) : lines(token.text);
       },
       code({ raw, text, lang }: Tokens.Code) {
+        drawnFrom.push([raw, raw]);
         const fenced = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(raw);
         const [, fence = '', about = ''] = fenced ?? [];
         const closing = fence && new RegExp(`\\n {0,3}(${fence[0]}{${fence.length},})[ \\t]*\\n*$`).exec(raw)?.[1];
@@ -116,9 +126,12 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
         const code = `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ''}>${escapeHtml(text)}</code></pre>`;
         return `<div${marks(fence, closing || '')}>${label}${code}</div>\n`;
       },
-      codespan({ raw, text }: Tokens.Codespan) {
+      codespan({ raw }: Tokens.Codespan) {
         const ticks = /^`*/.exec(raw)![0];
-        return `<code${marks(ticks, ticks)}>${escapeHtml(text)}</code>`;
+        // `marked` makes one line of it; the one space it takes off each side is taken off here.
+        const inner = raw.slice(ticks.length, -ticks.length);
+        const code = /^ [\s\S]*\S[\s\S]* $/.test(inner) ? inner.slice(1, -1) : inner;
+        return `<code${marks(ticks, ticks)}>${lines(code)}</code>`;
       },
       blockquote({ raw, text, tokens }: Tokens.Blockquote) {
         drawnFrom.push([raw, text]);
@@ -147,7 +160,8 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
       },
       table({ raw, header, rows, align }: Tokens.Table) {
         const [head, alignment, ...body] = raw.trim().split('\n');
-        drawnFrom.push([raw, raw.replace(/\\\|/g, '|')]);
+        // Only the backslash that makes a `|` a character of its cell is not drawn.
+        drawnFrom.push([raw, raw.replace(/(?<!\\)((?:\\\\)*)\\\|/g, '$1|')]);
         const numeric = header.map((_, column) => !align[column] && rows.length > 0 && rows.every((row) => isNumericCell(row[column].text)));
         const draw = (tag: 'th' | 'td', cells: Tokens.TableCell[], line: string): string => {
           const source = cellsOf(line);
@@ -167,17 +181,21 @@ export function buildLiteralHtml(content: string): LiteralDrawing {
         return `<div class="md-table-wrap"><table><thead><tr${marks('', alignment.trim())}>${draw('th', header, head)}</tr></thead>`
           + `<tbody>${lines}</tbody></table></div>\n`;
       },
-      link({ raw, text, href, tokens }: Tokens.Link) {
-        return `<a href="${addressOf(href)}"${linkData(written(raw, text, href, false))}>${this.parser.parseInline(tokens)}</a>`;
-      },
-      image({ raw, text, href }: Tokens.Image) {
-        return `<img src="${addressOf(href)}" alt="${escapeHtml(text)}"${linkData(written(raw, text, href, true))}>`;
-      },
     },
   });
   const html = literal.parse(content, { async: false });
   let source = unindented(content.replace(/\r\n?/g, '\n'));
-  // In the order they were drawn, an outer quote before the ones inside it.
-  for (const [raw, text] of drawnFrom) source = source.replace(unindented(raw), () => unindented(text));
+  // In the order they were drawn (an outer quote before what is inside it), each looked for behind the one before: the same
+  // lines in a code block are not the quote.
+  let from = 0;
+  for (const [raw, text] of drawnFrom) {
+    const [written, drawn] = [unindented(raw), unindented(text)];
+    let at = source.indexOf(written, from);
+    while (at > 0 && source[at - 1] !== '\n') at = source.indexOf(written, at + 1);
+    if (at < 0) continue;
+    source = source.slice(0, at) + drawn + source.slice(at + written.length);
+    // What is kept as it was is passed over; a quote is looked into again, for the quotes inside it.
+    from = written === drawn ? at + written.length : at;
+  }
   return { html, source };
 }
