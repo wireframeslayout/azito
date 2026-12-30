@@ -26,6 +26,8 @@ export const sessionSchema = z.object({
   serverName: z.string(),
   /** The program that runs the AI. A string: a row of one this version does not have is listed too. */
   harness: z.string(),
+  /** Whether it can be opened in a CLI window: its harness has one in this version. */
+  hasTerminal: z.boolean(),
   harnessSessionId: z.string(),
   cwd: z.string(),
   configDir: z.string().nullable(),

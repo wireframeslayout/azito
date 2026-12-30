@@ -4,6 +4,7 @@ import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useLoaded } from '../../hooks/useLoaded';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { createActionStore, type ActionState, type ActionStore } from './actionStore';
+import { DRAFTS_KEY } from './answerDrafts';
 import type { WaitingList, WaitingRead } from './actionTypes';
 
 /** Notices that come within this are read once for. */
@@ -55,6 +56,15 @@ function GatedReader({ store }: { store: ActionStore }) {
 /** `enabled` false reads nothing and keeps the tree as it is, so that nothing inside is made anew when it changes. */
 export function WaitingItemsProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [store] = useState(() => createActionStore(() => window.localStorage));
+  useEffect(() => {
+    const written = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== DRAFTS_KEY) return;
+      const field = document.activeElement;
+      store.reload(field instanceof HTMLTextAreaElement ? field.closest<HTMLElement>('li[data-row]')?.dataset.row : undefined);
+    };
+    window.addEventListener('storage', written);
+    return () => window.removeEventListener('storage', written);
+  }, [store]);
   return (
     <ActionStoreContext.Provider value={store}>
       {enabled && <GatedReader store={store} />}

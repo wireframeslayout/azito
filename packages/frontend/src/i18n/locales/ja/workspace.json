@@ -633,7 +633,8 @@
       "unreachable": "送れませんでした",
       "cancelFailed": "取り消せませんでした",
       "refused": "送れませんでした: {{reason}}",
-      "pressedChanged": "内容が変わりました。もう一度選んでください"
+      "pressedChanged": "内容が変わりました。もう一度選んでください",
+      "openToAnswer": "開いて答えてください"
     },
     "gone": {
       "sent": "送信しました",
@@ -663,7 +664,15 @@
       "returned_one": "{{count}} 件の答えが戻ってきました",
       "returned_other": "{{count}} 件の答えが戻ってきました",
       "pressedChanged_one": "内容が変わりました。もう一度選んでください",
-      "pressedChanged_other": "内容が変わりました。もう一度選んでください"
+      "pressedChanged_other": "内容が変わりました。もう一度選んでください",
+      "picked_one": "「{{name}}」を選びました",
+      "unpicked_one": "「{{name}}」を外しました",
+      "openToAnswer_one": "開いて答えてください",
+      "picked_other": "「{{name}}」を選びました",
+      "unpicked_other": "「{{name}}」を外しました",
+      "openToAnswer_other": "開いて答えてください",
+      "recommended_one": "{{count}} 件を選びました",
+      "recommended_other": "{{count}} 件を選びました"
     },
     "source": {
       "action": "確認と ToDo",
@@ -684,7 +693,40 @@
       "saveFailed": "このブラウザーに保存できないため、選んだ答えは再読み込みすると戻りません。",
       "close": "閉じる"
     },
-    "queued": "送信待ち"
+    "queued": "送信待ち",
+    "commentOnly": "補足のみ",
+    "comment": {
+      "button": "補足",
+      "open": "「{{title}}」に補足を書く",
+      "label": "「{{title}}」の補足",
+      "placeholder": "補足（Esc で行に戻ります）",
+      "only": "選択肢を選ばず、補足だけを送ります",
+      "rebind": "今の内容への補足にする"
+    },
+    "row": {
+      "chosen": "選択: {{answer}}",
+      "none": "未選択",
+      "openOnly": "開いて答えます",
+      "sending": "送信中"
+    },
+    "recommend": {
+      "button": "残りをおすすめで選ぶ",
+      "caution": "おすすめは、聞いたエージェントが付けたものです",
+      "picked_one": "{{count}} 件を選びました。",
+      "picked_other": "{{count}} 件を選びました。",
+      "toOpen_one": "{{count}} 件は、開いて答えてください。",
+      "toOpen_other": "{{count}} 件は、開いて答えてください。",
+      "undo": "元に戻す"
+    },
+    "keys": {
+      "label": "使えるキー",
+      "move": "移動",
+      "pick": "選ぶ",
+      "note": "補足",
+      "open": "詳細",
+      "send": "送る",
+      "back": "行へ戻る"
+    }
   },
   "newThread": {
     "title": "新しいスレッド",
