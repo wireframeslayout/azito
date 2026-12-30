@@ -10,6 +10,8 @@ interface EditorStatusBarProps {
   vimEnabled: boolean;
   onVimToggle: () => void;
   saveStatus: SaveStatus;
+  /** The kind of line endings the file has. */
+  lineEnding: string;
 }
 
 const SAVE_LABEL_KEYS: Record<SaveStatus, string | null> = {
@@ -27,6 +29,7 @@ export default function EditorStatusBar({
   vimEnabled,
   onVimToggle,
   saveStatus,
+  lineEnding,
 }: EditorStatusBarProps) {
   const { t } = useTranslation('files');
   const saveLabelKey = SAVE_LABEL_KEYS[saveStatus];
@@ -36,7 +39,8 @@ export default function EditorStatusBar({
       style={{
         display: 'flex',
         alignItems: 'center',
-        height: 24,
+        flexWrap: 'wrap',
+        minHeight: 24,
         padding: '0 12px',
         background: 'var(--bg-card)',
         borderTop: '1px solid var(--border)',
@@ -46,12 +50,13 @@ export default function EditorStatusBar({
         gap: 0,
         flexShrink: 0,
         userSelect: 'none',
+        whiteSpace: 'nowrap',
       }}
       role="status"
       aria-label={t('editor.statusBar.label')}
     >
       {/* Vim mode display (left) */}
-      <span style={{ minWidth: 100, fontWeight: 600, color: vimModeDisplay ? 'var(--accent)' : 'transparent' }}>
+      <span style={{ minWidth: vimModeDisplay ? 100 : 0, fontWeight: 600, color: vimModeDisplay ? 'var(--accent)' : 'transparent' }}>
         {vimModeDisplay || ' '}
       </span>
 
@@ -93,6 +98,7 @@ export default function EditorStatusBar({
 
       {/* Encoding */}
       <span style={{ marginRight: 12 }}>UTF-8</span>
+      <span style={{ marginRight: 12 }}>{lineEnding}</span>
 
       {/* Save status */}
       {saveLabelKey && (

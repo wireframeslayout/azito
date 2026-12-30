@@ -4,6 +4,7 @@ import type { BrowserSessionManager } from './BrowserSessionManager';
 import type { SqliteServerRepository } from '../servers/SqliteServerRepository';
 import type { ServerConfig } from '../servers/Server';
 import { openBrowserTab } from './openBrowserTab';
+import { fetchAgentBrowserStatus } from './agentBrowserStatus';
 import type { SqliteBrowserGroupRepository } from './SqliteBrowserGroupRepository';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../shared/audit/recordAuditBestEffort';
@@ -54,14 +55,15 @@ function fetchAgent(srv: ServerConfig, path: string, body: unknown): Promise<Res
  * ポイントの直接引き渡しをタスク主体には行わない"). `cdpEndpoint` is a raw,
  * unauthenticated CDP endpoint on the server's localhost — connecting to it
  * grants control of every group/tab the shared browser process holds, not
- * just the one this call opened, so it must never reach a task. An operator
+ * just the one this call opened, so it must never reach a task (nor why it
+ * is unavailable, which is about that endpoint). An operator
  * caller (browser panel UI) still needs it — untouched here.
  */
 function redactCdpEndpointForTask(body: object, isTaskPrincipal: boolean): RouteResponse<'POST /api/browser/open'> {
   // The body is what `openBrowserTab` (here or on the agent) answered.
   const opened = body as RouteResponse<'POST /api/browser/open'>;
   if (!isTaskPrincipal || !('cdpEndpoint' in opened)) return opened;
-  const { cdpEndpoint: _cdpEndpoint, ...rest } = opened;
+  const { cdpEndpoint: _cdpEndpoint, cdpUnavailable: _cdpUnavailable, ...rest } = opened;
   return rest;
 }
 
@@ -117,6 +119,11 @@ const browserRoutes: FastifyPluginCallback<BrowserRouteOptions> = (fastify, opts
   registerRoute(fastify, 'GET /api/browser/status', async (request, reply) => {
     const serverName = request.query.server;
     if (!serverName) return reply.status(400).send({ error: 'server query parameter required' });
+    const srv = serverRepo.findByName(serverName);
+    if (srv?.type === 'agent') {
+      const result = await fetchAgentBrowserStatus(srv);
+      return 'failure' in result ? reply.status(502).send(result.failure) : result.status;
+    }
     return browserSessionManager.getStatus(serverName);
   });
 

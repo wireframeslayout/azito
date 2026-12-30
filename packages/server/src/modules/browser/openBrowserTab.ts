@@ -12,6 +12,8 @@ export interface OpenBrowserTabResult {
   tabId: string;
   targetId: string | null;
   cdpEndpoint: string;
+  /** Present only when the endpoint does not reach the browser: why. */
+  cdpUnavailable?: string;
 }
 
 export async function openBrowserTab(
@@ -42,5 +44,6 @@ export async function openBrowserTab(
     tabId,
     targetId: page.targetId,
     cdpEndpoint: 'http://127.0.0.1:9222',
+    ...(session.cdpProblem ? { cdpUnavailable: session.cdpProblem } : {}),
   };
 }

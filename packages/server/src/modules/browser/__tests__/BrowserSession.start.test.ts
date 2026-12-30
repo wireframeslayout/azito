@@ -29,6 +29,7 @@ describe('BrowserSession.start – userAgent option', () => {
       pages: () => [],
       newPage: vi.fn(async () => ({})),
       close: vi.fn(async () => {}),
+      on: vi.fn(),
     });
     delete process.env.AZITO_BROWSER_UA;
   });

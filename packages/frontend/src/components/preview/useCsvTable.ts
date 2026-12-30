@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { decodeBase64 } from '../files/backend/binaryCodec';
+import { lineEndingKind, restoreLineEndings, toLF } from '../../utils/lineEndings';
 import { InvalidCsvEncodingError, parseCsv, serializeCsv, type CsvDocument } from './csvCodec';
 
 interface Bytes {
   bytes: Uint8Array | null;
+  /** The file as it was last read or saved, its content in base64. */
+  document: { content: string } | null;
   loadRevision: number;
   changeBytes: (value: Uint8Array) => void;
 }
@@ -30,12 +34,19 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document.loadRevision, path, restoreCount]);
 
+  /** The saved file as text: what a change takes its line endings from. */
+  const saved = document.document?.content;
+  const savedText = useMemo(() => new TextDecoder().decode(decodeBase64(saved ?? '')), [saved]);
+
+  const savedLF = useMemo(() => toLF(savedText), [savedText]);
+  const encode = (bom: boolean, text: string) => new TextEncoder().encode((bom ? '\ufeff' : '') + text);
+
   const update = async (next: CsvDocument) => {
     const current = ++generation.current;
     canSave.current = false; setParsing(true); setTable(next);
     try {
       if (!next.truncated) {
-        const bytes = await serializeCsv(next);
+        const bytes = await serializeCsv({ ...next, source: savedText });
         if (current === generation.current) { document.changeBytes(bytes); canSave.current = true; }
       }
     } catch { if (current === generation.current) setParseError(true); }
@@ -44,7 +55,8 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
 
   const editText = (text: string) => {
     if (!table) return;
-    const bytes = new TextEncoder().encode((table.bom ? '\ufeff' : '') + text);
+    // While typing the text stays with LF: the endings are put back when saved. Typed back to what was saved, it is that.
+    const bytes = encode(table.bom, text === savedLF ? savedText : text);
     const current = ++generation.current;
     canSave.current = false; setParsing(true); document.changeBytes(bytes);
     void parseCsv(bytes, table.delimiter)
@@ -53,5 +65,11 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
       .finally(() => { if (current === generation.current) setParsing(false); });
   };
 
-  return { table, parseError, invalidUtf8, parsing, canSave, update, editText };
+  /** Gives what is about to be saved the line endings of the saved file. A CR-only file is written as edited. */
+  const restoreEndings = () => {
+    if (!table || !document.bytes || lineEndingKind(savedText) === 'cr') return;
+    document.changeBytes(encode(table.bom, restoreLineEndings(savedText, new TextDecoder().decode(document.bytes)).text));
+  };
+
+  return { restoreEndings, table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText };
 }
