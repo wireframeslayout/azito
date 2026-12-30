@@ -89,6 +89,15 @@ function toSession(row: SessionRow): Session {
   };
 }
 
+/**
+ * What finding a conversation's processes takes. Readable from a row an older version wrote, which has no number yet
+ * (`azito rollback` reads the database without completing it).
+ */
+export type SessionIdentity = Pick<Session, 'id' | 'serverName' | 'harness' | 'harnessSessionId' | 'cliSessionId' | 'runnerInstance'>;
+
+const IDENTITY_COLUMNS = `id, server_name AS serverName, harness, harness_session_id AS harnessSessionId,
+  cli_session_id AS cliSessionId, runner_instance AS runnerInstance`;
+
 /** The turn of ownership a new row is in (the column's default). */
 export const FIRST_GENERATION = 1;
 
@@ -420,9 +429,18 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET problem = ?, updated_at = datetime('now') WHERE id = ?").run(problem, id);
   }
 
+  identity(id: number): SessionIdentity | null {
+    return (this.db.prepare(`SELECT ${IDENTITY_COLUMNS} FROM sessions WHERE id = ?`).get(id) as SessionIdentity | undefined) ?? null;
+  }
+
+  /** The conversations that are not archived. */
+  openIdentities(): SessionIdentity[] {
+    return this.db.prepare(`SELECT ${IDENTITY_COLUMNS} FROM sessions WHERE archived_at IS NULL ORDER BY id`).all() as SessionIdentity[];
+  }
+
   /** Every harness ID the conversation has had, the current one first. Empty when the row is gone. */
   conversationIds(id: number): string[] {
-    const current = this.find(id)?.harnessSessionId;
+    const current = this.identity(id)?.harnessSessionId;
     return current === undefined ? [] : [current, ...this.conversations(id).map((c) => c.harnessSessionId)];
   }
 
