@@ -130,3 +130,35 @@ test.describe('on a phone', () => {
     await expect.poll(() => noSideScroll(page)).toBe(true);
   });
 });
+
+test('an answer of a read that comes while Japanese is being composed does not take the composition away', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const threadId = await makeThread('変換中の読み直し');
+  await writeNote(threadId, 'start');
+  await openNote(page, threadId);
+  await startWriting(page);
+
+  // The section reads first on the notice and the editor then: that second read is held.
+  let reads = 0;
+  let release = () => {};
+  let answered: Promise<unknown> = Promise.resolve();
+  await page.route(`**/api/threads/${threadId}/note`, async (route) => {
+    if (route.request().method() !== 'GET' || ++reads !== 2) return route.continue();
+    await new Promise<void>((resolve) => { release = resolve; });
+    await route.continue();
+  });
+  await writeNote(threadId, 'second');
+  await expect.poll(() => reads).toBe(2);
+  answered = page.waitForResponse((response) => response.url().endsWith(`/threads/${threadId}/note`));
+
+  const ime = await context.newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'にほんご', selectionStart: 4, selectionEnd: 4 });
+  release();
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(field(page)).toContainText('にほんご');
+  await expect(page.getByText('ほかで更新されました（第 2 版）')).toBeVisible();
+  await ime.send('Input.insertText', { text: '日本語' });
+  await expect(field(page)).toContainText('日本語');
+  await expect(field(page)).not.toContainText('second');
+});

@@ -473,6 +473,22 @@ describe('a note changed elsewhere', () => {
     expect(current('612')).toMatchObject({ version: 3, body: 'mine' });
   });
 
+  it('does not replace the field while an input method is composing in it', async () => {
+    write('612', 'start');
+    await edit();
+    write('612', 'second');
+    const release = heldRead();
+    await notified();
+    const field = editor();
+    fireEvent.compositionStart(field);
+    await release();
+    expect(editor()).toBe(field);
+    expect(editor().value).toBe('start');
+    fireEvent.compositionEnd(field);
+    await settle();
+    expect(editor().value).toBe('second');
+  });
+
   it('says nothing of the notice of its own save', async () => {
     await edit();
     await type('mine');
@@ -556,6 +572,25 @@ describe('earlier versions', () => {
     expect(screen.getByText('Not saved: the note was updated elsewhere to version 3.')).toBeTruthy();
     await click('Save mine');
     expect(current('612')).toMatchObject({ version: 4, body: 'old text\u200B' });
+  });
+
+  it('keeps a restored text to be saved also when it reads the same as the note it was compared with', async () => {
+    write('612', 'A');
+    write('612', 'B');
+    write('612', 'A');
+    await mount();
+    await openVersion(1);
+    write('612', 'C, never seen');
+    await notified();
+    await click('Restore this version', screen.getAllByRole('dialog').at(-1)!);
+    await settle(MIN_READ_GAP_MS);
+    expect(editor().value).toBe('A');
+    expect(isDirty()).toBe(true);
+    fireEvent.click(saveButton());
+    await settle();
+    expect(puts().at(-1)!.body).toEqual({ body: 'A', baseVersion: 3 });
+    expect(screen.getByText('Not saved: the note was updated elsewhere to version 4.')).toBeTruthy();
+    expect(current('612').body).toBe('C, never seen');
   });
 
   it('keeps the compared version as the base when a save of its own ends after the comparison', async () => {

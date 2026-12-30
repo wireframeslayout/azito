@@ -93,20 +93,29 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
   // Changed elsewhere. While saving the newest version may be our own, whose answer is still to come.
   const newer = !!doc.document && !!latest && !doc.saving && !doc.loading && !conflict && latest.version > Number(doc.document.version);
   const readFor = useRef(0);
-  /** The keyboard stays in the field when the field is made anew with the newer text. */
-  const keepFocus = () => {
-    focusNext.current = !!root.current?.querySelector('.cm-content')?.contains(document.activeElement);
+  // An input method that is composing is not taken out from under it, also where the text reads as before.
+  const [composing, setComposing] = useState(false);
+  const composingRef = useRef(false);
+  const compose = (on: boolean) => {
+    composingRef.current = on;
+    setComposing(on);
   };
-  const readNewer = () => doc.refresh(keepFocus).then((leftUnused) => {
+  const mayReplace = () => {
+    if (composingRef.current) return false;
+    // The keyboard stays in the field when the field is made anew with the newer text.
+    focusNext.current = !!root.current?.querySelector('.cm-content')?.contains(document.activeElement);
+    return true;
+  };
+  const readNewer = () => doc.refresh(mayReplace).then((leftUnused) => {
     // To be asked for again once nothing is being written.
     if (leftUnused) readFor.current = 0;
   });
   useEffect(() => {
     // Not while a version is being put in: it stays over the note it was compared with.
-    if (!newer || doc.dirty || restore || readFor.current === latest!.version) return;
+    if (!newer || doc.dirty || composing || restore || readFor.current === latest!.version) return;
     readFor.current = latest!.version;
     void readNewer();
-  }, [newer, doc.dirty, restore, latest, doc.refresh]);
+  }, [newer, doc.dirty, composing, restore, latest, doc.refresh]);
   const changedElsewhere = newer && doc.dirty && latest!.body !== doc.content;
 
   const asked = useRef(0);
@@ -160,7 +169,7 @@ export default function NoteEditor({ threadId, latest, archived, gone, restore, 
   ];
 
   return (
-    <div className="note-editor" ref={root}
+    <div className="note-editor" ref={root} onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}
       onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); } }}
     >
       <div className="note-bar">
