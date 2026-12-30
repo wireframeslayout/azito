@@ -25,6 +25,11 @@ describe('the note of a thread as a document', () => {
     await expect(backend().read(NOTE_PATH)).resolves.toEqual({ kind: 'text', content: '', language: 'markdown', version: '0' });
   });
 
+  it('reads a note with LF, so that it is written with LF', async () => {
+    answers({ status: 200, body: note(3, 'a\r\nb') });
+    await expect(backend().read(NOTE_PATH)).resolves.toMatchObject({ content: 'a\nb' });
+  });
+
   it('saves against the version it read', async () => {
     answers({ status: 200, body: note(3, 'mine') });
     await expect(backend().save(NOTE_PATH, 'mine', '2', false)).resolves.toEqual({ kind: 'saved', version: '3' });

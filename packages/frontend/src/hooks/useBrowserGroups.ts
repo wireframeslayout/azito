@@ -79,6 +79,8 @@ export function useBrowserGroups(serverNames: string[]): BrowserGroupsState {
         names.map(async (name) => {
           try {
             const status = await callApiAt('GET /api/browser/status', `/browser/status?server=${encodeURIComponent(name)}`);
+            // A refusal is answered in the body, with no list.
+            if (status.error) throw new Error(status.error);
             const grouped = aggregateGroups(status.pages);
             if (grouped.length > 0) {
               result[name] = grouped;

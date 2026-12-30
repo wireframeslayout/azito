@@ -146,7 +146,14 @@
     "restore": "Restore",
     "restoreConfirm": "Discard edits and restore the last saved content?",
     "lineCount_one": "{{count}} line",
-    "lineCount_other": "{{count}} lines"
+    "lineCount_other": "{{count}} lines",
+    "mixedLineEndings": "Mixed",
+    "allLineEndings": "The line ending of every line changes: {{before}} → {{after}}",
+    "unifyEndings": {
+      "title": "Save with {{ending}} on every line?",
+      "message": "This file mixes line endings and was rewritten too much to keep the ending of each line. Saving gives every line {{ending}}.",
+      "confirm": "Save with one ending"
+    }
   },
   "office": {
     "textView": "Text",
@@ -291,7 +298,8 @@
       "encoding": "Encoding",
       "lines": "Lines",
       "loading": "Loading…",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "lineEnding": "Line endings"
     }
   }
 }

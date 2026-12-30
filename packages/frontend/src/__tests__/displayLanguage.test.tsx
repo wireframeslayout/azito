@@ -25,7 +25,7 @@ describe('日本語の画面に英語を残さない', () => {
   });
 
   it('エディタのステータスバー', () => {
-    render(<EditorStatusBar vimModeDisplay="" line={3} col={5} vimEnabled={false} onVimToggle={() => {}} saveStatus="dirty" />);
+    render(<EditorStatusBar vimModeDisplay="" line={3} col={5} vimEnabled={false} onVimToggle={() => {}} saveStatus="dirty" lineEnding="LF" />);
     const bar = screen.getByRole('status', { name: 'エディタの状態' });
     expect(bar).toHaveTextContent('● 未保存');
     expect(bar).toHaveTextContent('3 行 5 列');
