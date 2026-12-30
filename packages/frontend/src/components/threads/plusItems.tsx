@@ -1,16 +1,31 @@
+import type { ComponentType } from 'react';
+import BrowserPicker from '../frame/next/browser/BrowserPicker';
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import type { IconName } from '../ui/Icon';
 import type { ThreadDetail } from './threadTypes';
 
+export interface PlusContext {
+  thread: ThreadDetail;
+  open: OpenTab<OpenPlace>;
+  place: OpenPlace;
+}
+
+export interface PlusPickerProps extends PlusContext {
+  onClose(): void;
+}
+
 /** A row of the "+" menu of a thread. */
-export interface PlusItem {
+export type PlusItem = {
   key: string;
   /** In the `workspace` namespace. */
   labelKey: string;
   icon: IconName;
-  /** Chosen: opens a tab, or what asks for what it needs first. */
-  run(context: { thread: ThreadDetail; open: OpenTab<OpenPlace>; place: OpenPlace }): void;
-}
+} & (
+  /** Chosen: opens a tab. */
+  | { run(context: PlusContext): void }
+  /** Chosen: asks for what the tab needs first. */
+  | { Picker: ComponentType<PlusPickerProps> }
+);
 
 /** What a thread can open: a row added here is in the menu. */
 export const PLUS_ITEMS: readonly PlusItem[] = [
@@ -20,4 +35,5 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     icon: 'transcript',
     run: ({ thread, open, place }) => open('new-chat', { threadId: thread.id }, null, place),
   },
+  { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

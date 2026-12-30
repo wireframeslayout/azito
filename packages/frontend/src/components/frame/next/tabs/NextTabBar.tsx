@@ -1,11 +1,16 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { longPressStyle, useLongPress } from '../../../../hooks/useLongPress';
+import { pressValue, usePressGuard } from '../../../../hooks/usePressGuard';
 import { useTabStripScrolling } from '../../../../hooks/useTabStripScrolling';
 import { Icon } from '../../../ui/Icon';
 import { panelDomId, tabDomId } from './domIds';
 import type { TabItem } from './useNextTabs';
 import './nextTabs.css';
+
+/** A press this soon and this near the last one is the second of two made at once: what it lands on has just moved there. */
+const REPEAT_MS = 500;
+const REPEAT_PX = 24;
 
 interface NextTabBarProps {
   /** See `tabDomId`. */
@@ -37,6 +42,17 @@ export default function NextTabBar({
   const { t } = useTranslation('workspace');
   const { attachRef, elRef } = useTabStripScrolling(activeId);
   const longPress = useLongPress();
+  // A row moves as a page gets its title, or a tab goes: a "×" is taken only if the press began on it.
+  const guard = usePressGuard(() => {});
+  const lastClose = useRef<{ at: number; x: number; y: number } | null>(null);
+  const closeByPointer = (event: MouseEvent, item: TabItem) => {
+    const before = lastClose.current;
+    // What this lets go of is not got back, so a second press does not go on to the next one.
+    if (item.releases && event.detail > 0 && before
+      && Date.now() - before.at < REPEAT_MS && Math.hypot(event.clientX - before.x, event.clientY - before.y) < REPEAT_PX) return;
+    lastClose.current = { at: Date.now(), x: event.clientX, y: event.clientY };
+    onClose(item.key);
+  };
   const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(scope, key)}"]`)?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -67,7 +83,7 @@ export default function NextTabBar({
 
   return (
     <div className="next-tabbar" onFocus={onFocus}>
-      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef}>
+      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers}>
         {items.map((item, index) => {
           const active = item.key === activeId;
           return (
@@ -117,7 +133,8 @@ export default function NextTabBar({
                   className="next-tab-close icon-btn"
                   aria-label={t('frame.next.tabs.close', { name: item.title })}
                   tabIndex={active ? 0 : -1}
-                  onClick={() => onClose(item.key)}
+                  data-press={pressValue('close', item.key)}
+                  onClick={(event) => closeByPointer(event, item)}
                 >
                   <Icon name="close" size={14} />
                 </button>

@@ -6,6 +6,7 @@ import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { Button, EmptyState } from '../../ui';
 import { Icon } from '../../ui/Icon';
+import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
@@ -48,6 +49,7 @@ export default function NextFrame() {
   const tabs = useNextTabs(isGlobalPagePath(pathname));
   useTabRequests(tabs.open);
   useThreadTabsRetention(tabs);
+  useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   return (

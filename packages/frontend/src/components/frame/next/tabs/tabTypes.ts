@@ -28,6 +28,8 @@ export interface TabData {
   activity: { threadId: number };
   /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
   'new-thread': { projectId?: number };
+  /** A browser on a server, with the page last looked at in it. */
+  browser: { serverName: string; groupId: string; pageId?: string };
 }
 
 export type TabKindName = keyof TabData;
@@ -89,8 +91,10 @@ export interface TabKind<D> {
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;
   level: KindLevel;
-  /** What to ask before closing; null to close without asking. */
-  closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+  /** What to ask before closing; null to close without asking. `isLast`: no other open tab holds the same thing. */
+  closeConfirm(state: { data: D; isLast: boolean; dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;
+  /** The person closed the tab, and no other open tab holds the same thing: what it holds outside the screen is let go. Null: nothing. */
+  onClosed: ((data: D) => void) | null;
 }
 
 interface TabCommon {

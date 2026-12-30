@@ -487,6 +487,33 @@
         "moveUp": "Move up",
         "paneLabel": "Tabs in pane {{n}}",
         "noRoom": "There is no room to split further"
+      },
+      "browser": {
+        "title": "Browser",
+        "picker": {
+          "title": "Open a browser",
+          "newPage": "New page",
+          "blank": "Blank page",
+          "gone": "Closed",
+          "pages_one": "{{count}} page",
+          "pages_other": "{{count}} pages",
+          "agent": "Agent",
+          "unsupported": "A server of this kind has no browser",
+          "noServers": "This project has no server",
+          "noProject": "This thread has no project, so there is nowhere to open a browser",
+          "failed": "Could not be read"
+        },
+        "close": {
+          "agentTitle": "Close the agent's browser?",
+          "agentMessage": "An agent is using this browser. Closing it closes it on the server too, which may stop what the agent is doing.",
+          "otherScreenTitle": "Close the browser?",
+          "otherScreenMessage": "This browser is also open in the current screen. Closing it closes it on the server too, and the page of that tab is lost.",
+          "confirm": "Close"
+        }
+      },
+      "exclusive": {
+        "elsewhere": "Shown in another place",
+        "showHere": "Show here"
       }
     },
     "loadFailed": {
@@ -588,7 +615,8 @@
     "answerLost": "no answer came back",
     "actions": "Actions of this thread",
     "openRight": "Open to the right",
-    "gone": "This thread was not found. The open tabs are kept."
+    "gone": "This thread was not found. The open tabs are kept.",
+    "browser": "Browser"
   },
   "actions": {
     "title": "Actions",
