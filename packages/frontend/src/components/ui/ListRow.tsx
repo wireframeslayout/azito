@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, type ButtonHTMLAttributes, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { Icon } from './Icon';
 
@@ -47,6 +47,8 @@ interface ListRowProps {
   accentColor?: string;
   size?: 'md' | 'sm';
   onClick?: () => void;
+  /** More of the row's own button (where `onClick` makes it one). */
+  buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> & { 'data-press'?: string };
   href?: string;
   showChevron?: boolean;
   disabled?: boolean;
@@ -76,7 +78,7 @@ const rowInnerSmStyle: CSSProperties = {
   gap: 8,
 };
 
-export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, href, showChevron, disabled, ariaLabel, style }: ListRowProps) {
+export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, buttonProps, href, showChevron, disabled, ariaLabel, style }: ListRowProps) {
   const isSm = size === 'sm';
   const isMobile = useIsMobile();
   const iconSize = isSm ? 24 : 30;
@@ -213,6 +215,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
       ) : splitActions ? (
         <div className={className} style={{ ...baseStyle, padding: 0, gap: 0 }}>
           <button
+            {...buttonProps}
             type="button"
             className="list-row-main"
             aria-label={ariaLabel}
@@ -226,6 +229,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
         </div>
       ) : onClick ? (
         <button
+          {...buttonProps}
           type="button"
           className={className}
           aria-label={ariaLabel}

@@ -35,11 +35,12 @@ async function readPage(offset: number, limit: number, cancel: AbortSignal): Pro
 
 const unique = (threads: ThreadSummary[]): ThreadSummary[] => [...new Map(threads.map((thread) => [thread.id, thread])).values()];
 
-/** The first `count`, from the start. */
-async function readFirst(count: number, cancel: AbortSignal): Promise<Listing> {
+/** The first `count`, from the start. Null when the list stopped being seen before a further page was asked for. */
+async function readFirst(count: number, cancel: AbortSignal, seen: () => boolean): Promise<Listing | null> {
   const threads: ThreadSummary[] = [];
   let total = 0;
   for (let offset = 0; offset === 0 || offset < Math.min(count, total); offset += MAX_LIMIT) {
+    if (offset > 0 && !seen()) return null;
     const page = await readPage(offset, Math.min(MAX_LIMIT, count - offset), cancel);
     threads.push(...page.threads);
     total = page.total;
@@ -47,13 +48,17 @@ async function readFirst(count: number, cancel: AbortSignal): Promise<Listing> {
   return { threads: unique(threads), total };
 }
 
-/** One page more. When the pages do not add up (something was archived or restored between them), all is read anew. */
-async function readMore(have: Listing, cancel: AbortSignal): Promise<Listing> {
+/**
+ * One page more. When the pages do not add up (something was archived or restored between them), all is read anew. Null
+ * when that would be asked for while the list is not seen.
+ */
+async function readMore(have: Listing, cancel: AbortSignal, seen: () => boolean): Promise<Listing | null> {
   const count = have.threads.length + ARCHIVE_PAGE;
   const page = await readPage(have.threads.length, ARCHIVE_PAGE, cancel);
   const threads = unique([...have.threads, ...page.threads]);
   const whole = page.total === have.total && threads.length === Math.min(count, page.total);
-  return whole ? { threads, total: page.total } : readFirst(count, cancel);
+  if (whole) return { threads, total: page.total };
+  return seen() ? readFirst(count, cancel, seen) : null;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -85,8 +90,14 @@ function startReading(change: (next: (now: ArchivedThreads) => ArchivedThreads) 
     if (more) moreAsked = false;
     else rereadAsked = false;
     try {
-      listing = more ? await readMore(listing, cancel.signal) : await readFirst(Math.max(listing.threads.length, ARCHIVE_PAGE), cancel.signal);
-      change((now) => ({ ...now, ...listing, loaded: true, error: null, ...(more && { loadingMore: false }) }));
+      const read = more
+        ? await readMore(listing, cancel.signal, seen)
+        : await readFirst(Math.max(listing.threads.length, ARCHIVE_PAGE), cancel.signal, seen);
+      if (read) {
+        listing = read;
+        change((now) => ({ ...now, ...listing, loaded: true, error: null, ...(more && { loadingMore: false }) }));
+      } else if (more) moreAsked = true;
+      else rereadAsked = true;
     } catch (err) {
       if (!cancel.signal.aborted) {
         change((now) => ({ ...now, ...(more ? { loadingMore: false, moreError: messageOf(err) } : { error: messageOf(err) }) }));

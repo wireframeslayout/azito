@@ -79,16 +79,114 @@ it('shows the title, the project and the time, and opens a thread as it is', asy
   expect(mocks.open).toHaveBeenCalledWith({ threadId: 1, title: 'thread 1' });
 });
 
-it('restores a thread, which leaves the list, and takes a second press for no failure', async () => {
+const rowAt = (index: number) => screen.getAllByRole('listitem')[index];
+const action = (index: number) => within(rowAt(index)).getByRole('button', { name: /Restore|Open parent|No longer listed/ });
+const body = (index: number) => rowAt(index).querySelector<HTMLButtonElement>('.list-row-main')!;
+const restores = () => mocks.api.mock.calls.filter(([route]) => String(route).endsWith('unarchive')).map(([, request]) => request.params.id);
+const unpressable = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true';
+/** A press of a finger or a button: down first, then the click, on whatever is there by then. */
+const tap = async (down: Element, click: Element = down, between?: () => Promise<void>) => {
+  fireEvent.pointerDown(down, { pointerType: 'touch', pointerId: 1, isPrimary: true });
+  await between?.();
+  fireEvent.pointerUp(down, { pointerType: 'touch', pointerId: 1 });
+  await act(async () => { fireEvent.click(click); });
+};
+/** What a browser does with a focused button that gets disabled; jsdom leaves it there, and ignores `blur()` on it. */
+const dropFocusIfDisabled = () => {
+  if (!(document.activeElement as HTMLButtonElement).disabled) return;
+  const elsewhere = document.body.appendChild(document.createElement('input'));
+  elsewhere.focus();
+  elsewhere.remove();
+};
+const change = async (next: typeof archived) => {
+  archived = next;
+  await act(async () => { announce(); });
+  await settle();
+};
+/** jsdom has no `PointerEvent`: the pointer type is put on the event React reads enter and leave from. */
+const mouse = (type: 'pointerover' | 'pointerout', on: Element) => act(async () => {
+  fireEvent(on, Object.assign(new MouseEvent(type, { bubbles: true }), { pointerType: 'mouse' }));
+});
+
+it('restores only the pressed thread when pressed twice, and keeps its row as restored', async () => {
   archived = [one(1), one(2)];
   await mount();
-  const restore = within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'Restore' });
-  restore.focus();
-  await act(async () => { fireEvent.click(restore); fireEvent.click(restore); });
+  await tap(action(0));
   await settle();
-  expect(mocks.api.mock.calls.filter(([route]) => String(route).endsWith('unarchive'))).toHaveLength(1);
+  expect(titles()).toEqual(['thread 1', 'thread 2']);
+  expect(action(0)).toBeInTheDocument();
+  await tap(rowAt(0).querySelectorAll('button')[1]);
+  await settle();
+  expect(restores()).toEqual(['1']);
+  expect(rowAt(0)).toHaveTextContent('Restored');
+  expect(unpressable(body(0))).toBe(true);
+  await tap(body(0));
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+
+it.each([['grows', () => [one(9), one(1), one(2), one(3)]], ['shrinks', () => [one(2), one(3)]]])(
+  'acts on the pressed row when the list %s and the click lands on another',
+  async (_name, next) => {
+    archived = [one(1), one(2), one(3)];
+    await mount();
+    await tap(body(1), body(2), () => change(next()));
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 2 });
+    await tap(within(rowAt(1)).getByRole('button', { name: 'Restore' }), within(rowAt(2)).getByRole('button', { name: 'Restore' }));
+    await settle();
+    expect(restores()).toEqual(['2']);
+  },
+);
+
+it('keeps the focus on the restored row for Enter pressed again, and moves it on once the list has rested', async () => {
+  archived = [one(1), one(2)];
+  await mount();
+  const pressed = action(0);
+  pressed.focus();
+  const enter = async () => {
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+      fireEvent.click(document.activeElement!);
+    });
+    dropFocusIfDisabled();
+    await settle();
+  };
+  await enter();
+  await enter();
+  expect(document.activeElement).toBe(pressed);
+  expect(restores()).toEqual(['1']);
+  expect(mocks.open).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
   expect(titles()).toEqual(['thread 2']);
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(document.activeElement).toBe(body(0));
+});
+
+it('closes up as soon as the mouse leaves', async () => {
+  archived = [one(1), one(2)];
+  await mount();
+  const list = document.querySelector('.thread-archive-list')!;
+  await mouse('pointerover', list);
+  await tap(action(0));
+  await settle();
+  expect(titles()).toEqual(['thread 1', 'thread 2']);
+  await mouse('pointerout', list);
+  expect(titles()).toEqual(['thread 2']);
+});
+
+it('leaves the focus on the button when no answer says whether it was restored', async () => {
+  archived = [one(1)];
+  await mount();
+  let drop = () => {};
+  const dropped = new Promise<never>((_, reject) => { drop = () => reject(new Error('offline')); });
+  mocks.api.mockImplementation((route: string, request: never) => (route === 'GET /api/threads' ? hub(route, request) : dropped));
+  const pressed = action(0);
+  pressed.focus();
+  await act(async () => { fireEvent.click(pressed); });
+  dropFocusIfDisabled();
+  await act(async () => { drop(); });
+  await settle();
+  expect(screen.getByText(/No answer came back|not finished/i)).toBeInTheDocument();
+  expect(document.activeElement).toBe(pressed);
 });
 
 it('keeps the row and says why when a thread cannot be restored', async () => {
@@ -100,26 +198,6 @@ it('keeps the row and says why when a thread cannot be restored', async () => {
   await press(screen.getByRole('button', { name: 'Restore' }));
   expect(titles()).toEqual(['thread 1']);
   expect(screen.getByRole('alert')).toHaveTextContent('Restore the parent');
-});
-
-it('gives the focus to the row now in the place of the restored one, and back to the button that failed', async () => {
-  archived = [one(1), one(2)];
-  await mount();
-  const button = () => within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'Restore' });
-  const restoreFirst = async () => {
-    const pressed = button();
-    pressed.focus();
-    // What a browser does with a button that gets disabled.
-    await act(async () => { fireEvent.click(pressed); pressed.blur(); });
-    await settle();
-  };
-  await restoreFirst();
-  expect(document.activeElement).toHaveTextContent('thread 2');
-  mocks.api.mockImplementation(async (route: string, request: never) => (route === 'GET /api/threads'
-    ? hub(route, request)
-    : { status: 409, body: { error: 'parent', code: 'parent_archived' } }));
-  await restoreFirst();
-  expect(document.activeElement).toBe(button());
 });
 
 it('offers the parent, not restoring, for one archived with it', async () => {
@@ -144,6 +222,24 @@ it('reads more by pages, without a thread twice, and anew when the pages do not 
   expect(reads().at(-1)).toEqual({ archived: 'true', limit: '150', offset: '0' });
   expect(titles()).toEqual(archived.map((thread) => thread.title));
   expect(screen.queryByText('Show more')).toBeNull();
+});
+
+it('asks for nothing further when the pages do not add up while it is not seen', async () => {
+  archived = Array.from({ length: 80 }, (_, index) => one(index + 1));
+  const view = await mount();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  mocks.api.mockImplementation(async (route: string, request: never) => { await gate; return hub(route, request); });
+  await act(async () => { fireEvent.click(screen.getByText('Show more')); });
+  view.rerender(<ThreadArchive isVisible={false} />);
+  // One restored elsewhere: the pages do not add up.
+  archived = archived.slice(1);
+  await act(async () => { release(); });
+  await settle();
+  expect(reads()).toHaveLength(2);
+  view.rerender(<ThreadArchive isVisible />);
+  await settle();
+  expect(titles()).toEqual(archived.map((thread) => thread.title));
 });
 
 it('reads nothing while it is not seen, and once when it is seen again', async () => {

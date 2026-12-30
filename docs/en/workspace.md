@@ -88,6 +88,7 @@ The sidebar lists the threads of every project, the one that moved last first (a
 
 - "⋯" of the "Threads" heading → "View archive" opens it in a tab: 50 at a time, the most recently active first, with title, project and the time of archiving. "Show more" reads the next ones.
 - Pressing a row opens the thread as it is, archived. "Restore" takes it off the list and back into the sidebar; if it cannot be restored the row stays and the reason is shown.
+- Rows do not move while a finger, the mouse or the keys are at them. A restored row stays in its place saying "Restored" and cannot be pressed (one that left for another reason says "No longer listed"); the list closes up when the mouse leaves it, or after about 3 seconds without a touch.
 - A subthread archived with its parent says "Archived with its parent" and offers "Open parent" instead of "Restore".
 - What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
 - A read-only device is shown nothing, and reads nothing.

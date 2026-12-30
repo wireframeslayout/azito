@@ -83,3 +83,46 @@ test('keeps the menu and the archiving on the row whose "⋯" a finger is on alt
   expect(await overflows(page)).toBe(false);
   await context.close();
 });
+
+test('restores only the thread a finger is on although the archive grows meanwhile, also when tapped twice, at 390px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  const archive = async (title: string) => {
+    const { id } = await thread(title);
+    await post(`/threads/${id}/archive`, {});
+  };
+  await archive('下の行のしまった仕事');
+  await archive('指で戻す仕事');
+  await signIn(page);
+  await page.goto(hub.harness.baseUrl);
+  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  await page.getByRole('button', { name: 'スレッドの一覧のメニュー' }).tap();
+  await page.getByRole('button', { name: 'アーカイブを見る' }).tap();
+  const item = (title: string) => page.getByRole('tabpanel').getByRole('listitem').filter({ hasText: title });
+  const restore = item('指で戻す仕事').getByRole('button', { name: '元に戻す' });
+  await restore.tap({ trial: true });
+  const box = (await restore.boundingBox())!;
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  // A thread archived now would take the first place, where the finger is.
+  const listed = page.waitForResponse((res) => res.url().includes('archived=true') && res.ok());
+  await archive('あとからしまった仕事');
+  await (await listed).finished();
+  await expect(item('あとからしまった仕事')).toBeVisible();
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // The second tap of a pair, on the same place.
+  await page.touchscreen.tap(point.x, point.y);
+
+  await expect(item('指で戻す仕事')).toContainText('戻しました');
+  // Once the list has closed up, only the pressed one is gone from it.
+  await expect(item('指で戻す仕事')).toHaveCount(0);
+  await expect(item('下の行のしまった仕事')).toHaveCount(1);
+  await expect(item('あとからしまった仕事')).toHaveCount(1);
+  expect(await overflows(page)).toBe(false);
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  const time = item('下の行のしまった仕事').locator('.thread-archive-time');
+  expect(await time.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await context.close();
+});
