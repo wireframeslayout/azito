@@ -306,7 +306,8 @@ export async function runningClaudes(fixture: Fixture): Promise<Array<{ pid: num
   return processes.filter(({ commandLine }) => isUnder(fixture.root, commandLine) && commandLine.includes(path.basename(fixture.fakeClaude)));
 }
 
-const listProcesses = () => listProcessesWith(process.platform, (spec) => runCommandSpec(spec, runHostOf(resolveCurrentHostEnv())));
+/** Without `COLUMNS`: `ps` cuts command lines to it, and what names the folder would be lost. */
+const listProcesses = () => listProcessesWith(process.platform, (spec) => runCommandSpec({ ...spec, dropEnv: ['COLUMNS'] }, runHostOf(resolveCurrentHostEnv())));
 /** Every process a test starts names a file under its folder (whose name is its own) on its command line. */
 const isUnder = (root: string, commandLine: string): boolean => commandLine.includes(path.basename(root));
 
