@@ -1322,7 +1322,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .toolbar-text-btn[aria-expanded="true"], .notification-bell-btn:hover, .notification-row:hover,
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
   .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
-  .storage-row.is-drop-target, .storage-info-name, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
+  .storage-row.is-drop-target, .storage-info-name, .md-copy-button, .action-closed-kind, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
   .choice-button, .key-hints kbd, .action-group-head button:hover, .action-detail-foot) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */

@@ -665,7 +665,8 @@
       "cancelFailed": "Could not undo",
       "refused": "Could not send: {{reason}}",
       "pressedChanged": "It changed. Choose again.",
-      "openToAnswer": "Open it to answer"
+      "openToAnswer": "Open it to answer",
+      "pressAgain": "The content changed. Press again"
     },
     "gone": {
       "sent": "Sent",
@@ -705,7 +706,9 @@
       "unpicked_other": "Took away {{name}}",
       "openToAnswer_other": "Open it to answer",
       "recommended_one": "Chose {{count}} answer",
-      "recommended_other": "Chose {{count}} answers"
+      "recommended_other": "Chose {{count}} answers",
+      "pressAgain_one": "The content changed. Press again",
+      "pressAgain_other": "The content changed. Press again"
     },
     "source": {
       "action": "confirmations and to-dos",
@@ -915,7 +918,8 @@
           "unwritable_answer": "Not delivered: the answer could not be put into words",
           "send_failed": "Not delivered: sending failed",
           "conversation_conflict": "Not delivered: the conversation records disagree"
-        }
+        },
+        "answered": "Answered"
       }
     }
   },

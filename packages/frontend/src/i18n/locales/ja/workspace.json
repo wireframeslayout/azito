@@ -665,7 +665,8 @@
       "cancelFailed": "取り消せませんでした",
       "refused": "送れませんでした: {{reason}}",
       "pressedChanged": "内容が変わりました。もう一度選んでください",
-      "openToAnswer": "開いて答えてください"
+      "openToAnswer": "開いて答えてください",
+      "pressAgain": "内容が変わりました。もう一度押してください"
     },
     "gone": {
       "sent": "送信しました",
@@ -705,7 +706,9 @@
       "unpicked_other": "「{{name}}」を外しました",
       "openToAnswer_other": "開いて答えてください",
       "recommended_one": "{{count}} 件を選びました",
-      "recommended_other": "{{count}} 件を選びました"
+      "recommended_other": "{{count}} 件を選びました",
+      "pressAgain_one": "内容が変わりました。もう一度押してください",
+      "pressAgain_other": "内容が変わりました。もう一度押してください"
     },
     "source": {
       "action": "確認と ToDo",
@@ -915,7 +918,8 @@
           "unwritable_answer": "答えを文にできないため、届けられませんでした",
           "send_failed": "送れなかったため、届けられませんでした",
           "conversation_conflict": "会話の記録が食い違ったため、届けられませんでした"
-        }
+        },
+        "answered": "答えました"
       }
     }
   },

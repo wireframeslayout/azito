@@ -54,15 +54,17 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const [verifying, setVerifying] = useState(false);
   /** A press being handled: a second one must not write over what the first is sending. */
   const submitting = useRef(false);
-  const conversation = useConversationRef(item?.sessionId ?? null);
+  const conversation = useConversationRef(item?.sessionId ?? null, visible);
   const { openChat } = useCrossProjectNavigation();
   const heading = useRef<HTMLHeadingElement>(null);
   const pressed = usePressedTarget();
   // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
   const guard = usePressGuard(useCallback(() => {
-    store.setNote(key, { kind: 'pressedChanged' });
-    store.announce('pressedChanged', 1);
-  }, [store, key]));
+    // A to-do has nothing to choose again.
+    const kind = item?.kind === 'todo' ? 'pressAgain' : 'pressedChanged';
+    store.setNote(key, { kind });
+    store.announce(kind, 1);
+  }, [store, key, item?.kind]));
 
   const titled = item !== undefined;
   const asked = request?.key === key ? request.seq : undefined;
@@ -242,12 +244,12 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
                 )}
                 {waiting ? (
                   <HeldStatus rowKey={key} held={waiting} previous={draft !== undefined && draft.holdId !== waiting.id} busy={acting}
-                    onCancel={() => { if (!acting) void answers.cancel([key]); }}
+                    onCancel={() => { if (!acting) answers.cancelInPlace(key); }}
                   />
                 ) : sending !== undefined ? (
                   <div className="action-row-state">
                     <span>{t('actions.queued')}</span>
-                    <Button size="sm" data-press={press('cancel')} aria-disabled={acting || undefined} onClick={() => { if (!acting) void answers.cancel([key]); }}>{t('actions.cancel')}</Button>
+                    <Button size="sm" data-press={press('cancel')} aria-disabled={acting || undefined} onClick={() => { if (!acting) answers.cancelInPlace(key); }}>{t('actions.cancel')}</Button>
                   </div>
                 ) : (
                   <div className="action-detail-buttons">

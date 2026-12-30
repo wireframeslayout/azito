@@ -115,9 +115,10 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const selection = useDetailSelection(store, split);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {
-    store.setNote(key, { kind: 'pressedChanged' });
-    store.announce('pressedChanged', 1);
-  }, [store]));
+    const kind = mode === 'todo' ? 'pressAgain' : 'pressedChanged';
+    store.setNote(key, { kind });
+    store.announce(kind, 1);
+  }, [store, mode]));
 
   // The same row objects until what is read (or the language of the titles) changes: choosing an answer then redraws that row only.
   const groups = useMemo(() => buildGroups(list.items, held, threadId, mode), [list, held, threadId, mode, t]);

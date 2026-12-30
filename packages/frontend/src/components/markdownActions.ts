@@ -15,6 +15,9 @@ export interface Checklist {
   onChange: (checked: number[]) => void;
 }
 
+/** Whether a block holds what the eye cannot tell. The line ends of Windows are not that. */
+export const holdsUnseen = (source: string): boolean => splitUnusual(source.replace(/\r\n/g, '\n')).some((piece) => piece.code);
+
 export function addCopyButtons(root: HTMLElement, nonce: string, codes: string[], words: CodeCopy, onCopy: CodeCopy['onCopy']): void {
   codes.forEach((source, index) => {
     const wrapper = root.querySelector<HTMLElement>(`.md-copy-${nonce}-${index}`);
@@ -23,7 +26,7 @@ export function addCopyButtons(root: HTMLElement, nonce: string, codes: string[]
     if (!wrapper || !block) return;
     const bar = document.createElement('div');
     bar.className = 'md-copy-bar';
-    if (splitUnusual(source).some((piece) => piece.code)) {
+    if (holdsUnseen(source)) {
       const note = document.createElement('span');
       note.className = 'md-copy-hidden';
       note.textContent = words.hiddenNote;

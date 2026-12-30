@@ -13,6 +13,7 @@ import type { ClosedAction } from './closedText';
 import { REREAD_GAP_MS, SETTLE_MS } from './detail/useItemDetail';
 import { actionDetail, confirmation, FakeHub } from './testing';
 import { CHECKS_KEY } from './todoChecks';
+import { CANCEL_ARM_MS } from './useSendAnswers';
 import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
 
 const mocks = vi.hoisted(() => ({
@@ -143,10 +144,43 @@ describe('saying a to-do is done', () => {
     await settle();
     expect(hub.posts).toHaveLength(1);
     expect(hub.posts[0].answer).toEqual({ action: 'done', comment: 'sent it' });
+    await wait(CANCEL_ARM_MS);
     await click(within(detail()).getByRole('button', { name: 'Undo' }));
     expect(hub.cancels).toEqual([hub.posts[0].id]);
     await click(done());
     expect(hub.posts).toHaveLength(2);
+  });
+
+  it.each([
+    ['done', () => todo(1), 'Mark as done'],
+    ['send', () => confirmation(1), 'Send'],
+  ])('does not take a second press where the first was for taking back (%s)', async (_name, make, label) => {
+    const item = make();
+    hub.items = [item];
+    hub.details.set(item.itemId, actionDetail(item));
+    await mount();
+    if (item.kind === 'todo') await click(screen.getByRole('tab', { name: /To-do/ }));
+    await open(item.title);
+    if (item.kind === 'confirm') await click(within(detail()).getByRole('radio', { name: /Yes 1/ }));
+    await click(within(detail()).getByRole('button', { name: label }));
+    await wait(200);
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    expect(hub.cancels).toEqual([]);
+    await wait(CANCEL_ARM_MS);
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    expect(hub.cancels).toEqual([hub.posts[0].id]);
+  });
+
+  it('says to press again, not to choose again, when it changed under the finger', async () => {
+    const item = todo(1);
+    await mountTodo(item);
+    fireEvent.pointerDown(done(), { pointerType: 'touch' });
+    hub.items = [{ ...item, rev: '2' }];
+    hub.details.set('1', actionDetail(hub.items[0], { options: [] }));
+    await notify();
+    await click(done());
+    expect(detail()).toHaveTextContent('Press again');
+    expect(detail()).not.toHaveTextContent('Choose again');
   });
 
   it('keeps the word over the other list and back', async () => {
@@ -210,6 +244,27 @@ describe('saying a to-do is done', () => {
     await mountTodo(todo(1));
     expect(within(detail()).queryByRole('button', { name: 'Ask a question' })).toBeNull();
     expect(detail()).toHaveTextContent('The conversation is archived');
+  });
+
+  it('does not read the conversation while the tab is not seen, and once when it is again', async () => {
+    let width = 1200;
+    const watchers = new Set<() => void>();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width, height: 600, top: 0, left: 0 }) as DOMRect);
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly tell: () => void) {}
+      observe() { watchers.add(this.tell); }
+      disconnect() { watchers.delete(this.tell); }
+    });
+    const resize = async (next: number) => { act(() => { width = next; for (const watcher of watchers) watcher(); }); await settle(); };
+    await mountTodo(todo(1));
+    await resize(0);
+    const before = sessionReads;
+    for (let n = 0; n < 3; n += 1) act(() => { for (const handlers of mocks.channel) handlers.onAgentSessionUpdated?.(7); });
+    await wait(5_000);
+    expect(sessionReads).toBe(before);
+    await resize(1200);
+    await wait(MIN_READ_GAP_MS);
+    expect(sessionReads).toBe(before + 1);
   });
 
   it('reads the conversation once for notices that come close together', async () => {
@@ -343,6 +398,19 @@ describe('what is over', () => {
     await showClosed();
     expect(closedQueries).toEqual([{ state: 'closed', threadId: '1' }]);
     expect(screen.getByText('No closed confirmations or to-dos')).toBeInTheDocument();
+  });
+
+  it('tells only the state where the hub says nothing of the delivery', async () => {
+    const { deliveryReason: _gone, ...older } = closedAction(1);
+    const { deliveryReason: _also, ...waiting } = closedAction(2, { state: 'answered', deliveredAt: null });
+    closed = [older, waiting] as ClosedAction[];
+    await mount();
+    await showClosed();
+    const row = (id: number) => screen.getByText(`Closed ${id}`).closest('li')!;
+    expect(row(1)).toHaveTextContent('DoneDone');
+    expect(row(1)).not.toHaveTextContent('cut off');
+    expect(row(2)).toHaveTextContent('Answered');
+    expect(row(2)).not.toHaveTextContent('Delivering');
   });
 
   it('reads again when told of an action, and keeps a press from landing on the row that came', async () => {

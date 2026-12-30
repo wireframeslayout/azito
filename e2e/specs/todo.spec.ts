@@ -14,7 +14,7 @@ async function makeTodo(harness: Harness, name: string, title: string) {
     method: 'POST',
     body: JSON.stringify({
       requestId: randomUUID(), kind: 'todo', title, irreversible: false, evidence: [{ type: 'reason', text: '確かめ' }],
-      detail: `- [ ] 文面を写す\n\n\`\`\`sh\n${COMMAND}\n\`\`\``,
+      detail: `- [ ] 文面を写す\n\n  \`\`\`sh\n${COMMAND.replace(/^/gm, '  ')}\n  \`\`\``,
     }),
   });
   return { threadId, id };
@@ -35,7 +35,10 @@ test('a to-do is read, copied from, said done, taken back, said done again and f
   await expect.poll(() => app.evaluate(() => navigator.clipboard.readText())).toBe(COMMAND);
   await detail.getByRole('checkbox', { name: '文面を写す' }).check();
   await detail.getByRole('textbox', { name: '一言（省けます）' }).fill('送りました');
-  await detail.getByRole('button', { name: '済みにする' }).click();
+  // Twice in a row, where "undo" comes to stand: the second press takes nothing back.
+  await detail.getByRole('button', { name: '済みにする' }).dblclick();
+  await expect(detail.getByRole('button', { name: '取り消す' })).toBeVisible();
+  await app.waitForTimeout(600);
   await detail.getByRole('button', { name: '取り消す' }).click();
   await expect(detail.getByRole('button', { name: '済みにする' })).toBeVisible();
   await expect(detail.getByRole('checkbox', { name: '文面を写す' })).toBeChecked();

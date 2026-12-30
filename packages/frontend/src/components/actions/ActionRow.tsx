@@ -207,7 +207,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
               held={waiting}
               previous={draft !== undefined && draft.holdId !== waiting.id}
               busy={acting}
-              onCancel={() => { if (!acting) void answers.cancel([key]); }}
+              onCancel={() => { if (!acting) answers.cancelInPlace(key); }}
             />
           </div>
         )}
@@ -217,7 +217,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
               <span>{t('actions.queued')}</span>
               {/* The same value as the held one's: it stays the same button when the hub shows the answer. */}
               <Button size="sm" data-focus data-press={pressValue('cancel', key, queued)} aria-disabled={acting || undefined}
-                onClick={() => { if (!acting) void answers.cancel([key]); }}
+                onClick={() => { if (!acting) answers.cancelInPlace(key); }}
               >
                 {t('actions.cancel')}
               </Button>

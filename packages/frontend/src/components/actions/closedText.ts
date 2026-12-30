@@ -5,7 +5,7 @@ import type { RouteResponse } from '@azito/contract';
 export type ClosedAction = RouteResponse<'GET /api/actions'>[number];
 
 export type ClosedStatus =
-  | 'withdrawn' | 'delivering' | 'arrived' | 'cutOff' | 'unknown' | 'recorded' | 'done' | 'notDelivered'
+  | 'withdrawn' | 'answered' | 'delivering' | 'arrived' | 'cutOff' | 'unknown' | 'recorded' | 'done' | 'notDelivered'
   | `waiting.${string}` | `failed.${string}`;
 
 /** Why an answer still waits. */
@@ -22,6 +22,8 @@ const FAILED = new Set([
 /** `arrived` is said only where the hub knows the conversation took it; a word this screen does not know never says so. */
 export function closedStatus({ state, sessionId, deliveredAt, deliveryReason }: ClosedAction): ClosedStatus {
   if (state === 'withdrawn') return 'withdrawn';
+  // A hub that says nothing of the delivery: only the state is known.
+  if (deliveryReason === undefined) return state === 'answered' ? 'answered' : 'done';
   if (deliveryReason === 'delivery_unknown') return 'unknown';
   if (state === 'answered') {
     if (deliveryReason === null) return 'delivering';

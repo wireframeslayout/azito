@@ -18,10 +18,10 @@ import { useConversationRef } from './detail/useConversationRef';
 /** As many as the hub gives. */
 const CLOSED_LIMIT = 100;
 
-function OpenConversation({ rowKey, sessionId }: { rowKey: string; sessionId: number }) {
+function OpenConversation({ rowKey, sessionId, visible }: { rowKey: string; sessionId: number; visible: boolean }) {
   const { t } = useTranslation('workspace');
   const { openChat } = useCrossProjectNavigation();
-  const conversation = useConversationRef(sessionId);
+  const conversation = useConversationRef(sessionId, visible);
   if (conversation === null) return null;
   if (conversation === 'failed') return <span>{t('actions.detail.conversationUnread')}</span>;
   return (
@@ -39,7 +39,7 @@ function answerText(t: (key: string, values?: Record<string, unknown>) => string
   return { head: options.find((option) => option.id === answer.optionId)?.label ?? t('actions.answerUnknown'), words };
 }
 
-function ClosedRow({ action }: { action: ClosedAction }) {
+function ClosedRow({ action, visible }: { action: ClosedAction; visible: boolean }) {
   const { t, i18n } = useTranslation('workspace');
   const status = closedStatus(action);
   const { head, words } = answerText(t, action);
@@ -61,7 +61,7 @@ function ClosedRow({ action }: { action: ClosedAction }) {
       {status !== 'withdrawn' && (
         <p className="action-closed-status" data-status={status.split('.')[0]}>
           <span>{t(`actions.closed.status.${status}`)}</span>
-          {status === 'unknown' && action.sessionId !== null && <OpenConversation rowKey={String(action.id)} sessionId={action.sessionId} />}
+          {status === 'unknown' && action.sessionId !== null && <OpenConversation rowKey={String(action.id)} sessionId={action.sessionId} visible={visible} />}
         </p>
       )}
     </li>
@@ -92,7 +92,7 @@ export default function ClosedActions({ threadId, visible }: { threadId?: number
   } else if (shown.length === 0) {
     body = <EmptyState title={t('actions.closed.empty')} />;
   } else {
-    body = <ul aria-labelledby={headingId}>{shown.map((row) => <ClosedRow key={row.key} action={row.action} />)}</ul>;
+    body = <ul aria-labelledby={headingId}>{shown.map((row) => <ClosedRow key={row.key} action={row.action} visible={visible} />)}</ul>;
   }
   return (
     <div className="action-closed" {...guard.handlers}>

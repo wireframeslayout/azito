@@ -133,6 +133,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - When what a button does changes while it is being pressed, nothing is chosen or sent, and it says "It changed. Choose again."
 - Notices about the list appear above the bottom bar. Only the names of what could not be read appear above the list, without moving the rows.
 - What cannot be undone, and what has no choices for a list, offers "Open". It is answered in the detail.
+- "Undo" of a row and of the detail takes no press for half a second after the answer is sent off, so that a double press does not take it back.
 - "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
 - A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
 - Choices not sent yet are kept in this browser, over a reload too.
@@ -183,7 +184,7 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 
 Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing to do".
 
-- Each code block has a "Copy" button. What is copied is the text as it was written. A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
+- Each code block has a "Copy" button. What is copied is the text as it was written (tabs, spaces and line ends stay, inside lists too). A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
 - The boxes of the steps (`- [ ]`) are your own memo. They are kept in this browser only (numbers, not the words), are sent neither to the hub nor to the agent, and are no condition of "Mark as done". They are cleared when the content changes.
 - "Mark as done" takes an optional word. One at a time; there is no way to mark several. A row or a key cannot mark a to-do as done.
 - It can be taken back for 5 seconds. Then it is delivered to the agent of the conversation that asked. A to-do that did not come from a conversation is only recorded.

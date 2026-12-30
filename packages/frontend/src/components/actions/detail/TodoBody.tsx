@@ -3,8 +3,7 @@
 import type { RouteResponse } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../../hooks/useToast';
-import { splitUnusual } from '../../../lib/unusualCharacters';
-import type { CodeCopy } from '../../markdownActions';
+import { holdsUnseen, type CodeCopy } from '../../markdownActions';
 import { copyText } from '../../storage/storageFiles';
 import { useTodoChecks } from '../todoChecks';
 import Evidence from './Evidence';
@@ -23,8 +22,7 @@ function useCodeCopy(): CodeCopy {
     } catch {
       button?.focus();
       window.getSelection()!.selectAllChildren(block);
-      const marked = splitUnusual(source).some((piece) => piece.code);
-      showToast(t(marked ? 'actions.copy.selectedMarked' : 'actions.copy.selected'), { error: true });
+      showToast(t(holdsUnseen(source) ? 'actions.copy.selectedMarked' : 'actions.copy.selected'), { error: true });
     }
   };
   return { label: t('actions.copy.button'), hiddenNote: t('actions.copy.hidden'), onCopy: (source, block) => void onCopy(source, block) };

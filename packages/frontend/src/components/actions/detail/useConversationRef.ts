@@ -12,10 +12,11 @@ export interface ConversationRef {
 }
 
 /** `failed` when it cannot be read; null while it is read, or when nothing asked. */
-export function useConversationRef(sessionId: number | null): ConversationRef | 'failed' | null {
+/** `visible`: whether who reads it is on screen; what changes while it is not is read once when it is again. */
+export function useConversationRef(sessionId: number | null, visible: boolean): ConversationRef | 'failed' | null {
   const { data, error, request } = useSectionRead<{ session: ConversationRef | null }>(
     `conversation:${sessionId}`,
-    true,
+    visible,
     () => (sessionId === null
       ? Promise.resolve({ status: 200, body: { session: null } })
       : callApiWithStatus('GET /api/sessions/:id', { params: { id: String(sessionId) } })),

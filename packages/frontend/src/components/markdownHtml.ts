@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import { isNumericCell } from './markdownCells';
+import { codeSources } from './markdownCodeSource';
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -42,11 +43,14 @@ export function buildMarkdownHtml(content: string, literal = false, marks?: Mark
   const mermaidBlocks: string[] = [];
   const codes: string[] = [];
   const tasks: boolean[] = [];
+  const sourceOf = marks?.copy ? codeSources(content) : null;
   renderer.code = function (token) {
-    const html = token.lang === 'mermaid'
-      ? `<div class="mermaid-placeholder" data-idx="${mermaidBlocks.push(token.text) - 1}"></div>`
-      : originalCode.call(this, token);
-    return marks?.copy ? `<div class="md-copy md-copy-${marks.nonce}-${codes.push(token.text) - 1}">${html}</div>` : html;
+    const source = sourceOf?.(token);
+    const drawn = source ? { ...token, text: source.shown } : token;
+    const html = drawn.lang === 'mermaid'
+      ? `<div class="mermaid-placeholder" data-idx="${mermaidBlocks.push(drawn.text) - 1}"></div>`
+      : originalCode.call(this, drawn);
+    return source ? `<div class="md-copy md-copy-${marks!.nonce}-${codes.push(source.written) - 1}">${html}</div>` : html;
   };
   renderer.table = function (token) {
     const numericColumns = token.header.map((_, index) =>
