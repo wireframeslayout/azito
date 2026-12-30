@@ -8,6 +8,7 @@ import ChangesSection from './ChangesSection';
 import HistoryList from './HistoryList';
 import ReferencesSection from './ReferencesSection';
 import RunningSection from './RunningSection';
+import { SteadyContext, useSteadyPanel } from './steadyRows';
 import type { ActivityHost } from './threadActivityContext';
 import './activity.css';
 
@@ -30,9 +31,10 @@ export default function ActivityPanel({ host, isVisible, variant, onOpened, onPi
   const [seen, setSeen] = useState(isVisible);
   if (isVisible && !seen) setSeen(true);
   const pin = mobile ? undefined : onPin;
+  const steady = useSteadyPanel();
   const section = { host, isVisible, onOpened };
   return (
-    <div className="activity-panel">
+    <div className="activity-panel" {...steady.handlers}>
       <div className="activity-head">
         <h3 className="activity-title">{t('threadActivity.title')}</h3>
         {pin && (
@@ -42,13 +44,13 @@ export default function ActivityPanel({ host, isVisible, variant, onOpened, onPi
         )}
       </div>
       {seen && (
-        <>
+        <SteadyContext.Provider value={steady.steadiness}>
           <ArtifactsSection {...section} />
           <ReferencesSection {...section} />
           <ChangesSection {...section} />
           <RunningSection host={host} onOpened={onOpened} />
           <HistoryList {...section} full={variant === 'tab' || allHistory} onShowAll={() => (pin ? pin(true) : setAllHistory(true))} />
-        </>
+        </SteadyContext.Provider>
       )}
     </div>
   );

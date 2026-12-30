@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { callApiWithStatus } from '../../../api/contractClient';
-import { useLoaded } from '../../../hooks/useLoaded';
 import { refusalOf } from '../../chat/sessionErrors';
 import { appendOlder, mergeHistory, type History } from './mergeHistory';
+import { useSectionRead } from './useThreadActivity';
 
 const PAGE_SIZE = '50';
 
-export function useActivityHistory(threadId: number) {
+export function useActivityHistory(threadId: number, isVisible: boolean) {
   const params = { id: String(threadId) };
-  const newest = useLoaded<History>(params.id, () => callApiWithStatus('GET /api/threads/:id/activity', { params, query: { limit: PAGE_SIZE } }));
+  const newest = useSectionRead<History>(params.id, isVisible,
+    () => callApiWithStatus('GET /api/threads/:id/activity', { params, query: { limit: PAGE_SIZE } }), { poll: true });
   const [held, setHeld] = useState<{ seq: number; history: History | null }>({ seq: 0, history: null });
   if (newest.data && newest.dataSeq !== held.seq) setHeld({ seq: newest.dataSeq, history: mergeHistory(held.history, newest.data) });
   const [older, setOlder] = useState<{ loading: boolean; error: string | null }>({ loading: false, error: null });
@@ -31,5 +32,5 @@ export function useActivityHistory(threadId: number) {
     }
   };
 
-  return { history: held.history, error: newest.error?.error ?? null, refresh: newest.refresh, older, loadOlder };
+  return { history: held.history, error: newest.error?.error ?? null, refresh: newest.refresh, request: newest.request, older, loadOlder };
 }

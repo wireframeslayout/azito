@@ -2,15 +2,16 @@ import type { ChangePlace } from '@azito/contract';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../../api/contractClient';
-import { useLoaded } from '../../../hooks/useLoaded';
 import { useWorkspaceCatalog } from '../../../hooks/useWorkspaceCatalog';
 import { Button, Notice } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { ListRow } from '../../ui/ListRow';
 import ActivitySection from './ActivitySection';
 import { diffTargetOf } from './diffTarget';
+import { openFrom } from './openFrom';
 import type { ActivityHost } from './threadActivityContext';
-import { CHANGES_GAP_MS, useSectionReload, useThrottled, useWorkEnded } from './useThreadActivity';
+import { useSteadyRows } from './steadyRows';
+import { CHANGES_GAP_MS, useSectionRead, useWorkEnded } from './useThreadActivity';
 
 /** After this without an answer the section says so; the answer is still taken when it comes. */
 export const SLOW_CHANGES_MS = 10_000;
@@ -29,8 +30,8 @@ function PlaceRow({ place, host, onOpened }: { place: ChangePlace; host: Activit
     : place.problem !== null ? t(`threadActivity.problem.${place.problem}`)
       : target ? null : t('threadActivity.untracked');
   const open = target && (() => {
-    onOpened();
-    host.open('diff', { serverName: place.serverName, path: place.path, projectId: place.projectId, ...target });
+    const data = { serverName: place.serverName, path: place.path, projectId: place.projectId, ...target };
+    openFrom(onOpened, () => host.open('diff', data), host.panelId('diff', data));
   });
   return (
     <ListRow
@@ -68,26 +69,24 @@ export default function ChangesSection({ host, isVisible, onOpened }: SectionPro
   const { t } = useTranslation('workspace');
   const id = String(host.threadId);
   const fresh = useRef(false);
-  const { data, error, refresh } = useLoaded<Changes>(id, () => {
+  const { data: latest, error, refresh, request, reading } = useSectionRead<Changes>(id, isVisible, () => {
     const again = fresh.current;
     fresh.current = false;
     return callApiWithStatus('GET /api/threads/:id/changes', { params: { id }, query: again ? { fresh: '1' } : {} });
-  });
-  const request = useSectionReload(isVisible, refresh, { poll: false });
-  useWorkEnded(host, useThrottled(request, CHANGES_GAP_MS));
+  }, { poll: false, gapMs: CHANGES_GAP_MS });
+  const { shown: data, release } = useSteadyRows(latest);
+  useWorkEnded(host, request);
 
   const [slow, setSlow] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const waiting = !data && !error;
   useEffect(() => {
     setSlow(false);
-    if (!waiting) return;
+    if (!reading) return;
     const timer = setTimeout(() => setSlow(true), SLOW_CHANGES_MS);
     return () => clearTimeout(timer);
-  }, [waiting, attempt]);
+  }, [reading]);
   const retry = () => {
     fresh.current = true;
-    setAttempt((n) => n + 1);
+    release();
     refresh();
   };
 
@@ -98,19 +97,21 @@ export default function ChangesSection({ host, isVisible, onOpened }: SectionPro
       name="changes"
       title={t('threadActivity.section.changes')}
       count={data ? places.length + data.omitted : null}
+      refreshing={data !== null && reading !== 0}
       loading={!data && !slow}
       error={error?.error ?? null}
       onRetry={retry}
       emptyText={data && places.length === 0 && data.omitted === 0 ? t('threadActivity.noChanges') : null}
     >
-      {slow && waiting && (
-        <Notice tone="warning" action={<Button size="sm" onClick={retry}>{t('threadActivity.retry')}</Button>}>{t('threadActivity.slowChanges')}</Notice>
-      )}
       <ul className="activity-list">
         {places.map((place) => <PlaceRow key={`${place.serverName}:${place.path}`} place={place} host={host} onOpened={onOpened} />)}
       </ul>
       {data && data.omitted > 0 && <p className="activity-empty">{t('threadActivity.omitted', { count: data.omitted })}</p>}
       {failed && <Button size="sm" variant="ghost" onClick={retry}>{t('threadActivity.retry')}</Button>}
+      {/* Under the rows, so that nothing moves. */}
+      {slow && (
+        <Notice tone="warning" action={<Button size="sm" onClick={retry}>{t('threadActivity.retry')}</Button>}>{t('threadActivity.slowChanges')}</Notice>
+      )}
     </ActivitySection>
   );
 }

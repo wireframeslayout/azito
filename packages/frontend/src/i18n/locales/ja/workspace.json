@@ -740,6 +740,7 @@
     "retry": "もう一度",
     "loadFailed": "読み込めませんでした",
     "showAll": "すべて表示",
+    "refreshing": "読み直しています",
     "loadOlder": "続きを読む",
     "none": "なし",
     "noReferences": "チャットに追加した URL やファイルが表示されます",

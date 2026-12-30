@@ -18,7 +18,7 @@ import { useShownConversation } from './useShownConversation';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
-import { useThreadTabs, type ThreadTabHost } from './useThreadTabs';
+import { threadPanelId, useThreadTabs, type ThreadTabHost } from './useThreadTabs';
 import '../chat/chat.css';
 import '../transcript/transcript.css';
 import './threads.css';
@@ -161,6 +161,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     detail,
     open: tabs.open,
     canOpen: tabs.canOpen,
+    panelId: (kind, data) => threadPanelId(threadId, kind, data),
     selectConversation: (id) => {
       select(id);
       tabs.select(`conversations:${threadId}`);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from '../../../i18n';
@@ -7,6 +7,7 @@ import { callApiWithStatus } from '../../../api/contractClient';
 import { HotkeyProvider } from '../../../hooks/useHotkeys';
 import { panelDomId } from '../../frame/next/tabs/domIds';
 import type { NotificationHandlers } from '../../../hooks/useNotificationChannel';
+import { REST_MS } from '../../../hooks/useRestingHold';
 import { aThread } from '../testThreads';
 import type { ThreadDetail } from '../threadTypes';
 import ActivityButton from './ActivityButton';
@@ -14,6 +15,7 @@ import ActivityPanel from './ActivityPanel';
 import { LOADING_DELAY_MS } from './ActivitySection';
 import { SLOW_CHANGES_MS } from './ChangesSection';
 import { COLLAPSED_KEY } from './collapsedStorage';
+import { CHANGES_GAP_MS, MIN_READ_GAP_MS } from './useThreadActivity';
 import type { ActivityHost } from './threadActivityContext';
 
 const mocks = vi.hoisted(() => ({
@@ -79,6 +81,7 @@ const host = (threadId = 612): ActivityHost => ({
   detail: { data: detail, error: null, loading: false, dataSeq: 1, refresh: () => 2 },
   open: open as ActivityHost['open'],
   canOpen: () => true,
+  panelId: (kind) => `panel-${kind}`,
   selectConversation: vi.fn(),
 });
 
@@ -86,6 +89,12 @@ const panel = (props: { isVisible?: boolean; threadId?: number } = {}) => (
   <ActivityPanel key={props.threadId ?? 612} host={host(props.threadId)} isVisible={props.isVisible ?? true} variant="tab" onOpened={() => {}} />
 );
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+const later = (ms: number = MIN_READ_GAP_MS) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+/** A notice, and the time the read it asks for waits. */
+const notified = async (notice: () => void) => {
+  await act(async () => notice());
+  await later();
+};
 const mount = async () => {
   const view = render(panel());
   await settle();
@@ -100,6 +109,7 @@ beforeEach(async () => {
   answers = { ...EMPTY };
   mocks.mobile = false;
   open.mockClear();
+  mocks.openThread.mockClear();
   vi.mocked(callApiWithStatus).mockReset().mockImplementation(async (route) => answers[nameOf(route)] as never);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -187,20 +197,21 @@ describe('the activity panel', () => {
     expect(section('Changed files')).toHaveTextContent('The worktree was cleaned up');
   });
 
-  it('reads each API at most twice for fifty notices, and again when the notices are connected again', async () => {
+  it('reads each API once more for fifty notices during a read, and again when the notices are connected again', async () => {
     let release = () => {};
     await mount();
     const held = new Promise<Answer>((resolve) => { release = () => resolve(EMPTY.artifacts); });
     answers.artifacts = held;
+    await later();
     vi.mocked(callApiWithStatus).mockClear();
-    await act(async () => { for (let i = 0; i < 50; i++) mocks.notify.onThreadReferencesUpdated!(612); });
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    await notified(() => { for (let i = 0; i < 50; i++) mocks.notify.onThreadReferencesUpdated!(612); });
     expect(requests('artifacts')).toBe(1);
     await act(async () => release());
-    await settle();
+    await later();
     expect(requests('artifacts')).toBe(2);
     vi.mocked(callApiWithStatus).mockClear();
-    await act(async () => mocks.notify.onConnected!());
-    await settle();
+    await notified(() => mocks.notify.onConnected!());
     expect(requests('artifacts')).toBe(1);
     expect(requests('activity')).toBe(1);
   });
@@ -213,10 +224,10 @@ describe('the activity panel', () => {
     await settle();
     expect(requests('artifacts')).toBe(1);
     view.rerender(panel({ isVisible: false }));
-    await act(async () => mocks.notify.onThreadReferencesUpdated!(612));
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
     expect(requests('artifacts')).toBe(1);
     view.rerender(panel());
-    await settle();
+    await later();
     expect(requests('artifacts')).toBe(2);
   });
 
@@ -259,9 +270,26 @@ describe('the activity panel', () => {
     scroller.scrollTop = 50;
     fireEvent.scroll(scroller);
     answers.activity = ok({ events: [at(4), at(3), at(2), at(1)], next: null });
-    await act(async () => mocks.notify.onThreadUpdated!(612));
-    await settle();
+    await notified(() => mocks.notify.onThreadUpdated!(612));
     expect(scroller.scrollTop).toBe(100);
+    rect.mockRestore();
+  });
+
+  it('keeps the row being read in place when a section above it grows', async () => {
+    answers.activity = ok({ events: [archived(3), archived(2), archived(1)], next: null });
+    const view = await mount();
+    const scroller = view.container.querySelector<HTMLElement>('.activity-panel')!;
+    // What is above the history takes 50 for each thing made.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const above = scroller.querySelectorAll('a').length * 50;
+      const index = [...scroller.querySelectorAll('[data-row]')].indexOf(this);
+      return { top: this === scroller ? 0 : above + Math.max(index, 0) * 50 - scroller.scrollTop } as DOMRect;
+    });
+    scroller.scrollTop = 50;
+    fireEvent.scroll(scroller);
+    answers.artifacts = made(2, 1);
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    expect(scroller.scrollTop).toBe(150);
     rect.mockRestore();
   });
 
@@ -270,7 +298,7 @@ describe('the activity panel', () => {
     vi.mocked(callApiWithStatus).mockClear();
     view.rerender(panel({ isVisible: false }));
     view.rerender(panel());
-    await settle();
+    await later();
     expect([requests('artifacts'), requests('references'), requests('activity'), requests('changes')]).toEqual([1, 1, 1, 0]);
   });
 
@@ -291,6 +319,146 @@ describe('the activity panel', () => {
     expect(screen.getAllByRole('heading', { level: 5 })).toHaveLength(3);
     expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull();
   });
+});
+
+const archived = (n: number) => ({ id: `thread_archived:${n}`, at: `2027-01-01T00:00:0${n}.000Z`, kind: 'thread_archived', title: `event ${n}` });
+const subthread = (n: number) => ({ id: `subthread_created:${n}`, at: `2027-01-01T00:00:0${n}.000Z`, kind: 'subthread_created', threadId: n, title: `sub ${n}` });
+const pull = (n: number) => ({
+  kind: 'pull_request', threadId: 612, referenceId: n, url: `https://example.com/o/r/pull/${n}`, ref: `o/r#${n}`, title: `PR ${n}`, at: '2027-01-01T00:00:00Z',
+});
+const made = (...numbers: number[]) => ok({ artifacts: numbers.map(pull), total: numbers.length });
+const row = (name: RegExp) => screen.getByRole('button', { name });
+/** jsdom has no `PointerEvent`: a `MouseEvent` carries where the press was. */
+const pointer = (element: Element, type: string, fields: { pointerType?: string; pointerId?: number; isPrimary?: boolean }) =>
+  fireEvent(element, Object.assign(new MouseEvent(type, { bubbles: true, clientX: 10, clientY: 10 }), fields));
+/** A press on one row, and the click the browser gives to what is under the pointer by then. */
+const pressAndClickElsewhere = async (pressed: Element, grow: () => void, clicked: () => Element) => {
+  pointer(pressed, 'pointerdown', { pointerId: 1, isPrimary: true });
+  await notified(grow);
+  pointer(clicked(), 'pointerup', { pointerId: 1 });
+  fireEvent.click(clicked(), { clientX: 10, clientY: 10 });
+};
+
+describe('a press while the activity changes', () => {
+  it('opens the pressed row of the history, not the one that is under the click', async () => {
+    answers.activity = ok({ events: [subthread(2), subthread(1)], next: null });
+    await mount();
+    await pressAndClickElsewhere(row(/sub 2/), () => {
+      answers.activity = ok({ events: [subthread(3), subthread(2), subthread(1)], next: null });
+      mocks.notify.onThreadUpdated!(612);
+    }, () => row(/sub 1/));
+    expect(mocks.openThread.mock.calls.map(([request]) => request.threadId)).toEqual([2]);
+  });
+
+  it('follows the pressed link to a pull request, not the one that is under the click', async () => {
+    answers.artifacts = made(2, 1);
+    await mount();
+    const followed: string[] = [];
+    const listen = (event: Event) => {
+      const link = (event.target as Element).closest('a')!;
+      if (!event.defaultPrevented) followed.push(link.href);
+      event.preventDefault();
+    };
+    window.addEventListener('click', listen);
+    await pressAndClickElsewhere(screen.getByRole('link', { name: /PR 2/ }), () => {
+      answers.artifacts = made(3, 2, 1);
+      mocks.notify.onThreadReferencesUpdated!(612);
+    }, () => screen.getByRole('link', { name: /PR 1/ }));
+    window.removeEventListener('click', listen);
+    expect(followed).toEqual(['https://example.com/o/r/pull/2']);
+  });
+
+  it('opens the pressed row when a section above grew', async () => {
+    answers.activity = ok({ events: [subthread(2), subthread(1)], next: null });
+    await mount();
+    await pressAndClickElsewhere(row(/sub 2/), () => {
+      answers.artifacts = made(3, 2, 1);
+      mocks.notify.onThreadReferencesUpdated!(612);
+    }, () => row(/sub 1/));
+    expect(mocks.openThread.mock.calls.map(([request]) => request.threadId)).toEqual([2]);
+  });
+
+  it('keeps the rows still under a mouse, and lets them in once it rests', async () => {
+    answers.artifacts = made(1);
+    const view = await mount();
+    // React makes `pointerenter` of `pointerover`.
+    pointer(view.container.querySelector('.activity-panel')!, 'pointerover', { pointerType: 'mouse' });
+    answers.artifacts = made(2, 1);
+    await notified(() => mocks.notify.onThreadReferencesUpdated!(612));
+    expect(screen.queryByRole('link', { name: /PR 2/ })).toBeNull();
+    await later(REST_MS);
+    expect(screen.getByRole('link', { name: /PR 2/ })).toBeTruthy();
+  });
+});
+
+describe('reading again', () => {
+  it('reads each section at most once a second for notices that keep coming, and once after the last', async () => {
+    await mount();
+    await later();
+    vi.mocked(callApiWithStatus).mockClear();
+    // 1.2 seconds of notices: the last one comes just after a read.
+    for (let i = 0; i < 60; i++) {
+      await act(async () => mocks.notify.onThreadReferencesUpdated!(612));
+      await later(20);
+    }
+    const during = requests('artifacts');
+    await later();
+    expect(requests('artifacts')).toBeLessThanOrEqual(3);
+    expect(requests('artifacts')).toBe(during + 1);
+    expect(requests('references')).toBeLessThanOrEqual(3);
+    expect(requests('activity')).toBeLessThanOrEqual(3);
+  });
+
+  it('does not start a read that was waiting once it is hidden', async () => {
+    const view = await mount();
+    vi.mocked(callApiWithStatus).mockClear();
+    await act(async () => mocks.notify.onThreadReferencesUpdated!(612));
+    view.rerender(panel({ isVisible: false }));
+    await later();
+    expect(callApiWithStatus).not.toHaveBeenCalled();
+  });
+
+  it('says that the changes shown are being read again, and offers to try again when that takes long', async () => {
+    const place = {
+      threadId: 612, projectId: 1, serverName: 'local', path: '/work', branch: 'task/1', counted: 'uncommitted', baseBranch: null,
+      files: 2, additions: 4, deletions: 1, untracked: 0, problem: null,
+    };
+    answers.changes = ok({ places: [place], omitted: 0 });
+    await mount();
+    answers.changes = new Promise<Answer>(() => {});
+    await later(CHANGES_GAP_MS);
+    await act(async () => mocks.notify.onConnected!());
+    await settle();
+    expect(section('Changed files')).toHaveTextContent('Reading again');
+    await later(SLOW_CHANGES_MS);
+    expect(section('Changed files')).toHaveTextContent('+4−1');
+    expect(section('Changed files')).toHaveTextContent('Counting is taking long');
+    expect(within(section('Changed files')).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('the focus after opening', () => {
+  const stored = { kind: 'storage', id: 3, threadId: 612, title: 'plan', target: { projectId: 1, key: 'plan.md' }, createdAt: '2027-01-01 00:00:00' };
+
+  it('goes to the content of the tab that was opened', async () => {
+    answers.artifacts = ok({ artifacts: [{ kind: 'reference', threadId: 612, at: '2027-01-01T00:00:00Z', reference: stored }], total: 1 });
+    await mount();
+    const tab = document.createElement('div');
+    tab.id = 'panel-storage-file';
+    tab.tabIndex = -1;
+    document.body.append(tab);
+    row(/plan/).focus();
+    fireEvent.click(row(/plan/));
+    await later(100);
+    expect(document.activeElement).toBe(tab);
+    tab.remove();
+  });
+});
+
+it('counts in the history only what it shows', async () => {
+  answers.activity = ok({ events: [archived(2), { ...archived(1), kind: 'hologram' }], next: null });
+  await mount();
+  expect(screen.getByRole('button', { name: /^History/ })).toHaveTextContent('History1');
 });
 
 function Button({ isVisible = true }: { isVisible?: boolean }) {

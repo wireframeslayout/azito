@@ -1,29 +1,96 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAgentActivity } from '../../../hooks/useAgentActivity';
 import { useChatSessions } from '../../../hooks/useChatSessions';
+import { useLoaded, type Loaded } from '../../../hooks/useLoaded';
 import { useNotificationChannel } from '../../../hooks/useNotificationChannel';
 import { chatSignals, markSources } from '../threadSignals';
 import type { ActivityHost } from './threadActivityContext';
 
 export const CHANGES_GAP_MS = 10_000;
+/** The least time between two reads of a section that notices ask for. */
+export const MIN_READ_GAP_MS = 1_000;
 /** For what no notice says: references a run added, and proposals to the wiki. */
 const POLL_MS = 60_000;
+/** After this a read without an answer no longer holds the next one back, as in `useLoaded`. */
+const GIVEN_UP_MS = 10_000;
 
 type ActivityNotice = 'references' | 'note' | 'thread' | 'action' | 'task' | 'conversation';
 
+interface SectionRead<T> extends Loaded<T> {
+  /**
+   * Reads again while the section is seen, `gapMs` or more after the last read and always once after the last call; once
+   * when it is seen again otherwise.
+   */
+  request: () => void;
+  /** The number of the read under way; 0 while there is none. */
+  reading: number;
+}
+
 /**
- * The returned function reads again at once while the section is seen, and once when it is seen again otherwise. It is
- * also called when the notices are connected again. With `poll` there is also what no notice says: it is read on a timer,
- * and each time the section comes back into view.
+ * What a section reads. It is also read again when the notices are connected again. With `poll` there is also what no
+ * notice says: it is read on a timer, and each time the section comes back into view.
  */
-export function useSectionReload(isVisible: boolean, refresh: () => void, { poll }: { poll: boolean }): () => void {
+export function useSectionRead<T>(
+  key: string,
+  isVisible: boolean,
+  read: () => Promise<{ status: number; body: unknown }>,
+  { poll, gapMs = MIN_READ_GAP_MS }: { poll: boolean; gapMs?: number },
+): SectionRead<T> {
   const visible = useRef(isVisible);
   visible.current = isVisible;
   const stale = useRef(false);
+  const asked = useRef(false);
+  const flight = useRef<{ id: number; since: number } | null>(null);
+  const reads = useRef(0);
+  const readAt = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
+  const [reading, setReading] = useState(0);
+  const again = useRef(() => {});
+  const loaded = useLoaded<T>(key, () => {
+    const id = ++reads.current;
+    flight.current = { id, since: Date.now() };
+    readAt.current = Date.now();
+    setReading(id);
+    return read().finally(() => {
+      if (flight.current?.id !== id || !alive.current) return;
+      flight.current = null;
+      readAt.current = Date.now();
+      setReading(0);
+      if (!asked.current) return;
+      asked.current = false;
+      again.current();
+    });
+  });
+  const { refresh } = loaded;
+
   const request = useCallback(() => {
-    if (visible.current && !document.hidden) refresh();
-    else stale.current = true;
-  }, [refresh]);
+    // Not queued in `useLoaded`, which would read at once when the answer comes.
+    if (flight.current && Date.now() - flight.current.since < GIVEN_UP_MS) {
+      asked.current = true;
+      return;
+    }
+    if (timer.current !== undefined) return;
+    // Asked again when it starts: it may have been hidden while it waited.
+    const start = () => {
+      timer.current = undefined;
+      if (visible.current && !document.hidden) refresh();
+      else stale.current = true;
+    };
+    const wait = readAt.current + gapMs - Date.now();
+    if (wait <= 0) start();
+    else timer.current = setTimeout(start, wait);
+  }, [refresh, gapMs]);
+  again.current = request;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+  }, []);
 
   useEffect(() => {
     const seen = () => {
@@ -33,21 +100,21 @@ export function useSectionReload(isVisible: boolean, refresh: () => void, { poll
       }
       if (!stale.current) return;
       stale.current = false;
-      refresh();
+      request();
     };
     seen();
     document.addEventListener('visibilitychange', seen);
     return () => document.removeEventListener('visibilitychange', seen);
-  }, [isVisible, refresh, poll]);
+  }, [isVisible, request, poll]);
 
   useEffect(() => {
     if (!poll || !isVisible) return;
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [poll, isVisible, refresh]);
+    const every = setInterval(() => { if (!document.hidden) request(); }, POLL_MS);
+    return () => clearInterval(every);
+  }, [poll, isVisible, request]);
 
   useNotificationChannel({ onConnected: request });
-  return request;
+  return { ...loaded, request, reading };
 }
 
 /** The thread and its sub-threads. */
@@ -97,28 +164,4 @@ export function useWorkEnded(host: ActivityHost, onEnded: () => void): void {
     before.current = working;
     if (ended) onEnded();
   }, [working, onEnded]);
-}
-
-/** At most one call in `gapMs`, the first at once; what comes in between is made up for by one call at the end. */
-export function useThrottled(run: () => void, gapMs: number): () => void {
-  const latest = useRef(run);
-  latest.current = run;
-  // What is shown was just read.
-  const last = useRef(Date.now());
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
-  }, []);
-  return useCallback(() => {
-    if (timer.current !== undefined) return;
-    const fire = () => {
-      timer.current = undefined;
-      last.current = Date.now();
-      latest.current();
-    };
-    const wait = last.current + gapMs - Date.now();
-    if (wait <= 0) fire();
-    else timer.current = setTimeout(fire, wait);
-  }, [gapMs]);
 }

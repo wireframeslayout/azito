@@ -10,6 +10,8 @@ import WindowActivityIndicator, { BlockedDot } from '../../ui/WindowActivityIndi
 import { markSources } from '../threadSignals';
 import ActivitySection from './ActivitySection';
 import { runningItems, type RunningItem } from './runningItems';
+import { useSteadyRows } from './steadyRows';
+import { openFrom } from './openFrom';
 import type { ActivityHost } from './threadActivityContext';
 
 const ICONS = { conversation: 'transcript', subthread: 'fork', run: 'play' } as const;
@@ -26,7 +28,8 @@ export default function RunningSection({ host, onOpened }: SectionProps) {
   const openThread = useOpenThread();
   const { onOpenTask } = useWorkspaceTargets();
   const { data, error, refresh } = host.detail;
-  const items = data ? runningItems(data, chats, markSources(entries, finishedEntries)) : [];
+  const { shown } = useSteadyRows(data ? runningItems(data, chats, markSources(entries, finishedEntries)) : null);
+  const items = shown ?? [];
 
   const nameOf = ({ kind, title, number, id }: RunningItem): string => {
     if (kind === 'run') return t('threadActivity.currentRun');
@@ -34,21 +37,24 @@ export default function RunningSection({ host, onOpened }: SectionProps) {
   };
   const openerOf = (item: RunningItem): (() => void) | undefined => {
     const projectId = data?.projectId;
-    const open = item.kind === 'conversation' ? () => host.selectConversation(item.id)
-      : item.kind === 'subthread' ? () => openThread({ threadId: item.id, title: item.title })
-        : onOpenTask && typeof projectId === 'number' ? () => onOpenTask(host.threadId, projectId) : null;
-    return open ? () => { onOpened(); open(); } : undefined;
+    if (item.kind === 'conversation') {
+      const panelId = host.panelId('conversations', { threadId: host.threadId });
+      return () => openFrom(onOpened, () => host.selectConversation(item.id), panelId);
+    }
+    if (item.kind === 'subthread') return () => openFrom(onOpened, () => openThread({ threadId: item.id, title: item.title, focus: true }));
+    // It opens in the current screen, which takes the focus by itself.
+    return onOpenTask && typeof projectId === 'number' ? () => openFrom(onOpened, () => onOpenTask(host.threadId, projectId)) : undefined;
   };
 
   return (
     <ActivitySection
       name="running"
       title={t('threadActivity.section.running')}
-      count={data ? items.length : null}
+      count={shown ? items.length : null}
       loading={!data}
       error={error?.error ?? null}
       onRetry={refresh}
-      emptyText={data && items.length === 0 ? t('threadActivity.none') : null}
+      emptyText={shown && items.length === 0 ? t('threadActivity.none') : null}
     >
       <ul className="activity-list">
         {items.map((item) => (

@@ -6,7 +6,8 @@ import { useActivityRows, type RowSpec } from './activityRows';
 import ActivitySection from './ActivitySection';
 import type { ActivityHost } from './threadActivityContext';
 import { useActivityHistory } from './useActivityHistory';
-import { useActivityNotices, useSectionReload } from './useThreadActivity';
+import { useSteadyRows } from './steadyRows';
+import { useActivityNotices } from './useThreadActivity';
 
 const SHOWN = 5;
 
@@ -22,29 +23,39 @@ function byDay(rows: RowSpec[], language: string): Array<{ day: string; rows: Ro
 }
 
 /**
- * Keeps the row being read where it is when rows are put in front of it. It is measured within the list: what changes
- * height above the list is not made up for.
+ * Keeps the row being read where it is on screen when something above it grows or shrinks: rows put in front of it, or a
+ * section before the history. Its place is kept within what scrolls, so scrolling does not count as a move.
  */
 function useKeptPlace(listRef: RefObject<HTMLDivElement | null>): void {
-  const anchor = useRef<{ key: string; offset: number } | null>(null);
+  const anchor = useRef<{ key: string; place: number } | null>(null);
   useLayoutEffect(() => {
     const list = listRef.current;
+    const panel = list?.closest<HTMLElement>('.activity-panel');
+    if (!list || !panel) return;
     // On a phone the sheet scrolls, not the panel inside it.
-    const scroller = list?.closest<HTMLElement>('.bottom-sheet') ?? list?.closest<HTMLElement>('.activity-panel');
-    if (!list || !scroller) return;
+    const scroller = list.closest<HTMLElement>('.bottom-sheet') ?? panel;
     const rows = () => [...list.querySelectorAll<HTMLElement>('[data-row]')];
-    const offset = (row: HTMLElement) => row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    const edge = () => scroller.getBoundingClientRect().top;
+    const placeOf = (row: HTMLElement) => row.getBoundingClientRect().top - edge() + scroller.scrollTop;
     const remember = () => {
-      const edge = scroller.getBoundingClientRect().top;
       // While the start of the list is in view, what is new shows there.
-      const first = list.getBoundingClientRect().top < edge ? rows().find((row) => row.getBoundingClientRect().top >= edge) : undefined;
-      anchor.current = first ? { key: first.dataset.row!, offset: offset(first) } : null;
+      const first = list.getBoundingClientRect().top < edge() ? rows().find((row) => row.getBoundingClientRect().top >= edge()) : undefined;
+      anchor.current = first ? { key: first.dataset.row!, place: placeOf(first) } : null;
     };
-    const kept = anchor.current && rows().find((row) => row.dataset.row === anchor.current!.key);
-    if (kept) scroller.scrollTop += offset(kept) - anchor.current!.offset;
-    remember();
+    const keep = () => {
+      const kept = anchor.current && rows().find((row) => row.dataset.row === anchor.current!.key);
+      if (kept) scroller.scrollTop += placeOf(kept) - anchor.current!.place;
+      remember();
+    };
+    keep();
+    // The sections before this one are drawn anew without this list being.
+    const observer = new MutationObserver(keep);
+    observer.observe(panel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
     scroller.addEventListener('scroll', remember);
-    return () => scroller.removeEventListener('scroll', remember);
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', remember);
+    };
   });
 }
 
@@ -61,8 +72,8 @@ export default function HistoryList({ host, isVisible, onOpened, full, onShowAll
   const rows = useActivityRows(host, onOpened);
   const { t } = rows;
   const { i18n } = useTranslation();
-  const { history, error, refresh, older, loadOlder } = useActivityHistory(host.threadId);
-  const request = useSectionReload(isVisible, refresh, { poll: true });
+  const { history: latest, error, refresh, request, older, loadOlder } = useActivityHistory(host.threadId, isVisible);
+  const { shown: history, release } = useSteadyRows(latest);
   useActivityNotices(host, ['references', 'note', 'thread', 'action', 'task', 'conversation'], request);
   const listRef = useRef<HTMLDivElement>(null);
   useKeptPlace(listRef);
@@ -76,11 +87,11 @@ export default function HistoryList({ host, isVisible, onOpened, full, onShowAll
     <ActivitySection
       name="history"
       title={t('threadActivity.section.history')}
-      count={history ? `${history.events.length}${history.next ? '+' : ''}` : null}
+      count={history ? `${specs.length}${history.next ? '+' : ''}` : null}
       loading={!history}
       error={error}
-      onRetry={refresh}
-      emptyText={history && history.events.length === 0 ? t('threadActivity.none') : null}
+      onRetry={() => { release(); refresh(); }}
+      emptyText={history && specs.length === 0 && !history.next ? t('threadActivity.none') : null}
     >
       <div ref={listRef}>
         {full
@@ -95,7 +106,7 @@ export default function HistoryList({ host, isVisible, onOpened, full, onShowAll
       {!full && (specs.length > SHOWN || history?.next) && <Button size="sm" variant="ghost" onClick={onShowAll}>{t('threadActivity.showAll')}</Button>}
       {full && older.error && <p className="activity-empty" role="alert">{t('threadActivity.loadFailed')}: {older.error}</p>}
       {full && history?.next && (
-        <Button size="sm" variant="ghost" loading={older.loading} onClick={() => void loadOlder()}>{t('threadActivity.loadOlder')}</Button>
+        <Button size="sm" variant="ghost" loading={older.loading} onClick={() => { release(); void loadOlder(); }}>{t('threadActivity.loadOlder')}</Button>
       )}
     </ActivitySection>
   );

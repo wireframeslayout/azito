@@ -740,6 +740,7 @@
     "retry": "Try again",
     "loadFailed": "Could not load",
     "showAll": "Show all",
+    "refreshing": "Reading again",
     "loadOlder": "Load older",
     "none": "None",
     "noReferences": "URLs and files added to a chat appear here",

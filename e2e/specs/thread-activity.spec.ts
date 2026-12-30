@@ -95,3 +95,35 @@ test('a thread tells what it did, under its button and in a pinned tab', async (
     await light.keyboard.press('Escape');
   }
 });
+
+test('a finger opens the link it pressed although another comes to its place, at 390px', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, serviceWorkers: 'block' });
+  // The pages outside are not asked for.
+  await context.route('https://example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'outside' }));
+  const page = await context.newPage();
+  await activityOf(page, false);
+  const { id } = await hub.harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: '押し違い', projectId: hub.projectId }) });
+  const add = (name: string) => hub.harness.api(`/threads/${id}/references`, {
+    method: 'POST', body: JSON.stringify({ kind: 'url', target: { url: `https://example.com/${name}` }, title: `資料 ${name}`, artifact: true }),
+  });
+  await add('first');
+  await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
+  await page.getByRole('button', { name: 'アクティビティ', exact: true }).tap();
+  const panel = page.getByRole('dialog', { name: 'アクティビティ' });
+  const first = panel.getByRole('link', { name: /資料 first/ }).first();
+  await expect(first).toBeVisible();
+  // Past the sheet's way up, and past the time a read waits after the last one.
+  await page.waitForTimeout(1_500);
+  const box = (await first.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  const opened = context.waitForEvent('page');
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  await add('second');
+  // Shorter than a long press, which would be no tap.
+  await page.waitForTimeout(250);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  expect((await opened).url()).toBe('https://example.com/first');
+  await expect(panel.getByRole('link', { name: /資料 second/ }).first()).toBeVisible();
+  await context.close();
+});

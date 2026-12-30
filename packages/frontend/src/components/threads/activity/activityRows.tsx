@@ -4,9 +4,11 @@ import { useChatSessions } from '../../../hooks/useChatSessions';
 import { useServerPathApi } from '../../../hooks/useServerPath';
 import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
 import { fileTabPath } from '../../../lib/serverPath';
+import { panelDomId } from '../../frame/next/tabs/domIds';
 import { useOpenActions } from '../../frame/next/useOpenActions';
 import { useOpenThread } from '../../frame/next/useOpenThread';
 import type { IconName } from '../../ui/Icon';
+import { openFrom } from './openFrom';
 import type { ActivityHost } from './threadActivityContext';
 
 /** What pressing a row does: a page outside, something in AZITO, why it cannot be opened, or nothing to open. */
@@ -65,7 +67,7 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void) {
   const { onOpenTask } = useWorkspaceTargets();
   const serverPathApi = useServerPathApi();
 
-  const opening = (open: () => void): RowTarget => ({ run: () => { onOpened(); open(); } });
+  const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
   const reasonOf = (name: 'note' | 'wiki' | 'window' | 'url' | 'conversation' | 'run' | 'server'): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });
 
   const web = (url: string | null): RowTarget => (url !== null && isWebUrl(url) ? { href: url } : reasonOf('url'));
@@ -77,18 +79,20 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void) {
       case 'url': return web(reference.target.url);
       case 'storage': {
         const { projectId, key } = reference.target;
-        return opening(() => host.open('storage-file', { projectId, filename: key, originalName: baseName(key) }, baseName(key)));
+        const data = { projectId, filename: key, originalName: baseName(key) };
+        return opening(() => host.open('storage-file', data, data.originalName), host.panelId('storage-file', data));
       }
       case 'file': {
         const { projectId, serverName, path } = reference.target;
         const api = serverPathApi(serverName);
         // The server's OS is not known yet.
         if (!api) return reasonOf('server');
-        return opening(() => host.open('file', { serverName, path: fileTabPath(api, path), projectId }, baseName(path)));
+        const data = { serverName, path: fileTabPath(api, path), projectId };
+        return opening(() => host.open('file', data, baseName(path)), host.panelId('file', data));
       }
       case 'thread': {
         const { threadId } = reference.target;
-        return opening(() => openThread({ threadId, title: reference.title || null }));
+        return opening(() => openThread({ threadId, title: reference.title || null, focus: true }));
       }
       case 'wiki': return reasonOf('wiki');
       case 'window': return reasonOf('window');
@@ -137,7 +141,9 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void) {
     const listed = host.detail.data?.conversationList.some((c) => c.id === event.sessionId);
     return {
       name: chats.find((chat) => chat.id === event.sessionId)?.title ?? event.title ?? t('chat:untitled', { number: event.number }),
-      target: listed ? opening(() => host.selectConversation(event.sessionId)) : reasonOf('conversation'),
+      target: listed
+        ? opening(() => host.selectConversation(event.sessionId), host.panelId('conversations', { threadId: host.threadId }))
+        : reasonOf('conversation'),
     };
   };
 
@@ -157,7 +163,7 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void) {
     icon: 'circle-check',
     title: event.title,
     kind: [label, event.choice].filter(Boolean).join(': '),
-    target: opening(() => openActions({ threadId: host.threadId })),
+    target: opening(() => openActions({ threadId: host.threadId }), panelDomId('', `actions:${host.threadId}`)),
   });
   const aboutWiki = (label: string, title: string): EventRow => ({ icon: 'file-text', title, kind: label, target: reasonOf('wiki') });
   const event = (name: ThreadActivityEvent['kind']): string => t(`threadActivity.event.${name}`);
@@ -186,7 +192,8 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void) {
     wiki_proposed: (e) => aboutWiki(event(e.kind), e.title),
     wiki_applied: (e) => aboutWiki(event(e.kind), e.title),
     subthread_created: (e) => ({
-      icon: 'fork', title: e.title, kind: event(e.kind), target: opening(() => openThread({ threadId: e.threadId, title: e.title })),
+      icon: 'fork', title: e.title, kind: event(e.kind),
+      target: opening(() => openThread({ threadId: e.threadId, title: e.title, focus: true })),
     }),
     thread_archived: (e) => ({ icon: 'archive', title: e.title, kind: event(e.kind), target: null }),
   };
