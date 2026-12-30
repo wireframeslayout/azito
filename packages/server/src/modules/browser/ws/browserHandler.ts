@@ -122,6 +122,9 @@ export function handleBrowserConnection(
 
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
     .then(async (session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
+      if (closed || ws.readyState !== ws.OPEN) {
+        return { session, page: null };
+      }
       unsubscribeBrowserClosed = session.onBrowserClosed(() => {
         if (closed) return;
         closed = true;

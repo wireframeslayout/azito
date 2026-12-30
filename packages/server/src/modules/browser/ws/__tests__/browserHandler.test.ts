@@ -96,6 +96,30 @@ function makeRestoreHandle(overrides: {
 }
 
 describe('handleBrowserConnection — message buffering before the page is ready', () => {
+  it('does not subscribe or start page setup when the socket closed before the session resolved', async () => {
+    const page = makeFakePage();
+    const session = makeFakeSession(page);
+    const ready = deferred<typeof session>();
+    const manager = {
+      listGroupTabs: vi.fn((_session: typeof session, _server: string, group: string) => _session.listGroupTabs(group)),
+      getOrCreate: vi.fn(() => ready.promise),
+      restoreGroupIfEmpty: vi.fn(() => makeRestoreHandle()),
+      noteUserNavigation: vi.fn(),
+      noteTabClosed: vi.fn(),
+      checkIdle: vi.fn(),
+    };
+    const ws = new FakeWebSocket();
+
+    handleBrowserConnection(ws as unknown as WebSocket, manager as unknown as BrowserSessionManager, 'test-server', 'group-a', 'tab-a');
+    ws.close();
+    ready.resolve(session);
+    await vi.waitFor(() => expect(manager.checkIdle).toHaveBeenCalled());
+
+    expect(session.onBrowserClosed).not.toHaveBeenCalled();
+    expect(manager.restoreGroupIfEmpty).not.toHaveBeenCalled();
+    expect(session.getOrCreatePage).not.toHaveBeenCalled();
+  });
+
   it('closes every viewer with the browser-closed reason and unsubscribes on close', async () => {
     const page = makeFakePage();
     const session = makeFakeSession(page);

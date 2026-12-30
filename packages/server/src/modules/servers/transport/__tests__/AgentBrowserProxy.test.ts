@@ -210,4 +210,40 @@ describe('proxyBrowserToAgent — buffering before the hub->agent WS connection 
 
     expect(agentWs.sent).toHaveLength(0);
   });
+
+  it('forwards a safe agent close code and reason through the proxy', () => {
+    FakeAgentWs.instances = [];
+    const ws = new FakeClientWebSocket();
+    proxyBrowserToAgent(ws as unknown as WebSocket, server, 'browser');
+    const agentWs = FakeAgentWs.instances[0];
+    agentWs.open();
+
+    agentWs.emit('close', 4001, Buffer.from('browser_closed'));
+
+    expect(ws.lastClose).toEqual({ code: 4001, reason: 'browser_closed' });
+  });
+
+  it.each([1005, 1006, 5000])('does not pass forbidden close code %s to the client', (code) => {
+    FakeAgentWs.instances = [];
+    const ws = new FakeClientWebSocket();
+    proxyBrowserToAgent(ws as unknown as WebSocket, server, 'browser');
+    const agentWs = FakeAgentWs.instances[0];
+    agentWs.open();
+
+    agentWs.emit('close', code, Buffer.from('browser_closed'));
+
+    expect(ws.lastClose).toEqual({});
+  });
+
+  it('drops an agent close reason that exceeds the WebSocket byte limit', () => {
+    FakeAgentWs.instances = [];
+    const ws = new FakeClientWebSocket();
+    proxyBrowserToAgent(ws as unknown as WebSocket, server, 'browser');
+    const agentWs = FakeAgentWs.instances[0];
+    agentWs.open();
+
+    agentWs.emit('close', 4001, Buffer.from('x'.repeat(124)));
+
+    expect(ws.lastClose).toEqual({ code: 4001, reason: undefined });
+  });
 });

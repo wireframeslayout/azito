@@ -161,6 +161,7 @@ describe('markdownLinkColor', () => {
     for (const surface of surfaces) expect(ratio(channels(color), surface)).toBeGreaterThanOrEqual(4.5);
     expect(css).toMatch(/\.md-content a \{ color: var\(--md-link\); text-decoration: none; \}/);
     expect(css).toMatch(/\.md-content a:hover \{ text-decoration: underline; \}/);
+    expect(css).toMatch(/\.md-content blockquote a \{ text-decoration: underline; text-decoration-color: var\(--text-dim\); text-underline-offset: 0\.15em; \}/);
   });
 
   it('stays the color of the accent, not that of the words around it, where a pale accent has to be darkened', () => {
