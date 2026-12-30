@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { Button, Notice } from '../ui';
 import { threadErrorText } from './threadErrors';
-import type { ThreadDetail } from './threadTypes';
 import type { ThreadArchive } from './useThreadArchive';
 
 const PROGRESS = { reading: 'thread.checking', archive: 'thread.archiving', unarchive: 'thread.restoring' } as const;
@@ -10,7 +9,7 @@ const PROGRESS = { reading: 'thread.checking', archive: 'thread.archiving', unar
 interface ThreadFailureNoticeProps {
   archive: ThreadArchive;
   /** Of the thread the failure is about: offered when it has to be restored first. */
-  parent: ThreadDetail['parent'];
+  parent: { id: number; title: string | null } | null;
 }
 
 /** What became of the last archiving or restoring: under way, refused, or not known. */

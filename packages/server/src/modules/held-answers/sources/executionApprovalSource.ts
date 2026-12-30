@@ -51,7 +51,7 @@ function itemOf(row: Row): SourceItem {
   return {
     source: 'execution_approval', itemId: String(row.runId), threadId: row.taskId, projectId: row.projectId,
     title: oneLine(row.title), titleKey: 'execution', open: isOpen(row), rev: revOf(row), irreversible: true,
-    createdAt: row.createdAt, kind: 'confirm', openFirst: true, choices: [], sessionId: null,
+    createdAt: row.createdAt, kind: 'confirm', openFirst: true, choices: [], commentable: null, sessionId: null,
   };
 }
 

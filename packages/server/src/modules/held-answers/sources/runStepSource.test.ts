@@ -98,7 +98,7 @@ describe('a confirmation in the list', () => {
     await runner.onEnd(rowId('a', 1), failed);
     const item = only();
     expect(item).toMatchObject({
-      itemId: String(rowId('a', 1)), title: 'Review', titleKey: 'step', openFirst: true, irreversible: false, choices: [], kind: 'confirm',
+      itemId: String(rowId('a', 1)), title: 'Review', titleKey: 'step', openFirst: true, irreversible: false, choices: [], commentable: null, kind: 'confirm',
     });
     const detail = await source.detail(item.itemId);
     expect(detail).toMatchObject({
@@ -280,7 +280,7 @@ describe('a question in the list', () => {
     await begin([step('a', [], { profiles: ['p1', 'p2'] })]);
     await runner.onEnd(rowId('a', 0), question('q1'));
     const item = only();
-    expect(item).toMatchObject({ itemId: String(rowId('a', 0)), title: 'Which?', openFirst: false, choices: [] });
+    expect(item).toMatchObject({ itemId: String(rowId('a', 0)), title: 'Which?', openFirst: false, choices: [], commentable: null });
     expect(item.titleKey).toBeUndefined();
     const id = held(item, say);
     await send();

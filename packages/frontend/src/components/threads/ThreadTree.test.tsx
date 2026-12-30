@@ -28,6 +28,10 @@ vi.mock('../../hooks/useWorkspaceCatalog', () => {
 });
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.open }));
 
+vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
+vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
+
 const listed = (threads: ReturnType<typeof aThread>[], over: object = {}) => ({
   threads, loaded: true, complete: true, stale: false, error: null, refresh: mocks.refresh, ...over,
 });

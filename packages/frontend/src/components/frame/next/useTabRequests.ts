@@ -7,10 +7,10 @@ import { useToast } from '../../../hooks/useToast';
 import { projectIdOfPath } from '../../../paths';
 import type { SessionDetail } from '../../chat/sessionTypes';
 import type { ThreadDetail } from '../../threads/threadTypes';
-import { actionsRequestFromLocation, chatRequestFromLocation, newThreadRequestFromLocation, threadRequestFromLocation } from './openRequest';
+import { chatRequestFromLocation, newThreadRequestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from './openRequest';
 import { panelDomId } from './tabs/domIds';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
-import { kindFor, NEW_THREAD_TAB } from './tabs/tabKinds';
+import { isKindName, kindFor, NEW_THREAD_TAB, TAB_KINDS } from './tabs/tabKinds';
 import type { OpenTab } from './tabs/tabTypes';
 
 /** How long a request to open a conversation waits for the hub before it goes on without the answer. */
@@ -42,7 +42,7 @@ async function isListed(threadId: number, sessionId: number): Promise<boolean> {
   }
 }
 
-/** Opens a tab for the list of actions, new thread, thread or conversation that search, a notification or a URL asks for, and takes the request off the location. */
+/** Opens the tab that search, a notification or a URL asks for, and takes the request off the location. */
 export function useTabRequests(open: OpenTab): void {
   const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
@@ -57,11 +57,14 @@ export function useTabRequests(open: OpenTab): void {
   const latest = useRef(0);
 
   useEffect(() => {
-    const actions = actionsRequestFromLocation(state);
-    if (actions) {
+    const tab = tabRequestFromLocation(state);
+    if (tab) {
       latest.current += 1;
       navigate(pathname, { replace: true, state: {} });
-      open('actions', actions);
+      const kind = isKindName(tab.kind) && TAB_KINDS[tab.kind].level !== 'thread' ? tab.kind : null;
+      const data = kind && TAB_KINDS[kind].parse(tab.data);
+      if (kind && data) open(kind, data);
+      else cannotOpen.current();
       return;
     }
     const newThread = newThreadRequestFromLocation(state);
