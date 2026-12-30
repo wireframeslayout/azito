@@ -17,6 +17,7 @@ import type { IContentExtractor } from '../../llm/ContentExtractor';
 import { SqliteExecutionProfileRepository } from '../../profiles/SqliteExecutionProfileRepository';
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServerRepository';
+import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { createFixture, destroyFixture, startHarness, until, type Fixture, type Harness } from '../../sessions/testing/sessionHarness';
 import { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
@@ -24,6 +25,9 @@ import { StartLocationPolicy } from '../../sessions/StartLocationPolicy';
 import { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoader';
 import { ExecuteTaskUseCase } from '../../tasks/execution/ExecuteTaskUseCase';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
+import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
+import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
+import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { ThreadGate } from '../../threads/ThreadGate';
@@ -288,7 +292,11 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked({ workflow: 'none' })))).toEqual(['workflow_not_found']);
     expect(codes(await starter.preview(threadId, asked({ serverName: 'nowhere' })))).toContain('server_not_found');
     expect(codes(await starter.preview(threadId, asked({ workingDirectory: fixture.root })))).toContain('outside_project');
-    expect(codes(await starter.preview(threadId, asked({ baseBranch: '-x' })))).toContain('invalid_branch');
+    for (const baseBranch of ['-x', 'refs/heads/main', 'origin/main']) {
+      expect(codes(await starter.preview(threadId, asked({ baseBranch })))).toContain('invalid_branch');
+    }
+    expect(codes(await starter.preview(threadId, asked({ baseBranch: 'no-such-branch' })))).toEqual(['no_base_branch']);
+    expect(codes(await starter.preview(threadId, asked({ workingDirectory: 'relative' })))).toContain('outside_project');
     writeSkill('plan-skill', '{{task.nothing}}');
     expect(codes(await starter.preview(threadId, asked()))).toContain('unknown_variables');
   });
@@ -342,7 +350,10 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue' })))).toEqual(['no_previous_worktree']);
     const first = await begin(threadId);
     const plan = await handedOver(first.id, 'plan');
-    await Promise.all([starter.stop(threadId, first.id), starter.stop(threadId, first.id)]);
+    const stops = Promise.all([starter.stop(threadId, first.id), starter.stop(threadId, first.id)]);
+    // Its conversation is still being called off.
+    expect(codes(await starter.preview(threadId, asked()))).toContain('run_active');
+    await stops;
     await starter.stop(threadId, first.id);
     expect(statusOf(first.id)).toBe('failed');
     expect(rowOf(first.id, 'plan')!.state).toBe('cancelled');
@@ -385,6 +396,27 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue' })))).toEqual(['worktree_missing']);
     expect(codes(await starter.preview(threadId, asked()))).toEqual(['branch_exists']);
     expect(codes(await starter.preview(threadId, asked({ workBranch: branch })))).toEqual([]);
+  });
+
+  it('stops the run of a thread that is archived, and starts no next step', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    const plan = await handedOver(run.id, 'plan');
+    const closer = new TaskThreadRunCloser({
+      taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
+      taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => {} },
+      executeTaskUseCase: { stopByTaskId: () => false },
+      windowRepo: new SqliteWindowRepository(harness.db),
+      log: { warn: () => {} },
+      stopStepsRun: (stopped: RunRef) => execution.runner.stop(stopped),
+    } as unknown as ConstructorParameters<typeof TaskThreadRunCloser>[0]);
+    const gate = new ThreadGate(threads, new KeyedMutex());
+
+    await new ThreadArchiveService(threads, closer, harness.sessions.putAway, gate).archive(threadId, OPERATOR_PRINCIPAL, { endConversations: true });
+
+    expect(statusOf(run.id)).toBe('archived');
+    expect(rows(run.id).map((row) => [row.stepId, row.state])).toEqual([['plan', 'cancelled']]);
+    expect(harness.sessions.service.detail(plan.sessionId!).session.archivedAt).not.toBeNull();
   });
 
   it('answers over HTTP to the operator only, and says nothing of another thread\'s run or a Unit run', async () => {

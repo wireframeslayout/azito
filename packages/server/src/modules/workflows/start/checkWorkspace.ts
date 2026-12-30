@@ -21,7 +21,7 @@ export interface WorkspaceRequest {
   allowedRoot: string;
   /** The branch asked for; null: none. */
   workBranch: string | null;
-  baseBranch: string | null;
+  baseBranch: string;
   /** The worktree of the newest run that made one. */
   previous: { path: string; branch: string; serverName: string | null } | null;
 }
@@ -42,6 +42,8 @@ export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceD
   const worktrees = deps.worktreeServiceFactory.create(transport);
   const entries = await worktrees.list(request.workingDir);
   if (entries.length === 0) return refused('not_a_repository', `${request.workingDir} is not a git repository`);
+  const base = await runGit(transport, request.workingDir, ['rev-parse', '--verify', '--quiet', `${request.baseBranch}^{commit}`]);
+  if (base.exitCode !== 0) return refused('no_base_branch', `There is no branch ${request.baseBranch} to work from`);
   const files = transport.files();
   const api = hostPathFor(files.platform);
 
@@ -61,7 +63,6 @@ export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceD
     ]);
     if (own.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(own)}`);
     for (const branch of own.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
-      if (baseBranch === null) break;
       const ahead = await runGit(transport, request.workingDir, ['rev-list', '--count', `${baseBranch}..refs/heads/${branch}`]);
       if (ahead.exitCode !== 0 || ahead.stdout.trim() !== '0') {
         return refused('branch_exists', `Branch ${branch} holds commits that are not in ${baseBranch}: name it as the work branch, or rename or delete it`);

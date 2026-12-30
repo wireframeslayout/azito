@@ -247,7 +247,7 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - For a thread made from text someone outside wrote (`untrusted`), `externalText` of the preview holds all of the title and description, and the fingerprint covers it. A server whose input policy is `deny` refuses it.
 - `workspace` is required. With `new` the run makes its own worktree. With `continue` it goes on in the worktree and branch of the run before (a Unit run's too); the preview shows the number of files not committed. Neither removes or remakes anything.
 - Workflows run on the hub's own server only (isolated and agent servers are refused). A profile whose harness is not `claude`, one with extra arguments, and a skill with an unknown variable are refused before the start.
-- A thread with a run of either kind at work or waiting is refused.
+- A thread with a run of either kind at work or waiting, or one still being stopped, is refused.
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - While the worktree of a stopped or ended `steps` run is there, no Unit execution starts on that thread (409 `steps_worktree_kept`: making it again would lose what is not committed). Move or remove the worktree, then run again.

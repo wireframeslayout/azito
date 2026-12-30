@@ -286,6 +286,11 @@ export class StepRunner {
     });
   }
 
+  /** Whether a stop of the run is still calling its partners off. */
+  isStopping(runId: number): boolean {
+    return this.stops.has(runId);
+  }
+
   /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */
   stop(run: RunRef): Promise<void> {
     const under = this.stops.get(run.runId);

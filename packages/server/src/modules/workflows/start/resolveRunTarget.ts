@@ -1,11 +1,12 @@
 import type { WorkflowRunRequest } from '@azito/contract';
-import { assertNotOptionLike, assertSafeBranch } from '../../git/assertSafeGitArgs';
+import { invalidWorkingDirectoryReason } from '../../../shared/os/hostPath';
+import { normalizeBranchRef, rejectQualifiedBranchInput } from '../../git/assertSafeGitArgs';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import type { IProjectRepository } from '../../projects/Project';
 import type { IProjectServerRepository } from '../../projects/ProjectServer';
 import type { SqliteProjectSecretRepository } from '../../projects/SqliteProjectSecretRepository';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
-import type { IServerRepository, ServerConfig } from '../../servers/Server';
+import type { IServerRepository } from '../../servers/Server';
 import type { ThreadTask } from '../../tasks/Task';
 import { isDistributionRequired, resolveExecutionRepositoryEntry } from '../../tasks/execution/DistributionHelper';
 import { resolveAndDetectBaseBranch, resolveTaskServerName } from '../../tasks/execution/TaskExecutionEnv';
@@ -28,24 +29,18 @@ export interface RunTargetDeps extends WorkspaceDeps {
 
 export interface ResolvedRunTarget {
   target: RunTarget;
-  /** Null: there is no server to run on. */
-  server: ServerConfig | null;
   uncommittedFiles: number | null;
   problems: StartProblem[];
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** The rule of every new branch-shaped input: a plain branch name, which git cannot read as an option. */
 function branchProblems(request: WorkflowRunRequest): StartProblem[] {
   return [request.baseBranch, request.workBranch].flatMap((branch) => {
     if (branch === undefined) return [];
-    try {
-      assertSafeBranch(branch, 'branch');
-      assertNotOptionLike(branch, 'branch');
-      return [];
-    } catch (err) {
-      return [problem('invalid_branch', messageOf(err))];
-    }
+    const reason = branch.startsWith('-') ? 'a branch name cannot start with "-"' : rejectQualifiedBranchInput(branch);
+    return reason === null ? [] : [problem('invalid_branch', `${branch}: ${reason}`)];
   });
 }
 
@@ -60,7 +55,9 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
   const projectServer = projectId === null || serverName === null ? null : deps.projectServerRepo.find(projectId, serverName);
   const server = serverName === null ? null : deps.serverRepo.findByName(serverName);
   const problems = branchProblems(request);
-  const workingDirectory = request.workingDirectory ?? task.workingDirectory ?? null;
+  // As the run reads them (`StepWorkspace`): an empty stored value is none.
+  const workingDirectory = request.workingDirectory || task.workingDirectory || null;
+  const storedBranch = task.branch ? normalizeBranchRef(task.branch) : null;
   let baseBranch: string | null = null;
   let workspace: Workspace = { continues: null, problems: [] };
 
@@ -81,6 +78,9 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
     const workingDir = workingDirectory ?? allowedRoot;
     if (folderOk && usable && workingDirectory !== null) {
       try {
+        const invalid = request.workingDirectory === undefined ? null
+          : invalidWorkingDirectoryReason(deps.transportFactory.getFileOps(usable).platform, request.workingDirectory);
+        if (invalid) throw new Error(invalid);
         await assertDirectoryContained(deps.transportFactory.getFileOps(usable), { target: workingDirectory, allowedRoot: allowedRoot! }, 'The folder');
       } catch (err) {
         folderOk = false;
@@ -92,7 +92,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
     baseBranch = await resolveAndDetectBaseBranch(asked, projectServer, project, transport, workingDir);
     if (baseBranch === null && usable) problems.push(problem('no_base_branch', 'There is no branch to work from'));
 
-    if (folderOk && usable && problems.length === 0) {
+    if (folderOk && usable && baseBranch !== null && problems.length === 0) {
       try {
         workspace = await checkWorkspace({
           mode: request.workspace,
@@ -100,7 +100,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
           server: usable,
           workingDir: workingDir!,
           allowedRoot: allowedRoot!,
-          workBranch: request.workBranch ?? (request.workspace === 'new' ? task.branch : null),
+          workBranch: request.workBranch ?? (request.workspace === 'new' ? storedBranch : null),
           baseBranch,
           previous: deps.runs.lastWorktree(task.id),
         }, deps);
@@ -117,7 +117,6 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
   const { continues } = workspace;
 
   return {
-    server,
     uncommittedFiles: continues?.uncommittedFiles ?? null,
     problems: [...problems, ...workspace.problems],
     target: {
@@ -136,7 +135,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
       branches: {
         base: baseBranch,
         target: task.targetBranch ?? '',
-        work: continues?.branch ?? request.workBranch ?? task.branch ?? '',
+        work: continues?.branch ?? request.workBranch ?? storedBranch ?? '',
       },
       task: {
         title: task.title,

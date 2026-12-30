@@ -28,7 +28,7 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   runs: SqliteRunRepository;
   store: Pick<SqliteStepsRunStore, 'isActive'>;
-  runner: Pick<StepRunner, 'kickoff' | 'stop'>;
+  runner: Pick<StepRunner, 'kickoff' | 'stop' | 'isStopping'>;
   gate: Pick<ThreadGate, 'withActive'>;
   resourceGuard: Pick<ResourceGuard, 'check'>;
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
@@ -133,7 +133,9 @@ export class WorkflowRunStarter {
     }
     if (thread.projectId === null) problems.push(problem('project_required', 'A workflow needs a thread of a project'));
     const latest = this.deps.runs.latest(thread.id);
-    if (this.deps.isExecuting(thread.id) || latest?.working === 1 || (latest?.engine === 'steps' && latest.status === 'open')) {
+    // A run being stopped still has a partner at work in its folder.
+    const stopping = latest !== null && this.deps.runner.isStopping(latest.id);
+    if (this.deps.isExecuting(thread.id) || stopping || latest?.working === 1 || (latest?.engine === 'steps' && latest.status === 'open')) {
       problems.push(problem('run_active', 'A run of this thread is at work or waits: stop it or wait for it to end'));
     }
     return problems;
