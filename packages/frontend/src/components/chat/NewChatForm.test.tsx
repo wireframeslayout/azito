@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { outgoingOf, resetOutbox } from '../../lib/chatOutbox';
+import { connectOutbox, outgoingOf, resetOutbox } from '../../lib/chatOutbox';
 import NewChatForm from './NewChatForm';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -238,4 +238,75 @@ it.each([
     window.dispatchEvent(new StorageEvent('storage', { key: 'azito.transcript.draft.new-1', oldValue: 'sent', newValue: null }));
   });
   expect(textbox()).toHaveValue(left);
+});
+
+/** Answers of `POST /api/sessions`, given when told to; `asked` are the IDs it was asked with. */
+function slowSessions() {
+  const asked: string[] = [];
+  const answers: (() => Promise<void>)[] = [];
+  vi.stubGlobal('fetch', vi.fn((_url: string, options: RequestInit) => new Promise<Response>((resolve) => {
+    asked.push((JSON.parse(options.body as string) as { requestId: string }).requestId);
+    answers.push(() => act(async () => { resolve(new Response('{"id":5,"title":null}', { status: 201 })); }));
+  })));
+  return { asked, answers };
+}
+const press = () => act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'start' }).at(-1)!); });
+/** As another tab of the browser emptying or sending the draft is seen here. */
+const removedElsewhere = (key: string) => act(async () => {
+  const name = `azito.transcript.draft.${key}`;
+  const oldValue = localStorage.getItem(name) ?? 'go';
+  localStorage.removeItem(name);
+  localStorage.removeItem(`azito.transcript.newRequest.${key}`);
+  window.dispatchEvent(new StorageEvent('storage', { key: name, oldValue, newValue: null }));
+});
+
+it('sends the first message under its ID although the draft was emptied in another tab meanwhile', async () => {
+  const hub = slowSessions();
+  const onCreated = vi.fn();
+  render(<NewChatForm projectId={1} onCreated={onCreated} />);
+  await writeText('go');
+  await press();
+  await removedElsewhere('new-1');
+  await hub.answers[0]!();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(outgoingOf(5).map(({ id, text }) => [id, text])).toEqual([[hub.asked[0], 'go']]);
+  expect(onCreated).toHaveBeenCalled();
+});
+
+it('says nothing wrong in the second of two tabs that send the same draft at once', async () => {
+  const hub = slowSessions();
+  const onCreated = vi.fn();
+  localStorage.setItem('azito.transcript.draft.new-1', 'go');
+  // Both are up before either sends, as two pages are.
+  render(<><NewChatForm projectId={1} onCreated={onCreated} /><NewChatForm projectId={1} onCreated={onCreated} /></>);
+  for (const button of screen.getAllByRole('button', { name: 'start' })) await act(async () => { fireEvent.click(button); });
+  await hub.answers[0]!();
+  await removedElsewhere('new-1');
+  await hub.answers[1]!();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getAllByRole('textbox').map((box) => (box as HTMLTextAreaElement).value)).toEqual(['', '']);
+  expect(onCreated).toHaveBeenCalledTimes(2);
+  expect(hub.asked[1]).toBe(hub.asked[0]);
+  expect(outgoingOf(5).map((message) => message.id)).toEqual([hub.asked[0]]);
+});
+
+it('keeps nothing of the request once a send that was asked for anew has succeeded', async () => {
+  let answered = 0;
+  vi.stubGlobal('fetch', vi.fn(async () => (answered++ === 0
+    ? new Response('{"error":"archived","code":"request_archived"}', { status: 409 })
+    : new Response('{"id":6,"title":null}', { status: 201 }))));
+  render(<NewChatForm projectId={1} onCreated={() => {}} />);
+  await writeText('go');
+  await press();
+  expect(localStorage.getItem('azito.transcript.newRequest.new-1')).toBeNull();
+});
+
+it('starts sending at once where a view of the conversation is out already', async () => {
+  const post = vi.fn(async () => ({ accepted: true as const }));
+  await connectOutbox(7, { post, refused: () => {} });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"id":7,"title":null}', { status: 201 })));
+  render(<NewChatForm projectId={1} onCreated={() => {}} />);
+  await writeText('go');
+  await press();
+  expect(post).toHaveBeenCalledTimes(1);
 });

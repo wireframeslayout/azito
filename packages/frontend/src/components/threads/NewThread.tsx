@@ -5,15 +5,22 @@ import { useProjectRail } from '../../hooks/useProjectRail';
 import { useToast } from '../../hooks/useToast';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { isGlobalPagePath, paths } from '../../paths';
+import AfterEarlierSend, { type EarlierSendWording } from '../chat/AfterEarlierSend';
 import { createThread, type Created, type MadeConversation, type NewSession } from '../chat/createSession';
+import { loadDraftChoices, saveDraftChoices } from '../chat/draftChoices';
 import NewChatForm from '../chat/NewChatForm';
 import { sendWithoutView } from '../chat/sendWithoutView';
+import type { SessionRefusal } from '../chat/sessionErrors';
 import { useOpenThread } from '../frame/next/useOpenThread';
+import { loadDraft } from '../transcript/transcriptDrafts';
 import { Button, LoadingState, Notice } from '../ui';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
 import '../chat/chat.css';
 import './newThread.css';
+
+/** `projectId` null: the one the text was written for is gone, and another is asked for. */
+type Choice = Omit<NewThreadChoice, 'projectId'> & { projectId: number | null };
 
 interface NewThreadProps {
   /** A project the form was asked for from: chosen once, then `onProjectTaken`. */
@@ -25,8 +32,32 @@ interface NewThreadProps {
   onCancel: () => void;
 }
 
+/** The key of what is written in the form. */
+const DRAFT_KEY = 'new-thread';
+
+/**
+ * What is chosen to begin with. A text keeps the project it was written for: when that one is gone, none is chosen
+ * (`projectId` null). Null altogether while there are no projects.
+ */
+function firstChoice(recentIds: readonly number[], projectIds: readonly number[]): Choice | null {
+  const saved = loadNewThreadChoice();
+  const kept = loadDraft(DRAFT_KEY) === '' ? undefined : loadDraftChoices(DRAFT_KEY)?.projectId ?? saved?.projectId;
+  if (kept === undefined || projectIds.length === 0) return initialChoice(saved, recentIds, projectIds);
+  return { projectId: projectIds.includes(kept) ? kept : null, cross: saved?.cross ?? false };
+}
+
 /** Starts a thread from what one says to it: the thread and its first conversation are made in one request. */
-export default function NewThread({ projectId, isVisible, onProjectTaken, onMade, onCancel }: NewThreadProps) {
+export default function NewThread(props: NewThreadProps) {
+  const { t } = useTranslation('workspace');
+  const wording = { sending: t('newThread.sending'), hint: t('newThread.sendingHint'), failed: (reason: string) => t('newThread.failed', { reason }) };
+  return (
+    <AfterEarlierSend draftKey={DRAFT_KEY} wording={wording} onCancel={props.onCancel} className="new-thread">
+      {(failed) => <NewThreadForm {...props} wording={wording} initialRefusal={failed} />}
+    </AfterEarlierSend>
+  );
+}
+
+function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -35,10 +66,18 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
   const openThread = useOpenThread();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [choice, setChoice] = useState<NewThreadChoice | null>(null);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
+  const choose = (next: NewThreadChoice) => {
+    setChoice(next);
+    saveNewThreadChoice(next);
+    // Also with what is written: the form keeps it there only once that project's folders are read.
+    if (loadDraft(DRAFT_KEY) === '') return;
+    saveDraftChoices(DRAFT_KEY, { projectId: next.projectId, serverName: '', cwd: '', settings: loadDraftChoices(DRAFT_KEY)?.settings });
+  };
   // Decided once: a project that goes away is not silently replaced by another.
   if (!choice && projectsLoaded) {
-    const first = initialChoice(loadNewThreadChoice(), recentIds, allProjects.map((project) => project.id));
+    const first = firstChoice(recentIds, allProjects.map((project) => project.id));
     if (first) setChoice(first);
   }
   useEffect(() => {
@@ -79,16 +118,33 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
     );
   }
 
+  if (choice.projectId === null) {
+    return (
+      <div className="new-thread">
+        <div className="chat-new">
+          <h2 className="chat-new-title">{t('chat:newHeading')}</h2>
+          <p className="chat-hint">{t('newThread.chooseAgain')}</p>
+          <div className="chat-new-settings">
+            <ProjectChoice variant="chip" value={null} onChange={(chosen) => choose({ projectId: chosen, cross: choice.cross })} />
+            <Button size="sm" onClick={onCancel}>{t('common:actions.cancel')}</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const current = { projectId: choice.projectId, cross: choice.cross };
+
   const create = async (input: NewSession): Promise<Created> => {
     try {
-      return await createThread(choice.cross ? null : input.projectId, input);
+      return await createThread(current.cross ? null : input.projectId, input);
     } catch {
       return { refusal: { error: t('newThread.unknown') } };
     }
   };
 
   const created = async (session: MadeConversation, title: string | null) => {
-    saveNewThreadChoice(choice);
+    // Not over the choice of what has been written for the next one since.
+    if (loadDraft(DRAFT_KEY) === '') saveNewThreadChoice(current);
     // A conversation made with its thread is in it.
     const thread = { threadId: session.taskId!, sessionId: session.id };
     const away = !mounted.current || !shown.current;
@@ -102,24 +158,18 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
     });
   };
 
-  // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
-  const choose = (next: NewThreadChoice) => {
-    setChoice(next);
-    saveNewThreadChoice(next);
-  };
-
   const place = (
     <>
       <ProjectChoice
         variant="chip"
-        value={choice.projectId}
-        cross={{ selected: choice.cross, onSelect: () => choose({ ...choice, cross: true }) }}
+        value={current.projectId}
+        cross={{ selected: current.cross, onSelect: () => choose({ ...current, cross: true }) }}
         onChange={(chosen) => choose({ projectId: chosen, cross: false })}
       />
-      {choice.cross && (
+      {current.cross && (
         <span className="new-thread-run">
           <span>{t('newThread.runProject')}</span>
-          <ProjectChoice variant="chip" label={t('newThread.runProject')} value={choice.projectId} onChange={(chosen) => choose({ projectId: chosen, cross: true })} />
+          <ProjectChoice variant="chip" label={t('newThread.runProject')} value={current.projectId} onChange={(chosen) => choose({ projectId: chosen, cross: true })} />
         </span>
       )}
     </>
@@ -128,12 +178,13 @@ export default function NewThread({ projectId, isVisible, onProjectTaken, onMade
   return (
     <div className="new-thread">
       <NewChatForm
-        projectId={choice.projectId}
-        draftKey="new-thread"
+        projectId={current.projectId}
+        draftKey={DRAFT_KEY}
         create={create}
-        createScope={choice.cross ? 'cross' : 'project'}
+        createScope={current.cross ? 'cross' : 'project'}
         place={place}
-        earlierSend={{ sending: t('newThread.sending'), hint: t('newThread.sendingHint'), failed: (reason) => t('newThread.failed', { reason }) }}
+        earlierSend={wording}
+        initialRefusal={initialRefusal}
         onCreated={(session, title) => void created(session, title)}
         onCancel={onCancel}
       />

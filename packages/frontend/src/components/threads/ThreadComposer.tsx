@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
+import AfterEarlierSend from '../chat/AfterEarlierSend';
 import { createThreadConversation, type MadeConversation } from '../chat/createSession';
 import { loadDraftChoices, saveDraftChoices } from '../chat/draftChoices';
 import NewChatForm from '../chat/NewChatForm';
 import { loadDraft } from '../transcript/transcriptDrafts';
 import { Button } from '../ui';
 import ProjectChoice from './ProjectChoice';
+import type { SessionRefusal } from '../chat/sessionErrors';
 import { threadProjects } from './threadProjects';
 import type { ThreadDetail } from './threadTypes';
 
@@ -20,7 +22,15 @@ interface ThreadComposerProps {
 }
 
 /** Starts a conversation of a thread. A thread across projects asks for the project first. */
-export default function ThreadComposer({ thread, draftKey, onCreated, onCancel }: ThreadComposerProps) {
+export default function ThreadComposer(props: ThreadComposerProps) {
+  return (
+    <AfterEarlierSend key={props.draftKey} draftKey={props.draftKey} onCancel={props.onCancel}>
+      {(failed) => <Composer {...props} initialRefusal={failed} />}
+    </AfterEarlierSend>
+  );
+}
+
+function Composer({ thread, draftKey, onCreated, onCancel, initialRefusal }: ThreadComposerProps & { initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded } = useWorkspaceCatalog();
   // Across projects: the project chosen for the draft. A text whose project is not known is asked about; with no text,
@@ -57,6 +67,7 @@ export default function ThreadComposer({ thread, draftKey, onCreated, onCancel }
       draftKey={draftKey}
       create={(input) => createThreadConversation(thread.id, input)}
       place={choice}
+      initialRefusal={initialRefusal}
       onCreated={(session, title) => onCreated(session, title, projectId)}
       onCancel={onCancel}
     />

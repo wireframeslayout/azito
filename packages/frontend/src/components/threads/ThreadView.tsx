@@ -13,6 +13,7 @@ import PlusMenu from './PlusMenu';
 import ThreadArchivedBar from './ThreadArchivedBar';
 import ThreadComposer from './ThreadComposer';
 import { firstDraftKey } from './threadDrafts';
+import { useConversationMade } from './useConversationMade';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
 import ThreadPanes from './ThreadPanes';
@@ -75,6 +76,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
+  const made = useConversationMade(isVisible);
   useEffect(() => {
     if (data) onTitle(data.title);
     // The callback is made anew at every render; the name is what changes.
@@ -151,7 +153,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
             <ThreadComposer
               thread={data}
               draftKey={firstDraftKey(data.id)}
-              onCreated={(session) => { compose.close(); onSelectSession(session.id); refresh(); }}
+              onCreated={(session) => void made(data, session.id, () => { compose.close(); onSelectSession(session.id); refresh(); })}
               onCancel={hasConversations ? cancel : undefined}
             />
           </div>

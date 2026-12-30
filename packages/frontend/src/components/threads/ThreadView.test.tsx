@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
@@ -76,15 +77,17 @@ const onSelect = vi.fn();
 function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
   const [sessionId, setSessionId] = useState(first);
   return (
-    <HotkeyProvider>
-      <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
-      <output>{sessionId ?? 'none'}</output>
-      <ThreadView
-        open={() => {}} setDirty={() => {}} setWatched={() => {}}
-        threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
-        onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
-      />
-    </HotkeyProvider>
+    <MemoryRouter>
+      <HotkeyProvider>
+        <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
+        <output>{sessionId ?? 'none'}</output>
+        <ThreadView
+          open={() => {}} setDirty={() => {}} setWatched={() => {}}
+          threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
+          onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
+        />
+      </HotkeyProvider>
+    </MemoryRouter>
   );
 }
 const mount = async (first?: number) => {

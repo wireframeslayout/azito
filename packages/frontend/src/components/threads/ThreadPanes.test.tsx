@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
@@ -61,7 +62,7 @@ function Screen({ covered = false }: { covered?: boolean }) {
   screenTabs = useNextTabs(covered);
   return <TabPanes tabs={screenTabs} />;
 }
-const view = (covered?: boolean) => <HotkeyProvider><ConfirmProvider><Screen covered={covered} /></ConfirmProvider></HotkeyProvider>;
+const view = (covered?: boolean) => <MemoryRouter><HotkeyProvider><ConfirmProvider><Screen covered={covered} /></ConfirmProvider></HotkeyProvider></MemoryRouter>;
 
 /** Threads 1 and 2 on the screen, the first with a file beside its conversations. */
 async function mount(inner: unknown[] = [file('a.md')]) {

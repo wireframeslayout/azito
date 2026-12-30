@@ -40,7 +40,7 @@ vi.mock('../chat/useStartFolders', () => ({
     refusal: null, loading: false, foldersLoading: false, error: null, refresh: vi.fn(),
   }),
 }));
-vi.mock('../../lib/chatOutbox', () => ({ enqueue: mocks.enqueue }));
+vi.mock('../../lib/chatOutbox', () => ({ enqueue: mocks.enqueue, sendQueued: () => {} }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => vi.fn() }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));

@@ -546,8 +546,8 @@
     "mainFailed": "The first conversation could not be changed: {{reason}}",
     "addTab": "Add a tab",
     "subchat": "Side chat",
-    "subchatMade": "Side chat started",
-    "subchatNotSent": "The side chat was made, but your message has not been sent yet. Open it to send it again.",
+    "conversationMade": "Conversation started",
+    "conversationNotSent": "The conversation was made, but your message has not been sent yet. Open it to send it again.",
     "place": {
       "label": "Open in",
       "here": "Current tab",
@@ -751,6 +751,7 @@
     "createProject": "Create a project",
     "sending": "Sending…",
     "sendingHint": "The thread is being made from what you sent before. Please wait until it is done.",
+    "chooseAgain": "The project this text was written for is gone. Choose the project to start in.",
     "unknown": "The connection was lost, so it is not known whether the thread was made. Your text is kept. Send it again.",
     "made": "Thread created",
     "open": "Open",

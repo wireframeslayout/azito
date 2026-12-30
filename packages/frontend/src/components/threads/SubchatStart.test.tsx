@@ -201,7 +201,7 @@ describe('the conversation it makes', () => {
     await release();
     expect(screen.queryByText('view of 9')).toBeNull();
     expect(mocks.post).toHaveBeenCalledTimes(1);
-    expect(mocks.showToast).toHaveBeenCalledWith('Side chat started', expect.objectContaining({ error: false }));
+    expect(mocks.showToast).toHaveBeenCalledWith('Conversation started', expect.objectContaining({ error: false }));
     mocks.showToast.mock.calls[0][1].action.onClick();
     expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 1, sessionId: 9, title: 'Plan', focus: true });
   });
@@ -390,4 +390,53 @@ describe('the project of a side chat of a thread across projects', () => {
     await addSubchat();
     expect(project().value).toBe('');
   });
+});
+
+describe('the thread\'s tab closed while the first form is making its conversation', () => {
+  const closedWhileSending = async () => {
+    mocks.conversations = 0;
+    await mount();
+    const release = held();
+    await send('go');
+    await act(async () => { screenTabs.close('thread:1'); });
+    return release;
+  };
+
+  it('sends the first message once, and a toast opens the conversation', async () => {
+    const release = await closedWhileSending();
+    await release();
+    expect(mocks.post.mock.calls).toEqual([[9, { id: expect.any(String), text: 'go' }]]);
+    expect(mocks.showToast).toHaveBeenCalledWith('Conversation started', expect.objectContaining({ error: false }));
+    mocks.showToast.mock.calls[0][1].action.onClick();
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 1, sessionId: 9, title: 'Plan', focus: true });
+  });
+
+  it('sends it once also when the thread is opened again before the answer', async () => {
+    const release = await closedWhileSending();
+    await act(async () => { screenTabs.open('thread', { threadId: 1 }); });
+    expect(screen.getByRole('status')).toHaveTextContent('Sending');
+    await release();
+    expect(asked()).toHaveLength(1);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(written()).toHaveValue('');
+  });
+});
+
+it('reads the text and the project together once an earlier send is over, and leaves what was chosen since', async () => {
+  mocks.across = true;
+  await mount();
+  await addSubchat();
+  const project = () => screen.getByRole('combobox', { name: 'Project', hidden: true }) as HTMLSelectElement;
+  await act(async () => { fireEvent.change(project(), { target: { value: '1' } }); });
+  const release = held();
+  await send('for one');
+  await closeSubchat();
+  await addSubchat();
+  // Another tab of the browser writes the next one meanwhile, for another project.
+  localStorage.setItem('azito.transcript.draft.subchat-1', 'for two');
+  localStorage.setItem('azito.transcript.draftChoices.subchat-1', JSON.stringify({ projectId: 2, serverName: 'local', cwd: '/w' }));
+  await release();
+  expect(written()).toHaveValue('for two');
+  expect(project().value).toBe('2');
+  expect(JSON.parse(localStorage.getItem('azito.transcript.draftChoices.subchat-1')!).projectId).toBe(2);
 });

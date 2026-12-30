@@ -4,7 +4,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { loadChatDefaults, saveChatDefaults } from '../../lib/chatDefaults';
 import { isImeKey } from '../../lib/ime';
 import { isHubRolledBack } from '../../api/hubVersion';
-import { enqueue } from '../../lib/chatOutbox';
+import { enqueue, sendQueued } from '../../lib/chatOutbox';
 import { randomUuid } from '../../lib/uuid';
 import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import { useToast } from '../../hooks/useToast';
@@ -13,17 +13,12 @@ import { Icon } from '../ui/Icon';
 import { Button, LoadingState, Notice, Spinner } from '../ui';
 import { ModelEffortFields, type AgentSettings } from './AgentSettingsFields';
 import { createSession, trustFolder, type Created, type MadeConversation, type NewSession } from './createSession';
+import AfterEarlierSend, { type EarlierSendWording } from './AfterEarlierSend';
 import { loadDraftChoices, saveDraftChoices } from './draftChoices';
-import { trackSend, useEarlierSend } from './draftSend';
+import { trackSend } from './draftSend';
 import { loadNewRequest, saveNewRequest, type NewRequest } from './newRequest';
 import { sessionErrorText, type SessionRefusal } from './sessionErrors';
 import { folderName, useStartFolders } from './useStartFolders';
-
-interface EarlierSendWording {
-  sending: string;
-  hint: string;
-  failed: (reason: string) => string;
-}
 
 interface NewChatFormProps {
   projectId: number;
@@ -38,6 +33,8 @@ interface NewChatFormProps {
   createScope?: string;
   /** What is said of a send that outlives its form, where "conversation" is not the word for what it makes. */
   earlierSend?: EarlierSendWording;
+  /** Why an earlier send of this draft failed, where it was waited out outside the form. */
+  initialRefusal?: SessionRefusal | null;
   /**
    * Beside the server and the folder, in every state of the form: what is there chooses what the form is for, so the form
    * stays as it is while that project's folders are read or when it has none.
@@ -48,20 +45,10 @@ interface NewChatFormProps {
 /** The form of a new conversation. A send that goes on after its form is waited out by the next form of the same draft. */
 export default function NewChatForm(props: NewChatFormProps) {
   const draftKey = props.draftKey ?? `new-${props.projectId}`;
-  return <DraftForm key={draftKey} {...props} draftKey={draftKey} />;
-}
-
-function DraftForm(props: NewChatFormProps & { draftKey: string }) {
-  const { t } = useTranslation(['chat', 'common']);
-  const earlier = useEarlierSend(props.draftKey);
-  if (!earlier.waiting) return <Form {...props} initialRefusal={earlier.failed} />;
   return (
-    <div className="chat-new">
-      <h2 className="chat-new-title">{t('newHeading')}</h2>
-      <p className="chat-new-sending" role="status"><Spinner size={14} />{props.earlierSend?.sending ?? t('earlierSend.sending')}</p>
-      <p className="chat-hint">{props.earlierSend?.hint ?? t('earlierSend.hint')}</p>
-      {props.onCancel && <div className="chat-new-settings"><Button size="sm" onClick={props.onCancel}>{t('common:actions.close')}</Button></div>}
-    </div>
+    <AfterEarlierSend key={draftKey} draftKey={draftKey} wording={props.earlierSend} onCancel={props.onCancel}>
+      {(failed) => <Form {...props} draftKey={draftKey} initialRefusal={failed ?? props.initialRefusal ?? null} />}
+    </AfterEarlierSend>
   );
 }
 
@@ -146,16 +133,21 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
   }), [draftKey]);
 
   /**
-   * The conversation to start with; a folder used for the first time is asked about once. Null when the person says no.
-   * The hub is asked also for one it has made already: it takes the settings chosen now while nothing was said to it.
+   * The conversation to start with, and the ID it was made under; a folder used for the first time is asked about once.
+   * Null when the person says no. The hub is asked also for one it has made already: it takes the settings chosen now while
+   * nothing was said to it. The ID is the send's own: what is kept of the draft may be another's by the time of the answer.
    */
-  const make = async (input: NewSession): Promise<Created | null> => {
+  const make = async (input: NewSession, target: string): Promise<{ result: Created; requestId: string } | null> => {
+    let { requestId } = input;
     // The conversation an earlier press made has been archived since: asked for anew, once.
     const ask = async (): Promise<Created> => {
-      const answered = await create(input);
+      const answered = await create({ ...input, requestId });
       if (!('refusal' in answered) || answered.refusal.code !== 'request_archived') return answered;
-      keep({ target: request.current!.target, id: randomUuid() });
-      return create({ ...input, requestId: request.current!.id });
+      const next = randomUuid();
+      // Kept only where what is kept is still this send's: another tab may have written or emptied the draft since.
+      if ((loadNewRequest(draftKey) ?? request.current)?.id === requestId) keep({ target, id: next });
+      requestId = next;
+      return create({ ...input, requestId });
     };
     let result = await ask();
     if ('refusal' in result && result.refusal.code === 'trust_required' && result.refusal.path) {
@@ -164,27 +156,30 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
       const failed = await trustFolder(input.projectId, input.serverName, result.refusal.path);
       result = failed ? { refusal: failed } : await ask();
     }
-    return result;
+    return { result, requestId };
   };
 
   /** Why it failed, or null. */
-  const begin = async (input: NewSession): Promise<SessionRefusal | null> => {
-    const result = await make(input);
-    if (!result) return null;
+  const begin = async (input: NewSession, target: string): Promise<SessionRefusal | null> => {
+    const made = await make(input, target);
+    if (!made) return null;
+    const { result, requestId } = made;
     if (!('session' in result)) return result.refusal;
     const { session } = result;
     saveChatDefaults(settings);
     const text = message.trim();
     // The conversation's view sends it as soon as it opens; it is kept with its ID until the hub has it.
-    if (text && !enqueue(session.id, text, request.current!.id)) return { error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') };
+    if (text && !enqueue(session.id, text, requestId)) return { error: isHubRolledBack() ? t('common:hubVersion.refused') : t('errors.cannot_keep') };
     // Only what was sent is cleared: what has been written for this draft since stays.
     if (loadDraft(draftKey).trim() === text) {
       saveDraft(draftKey, '');
       saveDraftChoices(draftKey, null);
     }
     request.current = null;
-    if (loadNewRequest(draftKey)?.id === input.requestId) saveNewRequest(draftKey, null);
+    if (loadNewRequest(draftKey)?.id === requestId) saveNewRequest(draftKey, null);
     onCreated(session, session.title ?? (text.split('\n')[0] || null));
+    // After `onCreated`: where no view is drawn, what it asks for takes the sending on first.
+    if (text) sendQueued(session.id);
     return null;
   };
 
@@ -196,16 +191,17 @@ function Form({ projectId, onCreated, onCancel, draftKey, create = createSession
     const target = JSON.stringify([createScope, projectId, start.serverName, selected.cwd, message.trim()]);
     // The one kept first: another tab of the browser may have asked with it.
     const known = [loadNewRequest(draftKey), request.current].find((kept) => kept?.target === target);
-    keep(known ?? { target, id: randomUuid() });
+    const asked = known ?? { target, id: randomUuid() };
+    keep(asked);
     const sending = begin({
-      requestId: request.current!.id,
+      requestId: asked.id,
       projectId,
       serverName: start.serverName,
       cwd: selected.isProjectFolder ? undefined : selected.cwd,
       model: settings.model || undefined,
       effort: settings.effort || undefined,
       permissionMode: settings.permissionMode,
-    })
+    }, target)
       .catch((err: unknown): SessionRefusal => ({ error: err instanceof Error ? err.message : String(err) }))
       .then((failed) => { setRefusal(failed); return failed; });
     trackSend(draftKey, sending, (failed) => {
