@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import BrowserPicker from '../frame/next/browser/BrowserPicker';
+import NewTerminal from '../frame/next/terminal/NewTerminal';
 import { randomUuid } from '../../lib/uuid';
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import type { IconName } from '../ui/Icon';
@@ -48,5 +49,6 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     icon: 'storage',
     run: ({ thread, open, place }) => open('files', { id: randomUuid(), threadId: thread.id, source: 'storage' }, null, place),
   },
+  { key: 'terminal', labelKey: 'thread.terminal', icon: 'terminal', Picker: NewTerminal },
   { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

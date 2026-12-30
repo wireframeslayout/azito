@@ -488,6 +488,11 @@
         "paneLabel": "区画 {{n}} のタブ",
         "noRoom": "これ以上は分けられません"
       },
+      "terminal": {
+        "title": "ターミナルを開く",
+        "noServer": "このプロジェクトには、作業フォルダーのあるサーバーがありません",
+        "projectFailed": "プロジェクトを読み込めません"
+      },
       "browser": {
         "title": "ブラウザ",
         "picker": {
@@ -544,6 +549,7 @@
     "openParent": "親を開く"
   },
   "thread": {
+    "terminal": "ターミナル",
     "open": "開く",
     "menu": "スレッドのメニュー",
     "copyLink": "リンクをコピー",

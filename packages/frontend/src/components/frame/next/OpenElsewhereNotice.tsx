@@ -7,33 +7,60 @@ import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
 import ConfirmDialog from '../../ConfirmDialog';
 import { useFrame } from '../FrameProvider';
 import { useReadCurrentProjectId } from '../useReturnToCurrentFrame';
-import { chatRequestFromLocation, destinationFor, requestFromLocation, taskRequest, terminalRequest, type OpenRequest } from './openRequest';
+import { chatRequestFromLocation, destinationFor, requestFromLocation, taskRequest, terminalRequest, terminalTargetFromLocation, threadRequestFromLocation, type OpenRequest } from './openRequest';
+import { useTerminalRequests } from './terminal/useTerminalRequests';
 
-/** Takes what search, notifications and URLs ask to open. A chat is the new screen's own, unless that cannot be shown. */
-function useOpenRequests(takesChat: boolean): [OpenRequest | null, () => void] {
+/**
+ * Takes what search, notifications and URLs ask to open. A chat and a terminal are the new screen's own, unless that
+ * cannot be shown.
+ */
+function useOpenRequests(newScreenFailed: boolean): [OpenRequest | null, () => void] {
   const location = useLocation();
   const navigate = useNavigate();
   const { setOnOpenTask, setOnOpenInTerminal } = useWorkspaceTargets();
   const [request, setRequest] = useState<OpenRequest | null>(null);
   const urlIdRef = useRef<string>(undefined);
   urlIdRef.current = projectIdOfPath(location.pathname);
+  const failedRef = useRef(newScreenFailed);
+  failedRef.current = newScreenFailed;
+  const terminals = useTerminalRequests(({ target, projectId }) => setRequest(terminalRequest(target, projectId?.toString())));
 
   useEffect(() => {
-    setOnOpenTask((taskId, projectId, onAccepted) => setRequest(taskRequest(taskId, projectId, onAccepted)));
-    setOnOpenInTerminal((req) => setRequest(terminalRequest(req, urlIdRef.current)));
+    setOnOpenTask((taskId, projectId, onAccepted) => {
+      terminals.drop();
+      setRequest(taskRequest(taskId, projectId, onAccepted));
+    });
+    setOnOpenInTerminal((target) => {
+      if (failedRef.current) setRequest(terminalRequest(target, urlIdRef.current));
+      else terminals.open({ target, projectId: urlIdRef.current === undefined ? undefined : Number(urlIdRef.current) });
+    });
     return () => {
       setOnOpenTask(null);
       setOnOpenInTerminal(null);
     };
-  }, [setOnOpenTask, setOnOpenInTerminal]);
+  }, [setOnOpenTask, setOnOpenInTerminal, terminals]);
 
   useEffect(() => {
-    if (!takesChat && chatRequestFromLocation(location.search, location.state, urlIdRef.current)) return;
-    const incoming = requestFromLocation(location.search, location.state, urlIdRef.current);
+    const { search, state, pathname } = location;
+    const urlId = urlIdRef.current;
+    if (!newScreenFailed) {
+      if (threadRequestFromLocation(search, state) || chatRequestFromLocation(search, state, urlId)) {
+        terminals.drop();
+      }
+      if (chatRequestFromLocation(search, state, urlId)) return;
+      const target = terminalTargetFromLocation(search, state, urlId);
+      if (target) {
+        navigate(pathname, { replace: true, state: {} });
+        terminals.open({ target, projectId: urlId === undefined ? undefined : Number(urlId), replace: true });
+        return;
+      }
+    }
+    const incoming = requestFromLocation(search, state, urlId);
     if (!incoming) return;
+    terminals.drop();
     setRequest(incoming);
-    navigate(location.pathname, { replace: true, state: {} });
-  }, [takesChat, location.search, location.state, location.pathname, navigate]);
+    navigate(pathname, { replace: true, state: {} });
+  }, [newScreenFailed, location.search, location.state, location.pathname, navigate, terminals]);
 
   return [request, () => setRequest(null)];
 }
@@ -42,12 +69,12 @@ function useOpenRequests(takesChat: boolean): [OpenRequest | null, () => void] {
  * The new screen cannot show this yet: it says so, and offers to open it in the current one. It stands apart from
  * the new screen's own file, so that a request is kept also while that loads or when it fails.
  */
-export default function OpenElsewhereNotice({ takesChat }: { takesChat: boolean }) {
+export default function OpenElsewhereNotice({ newScreenFailed }: { newScreenFailed: boolean }) {
   const { t } = useTranslation('workspace');
   const { allTasks } = useWorkspaceCatalog();
   const { switchFrame } = useFrame();
   const readCurrentProjectId = useReadCurrentProjectId();
-  const [request, closeRequest] = useOpenRequests(takesChat);
+  const [request, closeRequest] = useOpenRequests(newScreenFailed);
 
   const openInCurrent = () => {
     if (!request) return;

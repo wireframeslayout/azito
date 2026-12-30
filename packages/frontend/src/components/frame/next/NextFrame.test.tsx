@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   readSession: vi.fn(async (_id: string): Promise<{ status: number; body: unknown }> => ({ status: 404, body: {} })),
   /** The conversations every thread lists. */
   listed: [] as number[],
+  sessions: undefined as unknown[] | undefined,
+  readOnly: false,
+  listSessions: vi.fn(),
 }));
 
 import { GIVE_UP_MS } from './useTabRequests';
@@ -29,14 +32,21 @@ vi.mock('../../TerminalBackdrop', () => ({ default: () => null }));
 vi.mock('./sidebar/NextSidebarRoot', () => ({ default: () => null }));
 vi.mock('../../../pages/Workspace', () => ({ default: () => <div>current-body</div> }));
 vi.mock('../../global/GlobalPageShell', () => ({ default: () => null }));
-vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
+vi.mock('../../../hooks/useServerStatuses', () => ({
+  useServerStatuses: () => ({ servers: [{ name: 'local', defaultMux: 'misao' }], serversLoaded: true, refresh: async () => [] }),
+}));
+vi.mock('../../../lib/fetchServerSessions', () => ({
+  fetchSessionsOrUndefined: async (name: string) => { mocks.listSessions(name); return mocks.sessions; },
+}));
+// Its content has tests of its own.
+vi.mock('./terminal/TerminalTab', () => ({ default: () => null }));
 vi.mock('../../../api/contractClient', () => ({
   callApiWithStatus: async (route: string, args: { params: { id: string } }) => (route === 'GET /api/threads/:id'
     ? { status: 200, body: { conversationList: mocks.listed.map((id) => ({ id })) } }
     : mocks.readSession(args.params.id)),
 }));
 vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats, RETRY_DELAYS_MS: [60_000] }));
-vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
+vi.mock('../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 // The tabs' own content needs the hub; here only which tabs are open is looked at.
 vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
@@ -87,6 +97,9 @@ beforeEach(async () => {
   mocks.broken = false;
   mocks.chats = [];
   mocks.listed = [9];
+  mocks.sessions = undefined;
+  mocks.readOnly = false;
+  mocks.listSessions.mockClear();
   mocks.readSession.mockReset().mockResolvedValue({ status: 404, body: {} });
   await i18n.changeLanguage('en');
 });
@@ -155,28 +168,13 @@ describe('a request to open something', () => {
     await expectOpens(router, '/workspace/5', '', { openTaskId: 12 });
   });
 
-  it('takes a terminal, in the project of the screen', async () => {
-    const router = await mount('/workspace/3');
-    await drawn();
-    await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1', windowId: 4 }); });
-    await expectOpens(router, '/workspace/3', '?windowId=4&server=local', null);
-  });
-
-  it('takes a terminal asked for on a global page to the project the current screen had', async () => {
-    localStorage.setItem('workspace-active-project', '7');
-    const router = await mount('/settings/appearance');
-    await act(async () => {});
-    await act(async () => { targets.onOpenInTerminal!({ serverName: 'local', target: 'a:1' }); });
-    await expectOpens(router, '/workspace/7', '?server=local&target=a%3A1', null);
-  });
-
   it('takes what a /projects URL asks for', async () => {
     const router = await mount('/projects/3?task=12');
     await drawn();
     await expectOpens(router, '/workspace/3', '?task=12', null);
   });
 
-  it.each(['?task=12', '?windowId=4&server=local', '?server=local&target=a%3A1'])('takes %s from the URL', async (search) => {
+  it.each(['?task=12'])('takes %s from the URL', async (search) => {
     const router = await mount(`/workspace/3${search}`);
     await drawn();
     expect(router.state.location.search).toBe('');
@@ -189,6 +187,62 @@ describe('a request to open something', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await drawn();
+  });
+});
+
+describe('a request to open a terminal', () => {
+  const window4 = [{ name: 'a', kind: 'misao', windows: [{ index: 1, name: 'w', windowId: 4, ref: '{"kind":"misao","workspace":"a","window":"x"}', panes: [] }] }];
+  const tabs = () => (JSON.parse(localStorage.getItem('azito.frame.next.tabs') ?? '{"tabs":[]}') as { tabs: { id: string; data: unknown }[] }).tabs;
+  const tab = { id: 'terminal:local::w4.1', data: { serverName: 'local', windowId: 4, pane: 1, projectId: 3 } };
+  const ask = (target: Parameters<NonNullable<Targets['onOpenInTerminal']>>[0]) => act(async () => { targets.onOpenInTerminal!(target); });
+
+  it('opens a tab for a window asked for by its number, in the project of the screen, and says it was taken', async () => {
+    const onAccepted = vi.fn();
+    const router = await mount('/workspace/3');
+    await drawn();
+    await ask({ serverName: 'local', target: 'a:1', windowId: 4, onAccepted });
+    expect(tabs()).toMatchObject([tab]);
+    expect(onAccepted).toHaveBeenCalled();
+    expect(router.state.location.pathname).toBe('/workspace/3');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(mocks.listSessions).not.toHaveBeenCalled();
+  });
+
+  it.each(['?windowId=4&server=local', '?server=local&target=a%3Aw'])('opens %s from the URL, and takes it off', async (search) => {
+    mocks.sessions = window4;
+    const router = await mount(`/workspace/3${search}`);
+    await act(async () => {});
+    expect(tabs()).toMatchObject([tab]);
+    expect(router.state.location.search).toBe('');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('offers the current screen for a target that names no window here', async () => {
+    mocks.sessions = [];
+    const router = await mount('/workspace/3');
+    await drawn();
+    await ask({ serverName: 'local', target: 'a:1' });
+    expect(tabs()).toEqual([]);
+    notice();
+    await openInCurrent();
+    expect(router.state.location).toMatchObject({ pathname: '/workspace/3', search: '?server=local&target=a%3A1' });
+  });
+
+  it('asks for no listing on a read-only device', async () => {
+    mocks.readOnly = true;
+    await mount('/workspace/3');
+    await ask({ serverName: 'local', target: 'a:1' });
+    expect(mocks.listSessions).not.toHaveBeenCalled();
+    notice();
+  });
+
+  it('offers the current screen while the new one cannot be shown', async () => {
+    mocks.broken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = await mount('/workspace/3?windowId=4&server=local');
+    notice();
+    await openInCurrent();
+    expect(router.state.location).toMatchObject({ pathname: '/workspace/3', search: '?windowId=4&server=local' });
   });
 });
 

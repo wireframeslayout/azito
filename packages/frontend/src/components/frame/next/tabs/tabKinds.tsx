@@ -3,6 +3,7 @@ import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
 import { browserTabKey } from '../../../../lib/browserGroup';
+import { isValidTerminalRef, terminalRefDisplayLabel } from '../../../../lib/terminalRef';
 import { fileDisplayName, fileTabPath, joinRelative } from '../../../../lib/serverPath';
 import ChatTab from '../../../chat/ChatTab';
 import { DiffViewer } from '../../../diff';
@@ -19,6 +20,8 @@ import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
+import TerminalTab from '../terminal/TerminalTab';
+import { terminalDataId, terminalRefOfData } from '../terminal/terminalTabData';
 import { endBrowser } from '../browser/endBrowser';
 import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
@@ -214,6 +217,15 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
       }}
     />
   );
+}
+
+const terminalShape = shape<TabData['terminal']>({
+  serverName: text, pane: count, windowId: optional(count), ref: optional(text), projectId: optional(count),
+});
+function parseTerminal(saved: unknown): TabData['terminal'] | null {
+  const data = terminalShape(saved);
+  if (!data || (data.windowId === undefined) === (data.ref === undefined)) return null;
+  return isValidTerminalRef(terminalRefOfData(data)) ? data : null;
 }
 
 const browserId = (data: TabData['browser']): string => browserTabKey(data.serverName, data.groupId);
@@ -419,6 +431,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  terminal: {
+    parse: parseTerminal,
+    idOf: terminalDataId,
+    watchedId: terminalDataId,
+    threadOf: () => null,
+    renameServer: renameServerField,
+    title: (data, savedTitle) => savedTitle || terminalRefDisplayLabel(terminalRefOfData(data)),
+    icon: () => ({ name: 'terminal' }),
+    Body: TerminalTab,
+    // The window and what runs in it stay.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'any',
   },
   browser: {
     parse: shape<TabData['browser']>({ serverName: text, groupId: text, pageId: optional(text) }),

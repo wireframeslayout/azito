@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import Modal from '../Modal';
 import FormField from '../FormField';
@@ -24,6 +24,11 @@ interface QuickAddWindowModalProps {
   workerType?: string;
   muxKind: MuxKindSelectModel | null;
   onMuxKindChange: (kind: MuxDriverKind) => void;
+  /** Above the fields: where a caller that has not fixed the server lets it be chosen. */
+  header?: ReactNode;
+  /** In place of the title that names the server. */
+  title?: string;
+  submitDisabled?: boolean;
 }
 
 /**
@@ -38,6 +43,7 @@ export default function QuickAddWindowModal({
   agentModel, onAgentModelChange, workerModels,
   workerType,
   muxKind, onMuxKindChange,
+  header, title, submitDisabled = false,
 }: QuickAddWindowModalProps) {
   const { t } = useTranslation(['workspace', 'common']);
   const [modelInvalid, setModelInvalid] = useState(false);
@@ -45,26 +51,29 @@ export default function QuickAddWindowModal({
 
   return (
     <Modal
-      title={t('windows.quickAddTitle', { label: agentLabel, serverName })}
+      title={title ?? t('windows.quickAddTitle', { label: agentLabel, serverName })}
       open={open}
       onClose={onClose}
       maxWidth={400}
       actions={
-        <Button variant="primary" onClick={onSubmit} loading={loading} disabled={modelInvalid} loadingLabel={t('addWindow.adding')}>
+        <Button variant="primary" onClick={onSubmit} loading={loading} disabled={modelInvalid || submitDisabled} loadingLabel={t('addWindow.adding')}>
           {t('addWindow.createAndAdd')}
         </Button>
       }
     >
+      {header}
       <MuxKindField model={muxKind} onChange={onMuxKindChange} disabled={loading} />
-      <FormField label={t('addWindow.workingDir')}>
-        <DirectoryInput
-          value={workDir}
-          onChange={onWorkDirChange}
-          serverName={serverName}
-          placeholder={t('addWindow.workingDirPlaceholder')}
-          style={baseInputStyle}
-        />
-      </FormField>
+      {serverName && (
+        <FormField label={t('addWindow.workingDir')}>
+          <DirectoryInput
+            value={workDir}
+            onChange={onWorkDirChange}
+            serverName={serverName}
+            placeholder={t('addWindow.workingDirPlaceholder')}
+            style={baseInputStyle}
+          />
+        </FormField>
+      )}
       {showModel && (
         <FormField label={t('addWindow.model')}>
           <ModelSelect

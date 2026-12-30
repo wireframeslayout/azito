@@ -129,12 +129,16 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  const tabs = value.tabs.map((tab: unknown) => {
+  // A terminal opened by its ref is named by its window's name, also where the panes list it: it goes, and they with it.
+  const kept = value.tabs.filter((tab: unknown) => !(isRecord(tab) && tab.kind === 'terminal' && isRecord(tab.data) && tab.data.ref !== undefined));
+  const tabs = kept.map((tab: unknown) => {
     if (!isRecord(tab)) return tab;
     if (tab.kind === 'files') return withoutPaths(tab);
     return isPrivate(tab.kind) ? { ...tab, title: null } : tab;
   });
-  return JSON.stringify({ ...value, tabs });
+  if (kept.length === value.tabs.length) return JSON.stringify({ ...value, tabs });
+  const { layout: _layout, activeId: _activeId, ...envelope } = value;
+  return JSON.stringify({ ...envelope, tabs: tabs.map((tab: unknown) => (isRecord(tab) ? { ...tab, openerId: null } : tab)) });
 }
 
 function sweep(storage: Storage): void {

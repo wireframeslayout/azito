@@ -73,6 +73,11 @@ interface XTermViewProps {
   serverName: string;
   target: string;
   terminalRef?: TerminalRef;
+  /**
+   * Asked at each connection whether the terminal may take the keyboard. Absent: it always does. A terminal that had the
+   * keyboard when it was taken down to connect again takes it back where nothing else has it.
+   */
+  takesFocus?: (element: HTMLElement) => boolean;
   onDisconnect?: () => void;
   onWindowNotFound?: () => void;
   /** The hub closed the socket because the pane cannot be attached (stopped pane, empty window); no reconnect is tried. */
@@ -81,7 +86,7 @@ interface XTermViewProps {
   onConnectTimeout?: () => void;
 }
 
-const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
+const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, takesFocus, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
   // The connect effect must re-run when the ref the connection is built from changes (e.g. a tmux-kind ref used before
   // sessions arrived becomes a windowId), even when `target` stays the same. A stable string key avoids object identity churn.
   const connectionKey = terminalConnectionKey(serverName, target, terminalRef);
@@ -90,6 +95,9 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const dispatchRef = useRef(dispatchFromTerminal);
   dispatchRef.current = dispatchFromTerminal;
   const containerRef = useRef<HTMLDivElement>(null);
+  const takesFocusRef = useRef(takesFocus);
+  takesFocusRef.current = takesFocus;
+  const hadFocusRef = useRef(false);
   const termRef = useRef<any>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const fitRef = useRef<any>(null);
@@ -340,7 +348,10 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
           ws.onopen = () => {
             counter.onOpen(Date.now());
             firstDisconnect = true;
-            terminal.focus();
+            const mayFocus = !takesFocusRef.current || takesFocusRef.current(terminalContainer!)
+              || (hadFocusRef.current && document.activeElement === document.body);
+            hadFocusRef.current = false;
+            if (mayFocus) terminal.focus();
             fitAddon.fit();
             ws.send(JSON.stringify({ type: 'resize', cols: terminal.cols, rows: terminal.rows }));
           };
@@ -375,6 +386,8 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
     });
     return () => {
       disposed = true;
+      // Before the element goes: the keyboard it had goes with it.
+      hadFocusRef.current = !!terminalContainer?.contains(document.activeElement);
       cancelOpening?.();
       if (terminalContainer && focusHandler) {
         terminalContainer.removeEventListener('mousedown', focusHandler);

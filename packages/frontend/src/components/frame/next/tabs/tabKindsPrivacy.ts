@@ -19,4 +19,5 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   files: false,
   'new-thread': false,
   browser: true,
+  terminal: true,
 };

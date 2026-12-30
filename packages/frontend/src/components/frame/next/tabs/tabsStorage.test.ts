@@ -23,6 +23,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   'new-thread': { projectId: 1 },
   'new-chat': { threadId: 612 },
   browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
+  terminal: { serverName: 'local', pane: 2, windowId: 7, projectId: 1 },
   files: { id: 'a1', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts', listWidth: 300 },
 };
 /** Kinds whose data may be empty. */
@@ -37,6 +38,15 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe('the table of kinds', () => {
+  it('takes a terminal by its number or by its ref, not both and not neither', () => {
+    const { parse, idOf } = kindFor({ kind: 'terminal' });
+    const ref = '{"kind":"tmux","workspace":"main","window":"w"}';
+    expect(parse({ serverName: 'local', pane: 1, windowId: 7, ref })).toBeNull();
+    expect(parse({ serverName: 'local', pane: 1 })).toBeNull();
+    expect(parse({ serverName: 'local', pane: 1, ref: 'main:w' })).toBeNull();
+    expect(idOf(parse({ serverName: 'local', pane: 1, ref }) as never)).toBe(`terminal:local::ref:${encodeURIComponent(ref)}.1`);
+  });
+
   it.each(KINDS)('brings a %s tab back as it was saved, in order and with the selection', (kind) => {
     const state = openTab(openTab(EMPTY, { key: idOf(kind), kind, data: SAMPLES[kind], title: 'T' } as never), { key: 'chat:9', kind: 'chat', data: { projectId: 1, sessionId: 9 }, title: null });
     saveTabs(TABS_KEY, { state: selectTab(state, idOf(kind)), envelope: {} });

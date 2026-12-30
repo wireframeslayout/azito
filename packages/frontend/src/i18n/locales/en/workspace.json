@@ -488,6 +488,11 @@
         "paneLabel": "Tabs in pane {{n}}",
         "noRoom": "There is no room to split further"
       },
+      "terminal": {
+        "title": "Open a terminal",
+        "noServer": "This project has no server with a working folder",
+        "projectFailed": "The project could not be read"
+      },
       "browser": {
         "title": "Browser",
         "picker": {
@@ -544,6 +549,7 @@
     "openParent": "Open parent"
   },
   "thread": {
+    "terminal": "Terminal",
     "open": "Open",
     "menu": "Thread menu",
     "copyLink": "Copy link",
