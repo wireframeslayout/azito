@@ -78,7 +78,7 @@ afterEach(async () => {
 function waitingTask(status: 'phase_review' | 'waiting_input', content: string): number {
   const taskId = taskRepo.create({
     projectId: 1, unitId: 2, serverName: 'srv', title: 'task', description: 'd', status: 'open', currentPhase: null, selfReviewCount: 0,
-    priority: 0, tmuxWindow: null, selfReviewMaxAttempts: null, requirePlanApproval: true, source: null, sourceRef: null,
+    priority: 0, tmuxWindow: null, selfReviewMaxAttempts: null, requirePlanApproval: true, source: 'local', sourceRef: null,
     worktreePath: null, worktreeBranch: null, baseBranch: 'main', targetBranch: null, skipPr: false, workingDirectory: null, branch: null,
     planMarkdown: null, pendingQuestions: null, changedFiles: null, summaryJson: null, prUrl: null, agentSessionId: null,
     reviewSubagent: null, implementSubagent: null, sleepAfterPush: null, inputTrust: 'trusted', executionApprovedFingerprintHash: null,
