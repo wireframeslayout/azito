@@ -6,7 +6,7 @@ import i18n from '../../i18n';
 import ChatSessionView from './ChatSessionView';
 
 const seen = vi.hoisted(() => ({
-  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null, forkedFrom: null, schedules: [], schedulesUnknown: false },
+  session: { id: 1, number: 7, projectId: 2, serverName: 's', harnessSessionId: 'h', owner: 'chat', activity: 'waiting', title: null, forkedFrom: null, schedules: [], schedulesUnknown: false, hasTerminal: true },
   watched: null as Element | null,
 }));
 vi.mock('../../lib/watchedChats', () => ({ watchChat: (_id: number, element: Element) => { seen.watched = element; return () => {}; } }));

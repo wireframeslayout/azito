@@ -55,6 +55,11 @@ export interface ISessionTerminal {
   locate(session: Session, server: ServerConfig, name: string): Promise<number | null>;
   /** Whether the window is there and awake. Rejects when that cannot be told. */
   exists(server: ServerConfig, windowId: number): Promise<boolean>;
+  /**
+   * Whether the mux has the window of this row (asleep or not) or one of that name. False only when it answers so: rejects
+   * when that cannot be told. Makes and changes nothing.
+   */
+  mayStillBeOpen(server: ServerConfig, windowId: number | null, name: string | null): Promise<boolean>;
   /** Null when the window is gone. Rejects when that cannot be told. */
   find(server: ServerConfig, windowId: number, harness: string, conversationIds: readonly string[]): Promise<TerminalWindow | null>;
   /** Null when the window is gone. Rejects when that cannot be told, or a pane cannot be looked into. */

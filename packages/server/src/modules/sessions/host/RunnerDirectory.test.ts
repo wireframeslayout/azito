@@ -5,6 +5,9 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProcessEntry } from '../../../shared/os/processList';
+import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
+import { RUNNER_FILES } from '../../../shared/sessionRunner/sessionFiles';
+import { holdConversationLock } from '../../../runner/conversationLock';
 import { processesOf } from '../harness/conversationHarnesses';
 import { RunnerDirectory } from './RunnerDirectory';
 import { claudeProcesses } from './harness/claudeHostHarness';
@@ -259,5 +262,52 @@ describe('a conversation whose row is gone', () => {
     } finally {
       child.kill('SIGKILL');
     }
+  });
+});
+
+describe('the numbers named of a runner that holds the conversation', () => {
+  const UNCONFIRMED = 'its runner is running (which of the processes are its own could not be confirmed, so no number is named)';
+  const record = { pid: 60, startMs: START, claudePid: 61, claudeStartMs: START };
+  let lock: Awaited<ReturnType<typeof holdConversationLock>>;
+
+  beforeEach(async () => {
+    file('1/runner-1.json', JSON.stringify(record));
+    lock = await holdConversationLock(path.join(root, 'g2-1', RUNNER_FILES.lock), 1000);
+  });
+  afterEach(() => lock.close());
+
+  const reason = async () => (await directory(resolveCurrentHostEnv().platform).whatRuns(1))!.reason;
+
+  it('are those that are still the processes it recorded', async () => {
+    add(60, 'runner');
+    add(61, 'claude');
+    await expect(reason()).resolves.toBe('its runner is running (pid 60, 61)');
+  });
+
+  it('leave out one whose number another process has now', async () => {
+    add(60, 'runner');
+    add(61, 'something else', {}, 1, START + 30_000);
+    await expect(reason()).resolves.toBe('its runner is running (pid 60)');
+  });
+
+  it('leave out what is another user\'s, or whose owner cannot be told', async () => {
+    add(60, 'runner', { owner: 'other' });
+    add(61, 'claude', { owner: 'unknown' });
+    await expect(reason()).resolves.toBe(UNCONFIRMED);
+  });
+
+  it('are none when every number was given to another process', async () => {
+    add(60, 'something else', {}, 1, START + 30_000);
+    add(61, 'something else', {}, 1, START + 30_000);
+    await expect(reason()).resolves.toBe(UNCONFIRMED);
+  });
+
+  it('are none when the processes cannot be listed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unlistable = new RunnerDirectory({
+      root, dbGeneration: 2, platform: resolveCurrentHostEnv().platform, uid: 1000, listProcesses: async () => { throw new Error('no list'); },
+      inspect: async () => new Map(), conversationIds: () => [ID], harnessesOf: () => [claudeProcesses],
+    });
+    await expect(unlistable.whatRuns(1)).resolves.toMatchObject({ reason: UNCONFIRMED });
   });
 });

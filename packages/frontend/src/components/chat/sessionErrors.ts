@@ -6,6 +6,7 @@ const WORDED_CODES: ReadonlySet<string> = new Set([
   'needs_resolution', 'no_project_folder', 'outside_project', 'runner_still_running', 'runner_unreachable', 'server_unreachable', 'session_not_found',
   'settings_pending', 'start_failed', 'trust_required', 'unconfirmed_processes', 'unsupported_server', 'terminal_failed', 'app_control_blocked', 'mux_unavailable', 'owned_by_terminal', 'open_elsewhere', 'conversation_taken', 'terminal_occupied', 'terminal_running',
   'conversation_unknown', 'conversation_missing', 'config_dir_differs',
+  'harness_unsupported', 'terminal_unsupported', 'harness_processes_left', 'cli_window_open',
   'waiting_input',
   'draft_uploading', 'draft_sending', 'draft_unknown',
   'reference_not_found', 'too_many_references',
@@ -42,6 +43,8 @@ export interface SessionRefusal {
   serverName?: string;
   /** The chats that are not ended to make room because something is scheduled (`too_many_conversations`). */
   scheduled?: { id: number; number: number; title: string | null }[];
+  /** What is still running of a conversation of a harness that cannot be run here (`harness_processes_left`). */
+  reason?: string;
   /** The `@W-` references that stopped the message (`reference_not_found`, `too_many_references`). */
   numbers?: string[];
 }
@@ -67,6 +70,6 @@ export function sessionErrorText(t: TFunction<'chat'>, refusal: SessionRefusal):
   if (refusal.error === 'insufficient_resources') return t('errors.insufficient_resources');
   if (refusal.code === 'terminal_failed' && refusal.windowId !== undefined) return t('errors.terminal_failed_window');
   if (refusal.code === 'too_many_conversations') return tooManyText(t, refusal);
-  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error, numbers: refusal.numbers?.join(', ') });
+  if (refusal.code && WORDED_CODES.has(refusal.code)) return t(`errors.${refusal.code}`, { defaultValue: refusal.error, numbers: refusal.numbers?.join(', '), reason: refusal.reason });
   return refusal.error;
 }

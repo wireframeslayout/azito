@@ -19,11 +19,12 @@ export const terminalCapabilities: ChatCapabilities = {
 };
 
 /** A headless conversation: the hub runs the agent, streams the answer, and can hand over to the CLI and back. */
-export function headlessCapabilities(owner: 'chat' | 'cli' | 'none'): ChatCapabilities {
+/** `hasTerminal`: the conversation's harness has a CLI. One a CLI has can always be asked back. */
+export function headlessCapabilities(owner: 'chat' | 'cli' | 'none', hasTerminal: boolean): ChatCapabilities {
   return {
     streaming: true,
     resendable: true,
     fork: true,
-    handoff: owner === 'cli' ? 'to_chat' : 'to_cli',
+    handoff: owner === 'cli' ? 'to_chat' : hasTerminal ? 'to_cli' : null,
   };
 }
