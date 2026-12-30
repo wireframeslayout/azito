@@ -19,6 +19,7 @@ import { findSessionByKey, sessionKindOf, windowTargetSelectOptions } from '../l
 import { muxCreateFailureText, muxKindSelectModel } from '../lib/muxKindChoice';
 import { useMisaoInstallOffer } from './useMisaoInstallOffer';
 import { useMuxKindAvailability } from './useMuxKindAvailability';
+import type { TaskWindowAttachment, TaskWindowExtra } from '../lib/taskWindowAttach';
 
 /** 409 insufficient_resources レスポンス（api() はステータスを返さないため body のマーカーで判定する） */
 export function isInsufficientResources(res: unknown): res is { error: string; resources: ResourceStatus } {
@@ -83,8 +84,6 @@ export function buildAgentCommand(
   return cmd;
 }
 
-export type TaskWindowExtra = { windowType?: string; workerType?: string; workerModel?: string; workingDirectory?: string };
-
 export type QuickAddAgent = 'claude' | 'codex' | 'terminal';
 
 export function useAddWindowModal(
@@ -95,7 +94,7 @@ export function useAddWindowModal(
   refreshWorkspace: () => void,
   refreshSessions?: () => Promise<void>,
   onConnect?: (refOrServerName: TerminalRef | string, targetOrProjectId?: string | number, projectId?: number) => void,
-  onTaskWindowAdded?: (taskId: number, serverName: string, tmuxTarget: string, label: string, activate: boolean, extra?: TaskWindowExtra & { ref?: string }) => Promise<void>,
+  onTaskWindowAdded?: (taskId: number, serverName: string, tmuxTarget: string, label: string, activate: boolean, extra?: TaskWindowExtra) => Promise<TaskWindowAttachment>,
 ) {
   const [addWindowOpen, setAddWindowOpen] = useState(false);
   const [awMode, setAwMode] = useState<'existing' | 'session' | 'new'>('existing');
@@ -266,6 +265,11 @@ export function useAddWindowModal(
     void confirm({ title: t('addWindow.incompleteTitle'), message: sentences.join(' '), confirmLabel: t('common:actions.close') });
   }, [confirm, t]);
 
+  /** Why a window is not attached to its task, as a sentence. */
+  const attachFailure = useCallback((reason: string): string => (reason === 'ref required for this server'
+    ? t('toast.taskWindowRefRequired')
+    : t('addWindow.attachFailed', { error: reason })), [t]);
+
   // launch-agent の再送（force 付き）。ウィンドウ作成後に 409 になったケースの retry 用。
   const launchAgent = useCallback(async function launch(windowId: number, command: string, force: boolean, where: { name: string; server: string }): Promise<void> {
     const outcome = await outcomeOf((callApiWithStatusAt('POST /api/windows/:id/launch-agent', `/windows/${windowId}/launch-agent`, { body: { command, force } }) as Promise<unknown> as Promise<{ status: number; body: Record<string, unknown> }>));
@@ -334,7 +338,19 @@ export function useAddWindowModal(
     };
     if (awTaskId != null) {
       // Attached first: the hub starts an agent of a task's window under that task's rules (what is blocked for it).
-      await onTaskWindowAdded?.(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
+      if (!onTaskWindowAdded) throw new Error('A task window cannot be added without onTaskWindowAdded');
+      const attached = await onTaskWindowAdded(awTaskId, awServer, target, label, true, { ...extra, ref: newRef });
+      if (!attached.ok) {
+        // Not started: it would run without what is blocked for the task's windows. A program the window was made with is running already.
+        reportIncomplete([
+          t('addWindow.created', where),
+          t('addWindow.registered'),
+          attachFailure(attached.reason),
+          ...(agentCmd ? [t(newWindowLaunch ? 'addWindow.agentRunningUnattached' : 'addWindow.skippedAgent')] : []),
+          t('addWindow.nextTerminal'),
+        ]);
+        return;
+      }
       await startAgent();
     } else {
       // Started before the terminal is opened: what the person types there does not run into the agent's line.
@@ -342,7 +358,7 @@ export function useAddWindowModal(
       const termRef: TerminalRef = { kind: 'windowId', serverName: awServer, windowId: created.id, pane: 1 };
       onConnect?.(termRef, numericProjectId);
     }
-  }, [awServer, awLabel, awNewWindowName, awAgent, awAgentModel, awWorkDir, awTaskId, onTaskWindowAdded, onConnect, launchAgent, reportIncomplete, t]);
+  }, [awServer, awLabel, awNewWindowName, awAgent, awAgentModel, awWorkDir, awTaskId, onTaskWindowAdded, onConnect, launchAgent, reportIncomplete, attachFailure, t]);
 
   const handleAddWindow = useCallback(async function perform(force = false) {
     if (addWindowLoading) return;
@@ -376,7 +392,8 @@ export function useAddWindowModal(
               for (const [index, w] of sess.windows.entries()) {
                 const reg = taskWindowRegistration({ muxKind: sessionKind, target: `${sess.name}:${w.name}`, ref: w.ref });
                 if (!reg) throw new Error(`window ref is not resolved for ${sess.name}:${w.name}`);
-                await onTaskWindowAdded?.(awTaskId, awServer, reg.target, w.name, index === 0, reg.ref ? { ref: reg.ref } : undefined);
+                const attached = await onTaskWindowAdded?.(awTaskId, awServer, reg.target, w.name, index === 0, reg.ref ? { ref: reg.ref } : undefined);
+                if (attached && !attached.ok) showToast(attachFailure(attached.reason));
               }
             } catch (err) {
               failTaskWindow(err);
@@ -410,7 +427,8 @@ export function useAddWindowModal(
           try {
             const reg = taskWindowRegistration({ muxKind, target: awTarget, ref: existingRef });
             if (!reg) throw new Error(`window ref is not resolved for ${awTarget}`);
-            await onTaskWindowAdded?.(awTaskId, awServer, reg.target, awLabel.trim(), true, reg.ref ? { ref: reg.ref } : undefined);
+            const attached = await onTaskWindowAdded?.(awTaskId, awServer, reg.target, awLabel.trim(), true, reg.ref ? { ref: reg.ref } : undefined);
+            if (attached && !attached.ok) showToast(attachFailure(attached.reason));
           } catch (err) {
             failTaskWindow(err);
             return;
@@ -476,7 +494,7 @@ export function useAddWindowModal(
     } finally {
       setAddWindowLoading(false);
     }
-  }, [projectId, awEffectiveProjectId, awMode, awServer, awTarget, awLabel, awSelectedSession, awNewSession, awNewWindowName, awNewCommand, awWorkDir, awAgent, awAgentModel, awSessionData, muxKindModel, agentPresets, project, refreshWorkspace, refreshSessions, addWindowLoading, awTaskId, onConnect, finishNewWindow, onTaskWindowAdded, showToast, t, closeQuickAddWindow, withMisaoInstall, awServerInfo, reportIncomplete]);
+  }, [projectId, awEffectiveProjectId, awMode, awServer, awTarget, awLabel, awSelectedSession, awNewSession, awNewWindowName, awNewCommand, awWorkDir, awAgent, awAgentModel, awSessionData, muxKindModel, agentPresets, project, refreshWorkspace, refreshSessions, addWindowLoading, awTaskId, onConnect, finishNewWindow, onTaskWindowAdded, showToast, t, closeQuickAddWindow, withMisaoInstall, awServerInfo, reportIncomplete, attachFailure]);
 
   return {
     // State

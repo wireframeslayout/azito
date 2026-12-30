@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useAddWindowModal } from './useAddWindowModal';
+import { attachTaskWindow, type TaskWindowExtra } from '../lib/taskWindowAttach';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn(), sessions: vi.fn(), confirm: vi.fn(async () => true) }));
 vi.mock('./useConfirm', () => ({ useConfirm: () => mocks.confirm }));
@@ -185,11 +186,28 @@ it('attaches a task window to its task before the agent is started in it', async
     if (path.endsWith('/launch-agent')) order.push('launch');
     return usual(path);
   });
-  const attach = vi.fn(async () => { order.push('attach'); });
+  const attach = vi.fn(async () => { order.push('attach'); return { ok: true as const, tmuxTarget: 's:w' }; });
   const view = renderHook(() => useAddWindowModal('1', { slug: 'demo' } as never, [{ name: 'local' }] as never, [], refresh, undefined, connect, attach));
   await act(async () => { await view.result.current.openAddWindow(true, undefined, 9); });
   await sendNew(view);
   expect(order).toEqual(['attach', 'launch']);
+});
+
+/** The real callee: it answers a failure, it does not throw one. */
+const attachReal = (taskId: number, serverName: string, tmuxTarget: string, label: string, _activate: boolean, extra?: TaskWindowExtra) =>
+  attachTaskWindow(taskId, serverName, tmuxTarget, label, extra);
+
+it.each<Failure>(['refused', 'unanswered'])('starts no agent where attaching the window to its task is %s, says so and closes', async (how) => {
+  failingAt('none');
+  const usual = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (path: string) => (path === '/tasks/9/windows' ? fail(how) : usual(path)));
+  const view = renderHook(() => useAddWindowModal('1', { slug: 'demo' } as never, [{ name: 'local' }] as never, [], refresh, undefined, connect, attachReal));
+  await act(async () => { await view.result.current.openAddWindow(true, undefined, 9); });
+  await sendNew(view);
+  expect(calls((p) => p.endsWith('/launch-agent'))).toEqual([]);
+  expect(notices()).toEqual([['addWindow.created new:w local', 'addWindow.registered', `addWindow.attachFailed ${REASON}`, 'addWindow.skippedAgent', 'addWindow.nextTerminal'].join(' ')]);
+  expect(view.result.current.addWindowOpen).toBe(false);
+  expect(creations()).toHaveLength(1);
 });
 
 it('does not create a second window while the first one is being sent', async () => {

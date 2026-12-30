@@ -22,7 +22,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 
 const connect = vi.fn();
-const attach = vi.fn(async () => {});
+const attach = vi.fn(async (): Promise<{ ok: true; tmuxTarget: string } | { ok: false; reason: string }> => ({ ok: true, tmuxTarget: 's:w' }));
 const SERVERS = [{ name: 'local', defaultMux: 'tmux' }];
 const creations = () => mocks.api.mock.calls.filter(([p]) => String(p).includes('/mux/workspaces')).map(([, o]) => JSON.parse(o.body));
 let createAnswers: unknown[];
@@ -104,13 +104,18 @@ it('P0245: タスクの画面から開くと、足した窓がそのタスクに
   await submit(await opened(9));
   expect(attach).toHaveBeenCalledWith(9, 'local', 's:w', '', true, { ref: 'r' });
   expect(connect).not.toHaveBeenCalled();
-  // Attaching a whole session: a rejected attachment is said in a toast (a new window's is reported by the page's callback).
+  // Attaching a whole session: an attachment that fails, or is rejected, is said in a toast.
   mocks.sessions.mockResolvedValue({ data: { local: [{ name: 's', kind: 'tmux', windows: [{ name: 'w', ref: 'r', index: 0, windowId: null, panes: [] }] }] }, offline: [] });
   attach.mockRejectedValueOnce(new Error('no'));
   const view = await opened(9);
   act(() => { view.result.current.setAwMode('session'); view.result.current.setAwSelectedSession('s'); });
   await submit(view);
   expect(mocks.toast).toHaveBeenCalledWith('addWindow.taskWindowAddFailed');
+  attach.mockResolvedValueOnce({ ok: false, reason: 'no' });
+  const again = await opened(9);
+  act(() => { again.result.current.setAwMode('session'); again.result.current.setAwSelectedSession('s'); });
+  await submit(again);
+  expect(mocks.toast).toHaveBeenCalledWith('addWindow.attachFailed');
 });
 
 it('P0246: クイック追加は先に画面を出し、モデル一覧は後から埋まる', async () => {

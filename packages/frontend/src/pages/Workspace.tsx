@@ -39,6 +39,7 @@ import { fetchSessionsOrUndefined } from '../lib/fetchServerSessions';
 import { useWindowActions } from '../hooks/useWindowActions';
 import { useSplitPane } from '../hooks/useSplitPane';
 import { useAddWindowModal } from '../hooks/useAddWindowModal';
+import { attachTaskWindow, type TaskWindowExtra } from '../lib/taskWindowAttach';
 
 import { useDragUpload } from '../hooks/useDragUpload';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -825,30 +826,14 @@ function WorkspaceInner() {
     tmuxTarget: string,
     label: string,
     activate: boolean,
-    extra?: { windowType?: string; workerType?: string; workerModel?: string; workingDirectory?: string; ref?: string },
+    extra?: TaskWindowExtra,
   ) => {
-    const body: Record<string, unknown> = { server_name: serverName, tmux_target: tmuxTarget, label: label || null };
-    if (extra?.ref) body['ref'] = extra.ref;
-    if (extra?.windowType) body['window_type'] = extra.windowType;
-    if (extra?.workerType) body['worker_type'] = extra.workerType;
-    if (extra?.workerModel) body['worker_model'] = extra.workerModel;
-    if (extra?.workingDirectory) body['working_directory'] = extra.workingDirectory;
-    let res: { error?: string; tmuxTarget?: string };
-    try {
-      res = await callApiAt('POST /api/tasks/:id/windows', `/tasks/${taskId}/windows`, { body: body as RouteBody<'POST /api/tasks/:id/windows'> });
-    } catch (err) {
-      res = { error: err instanceof Error ? err.message : String(err) };
-    }
-    if (res.error || !res.tmuxTarget) {
-      // The project window was still added; only the task attachment failed.
-      console.error('task window add failed', res.error ?? 'missing tmuxTarget');
-      showToast(t(res.error === 'ref required for this server' ? 'workspace:toast.taskWindowRefRequired' : 'workspace:toast.taskWindowAddFailed'));
-      return;
-    }
-    if (activate) {
-      selectTaskTerminal(taskId, { serverName, target: res.tmuxTarget });
-    }
-  }, [showToast, t]);
+    const attached = await attachTaskWindow(taskId, serverName, tmuxTarget, label, extra);
+    // The project window was still added; only the task attachment failed. The one who asked says so.
+    if (!attached.ok) console.error('task window add failed', attached.reason);
+    else if (activate) selectTaskTerminal(taskId, { serverName, target: attached.tmuxTarget });
+    return attached;
+  }, []);
 
   const addWindowModal = useAddWindowModal(id, project, servers, projectServers, refreshWorkspace, data.refreshSessions, connectPane, handleWindowAddedToTask);
 
