@@ -5,6 +5,8 @@ interface TreeKeyRow {
   level: number;
   /** Undefined: nothing to open. */
   expanded?: boolean;
+  /** It left the data and only keeps its place. */
+  gone?: boolean;
 }
 
 interface TreeKeysOptions {
@@ -14,13 +16,15 @@ interface TreeKeysOptions {
   onActivate: (key: string) => void;
   /** True from the first arrow until the focus leaves the tree. */
   onUsingKeys: (usingKeys: boolean) => void;
+  /** Shift+F10 or the menu key, on a row. */
+  onMenu: (key: string, element: HTMLElement) => void;
 }
 
 /**
  * The keys of a flat `tree`, and its one tab stop: the row the focus is on while the tree has it, else the selected one,
  * else the first. A row that goes away hands its place to the one that comes into it.
  */
-export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKeys }: TreeKeysOptions) {
+export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKeys, onMenu }: TreeKeysOptions) {
   const elements = useRef(new Map<string, HTMLDivElement>());
   const [cursor, setCursor] = useState<string | null>(null);
   const hasFocus = useRef(false);
@@ -45,7 +49,16 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKe
     if (index >= 0) lastIndex.current = index;
     // Removing or moving the focused row drops the focus on the page.
     if (hasFocus.current && document.activeElement === document.body && tabKey !== undefined) elements.current.get(tabKey)?.focus();
+    // The focused row left: the nearest one that is still there takes over.
+    if (hasFocus.current && rows[index]?.gone && document.activeElement === elements.current.get(rows[index].key)) focusNear(index);
   });
+
+  /** Focuses the row in that place, or the nearest one after, then before, that can be used. False when there is none. */
+  const focusNear = (index: number): boolean => {
+    const near = rows.slice(index).find((row) => !row.gone) ?? rows.slice(0, index).reverse().find((row) => !row.gone);
+    if (near) move(near.key);
+    return near !== undefined;
+  };
 
   const move = (key: string | undefined) => {
     if (key !== undefined) elements.current.get(key)?.focus();
@@ -72,6 +85,13 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKe
       case ' ':
         onActivate(row.key);
         break;
+      case 'F10':
+      case 'ContextMenu': {
+        const element = elements.current.get(row.key);
+        if ((event.key === 'F10' && !event.shiftKey) || !element) return;
+        onMenu(row.key, element);
+        break;
+      }
       default:
         return;
     }
@@ -80,6 +100,8 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKe
   };
 
   return {
+    focusNear,
+    elementOf: (key: string) => elements.current.get(key),
     treeProps: {
       onKeyDown,
       onBlur: (event: FocusEvent<HTMLDivElement>) => {

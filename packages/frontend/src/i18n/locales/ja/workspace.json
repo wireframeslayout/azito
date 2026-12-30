@@ -439,6 +439,8 @@
       },
       "threads": {
         "label": "スレッド",
+        "menu": "スレッドの一覧のメニュー",
+        "viewArchive": "アーカイブを見る",
         "crossProject": "横断",
         "more": "ほか {{count}} 件",
         "empty": "まだスレッドはありません",
@@ -502,7 +504,18 @@
       "open": "いまの画面で開く"
     }
   },
+  "threadArchive": {
+    "title": "アーカイブ",
+    "empty": "アーカイブしたスレッドはありません",
+    "failed": "アーカイブを読み込めません",
+    "stale": "更新できていません: {{reason}}",
+    "more": "さらに表示",
+    "moreFailed": "続きを読み込めません: {{reason}}",
+    "withParent": "親と一緒にアーカイブ",
+    "openParent": "親を開く"
+  },
   "thread": {
+    "open": "開く",
     "menu": "スレッドのメニュー",
     "copyLink": "リンクをコピー",
     "linkCopied": "リンクをコピーしました",

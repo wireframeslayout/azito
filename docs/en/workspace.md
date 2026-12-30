@@ -77,6 +77,21 @@ The sidebar lists the threads of every project, the one that moved last first (a
 - The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".
 - A read-only device is not shown the list.
 
+#### The menu of a row
+
+- A thread row opens a menu by right click, long press, Shift+F10 (or the menu key) and the "⋯" that appears over the row: Open, Rename, Copy link, Archive. They do what the thread's header menu does. Where a finger is the pointer the "⋯" is always shown, and on a narrow screen the menu is a bottom sheet.
+- A conversation row offers only Open; the conversation's own operations are in its header.
+- Rows do not move while the menu is open, and it acts on the thread it was opened for. If that thread is gone, the reason is shown above the list.
+- If the focus was on a row that has been archived, it moves to a near row.
+
+#### The archive
+
+- "⋯" of the "Threads" heading → "View archive" opens it in a tab: 50 at a time, the most recently active first, with title, project and the time of archiving. "Show more" reads the next ones.
+- Pressing a row opens the thread as it is, archived. "Restore" takes it off the list and back into the sidebar; if it cannot be restored the row stays and the reason is shown.
+- A subthread archived with its parent says "Archived with its parent" and offers "Open parent" instead of "Restore".
+- What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
+- A read-only device is shown nothing, and reads nothing.
+
 ### Thread tabs (the new screen)
 
 A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.

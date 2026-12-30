@@ -356,3 +356,22 @@ describe('a request to open a thread', () => {
     expect(router.state.location.search).toBe('?thread=612&chat=34');
   });
 });
+
+describe('a request to open a tab by its kind', () => {
+  it('opens the archive of threads, read as a saved tab is', async () => {
+    const router = await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } });
+    expect(await screen.findByRole('tab', { name: /Archive/ })).toBeInTheDocument();
+    expect(router.state.location.state).toEqual({});
+  });
+
+  it.each([
+    ['a kind there is none of', { kind: 'board', data: {} }],
+    ['data that is not the kind\'s', { kind: 'thread-archive', data: [] }],
+    ['a kind that is only inside a thread', { kind: 'conversations', data: { threadId: 1 } }],
+  ])('opens nothing for %s, and says so', async (_name, openTab) => {
+    await mount({ pathname: '/', state: { openTab } });
+    await drawn();
+    expect(mocks.toast).toHaveBeenCalledWith('This conversation cannot be opened', { error: true });
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+});

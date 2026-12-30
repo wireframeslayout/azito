@@ -84,6 +84,17 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
   const baseStyle = isSm ? rowInnerSmStyle : rowInnerStyle;
   const className = ['list-row', selected ? 'row-selected' : ''].filter(Boolean).join(' ');
   const stackChips = isMobile && !!chips;
+  // A button cannot hold buttons: where the row is one itself, its actions stand beside it.
+  const splitActions = !!rightActions && !!onClick && !href;
+  const actions = rightActions && (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+    >
+      {rightActions}
+    </div>
+  );
 
   const content = (
     <>
@@ -178,15 +189,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
           {chips}
         </div>
       )}
-      {rightActions && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
-        >
-          {rightActions}
-        </div>
-      )}
+      {!splitActions && actions}
       {showChevron && <span aria-hidden="true" style={{ color: 'var(--text-dim)' }}><Icon name="chevron-right" size={14} /></span>}
       {(onClick || href) && !showChevron && (
         <span
@@ -207,6 +210,20 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
           style={{ ...baseStyle, color: 'inherit', textDecoration: 'none' }}>
           {content}
         </a>
+      ) : splitActions ? (
+        <div className={className} style={{ ...baseStyle, padding: 0, gap: 0 }}>
+          <button
+            type="button"
+            className="list-row-main"
+            aria-label={ariaLabel}
+            onClick={onClick}
+            disabled={disabled}
+            style={{ ...baseStyle, flex: 1, minWidth: 0, cursor: disabled ? 'not-allowed' : 'pointer' }}
+          >
+            {content}
+          </button>
+          <div style={{ display: 'flex', flexShrink: 0, paddingRight: isSm ? 12 : 16 }}>{actions}</div>
+        </div>
       ) : onClick ? (
         <button
           type="button"

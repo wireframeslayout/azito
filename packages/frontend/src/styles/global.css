@@ -509,10 +509,13 @@ button:focus-within .diff-open-btn {
   outline-offset: -2px;
 }
 
-.list-row:focus-visible {
+.list-row:focus-visible, .list-row-main:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* The part of a row that is pressed, where the row also holds actions of its own. */
+.list-row-main { background: none; border: none; font: inherit; color: inherit; text-align: left; }
+.list-row-main:disabled { color: var(--text-dim); opacity: 0.4; }
 
 /* 質問の選択肢（OptionList kind=radio|checkbox）。選択済みの背景はインラインで付くので、ここは hover とフォーカスだけ。 */
 .option-row-choice.is-operable:hover { background: var(--bg-hover); }

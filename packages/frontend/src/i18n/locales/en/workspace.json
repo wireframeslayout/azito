@@ -439,6 +439,8 @@
       },
       "threads": {
         "label": "Threads",
+        "menu": "Thread list menu",
+        "viewArchive": "View archive",
         "crossProject": "Cross-project",
         "more": "{{count}} more",
         "empty": "No threads yet",
@@ -502,7 +504,18 @@
       "open": "Open in the current screen"
     }
   },
+  "threadArchive": {
+    "title": "Archive",
+    "empty": "No archived threads",
+    "failed": "Could not load the archive",
+    "stale": "Not up to date: {{reason}}",
+    "more": "Show more",
+    "moreFailed": "Could not load more: {{reason}}",
+    "withParent": "Archived with its parent",
+    "openParent": "Open parent"
+  },
   "thread": {
+    "open": "Open",
     "menu": "Thread menu",
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
