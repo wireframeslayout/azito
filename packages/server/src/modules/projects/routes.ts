@@ -30,7 +30,7 @@ import type { ServerIsolationLock } from '../servers/ServerIsolationLock';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import { rejectQualifiedBranchInput } from '../git/assertSafeGitArgs';
 import { toDiscoveryResponse, type RepoDiscoveryService } from '../git/RepoDiscoveryService';
-import { normalizeRemoteUrl } from '../git/parseRemoteUrl';
+import { normalizeRemoteUrl, repositoryIdentityChanged } from '@azito/shared';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
@@ -48,6 +48,7 @@ import type { FetchDistributionService } from '../git/hub-transfer/FetchDistribu
 import type { IDistributionStateRepository } from '../git/hub-transfer/types';
 import type { ProjectRepositoryCredential } from './Project';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { requireOperator } from '../../shared/auth/requireOperator';
 
 // ─── Types ───
 
@@ -321,6 +322,30 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return { ok: true as const };
     },
   );
+
+  registerRoute(fastify, 'PUT /api/projects/:id/repositories/:rid', async (request, reply) => {
+    const id = Number(request.params.id);
+    const rid = Number(request.params.rid);
+    const project = projectRepo.findById(id);
+    if (!project) return reply.status(404).send({ error: 'Project not found' });
+    if (!project.repositories.some((repo) => repo.id === rid)) return reply.status(404).send({ error: 'Repository not found' });
+    const body = request.body as { url?: string; name?: string; provider?: RepositoryProvider; owner?: string; repo_name?: string; token?: string; clear_token?: boolean };
+    if (body.url !== undefined && (!body.url.trim() || urlHasEmbeddedCredentials(body.url.trim()) || (URL.canParse(body.url.trim()) && !['http:', 'https:', 'ssh:', 'git:'].includes(new URL(body.url.trim()).protocol)))) return reply.status(400).send({ error: 'Invalid repository URL' });
+    const previous = project.repositories.find((repo) => repo.id === rid)!;
+    const nextUrl = body.url?.trim() ?? previous.url;
+    const nextProvider = body.provider ?? previous.provider;
+    const remoteChanged = repositoryIdentityChanged(previous, {
+      url: nextUrl, provider: nextProvider,
+      owner: body.owner ?? previous.owner, repoName: body.repo_name ?? previous.repoName,
+    });
+    const metadata = {
+      url: body.url?.trim(), name: body.name, provider: body.provider,
+      owner: body.owner, repoName: body.repo_name,
+    };
+    const token = remoteChanged || body.clear_token ? body.token?.trim() || null : body.token?.trim() || undefined;
+    projectRepo.updateRepository(rid, id, { ...metadata, ...(token !== undefined ? { token } : {}) });
+    return { ok: true as const };
+  }, { preHandler: requireOperator('projects.repositories.update') });
 
   // ── GET /api/projects/:id/servers ──
   registerRoute(fastify, 'GET /api/projects/:id/servers',

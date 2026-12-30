@@ -20,7 +20,7 @@ export interface FilesData {
   listWidth?: number;
 }
 
-export type ProjectSectionId = 'files' | 'git' | 'threads' | 'settings';
+export type ProjectSectionId = 'files' | 'git' | 'threads' | 'repositories' | 'settings';
 
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
 export interface TabData {
@@ -82,6 +82,7 @@ export interface TabData {
     section?: ProjectSectionId;
     files?: FilesData;
     git?: { serverName?: string; path?: string };
+    repositories?: { repositoryId?: number };
   };
   /** A pane of a window on a server, by the window's number or (not registered) by its ref: exactly one of the two. */
   terminal: { serverName: string; pane: number; windowId?: number; ref?: string; projectId?: number };
