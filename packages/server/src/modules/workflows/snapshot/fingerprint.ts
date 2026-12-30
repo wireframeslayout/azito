@@ -119,7 +119,9 @@ const targetSchema = z.object({
     workingDirectory: z.string().nullable(),
     skipPr: z.boolean(),
     selfReviewMaxAttempts: z.number().nullable(),
+    external: z.object({ title: z.string(), description: z.string() }).strict().optional(),
   }).strict(),
+  continues: z.object({ path: z.string().min(1), branch: z.string().min(1) }).strict().optional(),
   project: z.object({
     sidekickPrompt: z.string().nullable(),
   }).strict(),

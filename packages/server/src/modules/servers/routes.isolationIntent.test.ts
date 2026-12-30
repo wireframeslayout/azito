@@ -87,6 +87,7 @@ function makeOpts(overrides: Partial<ServersRouteOptions> = {}): ServersRouteOpt
   };
   return {
     serverRepo,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     misaoDaemonStatus: vi.fn(async () => ({ installed: false })),

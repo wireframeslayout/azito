@@ -12,7 +12,7 @@ describe('126_step_decision', () => {
     db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (1, 1, 'running', 'steps')").run();
     db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state) VALUES (1, 'a', 1, 0, 'confirm')").run();
     const before = db.prepare('SELECT * FROM run_steps').all() as Array<Record<string, unknown>>;
-    applyMigrations(db, {});
+    applyMigrations(db, {}, 128);
     expect(db.prepare('SELECT * FROM run_steps').all()).toEqual(before.map((row) => ({ ...row, decision_answer_id: null })));
     expect(db.prepare('SELECT version FROM _migrations WHERE version = 126').get()).toEqual({ version: 126 });
     db.close();

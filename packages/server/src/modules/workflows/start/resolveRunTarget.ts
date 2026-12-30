@@ -1,0 +1,154 @@
+import type { WorkflowRunRequest } from '@azito/contract';
+import { invalidWorkingDirectoryReason } from '../../../shared/os/hostPath';
+import { normalizeBranchRef, rejectQualifiedBranchInput } from '../../git/assertSafeGitArgs';
+import { assertDirectoryContained } from '../../git/PathContainment';
+import type { IProjectRepository } from '../../projects/Project';
+import type { IProjectServerRepository } from '../../projects/ProjectServer';
+import type { SqliteProjectSecretRepository } from '../../projects/SqliteProjectSecretRepository';
+import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
+import type { IServerRepository } from '../../servers/Server';
+import type { ThreadTask } from '../../tasks/Task';
+import { isDistributionRequired, resolveExecutionRepositoryEntry } from '../../tasks/execution/DistributionHelper';
+import { resolveAndDetectBaseBranch, resolveTaskServerName } from '../../tasks/execution/TaskExecutionEnv';
+import { describeRepository, hashSecretNameSet } from '../../tasks/execution/targetDigests';
+import type { RunTarget } from '../snapshot/RunSnapshotContent';
+import { checkWorkspace, type Workspace, type WorkspaceDeps } from './checkWorkspace';
+import { problem, type StartProblem } from './problems';
+
+/** Why no conversation of the project can start in its folder on the server (the folder, the user's trust), or null. */
+export type ProjectFolderRefusal = (projectId: number, serverName: string) => Promise<{ code: string; message: string } | null>;
+
+export interface RunTargetDeps extends WorkspaceDeps {
+  projectRepo: IProjectRepository;
+  projectServerRepo: IProjectServerRepository;
+  serverRepo: IServerRepository;
+  projectSecretRepo: Pick<SqliteProjectSecretRepository, 'findByProject'>;
+  folderRefusal: ProjectFolderRefusal;
+  runs: Pick<SqliteRunRepository, 'lastWorktree'>;
+}
+
+export interface ResolvedRunTarget {
+  target: RunTarget;
+  uncommittedFiles: number | null;
+  problems: StartProblem[];
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** The rule of every new branch-shaped input: a plain branch name, which git cannot read as an option. */
+function branchProblems(request: WorkflowRunRequest): StartProblem[] {
+  return [request.baseBranch, request.workBranch].flatMap((branch) => {
+    if (branch === undefined) return [];
+    const reason = branch.startsWith('-') ? 'a branch name cannot start with "-"' : rejectQualifiedBranchInput(branch);
+    return reason === null ? [] : [problem('invalid_branch', `${branch}: ${reason}`)];
+  });
+}
+
+/**
+ * Where a run of the thread would work and on what. It means what the manifest of a Unit run means
+ * (`resolveExecutionManifest`): what is asked now, else what the thread holds, else the project's registration.
+ */
+export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunRequest, deps: RunTargetDeps): Promise<ResolvedRunTarget> {
+  const { projectId } = task;
+  const project = projectId === null ? null : deps.projectRepo.findById(projectId);
+  const serverName = projectId === null ? null : request.serverName ?? resolveTaskServerName({ projectId, serverName: task.serverName }, deps.projectServerRepo);
+  const projectServer = projectId === null || serverName === null ? null : deps.projectServerRepo.find(projectId, serverName);
+  const server = serverName === null ? null : deps.serverRepo.findByName(serverName);
+  const problems = branchProblems(request);
+  // As the run reads them (`StepWorkspace`): an empty stored value is none.
+  const workingDirectory = request.workingDirectory || task.workingDirectory || null;
+  const storedBranch = task.branch ? normalizeBranchRef(task.branch) : null;
+  let baseBranch: string | null = null;
+  let workspace: Workspace = { continues: null, problems: [] };
+
+  if (projectId !== null) {
+    if (serverName === null) problems.push(problem('server_required', 'Name the server to run on'));
+    else if (!server) problems.push(problem('server_not_found', `Server not found: ${serverName}`));
+    else if (server.isolationIntent) problems.push(problem('isolated_server', 'Workflows do not run on an isolated server'));
+    else if (server.type !== 'local') problems.push(problem('server_unsupported', 'Workflows run on the hub\'s own server only'));
+
+    const usable = server && !server.isolationIntent && server.type === 'local' ? server : null;
+    let folderOk = false;
+    if (usable) {
+      const refusal = await deps.folderRefusal(projectId, usable.name);
+      if (refusal) problems.push(problem(refusal.code, refusal.message));
+      else folderOk = true;
+    }
+    const allowedRoot = projectServer?.workingDirectory ?? null;
+    const workingDir = workingDirectory ?? allowedRoot;
+    if (folderOk && usable && workingDirectory !== null) {
+      try {
+        const invalid = request.workingDirectory === undefined ? null
+          : invalidWorkingDirectoryReason(deps.transportFactory.getFileOps(usable).platform, request.workingDirectory);
+        if (invalid) throw new Error(invalid);
+        await assertDirectoryContained(deps.transportFactory.getFileOps(usable), { target: workingDirectory, allowedRoot: allowedRoot! }, 'The folder');
+      } catch (err) {
+        folderOk = false;
+        problems.push(problem('outside_project', messageOf(err)));
+      }
+    }
+    const asked = { baseBranch: request.baseBranch ?? task.baseBranch };
+    const transport = folderOk && usable ? deps.transportFactory.getTransport(usable) : null;
+    baseBranch = await resolveAndDetectBaseBranch(asked, projectServer, project, transport, workingDir);
+    if (baseBranch === null && usable) problems.push(problem('no_base_branch', 'There is no branch to work from'));
+
+    if (folderOk && usable && baseBranch !== null && problems.length === 0) {
+      try {
+        workspace = await checkWorkspace({
+          mode: request.workspace,
+          taskId: task.id,
+          server: usable,
+          workingDir: workingDir!,
+          allowedRoot: allowedRoot!,
+          workBranch: request.workBranch ?? (request.workspace === 'new' ? storedBranch : null),
+          baseBranch,
+          previous: deps.runs.lastWorktree(task.id),
+        }, deps);
+      } catch (err) {
+        workspace = { continues: null, problems: [problem('worktree_unavailable', messageOf(err))] };
+      }
+    }
+  }
+
+  const repository = projectId === null ? null : resolveExecutionRepositoryEntry(server, projectServer, project);
+  const secretNames = projectId === null || server?.isolationIntent
+    ? []
+    : deps.projectSecretRepo.findByProject(projectId).map((secret) => secret.name).sort();
+  const { continues } = workspace;
+
+  return {
+    uncommittedFiles: continues?.uncommittedFiles ?? null,
+    problems: [...problems, ...workspace.problems],
+    target: {
+      server: {
+        name: serverName,
+        workingDirectory: projectServer?.workingDirectory ?? null,
+        branch: projectServer?.branch ?? null,
+        type: server?.type ?? null,
+        host: server?.host ?? null,
+        agentPort: server?.agentPort ?? null,
+        sshHost: server?.sshHost ?? null,
+        isolationIntent: server?.isolationIntent ?? false,
+        distributeCode: server ? isDistributionRequired(server, projectServer) : false,
+        distributionRepositoryId: projectServer?.distributionRepositoryId ?? null,
+      },
+      branches: {
+        base: baseBranch,
+        target: task.targetBranch ?? '',
+        work: continues?.branch ?? request.workBranch ?? storedBranch ?? '',
+      },
+      task: {
+        title: task.title,
+        description: request.request,
+        workingDirectory,
+        skipPr: request.skipPr ?? task.skipPr,
+        selfReviewMaxAttempts: task.selfReviewMaxAttempts,
+        ...(task.inputTrust === 'untrusted' && { external: { title: task.title, description: task.description ?? '' } }),
+      },
+      ...(continues && { continues: { path: continues.path, branch: continues.branch } }),
+      project: { sidekickPrompt: project?.sidekickPrompt ?? null },
+      repository: repository ? describeRepository(repository, deps.projectRepo) : null,
+      secrets: { namesDigest: hashSecretNameSet(secretNames) },
+    },
+  };
+}

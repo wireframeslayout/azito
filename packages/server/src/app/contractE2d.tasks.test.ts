@@ -50,6 +50,7 @@ beforeAll(async () => {
     destroyPrimaryTaskWindow: vi.fn(), scopedAuthEnabled: false,
     taskTempFiles: { cleanup: async () => {} },
     threadConversations: new ThreadConversations(db),
+    stopStepRuns: async () => [],
   } as unknown as TasksRouteOptions, threadRepo));
 });
 afterAll(async () => {

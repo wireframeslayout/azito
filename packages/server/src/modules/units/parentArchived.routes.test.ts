@@ -49,6 +49,7 @@ beforeEach(() => {
   threadRepo = new SqliteThreadRepository(db);
   const closer: ThreadRunCloser = {
     assertCloseable: vi.fn(),
+    stopSteps: vi.fn(async () => []),
     close: vi.fn(async () => undefined),
     reopen: vi.fn(),
   };
@@ -60,6 +61,21 @@ beforeEach(() => {
 afterEach(() => {
   db.close();
   vi.restoreAllMocks();
+});
+
+describe('unit execution in a project that is being deleted', () => {
+  it('refuses execute and follow-up with 409 project_closing', async () => {
+    const root = threadRepo.create({ projectId: 1, parentId: null, title: 'root' });
+    const reopen = await gate.closeProject(1, () => false);
+    const app = Fastify();
+    await app.register(unitsRoutes, makeOptions());
+
+    for (const [url, payload] of [['execute', { taskId: root.id }], ['follow-up', { taskId: root.id, comment: 'go on' }]] as const) {
+      const answer = await app.inject({ method: 'POST', url: `/api/units/1/${url}`, payload });
+      expect([answer.statusCode, answer.json().code]).toEqual([409, 'project_closing']);
+    }
+    reopen();
+  });
 });
 
 describe('unit execution of a child whose parent thread is archived', () => {

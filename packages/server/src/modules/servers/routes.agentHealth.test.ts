@@ -23,6 +23,7 @@ async function buildApp(transport: AgentTransport, recordIfUnknown: () => Promis
   const serverRepo = { findByName: vi.fn(() => agentServer), findAll: vi.fn(() => []) } as unknown as IServerRepository;
   const opts: ServersRouteOptions = {
     serverRepo,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(recordIfUnknown), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     misaoDaemonStatus: vi.fn(async () => ({ installed: false })),

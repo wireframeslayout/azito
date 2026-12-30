@@ -23,6 +23,7 @@ function setup(hostProfile: HostProfile | null, repoDir: string, gone: (p: strin
     muxDriverRegistry: {},
     windowRepo: { findByTaskId: () => [], findByTaskIds: () => new Map() },
     logRepo: { findByTask: () => [] },
+    taskRepo: { stepsHold: () => null },
     taskTempFiles: {},
   } as unknown as TaskCleanupDeps;
   const task = (worktreePath: string, worktreeBranch: string | null = 'task/3'): Task =>

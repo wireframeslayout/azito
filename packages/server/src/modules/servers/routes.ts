@@ -233,6 +233,8 @@ export interface ServersRouteOptions {
   onServerChanged?: (change: { previous: ServerConfig | null; next: ServerConfig | null }) => void;
   /** Ended or waited for before a server goes away, and counted before it is declared isolated. */
   conversations?: ServerConversationsPort;
+  /** Whether a workflow run works on the server. */
+  hasStepRunsAtWork(serverName: string): boolean;
 }
 
 // ─── Plugin ───
@@ -660,6 +662,10 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
     async (request, reply) => serverIsolationMutex.withLock(request.params.name, async () => {
       const srv = serverRepo.findByName(request.params.name);
       if (!srv) return reply.status(404).send({ error: 'Server not found' });
+      // Before the conversations are let go of: a removal that is refused changes nothing of them.
+      if (opts.hasStepRunsAtWork(srv.name)) {
+        return reply.status(409).send({ error: 'A workflow run works on this server: stop it before removing the server', code: 'steps_still_running' });
+      }
       try {
         const working = await conversations?.release(srv) ?? [];
         if (working.length > 0) return reply.status(409).send(runningConversationsRefusal(working));

@@ -52,6 +52,7 @@ beforeAll(async () => {
     repoDiscovery: { discover: vi.fn(async () => [{ relativePath: '.', absolutePath: '/w', remotes: [{ name: 'origin', url: 'https://github.com/o/r.git', parsed: { provider: 'github', owner: 'o', repoName: 'r' } }] }]) },
     localRepoCloneService: { clone: async () => {} },
     distributionStateRepo: { findManyByRepositoryIds: () => [] }, fetchDistributionService: null,
+    closeProject: async () => ({ left: [], reopen: () => {} }),
   } as unknown as ProjectsRouteOptions);
 });
 afterAll(async () => {

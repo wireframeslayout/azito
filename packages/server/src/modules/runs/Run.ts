@@ -25,6 +25,19 @@ export interface RunSnapshot {
   content: string;
 }
 
+/** What the workflow runs of a task hold, which nothing else is to take over, remove or work beside. */
+export interface StepsHold {
+  /** How many of their partners are not known to have stopped. */
+  unstopped: number;
+  /**
+   * The worktree last made for the task, when a workflow run made it or went on in it. `branch` null: its making was not
+   * written down to the end, and `plannedBranch` is what it was to be made on.
+   */
+  worktree: { path: string; branch: string | null; plannedBranch: string | null; serverName: string } | null;
+  /** The branches they worked on. */
+  branches: string[];
+}
+
 /** A run as `GET /api/tasks/:id/runs` lists it. */
 export interface RunSummary {
   id: number;

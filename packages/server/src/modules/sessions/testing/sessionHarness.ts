@@ -327,7 +327,31 @@ export async function destroyFixture(fixture: Fixture): Promise<void> {
     if (/runner-\d+\.json$/.test(entry)) pids.push((JSON.parse(fs.readFileSync(path.join(sessionsRoot, entry), 'utf8')) as { pid: number }).pid);
   }
   await endOwnProcesses(fixture.root, pids);
-  fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
+  await removeTestFolder(fixture.root);
+}
+
+const REMOVE_TRIES = 40;
+const REMOVE_WAIT_MS = 250;
+
+/**
+ * Removes the folder of a test. Windows keeps a folder a process is in: one that was just ended lets go a moment later, and
+ * one that was still being started when the records were read wrote none, so it is found by its command line and ended.
+ */
+async function removeTestFolder(root: string): Promise<void> {
+  const naming = async () => (await listProcesses()).filter(({ pid, commandLine }) => pid !== process.pid && !!commandLine && isUnder(root, commandLine));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt >= REMOVE_TRIES) {
+        const holding = (await naming()).map(({ pid, commandLine }) => `${pid} ${commandLine}`);
+        throw new Error(`${root} could not be removed: ${err instanceof Error ? err.message : String(err)}\nprocesses that name it:\n${holding.join('\n') || '(none)'}`);
+      }
+      if (attempt % 8 === 0) await endOwnProcesses(root, (await naming()).map(({ pid }) => pid));
+      await new Promise((resolve) => setTimeout(resolve, REMOVE_WAIT_MS));
+    }
+  }
 }
 
 const ENDED_WAIT_MS = 10_000;

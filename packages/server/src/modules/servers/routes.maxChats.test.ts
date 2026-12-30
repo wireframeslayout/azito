@@ -41,6 +41,7 @@ function makeOpts(initial: ServerConfig | null = makeServer()) {
   const driver = { listWorkspacesStrict: vi.fn(async () => []), caps: { changeEvents: true, agentState: false, independentClients: true, copyMode: true } };
   const opts: ServersRouteOptions = {
     serverRepo,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     tmux: {} as ServersRouteOptions['tmux'],

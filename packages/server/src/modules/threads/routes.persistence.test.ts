@@ -48,7 +48,7 @@ beforeEach(async () => {
   notificationBus.on((event) => emitted.push(event));
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
-    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
+    assertCloseable: vi.fn(), stopSteps: vi.fn(async () => []), close: vi.fn(async () => undefined), reopen: vi.fn(),
   }, {
     ...NO_CONVERSATIONS,
     // As the real one: none of the thread's conversations is open when it returns.

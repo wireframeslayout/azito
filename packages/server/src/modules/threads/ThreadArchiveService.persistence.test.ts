@@ -111,10 +111,12 @@ function makeArchiveService(): ThreadArchiveService {
     muxDriverRegistry: { resolve: vi.fn(() => ({ closeWindow })) } as unknown as TaskCleanupDeps['muxDriverRegistry'],
     windowRepo,
     logRepo: logRepo as unknown as IExecutionLogRepository,
+    taskRepo: { stepsHold: () => null },
     taskTempFiles: { hubScanDirs: () => [] } as unknown as TaskTempFiles,
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
+    stopStepRuns: async () => [],
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId: vi.fn(() => false), events } as unknown as ExecuteTaskUseCase,

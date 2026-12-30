@@ -44,6 +44,7 @@ function makeOpts(servers: ServerConfig[] = []): ServersRouteOptions {
   } as unknown as IServerRepository;
   return {
     serverRepo,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     misaoDaemonStatus: vi.fn(async () => ({ installed: false })),
     tmux: { listSessionsForSecurityGate: vi.fn(async () => []) } as unknown as ServersRouteOptions['tmux'],

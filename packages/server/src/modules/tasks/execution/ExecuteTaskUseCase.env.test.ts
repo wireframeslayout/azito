@@ -333,6 +333,7 @@ function buildUseCase(opts: {
     // generation (a newer generation always writes its own window name
     // first, so NULL is never evidence of a takeover). Same CAS shape as
     // clearTmuxWindowIfMatches above, plus the NULL branch.
+    stepsHold: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
       if (opts.task.tmuxWindow !== expectedWindowName && opts.task.tmuxWindow !== null) return false;
       opts.task.status = status;
@@ -1790,6 +1791,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
         task.tmuxWindow = null;
         return true;
       }),
+      stepsHold: vi.fn(() => null),
       updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
         if (task.tmuxWindow !== expectedWindowName && task.tmuxWindow !== null) return false;
         task.status = status;
@@ -2956,6 +2958,8 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
   }
 
   class FakeTaskRepo {
+  stepsHold(): null { return null; }
+
     private task: Task;
     constructor(initial: Task) { this.task = initial; }
     findAll = () => [this.task];
@@ -4533,7 +4537,7 @@ describe('ExecuteTaskUseCase base-branch canonicalization before distribution (I
     // (distStatus is 'distributed' by default in this harness), never
     // `origin/origin/main` or `origin/refs/heads/main`.
     expect(worktreeCreate).toHaveBeenCalledWith(
-      '/srv/repo', 1, expect.any(String), 'origin/main', undefined, expect.anything(),
+      '/srv/repo', 1, expect.any(String), 'origin/main', undefined, expect.anything(), { keptBranches: [], exclusive: false },
     );
   });
 });

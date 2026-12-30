@@ -58,15 +58,50 @@ export class SqliteStepsRunStore {
   }
 
   /**
-   * The runs a restart of the hub has something to take up in: those going on that have asked for steps, and those with a
-   * called-off row whose conversation may still be at work.
+   * The runs a restart of the hub has something to take up in: those going on that have asked for steps or were made with
+   * a snapshot and have asked for none yet, and those with a called-off row whose conversation may still be at work.
    */
   recoverable(): RunRef[] {
     const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
     return this.db.prepare(`SELECT r.task_id AS taskId, r.id AS runId FROM runs r WHERE r.engine = 'steps' AND (
-        (r.status IN (${marks}) AND EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id))
-        OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'cancelled' AND s.session_id IS NOT NULL)
+        (r.status IN (${marks}) AND (EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id)
+          OR EXISTS (SELECT 1 FROM run_snapshots k WHERE k.run_id = r.id AND k.kind = 'execution')))
+        OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND (s.stop_pending = 1
+          OR (s.state = 'cancelled' AND s.session_id IS NOT NULL)))
       ) ORDER BY r.id`).all(...ACTIVE_STATUSES) as RunRef[];
+  }
+
+  /** Whether a workflow run on the server is going on, or has a partner not known to have stopped. */
+  atWorkOn(serverName: string): boolean {
+    const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
+    return this.db.prepare(`SELECT 1 FROM runs r WHERE r.engine = 'steps' AND r.server_name = ? AND (r.status IN (${marks})
+      OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.stop_pending = 1)) LIMIT 1`).get(serverName, ...ACTIVE_STATUSES) !== undefined;
+  }
+
+  /** The tasks of a project that have workflow runs. */
+  tasksOfProject(projectId: number): number[] {
+    return (this.db.prepare("SELECT DISTINCT r.task_id AS id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE t.project_id = ? AND r.engine = 'steps'")
+      .all(projectId) as Array<{ id: number }>).map((row) => row.id);
+  }
+
+  runsOf(taskId: number): RunRef[] {
+    return this.db.prepare("SELECT task_id AS taskId, id AS runId FROM runs WHERE task_id = ? AND engine = 'steps' ORDER BY id").all(taskId) as RunRef[];
+  }
+
+  sessionNumberOfRow(stepRowId: number): number | null {
+    const row = this.db.prepare('SELECT c.number FROM run_steps s JOIN sessions c ON c.id = s.session_id WHERE s.id = ?')
+      .get(stepRowId) as { number: number } | undefined;
+    return row ? row.number : null;
+  }
+
+  /** The called-off rows of a task's runs, and any whose partner is not known to have stopped, with their conversations. */
+  calledOffRows(taskId: number): Array<{ rowId: number; stepId: string; sessionNumber: number | null; pending: number }> {
+    return this.db.prepare(`
+      SELECT s.id AS rowId, s.step_id AS stepId, c.number AS sessionNumber, s.stop_pending AS pending
+      FROM run_steps s JOIN runs r ON r.id = s.run_id LEFT JOIN sessions c ON c.id = s.session_id
+      WHERE r.task_id = ? AND r.engine = 'steps' AND (s.stop_pending = 1 OR (s.state = 'cancelled' AND s.session_id IS NOT NULL))
+      ORDER BY s.id
+    `).all(taskId) as Array<{ rowId: number; stepId: string; sessionNumber: number | null; pending: number }>;
   }
 
   /**
@@ -99,6 +134,11 @@ export class SqliteStepsRunStore {
       SELECT r.id AS runId, r.task_id AS taskId, t.project_id AS projectId
       FROM run_steps s JOIN runs r ON r.id = s.run_id JOIN tasks t ON t.id = r.task_id WHERE s.id = ?
     `).get(stepRowId) as Omit<WaitingRun, 'questions'> | undefined) ?? null;
+  }
+
+  status(run: RunRef): TaskStatus | null {
+    const row = this.db.prepare('SELECT status FROM runs WHERE id = ?').get(run.runId) as { status: TaskStatus } | undefined;
+    return row ? row.status : null;
   }
 
   /** Also records that the run has begun: a run that only ever waits for a person is never `running`. */

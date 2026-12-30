@@ -1,0 +1,48 @@
+import type { FastifyPluginCallback, FastifyReply } from 'fastify';
+import { requireOperator } from '../../../shared/auth/requireOperator';
+import { registerRoute } from '../../../shared/http/registerRoute';
+import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
+import { ThreadError } from '../../threads/Thread';
+import { WorkflowRunError, type WorkflowRunStarter } from './WorkflowRunStarter';
+
+export interface WorkflowRunRouteOptions {
+  starter: WorkflowRunStarter;
+}
+
+async function answer<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T | FastifyReply> {
+  try {
+    return await work();
+  } catch (err) {
+    if (err instanceof WorkflowRunError) {
+      return reply.status(err.status).send({ error: err.message, code: err.code, ...(err.preview && { preview: err.preview }) });
+    }
+    if (err instanceof ResourceExhaustedError) return reply.status(409).send({ error: 'insufficient_resources', resources: err.status });
+    if (err instanceof ThreadError) {
+      return reply.status(err.code === 'thread_not_found' ? 404 : 409).send({ error: err.message, code: err.code });
+    }
+    throw err;
+  }
+}
+
+const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fastify, { starter }, done) => {
+  const options = { preHandler: requireOperator('threads.manage') };
+
+  registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/preview', async (request, reply) => (
+    answer(reply, () => starter.preview(Number(request.params.id), request.body))
+  ), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/workflow-runs', async (request, reply) => answer(reply, async () => {
+    const run = await starter.start(Number(request.params.id), request.body);
+    reply.status(201);
+    return { run };
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/:runId/stop', async (request, reply) => answer(reply, async () => {
+    await starter.stop(Number(request.params.id), Number(request.params.runId));
+    return { ok: true as const };
+  }), options);
+
+  done();
+};
+
+export default workflowRunRoutes;

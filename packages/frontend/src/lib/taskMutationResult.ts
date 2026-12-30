@@ -12,6 +12,8 @@ export type TaskMutationFailure =
   | { kind: 'mux_driver_unavailable' }
   | { kind: 'conversations_active'; conversations: ActiveConversation[] }
   | { kind: 'conversations_left'; message: string }
+  /** The task's worktree is on a server that is not registered: the person may delete the task without it. */
+  | { kind: 'worktree_unverifiable'; message: string }
   | { kind: 'error'; message: string };
 
 /** One line per conversation: its number, name and what it is doing. */
@@ -33,6 +35,7 @@ export function taskMutationFailure(status: number, body: unknown): TaskMutation
   }
   const { code, conversations } = (body ?? {}) as { code?: unknown; conversations?: ActiveConversation[] };
   if (code === 'conversations_active' && conversations) return { kind: 'conversations_active', conversations };
+  if (code === 'worktree_unverifiable') return { kind: 'worktree_unverifiable', message: errorMessageOf(body) ?? `HTTP ${status}` };
   if (code === 'conversations_left') return { kind: 'conversations_left', message: errorMessageOf(body) ?? `HTTP ${status}` };
   return { kind: 'error', message: errorMessageOf(body) ?? `HTTP ${status}` };
 }
