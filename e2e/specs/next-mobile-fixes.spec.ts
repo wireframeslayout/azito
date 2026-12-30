@@ -146,7 +146,7 @@ test('closes the "+" of a thread with "back", without leaving the app', async ({
   await back(page);
   await expect(plus).toBeHidden();
   await expect(list(page)).toBeHidden();
-  await expect(page.getByRole('tab', { name: /足すシートの仕事/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /足すシートの仕事/ })).toBeVisible();
   // Closed by itself, it leaves nothing behind for "back" to go through.
   const length = await page.evaluate(() => history.state.idx as number);
   await page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).tap();
@@ -167,7 +167,7 @@ test('closes the menu at a button with "back", without leaving the app', async (
   await expect(opened).toBeVisible();
   await back(page);
   await expect(opened).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: /ボタンのメニューの仕事/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /ボタンのメニューの仕事/ })).toBeVisible();
   await context.close();
 });
 

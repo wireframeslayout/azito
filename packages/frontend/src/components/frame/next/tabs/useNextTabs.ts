@@ -34,6 +34,8 @@ export interface TabItem {
   closable: boolean;
   /** What the menu calls its second way to close; null without one. */
   endLabel: string | null;
+  /** Its content does without the row of tabs, on a narrow screen. */
+  hidesRow: boolean;
   /** Draws the content; null for a tab this version cannot read. */
   Body: ComponentType<TabBodyProps<KnownTab['data']>> | null;
 }
@@ -72,6 +74,7 @@ export interface NextTabs {
   setTitle: (key: string, title: string) => void;
   setData: (key: string, data: TabData[TabKindName]) => void;
   setDirty: (key: string, dirty: boolean, names?: readonly string[]) => void;
+  setHidesRow: (key: string, hides: boolean) => void;
   setWatched: (key: string, id: string | null) => void;
   /** A tab whose content could not be drawn: the person does not see it. */
   setFailed: (key: string, failed: boolean) => void;
@@ -175,6 +178,8 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const [dirty, putDirty] = useKeyMap<readonly string[] | null>();
   const [failed, putFailed] = useKeyMap<true>();
   const [watched, putWatched] = useKeyMap<string>();
+  const [rowless, putRowless] = useKeyMap<true>();
+  const setHidesRow = useCallback((key: string, hides: boolean) => putRowless(key, hides || undefined), [putRowless]);
   const setDirty = useCallback((key: string, isDirty: boolean, names?: readonly string[]) => putDirty(key, isDirty ? names ?? null : undefined), [putDirty]);
   const setFailed = useCallback((key: string, hasFailed: boolean) => putFailed(key, hasFailed || undefined), [putFailed]);
   const setWatched = useCallback((key: string, id: string | null) => putWatched(key, id ?? undefined), [putWatched]);
@@ -201,6 +206,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
       key: tab.key,
       title,
       dirty: dirty.has(tab.key),
+      hidesRow: rowless.has(tab.key),
       unsaved: dirty.has(tab.key) ? dirty.get(tab.key) ?? [title] : [],
     });
     if (tab.status === 'unknown') {
@@ -315,7 +321,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
 
   return {
     items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
-    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setWatched, setFailed,
+    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setHidesRow, setWatched, setFailed,
   };
 }
 

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ThreadHeaderSlotContext } from '../threads/threadHeaderSlot';
 import i18n from '../../i18n';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
 import SessionHeader from './SessionHeader';
@@ -42,4 +43,30 @@ it.each([true, false])('offers the CLI only where the harness has one (%s), and 
   expect(screen.queryByRole('button', { name: 'Open in CLI' }) !== null).toBe(hasTerminal);
   fireEvent.click(screen.getByRole('button', { name: i18n.t('chat:menu') }));
   expect(screen.getByRole('menuitem', { name: i18n.t('chat:archive') })).toBeEnabled();
+});
+
+it('puts what it holds into the thread\'s header and menu, and keeps its heading for a screen reader', () => {
+  const setMenuItems = vi.fn();
+  const buttons = document.body.appendChild(document.createElement('span'));
+  const onSettings = vi.fn();
+  render(
+    <ThreadHeaderSlotContext.Provider value={{ active: true, buttons, menu: { current: null }, setMenuItems }}>
+      <SessionHeader
+        detail={{ session: { title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: null, activity: 'idle' }, conversations: [{ harnessSessionId: 'old' }] } as unknown as SessionDetail}
+        shown="h" onShow={() => {}} onSettings={onSettings} onArchive={() => {}} onOpenCli={() => {}} capabilities={headlessCapabilities('chat', true)}
+        subagents={<button type="button">agents</button>} messagesButton={null} messagingItem={null} menuRef={{ current: null }} threadTitle="Plan"
+      />
+    </ThreadHeaderSlotContext.Provider>,
+  );
+  expect(document.querySelector('.chat-header')).toBeNull();
+  expect(screen.getByRole('heading', { level: 3 })).toHaveClass('sr-only');
+  expect(buttons).toHaveTextContent('agents');
+  const items = setMenuItems.mock.lastCall![0] as { label: string; onClick: () => void }[];
+  expect(items.map((item) => item.label)).toEqual(
+    ['conversations.current', 'conversations.earlier', 'cli.open', 'settings', 'archiveThisConversation']
+      .map((key) => i18n.t(`chat:${key}`, { number: 1 })),
+  );
+  items[3].onClick();
+  expect(onSettings).toHaveBeenCalled();
+  buttons.remove();
 });

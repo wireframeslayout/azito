@@ -1,14 +1,17 @@
-import { useEffect, useId } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
+import type { ContextMenuItem } from '../ContextMenu';
+import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
-import { conversationTabId } from './domIds';
+import { conversationPanelId, conversationTabId } from './domIds';
 import { PLUS_ITEMS } from './plusItems';
 import PlusMenu from './PlusMenu';
 import ThreadArchivedBar from './ThreadArchivedBar';
@@ -17,6 +20,7 @@ import { firstDraftKey } from './threadDrafts';
 import { useConversationMade } from './useConversationMade';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
+import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
@@ -37,6 +41,8 @@ interface ThreadViewProps extends ThreadTabHost {
   onSelectSession: (sessionId: number | undefined) => void;
   onTitle: (title: string) => void;
   onClose: () => void;
+  /** Told when the thread does without the row of the screen's tabs. */
+  setHidesRow: (hides: boolean) => void;
 }
 
 export default function ThreadView(props: ThreadViewProps) {
@@ -65,7 +71,7 @@ function NoConversation({ thread }: { thread: ThreadDetail }) {
   return <EmptyState title={t('thread.noConversations')} action={<OpenTaskButton thread={thread} />} />;
 }
 
-function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched }: ThreadViewProps) {
+function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
   // Asked for as search does: the request finds the conversation's thread, this one or another.
@@ -78,12 +84,36 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   const made = useConversationMade(isVisible);
+  const narrow = useIsMobile();
+  const screenTabs = useContext(TabCountContext);
+  const openTabList = useContext(TabSwitcherContext);
+  const [buttons, setButtons] = useState<HTMLSpanElement | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [conversationItems, setMenuItems] = useState<ContextMenuItem[] | null>(null);
+  const headerSlot = useMemo(() => (narrow ? { buttons, menu: menuRef, setMenuItems } : null), [narrow, buttons]);
+  const gone = error?.code === 'thread_not_found';
+  const archived = data?.archivedAt != null;
+  const canAdd = !!data && !archived && !readOnly && !gone;
+  const rows = data && threadRows({
+    narrow,
+    screenTabs,
+    conversations: data.conversationList.length,
+    archivedConversations: data.conversationList.filter((c) => c.archivedAt !== null).length,
+    innerTabs: tabs.items.length,
+    canAdd,
+  });
+  // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
+  const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
+  useEffect(() => {
+    setHidesRow(hidesRow);
+    return () => setHidesRow(false);
+    // The callback is made anew at every render.
+  }, [hidesRow]);
   useEffect(() => {
     if (data) onTitle(data.title);
     // The callback is made anew at every render; the name is what changes.
   }, [data?.title]);
 
-  const gone = error?.code === 'thread_not_found';
   const closeButton = <Button size="sm" onClick={onClose}>{t('frame.next.tabs.closeTab')}</Button>;
   const notFound = <EmptyState title={t('thread.notFound')} action={closeButton} />;
   // Also over what was read before: the thread is gone. What was opened beside its conversations is not taken with it.
@@ -94,14 +124,11 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
       ? <div role="alert"><EmptyState title={t('thread.loadFailed')} description={error.error} action={retry} /></div>
       : <LoadingState />;
   }
-  const archived = data.archivedAt !== null;
   const hasConversations = data.conversationList.length > 0;
-  const canAdd = !archived && !readOnly && !gone;
+  const { conversationRow, plus: plusAt } = rows!;
   // The conversations' tab cannot be closed: with another there is a row of tabs, and "+" is at its end.
   const hasRow = tabs.items.length > 1;
-  const plus = canAdd && !hasRow
-    ? <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />
-    : undefined;
+  const plus = plusAt && <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />;
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
   const archivedBar = archived
@@ -114,7 +141,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const cancel = () => {
     compose.close();
     // Once the form is gone.
-    requestAnimationFrame(() => shown && document.getElementById(conversationTabId(idPrefix, shown))?.focus());
+    requestAnimationFrame(() => shown && document.getElementById(conversationRow ? conversationTabId(idPrefix, shown) : conversationPanelId(idPrefix, shown))?.focus());
   };
 
   const openRight = (id: number) => {
@@ -124,13 +151,13 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
 
   const chat = (chatVisible: boolean) => gone ? notFound : (
     <div className="thread-view">
-      {(hasConversations || plus) && (
+      {conversationRow && (
         <ConversationTabs
           conversations={data.conversationList}
           selected={selected}
           onSelect={select}
           idPrefix={idPrefix}
-          trailing={plus}
+          trailing={plusAt === 'conversations' ? plus : undefined}
           // One conversation, and not an archived one: the menu of the archived ones is in the row.
           hiddenWhenNarrow={hasRow && data.conversationList.length === 1 && data.conversationList[0].archivedAt === null}
           openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
@@ -145,6 +172,8 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           idPrefix={idPrefix}
           threadTitle={data.title}
           onOpenSession={openChat}
+          hasRow={conversationRow}
+          headerSlot={headerSlot}
         />
         {selected === null && !compose.front && <NoConversation thread={data} />}
         {selected === undefined && !error && <LoadingState />}
@@ -185,6 +214,11 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onChanged={refresh}
         activity={activity}
         isVisible={isVisible}
+        buttonsRef={setButtons}
+        menuRef={menuRef}
+        conversationItems={conversationItems}
+        plus={plusAt === 'header' ? plus : null}
+        onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {error && (

@@ -70,6 +70,7 @@ function TabContent({ item, isVisible, tabs }: { item: TabItem; isVisible: boole
         setData={(data) => tabs.setData(key, data)}
         setTitle={(title) => tabs.setTitle(key, title)}
         setDirty={(dirty, names) => tabs.setDirty(key, dirty, names)}
+        setHidesRow={(hides) => tabs.setHidesRow(key, hides)}
         setWatched={(id) => tabs.setWatched(key, id)}
       />
     </FrameErrorBoundary>

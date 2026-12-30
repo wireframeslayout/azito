@@ -9,7 +9,7 @@ import TabListSheet from './TabListSheet';
 import type { TabItem } from './useNextTabs';
 
 const item = (key: string): TabItem => ({
-  tab: {} as TabItem['tab'], key, title: `tab ${key}`, icon: { name: 'transcript' }, dirty: false, unsaved: [], closable: true, endLabel: null, Body: null,
+  tab: {} as TabItem['tab'], key, title: `tab ${key}`, icon: { name: 'transcript' }, dirty: false, unsaved: [], closable: true, endLabel: null, hidesRow: false, Body: null,
 });
 const onSelect = vi.fn();
 const onClose = vi.fn();
