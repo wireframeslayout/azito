@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 export const SIDEBAR_KEY = 'azito.frame.next.sidebar';
 export const SIDEBAR_MIN_WIDTH = 200;
@@ -66,21 +66,36 @@ function loadOpenThreads(): ReadonlySet<number> {
   return new Set(ids.filter((id): id is number => Number.isInteger(id)));
 }
 
+/** The open rows as drawn now, shared by the lists on screen; null while there is none, and they are read again. */
+let openThreads: ReadonlySet<number> | null = null;
+const openListeners = new Set<() => void>();
+
+function subscribeOpenThreads(listener: () => void): () => void {
+  openListeners.add(listener);
+  return () => {
+    openListeners.delete(listener);
+    if (openListeners.size === 0) openThreads = null;
+  };
+}
+
+const readOpenThreads = (): ReadonlySet<number> => (openThreads ??= loadOpenThreads());
+
 /** The threads whose rows are open; only their numbers are saved. */
 export function useOpenThreads(): {
   open: ReadonlySet<number>;
   /** `listed`: every thread there is, to let go of the others; null while that is not known. */
   setOpen: (id: number, isOpen: boolean, listed: ReadonlySet<number> | null) => void;
 } {
-  const [open, setState] = useState(loadOpenThreads);
+  const open = useSyncExternalStore(subscribeOpenThreads, readOpenThreads);
   return {
     open,
     setOpen: (id, isOpen, listed) => {
-      const next = new Set([...open].filter((other) => !listed || listed.has(other)));
+      const next = new Set([...readOpenThreads()].filter((other) => !listed || listed.has(other)));
       if (isOpen) next.add(id);
       else next.delete(id);
-      setState(next);
+      openThreads = next;
       save({ openThreads: [...next] });
+      openListeners.forEach((listener) => listener());
     },
   };
 }

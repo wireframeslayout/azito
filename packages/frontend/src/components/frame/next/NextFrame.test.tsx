@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -122,9 +122,10 @@ describe('the new screen', () => {
     expect(mocks.theme).toHaveBeenLastCalledWith('3');
   });
 
-  it('reads the project of a /projects URL too', async () => {
-    await mount('/projects/3');
-    await drawn();
+  it('reads the project of a /projects URL too, and opens its tab', async () => {
+    const router = await mount('/projects/3');
+    expect(await screen.findByRole('tab', { name: '#3' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
     expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
   });
 
@@ -170,7 +171,8 @@ describe('a request to open something', () => {
 
   it('takes what a /projects URL asks for', async () => {
     const router = await mount('/projects/3?task=12');
-    await drawn();
+    // The notice keeps what was asked for; the page it was asked on opens its project's tab behind it.
+    await screen.findByRole('tab', { name: '#3', hidden: true });
     await expectOpens(router, '/workspace/3', '?task=12', null);
   });
 
@@ -430,6 +432,11 @@ describe('a request to open a tab by its kind', () => {
     const router = await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } });
     expect(await screen.findByRole('tab', { name: /Archive/ })).toBeInTheDocument();
     expect(router.state.location.state).toEqual({});
+  });
+
+  it('takes the keyboard to the tab where what asked for it is gone', async () => {
+    await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {}, focus: true } } });
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveFocus());
   });
 
   it.each([

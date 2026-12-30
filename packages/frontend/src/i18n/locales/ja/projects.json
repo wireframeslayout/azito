@@ -2,6 +2,10 @@
   "title": "プロジェクト",
   "newProject": "+ 新規プロジェクト",
   "newProjectShort": "+ 新規",
+  "all": {
+    "title": "全体",
+    "description": "どのプロジェクトにも属さないスレッド"
+  },
   "emptyState": {
     "title": "プロジェクトがありません",
     "description": "プロジェクトを作成して、サーバーとUnitをまとめましょう"

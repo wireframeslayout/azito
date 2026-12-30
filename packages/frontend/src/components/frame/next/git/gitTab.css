@@ -2,7 +2,7 @@
 .git-head { display: flex; flex-direction: column; flex-shrink: 0; background: var(--bg-card); }
 .git-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); }
 .git-project { flex: 1 1 140px; min-width: 0; max-width: 360px; }
-.git-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.git-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
 .git-reload { display: inline-flex; padding: var(--space-2); border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim); cursor: pointer; }
 .git-reload[aria-busy="true"] svg { animation: git-spin 1s linear infinite; }
 @keyframes git-spin { to { transform: rotate(360deg); } }

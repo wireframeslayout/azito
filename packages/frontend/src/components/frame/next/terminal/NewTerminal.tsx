@@ -23,7 +23,7 @@ import { terminalDataId, terminalTabData } from './terminalTabData';
 export default function NewTerminal({ thread, open, place: where, onClose }: PlusPickerProps) {
   const { t } = useTranslation(['workspace', 'common', 'chat']);
   const [place, setPlace] = useState<Place>();
-  const context = useThreadPlace(thread, place, setPlace);
+  const context = useThreadPlace({ kind: 'thread', thread }, place, setPlace);
   const { servers } = useServerStatuses();
   const catalog = useWorkspaceCatalog();
   const projectId = place?.projectId;

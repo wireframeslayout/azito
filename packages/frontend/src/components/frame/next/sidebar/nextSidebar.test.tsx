@@ -111,7 +111,7 @@ describe('the sidebar of the new screen', () => {
     expect(router.state.location.pathname).toBe('/servers');
     expect(button('Environments')).toHaveAttribute('aria-current', 'page');
     expect(button('Settings')).not.toHaveAttribute('aria-current');
-    await act(async () => { await router.navigate('/projects/3'); });
+    await act(async () => { await router.navigate('/projects'); });
     expect(button('Projects')).toHaveAttribute('aria-current', 'page');
   });
 

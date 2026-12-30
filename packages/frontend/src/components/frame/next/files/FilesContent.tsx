@@ -2,11 +2,11 @@ import { useTranslation } from 'react-i18next';
 import FileTabContent from '../../../files/FileTabContent';
 import StorageFilePreview from '../../../StorageFilePreview';
 import { Button, EmptyState, Notice } from '../../../ui';
-import type { TabData } from '../tabs/tabTypes';
+import type { FilesData } from '../tabs/tabTypes';
 import type { FilesSelection } from './useFilesSelection';
 
 /** The chosen file, or what to do to have one. */
-export default function FilesContent({ data, selection }: { data: TabData['files']; selection: FilesSelection }) {
+export default function FilesContent({ data, selection }: { data: FilesData; selection: FilesSelection }) {
   const { t } = useTranslation('workspace');
   const { source, place, path, storageKey, storageName } = data;
   const { gone, renamed, line, setEditorDirty, close, openRenamed } = selection;

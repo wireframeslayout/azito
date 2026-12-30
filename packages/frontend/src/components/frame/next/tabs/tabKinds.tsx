@@ -11,7 +11,7 @@ import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
 import ReferencesTab from '../../../threads/references/ReferencesTab';
-import { threadTabScope } from '../../../threads/domIds';
+import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
@@ -22,11 +22,12 @@ import { terminalDataId, terminalRefOfData } from '../terminal/terminalTabData';
 import { endBrowser } from '../browser/endBrowser';
 import FilesTab from '../files/FilesTab';
 import DiffTab from '../git/DiffTab';
+import ProjectTab from '../project/ProjectTab';
 import GitTab from '../git/GitTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import { diffTabId, gitTabId } from '../git/gitTabIds';
-import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
+import type { CloseConfirm, FilesData, KnownTab, ProjectSectionId, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
@@ -148,7 +149,38 @@ const diffRequest: Guard = (value) => {
 const parseDiff = shape<TabData['diff']>({
   serverName: optional(text), path: optional(text), baseBranch: optional(text), projectId: optional(count),
   threadId: optional(count), commit: optional(text), request: optional(diffRequest), outside: optional(flag),
+  untracked: optional(flag), worktree: optional(flag),
 });
+
+const parseFiles = shape<FilesData>({
+  source, place: optional(place), path: optional(text), storageKey: optional(text), storageName: optional(text),
+  listHidden: optional(flag), listWidth: optional(count),
+});
+
+const parseProjectGit = shape<NonNullable<TabData['project']['git']>>({ serverName: optional(text), path: optional(text) });
+
+const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, settings: true };
+
+/** What cannot be read of a project's tab is left out by itself: the tab is not lost with it. */
+function parseProject(value: unknown): TabData['project'] | null {
+  const saved = asRecord(value);
+  if (!saved || !optional(count)(saved.projectId)) return null;
+  const projectId = saved.projectId as number | undefined;
+  const section = typeof saved.section === 'string' && Object.prototype.hasOwnProperty.call(SECTION_IDS, saved.section)
+    ? (saved.section as ProjectSectionId)
+    : undefined;
+  let files = parseFiles(saved.files);
+  // A folder of another project is not of this one, nor is the file chosen in it.
+  if (files?.place && files.place.projectId !== projectId) {
+    files = { source: files.source, listHidden: files.listHidden, listWidth: files.listWidth };
+  }
+  const git = parseProjectGit(saved.git);
+  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }) };
+}
+
+const projectTabId = (data: TabData['project']): string => `project:${data.projectId ?? 'all'}`;
+const projectName = (data: TabData['project'], { projects }: TabTitleContext): string | null =>
+  projects.find((project) => project.id === data.projectId)?.name ?? null;
 
 /** The one tab there is for making a thread. */
 export const NEW_THREAD_TAB = 'new-thread';
@@ -167,15 +199,15 @@ function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']
   );
 }
 
-const THREAD_ARCHIVE_TAB = 'thread-archive';
-
 function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
   return (
     <ReadScopeGate>
       <NewThread
         projectId={data.projectId}
+        serverName={data.serverName}
+        cwd={data.cwd}
         isVisible={isVisible}
-        onProjectTaken={() => setData({ projectId: undefined })}
+        onPlaceTaken={() => setData({ projectId: undefined, serverName: undefined, cwd: undefined })}
         onMade={(thread, title) => {
           // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
           const focused = document.activeElement;
@@ -253,7 +285,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     threadOf: (data) => data.threadId,
     renameServer: (data) => data,
     // A thread of a conversation that has no name yet has an empty title.
-    listedName: threadName,
+    listed: { in: 'threads', name: threadName },
     title: (data, savedTitle, context) => (threadName(data, context) ?? savedTitle) || `#${data.threadId}`,
     icon: () => ({ name: 'transcript' }),
     Body: ThreadBody,
@@ -431,16 +463,38 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'thread',
   },
   'new-thread': {
-    parse: shape<TabData['new-thread']>({ projectId: optional(count) }),
+    parse: shape<TabData['new-thread']>({ projectId: optional(count), serverName: optional(text), cwd: optional(text) }),
     idOf: () => NEW_THREAD_TAB,
     watchedId: () => NEW_THREAD_TAB,
     threadOf: () => null,
-    renameServer: (data) => data,
+    renameServer: renameServerField,
     title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
     icon: () => ({ name: 'plus' }),
     Body: NewThreadBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
+  },
+  project: {
+    parse: parseProject,
+    idOf: projectTabId,
+    watchedId: projectTabId,
+    threadOf: () => null,
+    renameServer: (data, currentName) => ({
+      ...data,
+      ...(data.files?.place?.serverName !== undefined && {
+        files: { ...data.files, place: { ...data.files.place, serverName: currentName(data.files.place.serverName) } },
+      }),
+      ...(data.git && { git: renameServerField(data.git, currentName) }),
+    }),
+    listed: { in: 'projects', name: projectName },
+    title: (data, savedTitle, context) => (data.projectId === undefined
+      ? context.t('workspace:projectTab.all')
+      : projectName(data, context) ?? savedTitle ?? `#${data.projectId}`),
+    icon: () => ({ name: 'projects' }),
+    Body: ProjectTab,
+    closeConfirm: confirmDirtyClose,
     closable: true,
     level: 'screen',
   },

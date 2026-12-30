@@ -1071,6 +1071,20 @@
     "server": "サーバー",
     "serverMissing": "{{server}}（見つかりません）"
   },
+  "projectTab": {
+    "all": "全体",
+    "sectionsLabel": "プロジェクトの区分",
+    "sections": {
+      "files": "ファイル",
+      "git": "Git",
+      "threads": "スレッド",
+      "settings": "設定"
+    },
+    "notFound": "このプロジェクトは見つかりません",
+    "startHere": "この場所でスレッドを始める",
+    "startUnsupported": "スレッドは、このハブか agent のサーバーでだけ始められます",
+    "toSettings": "設定を開く"
+  },
   "threadFiles": {
     "folder": "ファイル",
     "storage": "ストレージ",
@@ -1128,6 +1142,7 @@
     "files": "変更ファイル",
     "commits": "コミット",
     "uncommittedOnly": "コミットしていない変更だけを出しています",
+    "baseMissing": "既定の枝 {{branch}} が見つからないので、コミットしていない変更だけを出しています",
     "noChanges": "変更はありません",
     "noDifference": "{{base}} との差分はありません",
     "untracked": "新規（未登録）",

@@ -30,6 +30,10 @@ vi.mock('../../hooks/useNotificationChannel', () => ({
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => false }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId, setWatchedThreadId: mocks.setWatchedThreadId }) }));
+vi.mock('../../hooks/useWorkspaceCatalog', () => {
+  const value = { allProjects: [], allTasks: [], projectsLoaded: true, error: null };
+  return { useWorkspaceCatalog: () => value };
+});
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => vi.fn() }));

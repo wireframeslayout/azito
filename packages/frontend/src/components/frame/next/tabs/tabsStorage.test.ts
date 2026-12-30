@@ -22,6 +22,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   activity: { threadId: 612 },
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },
+  project: { projectId: 1, section: 'git', files: { source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts' }, git: { serverName: 'local', path: '/work' } },
   'new-chat': { threadId: 612 },
   browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
   terminal: { serverName: 'local', pane: 2, windowId: 7, projectId: 1 },
@@ -30,6 +31,8 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
 /** Kinds whose data may be empty. */
 const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
+/** What a project's tab cannot read is left out field by field, not the whole tab (its own tests). */
+const READ_WHOLE = KINDS.filter((kind) => kind !== 'project');
 const EMPTY = emptyState();
 const idOf = (kind: TabKindName) => kindFor({ kind }).idOf(SAMPLES[kind]);
 const stored = () => JSON.parse(localStorage.getItem(TABS_KEY)!);
@@ -60,7 +63,7 @@ describe('the table of kinds', () => {
     expect(loaded.tabs).toMatchObject([...added, { status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
   });
 
-  it.each(KINDS)('reads no %s data with a missing field, a wrong type, or null', (kind) => {
+  it.each(READ_WHOLE)('reads no %s data with a missing field, a wrong type, or null', (kind) => {
     const { parse } = kindFor({ kind });
     const sample = SAMPLES[kind] as unknown as Record<string, unknown>;
     expect(parse(null)).toBeNull();
@@ -126,7 +129,7 @@ describe('what this version cannot read', () => {
 describe('the tab of a browser', () => {
   it('is named by its page, or "Browser" when the page has no title', () => {
     const { title } = kindFor({ kind: 'browser' });
-    const context = { t: ((key: string) => key) as never, chats: [], threads: [] };
+    const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [] };
     expect(title(SAMPLES.browser as never, 'Docs', context)).toBe('Docs');
     expect(title(SAMPLES.browser as never, '', context)).toBe('workspace:frame.next.browser.title');
   });
@@ -234,5 +237,40 @@ describe('where the kinds are told apart', () => {
     const others = readdirSync(__dirname).filter((name) => /\.tsx?$/.test(name) && !/\.test\.|^tabKinds|^tabTypes/.test(name));
     expect(others.length).toBeGreaterThan(5);
     expect(others.filter((name) => named.test(readFileSync(join(__dirname, name), 'utf8')))).toEqual([]);
+  });
+});
+
+describe('the tab of a project', () => {
+  const { parse, idOf, renameServer, title, listed } = kindFor({ kind: 'project' });
+  const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }] };
+
+  it('is one for each project and one for all of them', () => {
+    expect(idOf({ projectId: 1 } as never)).toBe('project:1');
+    expect(idOf({} as never)).toBe('project:all');
+    expect(parse({})).toEqual({});
+    expect(parse({ projectId: 'a' })).toBeNull();
+  });
+
+  it('leaves out only what cannot be read, so that the tab stays', () => {
+    expect(parse({ projectId: 1, section: 'wiki', files: { source: 'nowhere' }, git: { path: 3 } })).toEqual({ projectId: 1 });
+    expect(parse(SAMPLES.project)).toEqual(SAMPLES.project);
+  });
+
+  it('keeps no folder of another project, nor the file chosen in it', () => {
+    const files = { source: 'folder', place: { projectId: 2, serverName: 'local', root: '/b' }, path: '/b/x', listWidth: 300 };
+    expect(parse({ projectId: 1, files })).toEqual({ projectId: 1, files: { source: 'folder', listWidth: 300 } });
+  });
+
+  it('follows a renamed server in both places', () => {
+    const renamed = renameServer(SAMPLES.project as never, (name: string) => `${name}-new`) as TabData['project'];
+    expect(renamed.files!.place!.serverName).toBe('local-new');
+    expect(renamed.git!.serverName).toBe('local-new');
+  });
+
+  it('is named by the project, then by what was saved once it is gone', () => {
+    expect(title({ projectId: 1 } as never, 'old', context)).toBe('alpha');
+    expect(listed!.name({ projectId: 1 } as never, context)).toBe('alpha');
+    expect(title({ projectId: 9 } as never, 'old', context)).toBe('old');
+    expect(listed!.name({ projectId: 9 } as never, context)).toBeNull();
   });
 });

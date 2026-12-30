@@ -35,12 +35,21 @@ export function mergeBaseOf(runs: readonly Run[], row: ProjectServer | undefined
   return (isHere && latest.baseBranch) || row?.branch || null;
 }
 
+export async function readServerRow(projectId: number, serverName: string): Promise<ProjectServer | undefined> {
+  const rows = await okBody<ProjectServer[]>(callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`));
+  return rows.find((candidate) => candidate.serverName === serverName);
+}
+
+/** Git's own words (the hub runs it in the C locale) for a branch it has none of. */
+export function isUnknownRevision(error: unknown, revision: string): boolean {
+  return error instanceof Refused && error.message.trim().endsWith(`Not a valid object name ${revision}`);
+}
+
 export async function readMergeBase(threadId: number, projectId: number, serverName: string, path: string, api: HostPathApi) {
-  const [runs, rows] = await Promise.all([
+  const [runs, row] = await Promise.all([
     okBody<Run[]>(callApiWithStatusAt('GET /api/tasks/:id/runs', `/tasks/${threadId}/runs`)),
-    okBody<ProjectServer[]>(callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`)),
+    readServerRow(projectId, serverName),
   ]);
-  const row = rows.find((candidate) => candidate.serverName === serverName);
   return { base: mergeBaseOf(runs, row, serverName, path, api), row };
 }
 

@@ -105,6 +105,22 @@ describe('applyStorageScope', () => {
     expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs[0].data).toEqual({ id: 'a', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local' } });
   });
 
+  it('leaves no folder or file in a tab of a project, or of the form asked for from one', () => {
+    useAsOperator();
+    const place = { projectId: 1, serverName: 'local', root: `/${MARK}` };
+    const tabs = [
+      { id: 'project:1', kind: 'project', title: 'alpha', data: { projectId: 1, section: 'git', files: { source: 'folder', place, path: `/${MARK}/a`, storageKey: MARK, storageName: MARK }, git: { serverName: 'local', path: `/${MARK}` } } },
+      { id: 'new-thread', kind: 'new-thread', title: null, data: { projectId: 1, serverName: 'local', cwd: `/${MARK}` } },
+    ];
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs }));
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    const [project, form] = JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs;
+    expect(project).toMatchObject({ title: 'alpha', data: { projectId: 1, section: 'git', files: { source: 'folder', place: { projectId: 1, serverName: 'local' } } } });
+    expect(project.data).not.toHaveProperty('git');
+    expect(form.data).toEqual({ projectId: 1 });
+  });
+
   it('deletes saved tabs that cannot be read', () => {
     localStorage.setItem('workspace-tabs', `{${MARK}`);
     localStorage.setItem('azito.frame.next.tabs', `{${MARK}`);

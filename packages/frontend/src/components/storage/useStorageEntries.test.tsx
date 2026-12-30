@@ -27,6 +27,21 @@ describe('useStorageEntries', () => {
     expect(result.current.entries).toHaveLength(2);
     expect(result.current.nextCursor).toBe('last');
   });
+  it('reads on as far as was shown where asked to keep the pages', async () => {
+    const backend = new StorageFilesBackend(1);
+    vi.spyOn(backend, 'listPage')
+      .mockResolvedValueOnce(page('a', '2')).mockResolvedValueOnce(page('b', '3'))
+      .mockResolvedValueOnce(page('a', '2')).mockResolvedValueOnce(page('c', '3'))
+      .mockResolvedValueOnce(page('a', '2'));
+    const { result } = renderHook(() => useStorageEntries(backend, ''));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => { await result.current.loadMore(); });
+    await act(async () => { await result.current.refresh({ keepPages: true }); });
+    expect(result.current.entries.map((entry) => entry.name)).toEqual(['a', 'c']);
+    expect(result.current.nextCursor).toBe('3');
+    await act(async () => { await result.current.refresh(); });
+    expect(result.current.entries.map((entry) => entry.name)).toEqual(['a']);
+  });
   it('ignores a response for a previous folder', async () => {
     const backend = new StorageFilesBackend(1);
     const old = deferred();

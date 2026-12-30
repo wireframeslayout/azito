@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
 import { usePressedTarget } from '../../../../hooks/usePressedTarget';
@@ -13,13 +13,13 @@ import StoragePanel from '../../../StoragePanel';
 import { PlaceFolder, PlaceProject } from '../../../threads/PlacePicker';
 import { usePlaceProblem } from '../../../threads/PlaceProblem';
 import { ThreadContext } from '../../../threads/threadChatContext';
-import { useThreadPlace, type ThreadPlace } from '../../../threads/useThreadPlace';
+import { useThreadPlace, type PlaceOwner, type ThreadPlace } from '../../../threads/useThreadPlace';
 import { Button, LoadingState, Notice } from '../../../ui';
 import { Icon } from '../../../ui/Icon';
 import { SegmentedToggle } from '../../../ui/SegmentedToggle';
 import SidebarResizeHandle from '../sidebar/SidebarResizeHandle';
 import { focusWhenUsable } from '../tabs/focusWhenUsable';
-import type { TabBodyProps, TabData } from '../tabs/tabTypes';
+import type { FilesData, TabBodyProps, TabData } from '../tabs/tabTypes';
 import { useContainerSize } from '../tabs/useContainerSize';
 import FilesContent from './FilesContent';
 import FolderList from './FolderList';
@@ -37,15 +37,21 @@ type FilesProps = TabBodyProps<TabData['files']>;
 export default function FilesTab(props: FilesProps) {
   return (
     <ReadScopeGate>
-      <Files {...props} />
+      <ThreadFiles {...props} />
     </ReadScopeGate>
   );
+}
+
+function ThreadFiles({ data, open, setData, setDirty }: FilesProps) {
+  const context = useContext(ThreadContext);
+  if (!context) throw new Error('A files tab outside a thread');
+  return <FilesView owner={{ kind: 'thread', thread: context.thread }} data={data} open={open} setData={setData} setDirty={setDirty} />;
 }
 
 const isUnder = (path: string, root: string) => path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}\\`);
 
 /** What the hub last refused in this place for being outside the working folder. */
-function useOutsideRefusal({ source, place, path }: TabData['files']): string | null {
+function useOutsideRefusal({ source, place, path }: FilesData): string | null {
   const [refusal, setRefusal] = useState<{ scope: string; reason: string } | null>(null);
   // Of this place and this file: another one that is chosen is not said to be refused.
   const scope = `${scopeOf({ source, place })}\n${path}`;
@@ -61,12 +67,15 @@ function useOutsideRefusal({ source, place, path }: TabData['files']): string | 
   return refusal?.scope === scope ? refusal.reason : null;
 }
 
-function ListColumn({ data, context, selection, open, onOpen }: {
-  data: TabData['files'];
+function ListColumn({ data, context, selection, open, onOpen, onSettings, isSeen }: {
+  data: FilesData;
   context: ThreadPlace;
   selection: FilesSelection;
   open: FilesProps['open'];
   onOpen: (scope: string, file: Chosen) => void;
+  onSettings?: () => void;
+  /** The list is read again each time this turns true again. */
+  isSeen: boolean;
 }) {
   const { t } = useTranslation('workspace');
   const { t: tc } = useTranslation('common');
@@ -76,7 +85,7 @@ function ListColumn({ data, context, selection, open, onOpen }: {
   const picker = useRef<HTMLDivElement>(null);
   const { place, source, path, storageKey } = data;
   const scope = scopeOf(data);
-  const problem = usePlaceProblem(place, context, source === 'folder');
+  const problem = usePlaceProblem(place, context, source === 'folder', onSettings);
 
   if (source === 'storage') {
     if (problem) return problem;
@@ -84,6 +93,7 @@ function ListColumn({ data, context, selection, open, onOpen }: {
     return (
       <StoragePanel
         projectId={projectId}
+        isSeen={isSeen}
         activeTabId={storageKey === undefined ? null : `storage-file:${projectId}:${storageKey}`}
         onFilePreview={(file) => onOpen(scope, { storageKey: storageRelativeKey(projectId, file.key), storageName: file.originalName })}
         onChange={(change) => selection.applyChange(scope, change)}
@@ -113,6 +123,7 @@ function ListColumn({ data, context, selection, open, onOpen }: {
       {problem ?? (serverName === undefined || root === undefined ? <LoadingState /> : (
         <FolderList
           key={scope}
+          isSeen={isSeen}
           projectId={projectId!}
           serverName={serverName}
           root={root}
@@ -131,12 +142,20 @@ function ListColumn({ data, context, selection, open, onOpen }: {
   );
 }
 
-function Files({ data, open, setData, setDirty }: FilesProps) {
+type FilesViewProps<D extends FilesData> = Pick<TabBodyProps<D>, 'data' | 'setData' | 'setDirty'> & {
+  owner: PlaceOwner;
+  open: FilesProps['open'];
+  /** Added at the end of the head, while the project is there. */
+  headExtra?: ReactNode;
+  /** Where a folder that is missing can be registered. */
+  onSettings?: () => void;
+};
+
+/** The list of a folder or of the storage beside the chosen file, of a thread or of a project. */
+export function FilesView<D extends FilesData>({ owner, data, open, setData, setDirty, headExtra, onSettings }: FilesViewProps<D>) {
   const { t } = useTranslation('workspace');
-  const context = useContext(ThreadContext);
-  if (!context) throw new Error('A files tab outside a thread');
   const selection = useFilesSelection({ data, setData, setDirty });
-  const place = useThreadPlace(context.thread, data.place, selection.resolvePlace);
+  const place = useThreadPlace(owner, data.place, selection.resolvePlace);
   const pressed = usePressedTarget();
   const body = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -177,9 +196,11 @@ function Files({ data, open, setData, setDirty }: FilesProps) {
         <button type="button" className="icon-btn files-toggle" aria-expanded={isListShown} aria-label={t(isListShown ? 'threadFiles.hideList' : 'threadFiles.showList')} title={t(isListShown ? 'threadFiles.hideList' : 'threadFiles.showList')} onClick={toggleList}>
           <Icon name={isListShown ? 'panel-left-close' : 'panel-left-open'} size={16} />
         </button>
-        <div className="files-project">
-          <PlaceProject place={data.place} context={place} onChange={(next) => void selection.changePlace(next)} />
-        </div>
+        {!place.isProjectFixed && (
+          <div className="files-project">
+            <PlaceProject place={data.place} context={place} onChange={(next) => void selection.changePlace(next)} />
+          </div>
+        )}
         <SegmentedToggle
           ariaLabel={t('threadFiles.sourceLabel')}
           options={[{ value: 'folder', label: t('threadFiles.sourceFolder') }, { value: 'storage', label: t('threadFiles.sourceStorage') }]}
@@ -188,6 +209,7 @@ function Files({ data, open, setData, setDirty }: FilesProps) {
             void selection.changeSource(source).then((changed) => { if (changed) setNarrowShows('list'); });
           }}
         />
+        {headExtra && place.project === 'ok' && <div className="files-extra">{headExtra}</div>}
       </div>
       {reason !== null && (
         <Notice
@@ -204,7 +226,7 @@ function Files({ data, open, setData, setDirty }: FilesProps) {
       )}
       <div ref={body} className="files-body">
         <div ref={list} className={isListShown ? 'files-list' : 'files-list is-away'} inert={!isListShown} style={isNarrow ? undefined : { width }}>
-          <ListColumn data={data} context={place} selection={selection} open={open} onOpen={openFile} />
+          <ListColumn data={data} context={place} selection={selection} open={open} onOpen={openFile} onSettings={onSettings} isSeen={owner.kind === 'project' && owner.isVisible} />
           {!isNarrow && (
             <SidebarResizeHandle
               label={t('threadFiles.resizeList')}

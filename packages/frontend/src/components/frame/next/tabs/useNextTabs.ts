@@ -6,6 +6,7 @@ import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
 import { useThreads } from '../../../../hooks/useThreads';
 import { useToast } from '../../../../hooks/useToast';
+import { useWorkspaceCatalog } from '../../../../hooks/useWorkspaceCatalog';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
@@ -161,6 +162,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const { showToast } = useToast();
   const chats = useChatSessions();
   const { threads } = useThreads();
+  const { allProjects: projects } = useWorkspaceCatalog();
   const readOnly = useIsReadOnly();
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
@@ -176,17 +178,21 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const setFailed = useCallback((key: string, hasFailed: boolean) => putFailed(key, hasFailed || undefined), [putFailed]);
   const setWatched = useCallback((key: string, id: string | null) => putWatched(key, id ?? undefined), [putWatched]);
 
-  // A tab not drawn yet hears of a new name only from the list, which an archived thread leaves.
-  useEffect(() => {
+  // A tab not drawn yet hears of a new name only from a list, which an archived thread or a deleted project leaves.
+  const followNames = (list: 'threads' | 'projects') => {
     if (readOnly) return;
     setState((current) => current.tabs.reduce((next, tab) => {
       if (tab.status !== 'ok') return next;
-      const name = kindFor(tab).listedName?.(tab.data, { t, chats, threads }) ?? null;
+      const { listed } = kindFor(tab);
+      const name = listed?.in === list ? listed.name(tab.data, { t, chats, threads, projects }) : null;
       return name === null ? next : setTabTitle(next, tab.key, name);
     }, current));
-    // Only when the list is read anew: what a tab has drawn since may be newer than the list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads, readOnly]);
+  };
+  // Each only when its own list is read anew: what a tab has drawn since may be newer than the list.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => followNames('threads'), [threads, readOnly]);
+  useEffect(() => followNames('projects'), [projects, readOnly]);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   const items: TabItem[] = state.tabs.map((tab) => {
     const describe = (title: string) => ({
@@ -201,7 +207,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads });
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads, projects });
     return { ...describe(title), closable: kind.closable, endLabel: readOnly ? null : kind.end?.label(t) ?? null, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
