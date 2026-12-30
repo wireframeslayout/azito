@@ -115,7 +115,7 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
   const { t: tTranscript } = useTranslation('transcript');
   const { session } = detail;
   const confirm = useConfirm();
-  const capabilities = headlessCapabilities(session.owner);
+  const capabilities = headlessCapabilities(session.owner, session.hasTerminal);
   const [earlier, setEarlier] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const shown = earlier ?? session.harnessSessionId;
@@ -299,7 +299,7 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
               readOnlyReason={readOnlyReason}
               readOnlyActions={inCli && !session.archivedAt && earlier === null ? (
                 <>
-                  <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>
+                  {session.hasTerminal && <Button size="sm" onClick={() => void handoff.openCli()} disabled={handoff.busy}>{t('cli.show')}</Button>}
                   <Button size="sm" variant="primary" onClick={() => void handoff.backToChat()} loading={handoff.busy}>{t('cli.back')}</Button>
                 </>
               ) : undefined}

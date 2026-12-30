@@ -7,6 +7,7 @@ import { ConversationGate } from './ConversationGate';
 import { ForkPoints } from './forkPoint';
 import { SessionHandoff } from './SessionHandoff';
 import { SqliteSessionRepository } from './SqliteSessionRepository';
+import { UnseenHandback } from './unseenHandback';
 import { createFixture, destroyFixture, fakeLog, isAlive, killRunnerAndClaude, newConversation, openDb, runnerRecord, startHarness, until, type Fixture, type Harness } from './testing/sessionHarness';
 
 // Each test starts real processes; on a busy machine that takes well over the default timeout.
@@ -141,16 +142,20 @@ describe('a conversation of an unknown harness', () => {
 });
 
 describe('what would read or touch a conversation of an unknown harness', () => {
-  it('does not take it back from the CLI: refused before the window is looked at', async () => {
-    const terminal = { find: vi.fn(), locate: vi.fn(), exists: vi.fn(), close: vi.fn(), end: vi.fn() };
+  it('does not take it back from the CLI while its window is there: nothing is ended, closed or read', async () => {
+    const terminal = { find: vi.fn(), locate: vi.fn(), exists: vi.fn(), close: vi.fn(), end: vi.fn(), mayStillBeOpen: vi.fn(async () => true) };
     const claudeFolder = vi.fn();
+    const setOwner = vi.fn();
+    const session = { id: 1, owner: 'cli', harness: 'other', serverName: 'local', windowId: 5, cliWindow: null };
+    const unseen = new UnseenHandback({ sessions: { setOwner }, runners: {}, terminal, tools: {}, changed: () => {}, warn: () => {} } as never);
     const handoff = new SessionHandoff({
       delivery: { exclusive: (_id: number, work: () => Promise<unknown>) => work() },
-      sessions: { find: () => ({ id: 1, owner: 'cli', harness: 'other', serverName: 'local', windowId: 5 }) },
-      server: () => ({ name: 'local' }), terminal, claudeFolder,
+      sessions: { find: () => session }, server: () => ({ name: 'local' }), terminal, claudeFolder, unseen,
     } as never);
-    await expect(handoff.toChat(1, {} as never)).rejects.toMatchObject(UNSUPPORTED);
-    for (const touched of [...Object.values(terminal), claudeFolder]) expect(touched).not.toHaveBeenCalled();
+    await expect(handoff.toChat(1, {} as never)).rejects.toMatchObject({ status: 409, code: 'cli_window_open' });
+    const { mayStillBeOpen, ...others } = terminal;
+    expect(mayStillBeOpen).toHaveBeenCalledOnce();
+    for (const touched of [...Object.values(others), claudeFolder, setOwner]) expect(touched).not.toHaveBeenCalled();
   });
 
   it.each([['claude', true], ['other', false]])('has a fork of %s due for its check: %s', (harness, due) => {

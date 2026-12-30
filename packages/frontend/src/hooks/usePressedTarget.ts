@@ -12,12 +12,23 @@ const TAP_SLOP_PX = 10;
 
 interface Press {
   control: HTMLElement | null;
+  /** Where the control was, to tell one that moved from a pointer that left it. */
+  top: number;
+  left: number;
   x: number;
   y: number;
   by: number;
 }
 
 const controlOf = (target: EventTarget) => (target as Element).closest<HTMLElement>(PRESSABLE);
+const placeOf = (control: HTMLElement | null) => {
+  const { top, left } = control?.getBoundingClientRect() ?? { top: 0, left: 0 };
+  return { top, left };
+};
+const hasMoved = ({ control, top, left }: Press) => {
+  const now = placeOf(control);
+  return now.top !== top || now.left !== left;
+};
 const usable = (control: HTMLElement) => control.isConnected && !control.matches(':disabled, [aria-disabled="true"]') && !control.closest('[inert]');
 const sameOwnList = (a: Element, b: Element) => a.closest(`[${OWN_GUARD}]`) !== null && a.closest(`[${OWN_GUARD}]`) === b.closest(`[${OWN_GUARD}]`);
 
@@ -48,7 +59,8 @@ export function usePressedTarget() {
     onPointerDownCapture: (event: PointerEvent) => {
       if (event.isPrimary === false) return;
       forget();
-      press.current = { control: controlOf(event.target), x: event.clientX, y: event.clientY, by: event.pointerId };
+      const control = controlOf(event.target);
+      press.current = { control, ...placeOf(control), x: event.clientX, y: event.clientY, by: event.pointerId };
     },
     // Taken over for scrolling or zooming: no click is to come.
     onPointerCancelCapture: forget,
@@ -58,9 +70,11 @@ export function usePressedTarget() {
       forget();
       const landed = controlOf(event.target);
       // No press was seen (assistive technology, a script, what is done below), or the click is on what was pressed.
-      if (!before || !landed || landed === before.control) return;
+      if (!before || landed === before.control) return;
       const pressed = before.control;
-      if (pressed && sameOwnList(pressed, landed)) return;
+      // On nothing: what was pressed has moved from under the finger, or the finger has left it.
+      if (!landed && !hasMoved(before)) return;
+      if (pressed && sameOwnList(pressed, landed ?? (event.target as Element))) return;
       event.preventDefault();
       event.stopPropagation();
       const travelled = Math.hypot(event.clientX - before.x, event.clientY - before.y);
