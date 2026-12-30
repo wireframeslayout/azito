@@ -99,7 +99,7 @@ describe.skipIf(process.platform === 'win32')('the list of this machine', () => 
     vi.stubEnv('COLUMNS', '40');
     try {
       await vi.waitFor(async () => {
-        const list = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, { env: process.env }));
+        const list = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, { windows: false }));
         expect(list.find((entry) => entry.pid === child.pid)?.commandLine).toContain(marker);
       }, 10_000);
     } finally {
