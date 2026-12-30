@@ -102,6 +102,7 @@ The button left of "⋯" in a thread's header shows what the thread made, what i
 
 - Each section folds at its heading; the browser remembers which are folded.
 - "Pin to the right" ("Open as a tab" where the panes cannot be split) puts the same into a tab inside the thread. There the history is split by day and older entries can be loaded.
+- Rows do not move while one is pressed or a mouse is over the panel (what waited is shown once it rests for 3 seconds).
 - Changed files are counted per place. Pressing a place opens its diff tab; a cleaned-up worktree, a place that cannot be reached, and a comparison with the base that has untracked files are not pressable and say why.
 - A note, a wiki page and a window have no screen to open them in yet, so their rows cannot be pressed.
 
