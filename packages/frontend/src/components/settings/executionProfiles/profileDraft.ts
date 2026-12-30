@@ -17,7 +17,13 @@ export interface ProfileDraft {
   model: string;
   effort: Effort | '';
   permissionMode: PermissionMode;
-  extraArgs: string[];
+  extraArgs: ArgRow[];
+}
+
+export interface ArgRow {
+  value: string;
+  /** Added on this screen: left empty, it is not saved. An empty argument the hub already had is one. */
+  added: boolean;
 }
 
 export type DraftField = keyof ProfileDraft;
@@ -30,27 +36,29 @@ export function blankDraft(): ProfileDraft {
 
 export function draftOf(profile: ExecutionProfile): ProfileDraft {
   const { name, label, harness, model, effort, permissionMode, extraArgs } = profile;
-  return { name, label, harness, model: model ?? '', effort: effort ?? '', permissionMode, extraArgs: [...extraArgs] };
+  return { name, label, harness, model: model ?? '', effort: effort ?? '', permissionMode, extraArgs: extraArgs.map((value) => ({ value, added: false })) };
 }
 
 export function usableInWorkflows(profile: Pick<ExecutionProfile, 'harness' | 'extraArgs'>): boolean {
   return profile.harness === WORKFLOW_HARNESS && profile.extraArgs.length === 0;
 }
 
-const sameValue = (a: ProfileDraft[DraftField], b: ProfileDraft[DraftField]): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const argValues = (rows: readonly ArgRow[]): string[] => rows.map((row) => row.value);
+
+const comparable = (draft: ProfileDraft, field: DraftField): string => JSON.stringify(field === 'extraArgs' ? argValues(draft.extraArgs) : draft[field]);
 
 export function differingFields(a: ProfileDraft, b: ProfileDraft): DraftField[] {
-  return FIELDS.filter((field) => !sameValue(a[field], b[field]));
+  return FIELDS.filter((field) => comparable(a, field) !== comparable(b, field));
 }
 
 /** As the hub would store it. */
 export function normalized(draft: ProfileDraft): ProfileDraft {
-  return { ...draft, label: draft.label.trim(), model: draft.model.trim(), extraArgs: draft.extraArgs.filter((arg) => arg.trim() !== '') };
+  return { ...draft, label: draft.label.trim(), model: draft.model.trim(), extraArgs: draft.extraArgs.filter((row) => !row.added || row.value.trim() !== '') };
 }
 
 export function createBody(draft: ProfileDraft): CreateBody {
   const { name, label, harness, model, effort, permissionMode, extraArgs } = normalized(draft);
-  return { name, label, harness, model: model || null, effort: effort || null, permissionMode, extraArgs };
+  return { name, label, harness, model: model || null, effort: effort || null, permissionMode, extraArgs: argValues(extraArgs) };
 }
 
 /** Only what was changed since `base`: what was not touched stays as the hub has it. */
@@ -63,17 +71,16 @@ export function changeBody(base: ProfileDraft, draft: ProfileDraft): ChangeBody 
     ...(changed.has('model') && { model: model || null }),
     ...(changed.has('effort') && { effort: effort || null }),
     ...(changed.has('permissionMode') && { permissionMode }),
-    ...(changed.has('extraArgs') && { extraArgs }),
+    ...(changed.has('extraArgs') && { extraArgs: argValues(extraArgs) }),
   };
 }
 
-/** `current`, with what was changed here since `base` put onto it. */
-export function rebase(base: ProfileDraft, draft: ProfileDraft, current: ProfileDraft): ProfileDraft {
-  const mine = Object.fromEntries(differingFields(base, draft).map((field) => [field, draft[field]]));
-  return { ...current, ...mine };
+/** `current`, with the fields changed here put onto it. */
+export function rebase(mine: readonly DraftField[], draft: ProfileDraft, current: ProfileDraft): ProfileDraft {
+  return { ...current, ...Object.fromEntries(mine.map((field) => [field, draft[field]])) };
 }
 
-export interface ModelChoice {
+interface ModelChoice {
   model: string;
   /** A model that was dropped because the harness does not have it: something has to be chosen in its place. */
   dropped: string | null;

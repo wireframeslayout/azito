@@ -85,9 +85,11 @@ export default function ExecutionProfilesSection() {
     setEditing(null);
     keepFocus();
   };
-  const saved = () => {
-    closeDialog();
-    void reload();
+  const saved = async () => {
+    setEditing(null);
+    // What opened the dialog may go with the new list (the button of the empty list).
+    await reload();
+    keepFocus();
   };
 
   const remove = async (profile: ExecutionProfile) => {
@@ -156,7 +158,7 @@ export default function ExecutionProfilesSection() {
       {body}
       {editing && (
         <ExecutionProfileDialog profile={editing.profile} initial={editing.initial} definitions={definitions}
-          reload={reload} onSaved={saved} onClose={closeDialog} />
+          reload={reload} onSaved={() => void saved()} onClose={closeDialog} />
       )}
     </div>
   );

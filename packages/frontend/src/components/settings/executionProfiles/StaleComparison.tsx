@@ -30,7 +30,7 @@ export default function StaleComparison({ current, mine, saving, onUseCurrent, o
   const shown = (draft: ProfileDraft, field: DraftField) => {
     if (field === 'extraArgs') {
       return draft.extraArgs.length === 0 ? t('executionProfiles.defaultValue')
-        : <ul className="exec-profile-args">{draft.extraArgs.map((arg, i) => <li key={i}>{arg}</li>)}</ul>;
+        : <ul className="exec-profile-args">{draft.extraArgs.map((arg, i) => <li key={i}>{arg.value || '""'}</li>)}</ul>;
     }
     if (field === 'permissionMode') return t(`chat:permission.${draft.permissionMode}`);
     return draft[field] || t('executionProfiles.defaultValue');
@@ -39,7 +39,7 @@ export default function StaleComparison({ current, mine, saving, onUseCurrent, o
   const keptFrom = (field: DraftField) => (differingFields(current, saving).includes(field) ? 'mine' : 'current');
 
   return (
-    <div className="exec-profile-stale" data-outcome>
+    <div className="exec-profile-stale" data-focus="answer" tabIndex={-1}>
       <Notice tone="warning" role="alert">{t('executionProfiles.stale.title')}</Notice>
       <table>
         <caption className="sr-only">{t('executionProfiles.stale.caption')}</caption>
@@ -63,8 +63,8 @@ export default function StaleComparison({ current, mine, saving, onUseCurrent, o
         </tbody>
       </table>
       <div className="exec-profile-choices">
-        <Button type="button" size="sm" onClick={onUseCurrent} disabled={busy}>{t('executionProfiles.stale.useCurrent')}</Button>
-        <Button type="button" size="sm" variant="primary" onClick={onUseMine} loading={busy} disabled={useMineDisabled}>{t('executionProfiles.stale.useMine')}</Button>
+        <Button type="button" size="sm" onClick={onUseCurrent} aria-disabled={busy || undefined}>{t('executionProfiles.stale.useCurrent')}</Button>
+        <Button type="button" size="sm" variant="primary" onClick={onUseMine} aria-disabled={busy || undefined} disabled={useMineDisabled}>{t('executionProfiles.stale.useMine')}</Button>
       </div>
     </div>
   );

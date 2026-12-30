@@ -5,9 +5,9 @@ import { StringListField } from './StringListField';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-function Form() {
-  const [values, setValues] = useState(['a', 'a,b']);
-  return <StringListField label="Args" values={values} onChange={setValues} maxItems={3} maxLength={10} addLabel="add"
+function Form({ readOnly }: { readOnly?: boolean }) {
+  const [rows, setRows] = useState([{ value: 'a' }, { value: 'a,b' }]);
+  return <StringListField label="Args" rows={rows} onChange={setRows} newRow={() => ({ value: '' })} readOnly={readOnly} maxItems={3} maxLength={10} addLabel="add"
     itemLabel={(n) => `item ${n}`} removeLabel={(n) => `remove ${n}`} />;
 }
 
@@ -25,4 +25,16 @@ it('keeps repeats and commas, and moves the focus with what is added and removed
   press('remove 2');
   press('remove 1');
   expect(screen.getByRole('button', { name: 'add' })).toHaveFocus();
+});
+
+it('changes nothing while read only, and lets the focus stay', () => {
+  render(<Form readOnly />);
+  field(1).focus();
+  fireEvent.change(field(1), { target: { value: 'x' } });
+  press('add');
+  press('remove 1');
+  expect([field(1).value, field(2).value]).toEqual(['a', 'a,b']);
+  expect(screen.queryByRole('textbox', { name: 'item 3' })).toBeNull();
+  expect(field(1)).toHaveAttribute('readonly');
+  expect(field(1)).toBeEnabled();
 });

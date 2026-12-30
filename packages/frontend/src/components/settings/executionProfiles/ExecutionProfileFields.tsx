@@ -5,7 +5,7 @@ import { EffortField } from '../../chat/AgentSettingsFields';
 import PermissionModeField from '../../chat/PermissionModeField';
 import FormField from '../../FormField';
 import { Button, FormInput, FormSelect, ModelSelect, Notice, StringListField } from '../../ui';
-import { modelFor, usableInWorkflows, type Harness, type ModelChoice, type ProfileDraft } from './profileDraft';
+import { normalized, usableInWorkflows, type ArgRow, type Harness, type ProfileDraft } from './profileDraft';
 import '../../chat/chat.css';
 
 export type Definitions = ReturnType<typeof useAgentDefinitions>;
@@ -21,12 +21,15 @@ interface FieldsProps {
   errors: FieldErrors;
   /** Counts the times the values were replaced from outside, to start the inputs over. */
   version: number;
+  /** Nothing can be changed just now; every control keeps the focus. */
+  locked: boolean;
   onChange: (patch: Partial<ProfileDraft>) => void;
-  onModel: (choice: ModelChoice) => void;
+  onHarness: (harness: Harness) => void;
+  onModel: (model: string) => void;
   onModelValidity: (valid: boolean) => void;
 }
 
-function HarnessAndModel({ draft, definitions, droppedModel, errors, version, onChange, onModel, onModelValidity }: Omit<FieldsProps, 'nameFixed'>) {
+function HarnessAndModel({ draft, definitions, droppedModel, errors, version, locked, onHarness, onModel, onModelValidity }: Omit<FieldsProps, 'nameFixed' | 'onChange'>) {
   const { t } = useTranslation(['settings', 'chat']);
   const harnessId = useId();
   const modelId = useId();
@@ -35,17 +38,12 @@ function HarnessAndModel({ draft, definitions, droppedModel, errors, version, on
   const labelOf = (harness: string) => agents.find((agent) => agent.type === harness)?.label ?? harness;
   const modelsOf = (harness: string) => agents.find((agent) => agent.type === harness)?.models ?? [];
   const modelError = errors.model ?? (droppedModel ? t('executionProfiles.modelUnusable', { model: droppedModel, harness: labelOf(draft.harness) }) : undefined);
-
-  const changeHarness = (harness: Harness) => {
-    onChange({ harness });
-    onModel(modelFor(droppedModel ?? draft.model, modelsOf(harness)));
-  };
-  const changeModel = (model: string) => onModel({ model, dropped: null });
+  const errorId = modelError ? `${modelId}-error` : undefined;
 
   return (
     <>
       <FormField label={t('executionProfiles.harness')} htmlFor={harnessId}>
-        <FormSelect id={harnessId} value={draft.harness} onChange={(e) => changeHarness(e.target.value as Harness)}>
+        <FormSelect id={harnessId} value={draft.harness} aria-disabled={locked || undefined} onChange={(e) => onHarness(e.target.value as Harness)}>
           {!launchable.some((agent) => agent.type === draft.harness) && <option value={draft.harness}>{draft.harness}</option>}
           {launchable.map((agent) => <option key={agent.type} value={agent.type}>{agent.label}</option>)}
         </FormSelect>
@@ -59,16 +57,17 @@ function HarnessAndModel({ draft, definitions, droppedModel, errors, version, on
       )}
       <FormField label={t('executionProfiles.model')} htmlFor={modelId} error={modelError}>
         {error ? (
-          <FormInput id={modelId} value={draft.model} maxLength={100} autoComplete="off" autoCapitalize="off" spellCheck={false}
-            placeholder={t('executionProfiles.defaultValue')} onChange={(e) => changeModel(e.target.value)} />
+          <FormInput id={modelId} value={draft.model} maxLength={100} autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={locked}
+            aria-invalid={errorId ? true : undefined} aria-describedby={errorId}
+            placeholder={t('executionProfiles.defaultValue')} onChange={(e) => onModel(e.target.value)} />
         ) : (
           <ModelSelect key={`${draft.harness}:${version}`} id={modelId} placeholder={t('chat:default')} models={modelsOf(draft.harness)}
-            value={draft.model} onChange={changeModel} onValidityChange={onModelValidity} disabled={loading} />
+            value={draft.model} onChange={onModel} onValidityChange={onModelValidity} disabled={loading} readOnly={locked} errorId={errorId} />
         )}
       </FormField>
       {droppedModel && (
         <div className="exec-profile-keep">
-          <Button type="button" size="sm" onClick={() => changeModel('')}>{t('executionProfiles.keepDefaultModel')}</Button>
+          <Button type="button" size="sm" aria-disabled={locked || undefined} onClick={() => onModel('')}>{t('executionProfiles.keepDefaultModel')}</Button>
         </div>
       )}
     </>
@@ -76,7 +75,7 @@ function HarnessAndModel({ draft, definitions, droppedModel, errors, version, on
 }
 
 export default function ExecutionProfileFields(props: FieldsProps) {
-  const { draft, nameFixed, errors, onChange } = props;
+  const { draft, nameFixed, errors, locked, onChange } = props;
   const { t } = useTranslation('settings');
   const nameId = useId();
   const labelId = useId();
@@ -84,22 +83,24 @@ export default function ExecutionProfileFields(props: FieldsProps) {
     <>
       <FormField label={t('executionProfiles.name')} htmlFor={nameId} error={errors.name}
         hint={t(nameFixed ? 'executionProfiles.nameFixed' : 'executionProfiles.nameHint')}>
-        <FormInput id={nameId} value={draft.name} readOnly={nameFixed} maxLength={64} autoComplete="off" autoCapitalize="off" spellCheck={false}
+        <FormInput id={nameId} data-focus="name" value={draft.name} readOnly={nameFixed || locked} maxLength={64} autoComplete="off" autoCapitalize="off" spellCheck={false}
           aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? `${nameId}-error` : undefined}
           onChange={(e) => onChange({ name: e.target.value })} />
       </FormField>
       <FormField label={t('executionProfiles.label')} htmlFor={labelId} error={errors.label}>
-        <FormInput id={labelId} value={draft.label} maxLength={200} autoComplete="off"
+        <FormInput id={labelId} data-focus="label" value={draft.label} readOnly={locked} maxLength={200} autoComplete="off"
           aria-invalid={errors.label ? true : undefined} aria-describedby={errors.label ? `${labelId}-error` : undefined}
           onChange={(e) => onChange({ label: e.target.value })} />
       </FormField>
       <HarnessAndModel {...props} />
-      <EffortField value={draft.effort} onChange={(effort) => onChange({ effort })} />
-      <PermissionModeField value={draft.permissionMode} onChange={(permissionMode) => onChange({ permissionMode })} />
+      <EffortField value={draft.effort} readOnly={locked} onChange={(effort) => onChange({ effort })} />
+      <PermissionModeField value={draft.permissionMode} readOnly={locked} onChange={(permissionMode) => onChange({ permissionMode })} />
       <StringListField
         label={t('executionProfiles.args')}
-        values={draft.extraArgs}
-        onChange={(extraArgs) => onChange({ extraArgs })}
+        rows={draft.extraArgs}
+        onChange={(extraArgs: ArgRow[]) => onChange({ extraArgs })}
+        newRow={() => ({ value: '', added: true })}
+        readOnly={locked}
         maxItems={32}
         maxLength={1000}
         addLabel={t('executionProfiles.argAdd')}
@@ -108,7 +109,7 @@ export default function ExecutionProfileFields(props: FieldsProps) {
         hint={t('executionProfiles.argsHint')}
         error={errors.extraArgs}
       />
-      {draft.extraArgs.some((arg) => arg.trim() !== '') && (
+      {normalized(draft).extraArgs.length > 0 && (
         <Notice tone="warning" style={{ marginBottom: 'var(--space-3)' }}>{t('executionProfiles.argsNotInWorkflows')}</Notice>
       )}
     </>

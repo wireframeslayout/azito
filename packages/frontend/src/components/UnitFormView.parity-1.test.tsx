@@ -10,7 +10,13 @@ vi.mock('react-i18next', async (importOriginal) => {
 });
 vi.mock('../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../hooks/useAgentDefinitions', () => ({
-  useAgentDefinitions: () => ({ agents: [{ type: 'claude', label: 'Claude', launchable: true, launchCommand: 'claude', models: [] }], loading: false, error: null }),
+  useAgentDefinitions: (context?: string) => ({
+    agents: context === 'subagent'
+      ? [{ type: 'codex', label: 'Codex', models: [{ id: 'gpt', label: 'GPT' }] }]
+      : [{ type: 'claude', label: 'Claude', launchable: true, launchCommand: 'claude', models: [] }],
+    loading: false,
+    error: null,
+  }),
 }));
 const UNIT_TYPES = [
   { name: 'dev', label: 'Development', phases: [{ name: 'planning', label: 'Planning' }] },
@@ -46,7 +52,6 @@ beforeEach(() => {
     if (path === '/workers/types') return ['claude', 'generic'];
     if (path === '/workers/models/claude') return [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }];
     if (path === '/workers/models/generic') return [];
-    if (path === '/agents?context=subagent') return [{ type: 'codex', label: 'Codex', models: [{ id: 'gpt', label: 'GPT' }] }];
     if (path === '/sidekicks') return [{ name: 'custom-plan', tags: ['planning'], isDefault: false }, { name: 'custom-test', tags: ['testing'], isDefault: true }];
     return [];
   });

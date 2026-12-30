@@ -437,7 +437,7 @@
     "notInWorkflows": "ワークフローではまだ使えません",
     "argsNotInWorkflows": "追加の引数がある設定は、ワークフローではまだ使えません。",
     "args": "追加の起動の引数",
-    "argsHint": "1 欄に 1 つずつ入力します。空の欄は保存されません。",
+    "argsHint": "1 欄に 1 つずつ入力します。追加した欄が空のままなら、保存されません。",
     "argItem": "引数 {{number}}",
     "argRemove": "引数 {{number}} を削除",
     "argAdd": "引数を追加",

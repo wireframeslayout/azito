@@ -437,7 +437,7 @@
     "notInWorkflows": "Not usable in workflows yet",
     "argsNotInWorkflows": "A profile with extra arguments cannot be used in workflows yet.",
     "args": "Extra launch arguments",
-    "argsHint": "One argument per field. Empty fields are not saved.",
+    "argsHint": "One argument per field. A field you add and leave empty is not saved.",
     "argItem": "Argument {{number}}",
     "argRemove": "Remove argument {{number}}",
     "argAdd": "Add argument",

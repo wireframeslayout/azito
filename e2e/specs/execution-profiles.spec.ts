@@ -38,6 +38,17 @@ test.afterEach(async ({ hub }) => {
   for (const profile of await profiles(hub)) await hub.api(`/execution-profiles/${profile.name}`, { method: 'DELETE' });
 });
 
+test('saved with nothing entered, each field says why', async ({ page, hub }) => {
+  await openSettings(page, hub);
+  await page.getByRole('button', { name: '追加', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '保存' }).click();
+  await expect(dialog.getByRole('textbox', { name: '名前', exact: true })).toHaveAccessibleDescription(/英小文字か数字で始め/);
+  await expect(dialog.getByRole('textbox', { name: '表示名' })).toHaveAccessibleDescription(/1〜200 文字/);
+  await expect(dialog.getByRole('textbox', { name: '名前', exact: true })).toBeFocused();
+  await shot(page, 'execution-profile-empty-save');
+});
+
 test('made, edited, saved over a change made elsewhere, and deleted', async ({ page, hub }) => {
   await openSettings(page, hub);
   await page.getByRole('button', { name: 'はじめの設定を作る' }).click();

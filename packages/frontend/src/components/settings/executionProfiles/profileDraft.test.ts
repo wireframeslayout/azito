@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankDraft, changeBody, createBody, differingFields, modelFor, rebase, type ProfileDraft } from './profileDraft';
+import { blankDraft, changeBody, createBody, differingFields, draftOf, modelFor, rebase, type ExecutionProfile, type ProfileDraft } from './profileDraft';
 
 const base: ProfileDraft = { ...blankDraft(), name: 'a', label: 'A', model: 'not-listed' };
 
@@ -9,13 +9,20 @@ describe('profileDraft', () => {
     expect(changeBody(base, { ...base, model: '', effort: 'high' })).toEqual({ model: null, effort: 'high' });
   });
 
-  it('leaves empty argument fields out', () => {
-    expect(createBody({ ...base, extraArgs: ['--a', ' ', ''] }).extraArgs).toEqual(['--a']);
+  it('leaves out the fields added here and left empty', () => {
+    const added = (value: string) => ({ value, added: true });
+    expect(createBody({ ...base, extraArgs: [added('--a'), added(' '), added('')] }).extraArgs).toEqual(['--a']);
+  });
+
+  it('keeps an empty argument the hub had when another one is edited', () => {
+    const had = draftOf({ name: 'a', label: 'A', harness: 'claude', model: null, effort: null, permissionMode: 'default', extraArgs: ['--setting-sources', '', '--foo'] } as unknown as ExecutionProfile);
+    const edited = { ...had, extraArgs: had.extraArgs.map((row, i) => (i === 2 ? { ...row, value: '--bar' } : row)) };
+    expect(changeBody(had, edited)).toEqual({ extraArgs: ['--setting-sources', '', '--bar'] });
   });
 
   it('keeps what was changed here on top of what changed elsewhere', () => {
     const current = { ...base, label: 'theirs', effort: 'low' as const };
-    const merged = rebase(base, { ...base, label: 'mine' }, current);
+    const merged = rebase(['label'], { ...base, label: 'mine' }, current);
     expect(merged).toMatchObject({ label: 'mine', effort: 'low' });
     expect(differingFields(current, merged)).toEqual(['label']);
   });

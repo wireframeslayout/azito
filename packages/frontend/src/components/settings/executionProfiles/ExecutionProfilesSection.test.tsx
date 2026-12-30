@@ -23,8 +23,14 @@ const profile = (over: Record<string, unknown> = {}) => ({
   extraArgs: [], sourceUnitId: null, rev: 1, createdAt: '', updatedAt: '', ...over,
 });
 
-type Answer = [status: number, body: unknown] | 'lost';
+type Answer = [status: number, body: unknown] | 'lost' | Promise<[status: number, body: unknown]>;
 interface Call { method: string; url: string; body: unknown }
+
+/** An answer the test lets through when it likes. */
+function held() {
+  let release!: (answer: [number, unknown]) => void;
+  return { answer: new Promise<[number, unknown]>((resolve) => { release = resolve; }), release };
+}
 
 /** The hub, answering in the shapes of the API: a refusal comes back as a body, not as an exception. */
 function hub(list: () => unknown[], change?: (call: Call) => Answer, agents: Answer = [200, AGENTS]) {
@@ -32,8 +38,8 @@ function hub(list: () => unknown[], change?: (call: Call) => Answer, agents: Ans
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     const call = { method: options?.method ?? 'GET', url, body: options?.body ? JSON.parse(options.body as string) : undefined };
     calls.push(call);
-    const answer: Answer = url.startsWith('/api/agents') ? agents
-      : call.method === 'GET' ? [200, list()] : change!(call);
+    const answer = await (url.startsWith('/api/agents') ? agents
+      : call.method === 'GET' ? [200, list()] as const : change!(call));
     if (answer === 'lost') throw new TypeError('Failed to fetch');
     return new Response(JSON.stringify(answer[1]), { status: answer[0] });
   }));
@@ -148,8 +154,9 @@ describe('dialog', () => {
   });
 
   it('words a 400 of the schema by field', async () => {
-    await save([400, { error: 'Invalid request', code: 'invalid_request', issues: [{ path: 'label', code: 'custom' }] }]);
+    await save([400, { error: 'Invalid request', code: 'invalid_request', issues: [{ path: 'body.label', code: 'custom' }] }]);
     expect(field('Display name')).toHaveAccessibleDescription('Enter one line of 1 to 200 characters.');
+    expect(field('Display name')).toHaveFocus();
   });
 
   it('names a refused argument and why at the arguments, without its value', async () => {
@@ -189,8 +196,10 @@ describe('dialog', () => {
 
   it('takes the current profile when asked to', async () => {
     await save([409, { error: 'changed', code: 'stale', current: profile({ rev: 2, label: 'Theirs' }) }]);
+    expect(screen.getByRole('table').closest('[data-focus]')).toHaveFocus();
     await press('Use the current one');
     expect(field('Display name').value).toBe('Theirs');
+    expect(field('Display name')).toHaveFocus();
   });
 
   it('keeps the input of a profile deleted elsewhere and can create it anew', async () => {
@@ -198,6 +207,7 @@ describe('dialog', () => {
     expect(screen.getByText('This execution profile no longer exists.')).toBeInTheDocument();
     await press('Create it anew');
     expect(field('Display name').value).toBe('Mine');
+    expect(field('Name')).toHaveFocus();
     await press('Save');
     expect(sent()[1]).toMatchObject({ method: 'POST', body: { name: 'main', label: 'Mine' } });
   });
@@ -279,6 +289,104 @@ describe('dialog', () => {
     type('Model', 'claude-x-1');
     await press('Save');
     expect(sent()[0].body).toEqual({ id: 1, rev: 1, model: 'claude-x-1' });
+  });
+
+  it('cannot be written to while saving or reading again, and keeps the focus', async () => {
+    const first = held();
+    hub(() => [profile()], () => first.answer);
+    mount();
+    await open();
+    type('Display name', 'Mine');
+    await press('Add argument');
+    field('Display name').focus();
+    await press('Save');
+    expect(field('Display name')).toHaveFocus();
+    expect(button('Saving...')).toBeEnabled();
+    type('Display name', 'Typed meanwhile');
+    type('Argument 1', '--late');
+    fireEvent.change(list('Harness'), { target: { value: 'codex' } });
+    fireEvent.change(list('Effort'), { target: { value: 'max' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Ask first' }));
+    fireEvent.click(button('Add argument'));
+    fireEvent.click(button('Remove argument 1'));
+    expect([field('Display name').value, field('Argument 1').value, list('Harness').value, list('Effort').value]).toEqual(['Mine', '', 'claude', '']);
+    expect(screen.queryByRole('textbox', { name: 'Argument 2' })).toBeNull();
+    for (const control of [field('Display name'), field('Argument 1')]) expect(control).toHaveAttribute('readonly');
+    for (const control of [list('Harness'), list('Model'), list('Effort')]) expect(control).toBeEnabled();
+    await act(async () => { first.release([409, { error: 'changed', code: 'stale', current: profile({ rev: 2, label: 'Theirs' }) }]); });
+    expect(field('Display name').value).toBe('Mine');
+    expect(field('Display name')).not.toHaveAttribute('readonly');
+  });
+
+  it('keeps what was changed here through a second stale save, also what matched the first', async () => {
+    const answers: [number, unknown][] = [
+      [409, { error: 'changed', code: 'stale', current: profile({ rev: 2, label: 'Mine', effort: 'low' }) }],
+      [409, { error: 'changed', code: 'stale', current: profile({ rev: 3, label: 'Third', effort: 'low' }) }],
+      [200, profile()],
+    ];
+    const { sent } = hub(() => [profile()], () => answers.shift()!);
+    mount();
+    await open();
+    type('Display name', 'Mine');
+    fireEvent.change(list('Effort'), { target: { value: 'max' } });
+    await press('Save');
+    await press('Save mine');
+    expect(field('Display name').value).toBe('Mine');
+    await press('Save mine');
+    expect(sent()[2].body).toEqual({ id: 1, rev: 3, label: 'Mine', effort: 'max' });
+  });
+
+  it('gives an unlisted model back when the harness is changed back', async () => {
+    hub(() => [profile({ model: 'my-model' })]);
+    mount();
+    await open();
+    fireEvent.change(list('Harness'), { target: { value: 'codex' } });
+    expect(button('Save')).toBeDisabled();
+    fireEvent.change(list('Harness'), { target: { value: 'claude' } });
+    expect(field('Custom model ID').value).toBe('my-model');
+    expect(button('Save')).toBeEnabled();
+  });
+
+  it('cannot be renamed into a second profile while a create is unanswered', async () => {
+    let items: unknown[] = [];
+    const { sent } = hub(() => items, () => 'lost');
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    type('Name', 'main');
+    type('Display name', 'Main');
+    await press('Save');
+    expect(button('Reload')).toHaveFocus();
+    type('Name', 'other');
+    expect(field('Name').value).toBe('main');
+    expect(field('Name')).toHaveAttribute('readonly');
+    items = [profile({ label: 'Main', model: null })];
+    await press('Reload');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast).toHaveBeenCalledWith('It had been saved.');
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('says it was not saved, and takes input again, when the name is not there', async () => {
+    hub(() => [], () => 'lost');
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    type('Name', 'main');
+    type('Display name', 'Main');
+    await press('Save');
+    await press('Reload');
+    expect(screen.getByText('It was not saved. You can save again.')).toBeInTheDocument();
+    expect(field('Name')).not.toHaveAttribute('readonly');
+  });
+
+  it('moves the focus to the list after the first profile is made, once it is read', async () => {
+    let items: unknown[] = [];
+    hub(() => items, () => { items = [profile()]; return [201, profile()]; });
+    mount();
+    const first = await screen.findByRole('button', { name: 'Create the first profile' });
+    first.focus();
+    fireEvent.click(first);
+    await press('Save');
+    await waitFor(() => expect(button('Add')).toHaveFocus());
   });
 
   it('asks before discarding input, and stays in place for "back"', async () => {

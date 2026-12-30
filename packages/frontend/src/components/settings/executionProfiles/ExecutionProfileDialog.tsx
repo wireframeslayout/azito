@@ -23,13 +23,15 @@ export default function ExecutionProfileDialog({ definitions, onClose, ...option
   const { status, saving } = form;
   const body = useRef<HTMLDivElement>(null);
 
-  // What the hub said may be above or below what is in view in a dialog that scrolls.
+  // After an answer, and after a choice that takes its button away, the focus is put where the next step is.
   useEffect(() => {
-    if (form.answers === 0) return;
-    // In this order: another notice may stand above what has just been said.
-    const said = ['[data-outcome]', '[aria-invalid="true"]', '[role="alert"]'].map((s) => body.current?.querySelector(s)).find(Boolean);
-    said?.scrollIntoView?.({ block: status.kind === 'stale' ? 'start' : 'nearest' });
-  }, [form.answers]);
+    const { seq, to } = form.focus;
+    if (seq === 0) return;
+    // With no such thing, it is the first field the hub refused.
+    const next = body.current?.querySelector<HTMLElement>(`[data-focus="${to}"]`) ?? body.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    next?.focus();
+    next?.scrollIntoView?.({ block: status.kind === 'stale' ? 'start' : 'nearest' });
+  }, [form.focus]);
 
   const close = async () => {
     if (form.dirty && !await confirm({
@@ -50,12 +52,12 @@ export default function ExecutionProfileDialog({ definitions, onClose, ...option
       holdOnBack={form.dirty}
       maxWidth={520}
       actions={(status.kind === 'editing' || status.kind === 'unknown') && (
-        <Button variant="primary" onClick={() => void form.save()} loading={saving} loadingLabel={t('common:actions.saving')} disabled={form.blocked}>
-          {t('common:actions.save')}
+        <Button variant="primary" onClick={() => void form.save()} aria-disabled={saving || undefined} disabled={form.blocked}>
+          {t(saving ? 'common:actions.saving' : 'common:actions.save')}
         </Button>
       )}
     >
-      <div ref={body}>
+      <div ref={body} className={form.locked ? 'exec-profile-locked' : undefined} aria-busy={saving || undefined}>
         <ExecutionProfileFields
           draft={form.draft}
           nameFixed={!form.creating}
@@ -63,20 +65,28 @@ export default function ExecutionProfileDialog({ definitions, onClose, ...option
           droppedModel={form.dropped}
           errors={form.errors}
           version={form.version}
+          locked={form.locked}
           onChange={form.change}
+          onHarness={form.changeHarness}
           onModel={form.chooseModel}
           onModelValidity={form.setModelValid}
         />
-        <div aria-live="polite" data-outcome={status.kind === 'unknown' || status.kind === 'gone' || (status.kind === 'editing' && status.message) ? true : undefined}>
-          {status.kind === 'editing' && status.message && <Notice tone="danger" role="alert">{status.message}</Notice>}
+        <div aria-live="polite">
+          {status.kind === 'editing' && status.message && (
+            <div data-focus="answer" tabIndex={-1}><Notice tone="danger">{status.message}</Notice></div>
+          )}
           {status.kind === 'unknown' && (
             <Notice tone="warning" sub={status.message}
-              action={<Button type="button" size="sm" onClick={() => void form.check()} loading={saving}>{t('executionProfiles.reload')}</Button>}>
+              action={(
+                <Button type="button" size="sm" data-focus="answer" aria-disabled={saving || undefined} onClick={() => { if (!saving) void form.check(); }}>
+                  {t('executionProfiles.reload')}
+                </Button>
+              )}>
               {t('executionProfiles.unknown')}
             </Notice>
           )}
           {status.kind === 'gone' && (
-            <Notice tone="warning" action={<Button type="button" size="sm" onClick={form.createInstead}>{t('executionProfiles.createInstead')}</Button>}>
+            <Notice tone="warning" action={<Button type="button" size="sm" data-focus="answer" onClick={form.createInstead}>{t('executionProfiles.createInstead')}</Button>}>
               {t('executionProfiles.gone')}
             </Notice>
           )}

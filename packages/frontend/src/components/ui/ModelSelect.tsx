@@ -15,9 +15,13 @@ interface ModelSelectProps {
   disabled?: boolean;
   /** id of the list, for a `<label>` outside. */
   id?: string;
+  /** Cannot be changed just now, and keeps the focus (`disabled` would lose it). */
+  readOnly?: boolean;
+  /** The id of the text that says what is wrong with the value. */
+  errorId?: string;
 }
 
-export function ModelSelect({ models, value, onChange, onValidityChange, placeholder, note, disabled, id }: ModelSelectProps) {
+export function ModelSelect({ models, value, onChange, onValidityChange, placeholder, note, disabled, id, readOnly, errorId }: ModelSelectProps) {
   const { t } = useTranslation('common');
   const [customMode, setCustomMode] = useState(false);
   const [localCustom, setLocalCustom] = useState('');
@@ -42,6 +46,7 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
   }, [isValid, onValidityChange]);
 
   const handleSelectChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    if (readOnly) return;
     const v = e.target.value;
     if (v === CUSTOM_SENTINEL) {
       setCustomMode(true);
@@ -55,6 +60,7 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
   };
 
   const handleCustomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (readOnly) return;
     const v = e.target.value;
     // Also for a saved value that is not listed: from the first keystroke the input holds what is typed.
     setCustomMode(true);
@@ -67,7 +73,8 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
 
   return (
     <div>
-      <FormSelect id={id} value={selectValue} onChange={handleSelectChange} disabled={disabled}>
+      <FormSelect id={id} value={selectValue} onChange={handleSelectChange} disabled={disabled} aria-disabled={readOnly || undefined}
+        aria-invalid={errorId ? true : undefined} aria-describedby={errorId}>
         <option value="">{placeholder ?? t('labels.default')}</option>
         {models.map((m) => (
           <option key={m.id} value={m.id}>{m.label}</option>
@@ -86,6 +93,7 @@ export function ModelSelect({ models, value, onChange, onValidityChange, placeho
             onChange={handleCustomChange}
             placeholder="e.g. claude-opus-5-5[1m]"
             disabled={disabled}
+            readOnly={readOnly}
             aria-label="Custom model ID"
             aria-invalid={validationError ? 'true' : undefined}
             style={validationError ? { borderColor: 'var(--danger)' } : undefined}
