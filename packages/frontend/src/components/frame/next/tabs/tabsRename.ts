@@ -1,6 +1,6 @@
 import { replaceTabId } from '../../../../hooks/paneLayoutTree';
 import { kindFor } from './tabKinds';
-import { activeKey, closeTab, selectTab } from './tabsState';
+import { activeKey, closeTab, selectTab, setTabData } from './tabsState';
 import type { KnownTab, TabsState } from './tabTypes';
 
 /**
@@ -17,7 +17,11 @@ export function renameServers(state: TabsState, aliases: ReadonlyMap<string, str
     const kind = kindFor(tab);
     const data = kind.renameServer(tab.data, currentName);
     const key = kind.idOf(data);
-    if (key === tab.key) continue;
+    // What a tab keeps may name the server without its id doing so; the same state comes back when nothing changes.
+    if (key === tab.key) {
+      next = setTabData(next, tab.key, data);
+      continue;
+    }
     next = { ...next, tabs: next.tabs.map((t) => (t.openerId === tab.key ? { ...t, openerId: key } : t)) };
     if (next.tabs.some((t) => t.key === key)) {
       const selected = activeKey(next) === tab.key;

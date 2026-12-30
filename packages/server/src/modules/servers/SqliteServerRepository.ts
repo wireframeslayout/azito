@@ -37,6 +37,24 @@ export function parseStoredMaxChats(value: unknown): number | null | 'invalid' {
   return 'invalid';
 }
 
+/** What reaching a server takes, from its row. `hubHost`: the hub's own OS, which a local server has. */
+export function connectionOf(row: Record<string, unknown>, hubHost: HostProfile | null): Pick<ServerConfig, 'name' | 'type' | 'host' | 'hostProfile' | 'agentPort' | 'agentToken' | 'muxRuntime' | 'defaultMux'> {
+  // A local server's host is the hub itself: whatever a local row holds is not used.
+  const hostProfile = row.type === 'local' ? hubHost : parseStoredHostProfile(row.host_platform, row.host_arch);
+  // A host without tmux (Windows) runs misao whatever the row says: a stored 'tmux' is not an initial value there.
+  const storedDefaultMux = parseStoredDefaultMux(row.default_mux);
+  return {
+    name: row.name as string,
+    type: row.type as ServerConfig['type'],
+    host: (row.host as string) ?? null,
+    hostProfile,
+    agentPort: (row.agent_port as number) ?? null,
+    agentToken: open(row.agent_token as string | null),
+    muxRuntime: parseStoredMuxRuntime(row.mux_runtime),
+    defaultMux: storedDefaultMux === 'tmux' && !hostFeatureSupport(hostProfile, 'tmux').available ? 'misao' : storedDefaultMux,
+  };
+}
+
 export class SqliteServerRepository implements IServerRepository {
   private listStmt;
   private getStmt;
@@ -225,21 +243,10 @@ export class SqliteServerRepository implements IServerRepository {
   }
 
   private toEntity(row: Record<string, unknown>): ServerConfig {
-    const hostProfile = row.type === 'local' ? this.hubHost : parseStoredHostProfile(row.host_platform, row.host_arch);
-    // A host without tmux (Windows) runs misao whatever the row says: a stored 'tmux' is not an initial value there.
-    const storedDefaultMux = parseStoredDefaultMux(row.default_mux);
     return {
-      name: row.name as string,
-      type: row.type as ServerConfig['type'],
-      host: (row.host as string) ?? null,
-      // A local server's host is the hub itself (given at construction): whatever a local row holds is not used.
-      hostProfile,
-      agentPort: (row.agent_port as number) ?? null,
-      agentToken: open(row.agent_token as string | null),
+      ...connectionOf(row, this.hubHost),
       agentVersion: (row.agent_version as string) ?? null,
       sshHost: (row.ssh_host as string) ?? null,
-      muxRuntime: parseStoredMuxRuntime(row.mux_runtime),
-      defaultMux: storedDefaultMux === 'tmux' && !hostFeatureSupport(hostProfile, 'tmux').available ? 'misao' : storedDefaultMux,
       sshHostFingerprint: (row.ssh_host_fingerprint as string) ?? null,
       isolationIntent: (row.isolation_intent as number) === 1,
       isolationVerifiedAt: (row.isolation_verified_at as string) ?? null,

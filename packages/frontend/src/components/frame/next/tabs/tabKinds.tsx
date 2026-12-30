@@ -11,11 +11,13 @@ import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
+import ReferencesTab from '../../../threads/references/ReferencesTab';
 import { threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
+import FilesTab from '../files/FilesTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import type { CloseConfirm, KnownTab, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
@@ -24,6 +26,12 @@ type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
 const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0;
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
+const flag: Guard = (value) => typeof value === 'boolean';
+const source: Guard = (value) => value === 'folder' || value === 'storage';
+const place: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && count(saved.projectId) && optional(text)(saved.serverName) && optional(text)(saved.root) && optional(flag)(saved.outside);
+};
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -107,6 +115,15 @@ function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
   return <ActivityTab isVisible={isVisible} />;
 }
 
+function ReferencesBody({ isVisible, setDirty }: TabBodyProps<TabData['references']>) {
+  return (
+    <ReadScopeGate>
+      <ReferencesTab isVisible={isVisible} setDirty={setDirty} />
+    </ReadScopeGate>
+  );
+}
+
+const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
 const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
 const threadName = (data: TabData['thread'], { threads }: TabTitleContext): string | null =>
@@ -195,6 +212,10 @@ function DiffBody({ data, open }: TabBodyProps<TabData['diff']>) {
     />
   );
 }
+
+const filesId = (data: TabData['files']): string => `files:${data.id}`;
+const filesName = (data: TabData['files']): string | undefined =>
+  (data.source === 'storage' ? data.storageName : data.path?.split(/[\\/]/).filter(Boolean).pop());
 
 /** Everything that differs between the kinds of tab. */
 export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
@@ -331,6 +352,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closable: true,
     level: 'screen',
   },
+  references: {
+    parse: shape<TabData['references']>({ threadId: count }),
+    idOf: referencesId,
+    watchedId: referencesId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:threadReferences.title'),
+    icon: () => ({ name: 'link' }),
+    Body: ReferencesBody,
+    closeConfirm: confirmDirtyClose,
+    closable: true,
+    level: 'thread',
+  },
   activity: {
     parse: shape<TabData['activity']>({ threadId: count }),
     idOf: activityId,
@@ -341,6 +375,29 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     icon: () => ({ name: 'history' }),
     Body: ActivityBody,
     closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
+  files: {
+    parse: shape<TabData['files']>({
+      id: text, threadId: count, source, place: optional(place),
+      path: optional(text), storageKey: optional(text), storageName: optional(text), listHidden: optional(flag), listWidth: optional(count),
+    }),
+    idOf: filesId,
+    watchedId: filesId,
+    threadOf: () => null,
+    renameServer: (data, currentName) => (data.place?.serverName === undefined
+      ? data
+      : { ...data, place: { ...data.place, serverName: currentName(data.place.serverName) } }),
+    title: (data, _savedTitle, { t }) => filesName(data) ?? t(`workspace:threadFiles.${data.source}`),
+    icon: (data) => {
+      const name = filesName(data);
+      if (name === undefined) return { name: data.source === 'storage' ? 'storage' : 'folder-open' };
+      const { icon, color } = fileIconFor(name);
+      return { name: icon, color };
+    },
+    Body: FilesTab,
+    closeConfirm: confirmDirtyClose,
     closable: true,
     level: 'thread',
   },

@@ -30,6 +30,8 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Why the folder itself could not be listed; kept until it can be. */
+  const [rootError, setRootError] = useState<string | null>(null);
   const treeRef = useRef(tree);
   treeRef.current = tree;
   // What is listed for one server and root must never be put into the tree of another: the component stays when they change,
@@ -57,9 +59,12 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       const nodes = await loadDir(rootPath);
       if (isStale()) return;
       setTree(nodes);
+      setRootError(null);
     } catch (error) {
       if (isStale()) return;
-      setError(error instanceof Error ? error.message : 'Failed to load directory');
+      const reason = error instanceof Error ? error.message : 'Failed to load directory';
+      setError(reason);
+      setRootError(reason);
     }
     setLoading(false);
   }, [rootPath, loadDir, isStale]);
@@ -138,10 +143,14 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
       try {
         listings.set(dirPath, await loadDir(dirPath));
       } catch (error) {
-        if (dirPath === rootPath && !isStale()) setError(error instanceof Error ? error.message : 'Failed to load directory');
+        if (dirPath !== rootPath || isStale()) return;
+        const reason = error instanceof Error ? error.message : 'Failed to load directory';
+        setError(reason);
+        setRootError(reason);
       }
     }));
     if (isStale()) return;
+    if (listings.has(rootPath)) setRootError(null);
     const merge = (previous: TreeNode[], fresh: TreeNode[]): TreeNode[] => fresh.map((node) => {
       const old = previous.find((item) => item.path === node.path && item.type === node.type);
       return old ? { ...node, children: old.children, loaded: old.loaded, expanded: old.expanded } : node;
@@ -176,5 +185,5 @@ export function useFileTree(backend: FilesBackend, rootPath: string) {
     return findChildren(currentTree);
   }, [rootPath]);
 
-  return { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames };
+  return { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames };
 }

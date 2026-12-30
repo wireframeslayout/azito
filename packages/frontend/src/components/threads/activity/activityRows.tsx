@@ -1,18 +1,15 @@
 import type { ThreadActivityEvent, ThreadArtifact, ThreadReference } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { useChatSessions } from '../../../hooks/useChatSessions';
-import { useServerPathApi } from '../../../hooks/useServerPath';
 import { useWorkspaceTargets } from '../../../hooks/useWorkspaceTargets';
-import { fileTabPath } from '../../../lib/serverPath';
 import { panelDomId } from '../../frame/next/tabs/domIds';
 import { useOpenActions } from '../../frame/next/useOpenActions';
 import { useOpenThread } from '../../frame/next/useOpenThread';
 import type { IconName } from '../../ui/Icon';
+import { isKnownKind, isWebUrl, referenceIcon, referenceName, type RowTarget } from '../references/referenceKinds';
+import { useReferenceTargets } from '../references/useReferenceTargets';
 import { openFrom } from './openFrom';
 import type { ActivityHost } from './threadActivityContext';
-
-/** What pressing a row does: a page outside, something in AZITO, why it cannot be opened, or nothing to open. */
-type RowTarget = { href: string } | { run: () => void } | { reason: string } | null;
 
 export interface RowSpec {
   key: string;
@@ -30,81 +27,26 @@ interface NoteEntry {
   updatedAt: string;
 }
 
-const isWebUrl = (url: string): boolean => /^https?:\/\//i.test(url);
-const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-
-function hostAndPath(url: string): string {
-  if (!URL.canParse(url)) return url;
-  const { host, pathname } = new URL(url);
-  return pathname === '/' ? host : `${host}${pathname}`;
-}
-
-/** What a reference without a title is called. */
-function targetName(reference: ThreadReference): string {
-  switch (reference.kind) {
-    case 'issue':
-    case 'pull_request': return reference.target.ref;
-    case 'file': return baseName(reference.target.path);
-    case 'storage': return baseName(reference.target.key);
-    case 'wiki': return reference.target.pageId;
-    case 'thread': return `#${reference.target.threadId}`;
-    case 'window': return `W-${reference.target.number}`;
-    case 'url': return hostAndPath(reference.target.url);
-  }
-}
-
-const REFERENCE_ICONS: Record<ThreadReference['kind'], IconName> = {
-  issue: 'circle-check', pull_request: 'merge', file: 'file', storage: 'storage', wiki: 'file-text', thread: 'transcript',
-  window: 'windows', url: 'link',
-};
-
 /** Everything a row needs of the screen around it. `onOpened` follows whatever is opened inside AZITO. */
-export function useActivityRows(host: ActivityHost, onOpened: () => void) {
+export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisible: boolean) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const chats = useChatSessions();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const { onOpenTask } = useWorkspaceTargets();
-  const serverPathApi = useServerPathApi();
+  const referenceTarget = useReferenceTargets(host, onOpened, isVisible);
 
   const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
-  const reasonOf = (name: 'note' | 'wiki' | 'window' | 'url' | 'conversation' | 'run' | 'server'): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });
+  const reasonOf = (name: 'note' | 'wiki' | 'url' | 'conversation' | 'run'): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });
 
   const web = (url: string | null): RowTarget => (url !== null && isWebUrl(url) ? { href: url } : reasonOf('url'));
 
-  const referenceTarget = (reference: ThreadReference): RowTarget => {
-    switch (reference.kind) {
-      case 'issue':
-      case 'pull_request':
-      case 'url': return web(reference.target.url);
-      case 'storage': {
-        const { projectId, key } = reference.target;
-        const data = { projectId, filename: key, originalName: baseName(key) };
-        return opening(() => host.open('storage-file', data, data.originalName), host.panelId('storage-file', data));
-      }
-      case 'file': {
-        const { projectId, serverName, path } = reference.target;
-        const api = serverPathApi(serverName);
-        // The server's OS is not known yet.
-        if (!api) return reasonOf('server');
-        const data = { serverName, path: fileTabPath(api, path), projectId };
-        return opening(() => host.open('file', data, baseName(path)), host.panelId('file', data));
-      }
-      case 'thread': {
-        const { threadId } = reference.target;
-        return opening(() => openThread({ threadId, title: reference.title || null, focus: true }));
-      }
-      case 'wiki': return reasonOf('wiki');
-      case 'window': return reasonOf('window');
-    }
-  };
-
   const reference = (entry: ThreadReference): RowSpec | null => {
-    if (!Object.prototype.hasOwnProperty.call(REFERENCE_ICONS, entry.kind)) return null;
+    if (!isKnownKind(entry)) return null;
     return {
       key: `reference:${entry.id}`,
-      icon: REFERENCE_ICONS[entry.kind],
-      title: entry.title || targetName(entry),
+      icon: referenceIcon(entry),
+      title: referenceName(entry),
       kind: t(`threadActivity.kind.${entry.kind}`),
       at: entry.createdAt,
       target: referenceTarget(entry),

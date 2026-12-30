@@ -22,12 +22,15 @@ export type FileReadResult =
   | { kind: 'text'; content: string; language: string; version: string }
   | TextUnavailable;
 
+/** The file is not there any more. `recreatable`: saving over it makes it again; `lost`: it cannot be made again here. */
+export type GoneFile = 'recreatable' | 'lost';
+
 export type FileSaveResult =
   | { kind: 'saved'; version: string }
-  | { kind: 'conflict'; latest: FileReadResult | null };
+  | { kind: 'conflict'; latest: FileReadResult | null; gone?: GoneFile };
 
 export interface BinaryFile { bytes: Uint8Array; version: string }
-export type BinarySaveResult = { kind: 'saved'; version: string } | { kind: 'conflict' };
+export type BinarySaveResult = { kind: 'saved'; version: string } | { kind: 'conflict'; gone?: GoneFile };
 
 export interface FilesBackend {
   /** Identifies where documents live; a new backend instance with the same source reads the same files. */

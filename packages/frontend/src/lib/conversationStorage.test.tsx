@@ -79,6 +79,15 @@ describe('applyStorageScope', () => {
     expect(localStorage.getItem('azito.frame.next.threadTabs')).toBe('[612]');
   });
 
+  it('leaves no path of a file in a files tab saved inside a thread', () => {
+    useAsOperator();
+    const data = { id: 'a', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: `/${MARK}` }, path: `/${MARK}/a`, storageKey: MARK, storageName: MARK };
+    localStorage.setItem('azito.frame.next.thread.612', JSON.stringify({ v: 1, tabs: [{ id: 'files:a', kind: 'files', title: null, data }] }));
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs[0].data).toEqual({ id: 'a', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local' } });
+  });
+
   it('deletes saved tabs that cannot be read', () => {
     localStorage.setItem('workspace-tabs', `{${MARK}`);
     localStorage.setItem('azito.frame.next.tabs', `{${MARK}`);

@@ -13,8 +13,8 @@ import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import { idsToLookFor } from './unseenHandback';
 
 export interface AgentHostsDeps {
-  sessions: Pick<SqliteSessionRepository, 'find' | 'list' | 'conversationIds'>;
-  serverRepo: IServerRepository;
+  sessions: Pick<SqliteSessionRepository, 'identity' | 'openIdentities' | 'conversationIds'>;
+  serverRepo: Pick<IServerRepository, 'findAll' | 'findByName'>;
   transportFactory: TransportFactory;
   hubId: string;
   records: AgentRecords;
@@ -31,7 +31,7 @@ export function agentHostOf(deps: AgentHostsDeps, server: ServerConfig): AgentRu
     timing: deps.timing ?? DEFAULT_RUNNER_TIMING,
     conversationIds: (id) => idsToLookFor(deps.sessions, id),
     harnessOf: (id) => {
-      const name = deps.sessions.find(id)?.harness;
+      const name = deps.sessions.identity(id)?.harness;
       // One this version does not have is still named: the agent may have it.
       return name === undefined ? null : { name, everyAgentRunsIt: findConversationHarness(name)?.everyAgentRunsIt ?? false };
     },
@@ -50,21 +50,21 @@ export async function storedOn(deps: AgentHostsDeps, server: ServerConfig): Prom
     // (`unsupported_server`: an agent from before conversations on Windows, which holds none.)
     if (err instanceof SessionError && (err.code === 'agent_outdated' || err.code === 'unsupported_server')) return [];
     if (err instanceof AgentUnreachableError && !deps.records.has(server.name)
-      && !remoteSessionIds(deps).some((id) => deps.sessions.find(id)?.serverName === server.name)) return [];
+      && !remoteSessionIds(deps).some((id) => deps.sessions.identity(id)?.serverName === server.name)) return [];
     throw err;
   }
 }
 
 /** The agent server a conversation is on; null when it is on the hub's machine (or the hub has no record of it). */
 export function agentServerOf(deps: Pick<AgentHostsDeps, 'sessions' | 'serverRepo'>, sessionId: number): ServerConfig | null {
-  const session = deps.sessions.find(sessionId);
+  const session = deps.sessions.identity(sessionId);
   const server = session ? deps.serverRepo.findByName(session.serverName) : null;
   return server?.type === 'agent' ? server : null;
 }
 
 /** The conversations on agent servers that may have a runner there, from the hub's records. */
 export function remoteSessionIds(deps: Pick<AgentHostsDeps, 'sessions' | 'serverRepo'>): number[] {
-  return deps.sessions.list({ archived: false })
+  return deps.sessions.openIdentities()
     .filter((s) => s.runnerInstance > 0 && deps.serverRepo.findByName(s.serverName)?.type === 'agent')
     .map((s) => s.id);
 }
@@ -102,7 +102,7 @@ export function runnersEverywhere(deps: EverywhereDeps): ConversationRunners {
     async storedSessionIds() {
       for (const server of deps.serverRepo.findAll().filter((s) => s.type === 'agent')) {
         for (const id of await reachable(server, [], () => storedOn(deps, server))) {
-          if (!deps.sessions.find(id)) found.set(id, server);
+          if (!deps.sessions.identity(id)) found.set(id, server);
         }
       }
       return [...new Set([...await deps.local.storedSessionIds(), ...remoteSessionIds(deps), ...found.keys()])];

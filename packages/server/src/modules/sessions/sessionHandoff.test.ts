@@ -981,6 +981,23 @@ describe('the schedules of a conversation that goes to the CLI', () => {
     expect(view().schedulesUnknown).toBe(false);
   });
 
+  it('are looked for from the start when an earlier version took another conversation into the CLI', async () => {
+    await run('one');
+    await openCli();
+    const before = view().harnessSessionId;
+    const after = randomUUID();
+    const line = (name: string) => `${JSON.stringify({
+      type: 'assistant', uuid: randomUUID(), message: { role: 'assistant', content: [{ type: 'tool_use', id: randomUUID(), name, input: {} }] },
+    })}\n`;
+    // Longer than the record that was handed over, with the schedule before where that one ended.
+    fs.writeFileSync(path.join(fixture.fakeStore, `${after}.jsonl`), `${line('CronCreate')}${line('Read').repeat(50)}`);
+    // As v0.14.0-rc.6 writes `/clear`: it does not know where the CLI began, which stays as it was.
+    hub.db.prepare('INSERT INTO session_conversations (session_id, harness_session_id) VALUES (?, ?)').run(session, before);
+    hub.db.prepare('UPDATE sessions SET harness_session_id = ? WHERE id = ?').run(after, session);
+    await toChat(true, 'chat');
+    expect(view()).toMatchObject({ owner: 'chat', harnessSessionId: after, schedulesUnknown: true });
+  });
+
   it('are none when only what was there before the handover made one', async () => {
     await run('one');
     scheduledInRecord();
@@ -992,7 +1009,7 @@ describe('the schedules of a conversation that goes to the CLI', () => {
   it('are not known when where the CLI began is not known', async () => {
     await run('one');
     await openCli();
-    repo().setCliRecordOffset(session, null);
+    repo().setCliRecordOffset(session, null, repo().find(session)!);
     await toChat(true, 'chat');
     expect(view().schedulesUnknown).toBe(true);
   });

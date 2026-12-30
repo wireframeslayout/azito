@@ -18,7 +18,7 @@ interface SectionProps {
 }
 
 export default function ArtifactsSection({ host, isVisible, onOpened }: SectionProps) {
-  const rows = useActivityRows(host, onOpened);
+  const rows = useActivityRows(host, onOpened, isVisible);
   const { t } = rows;
   const id = String(host.threadId);
   const { data: latest, error, refresh, request } = useSectionRead<{ artifacts: ThreadArtifact[]; total: number }>(id, isVisible,
