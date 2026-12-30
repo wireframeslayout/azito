@@ -233,15 +233,16 @@ export class SqliteActionRepository {
       .all(...(threadId === undefined ? [] : [threadId])) as Array<ActionRow & { project_id: number | null }>;
   }
 
-  /** The newest actions that are no longer open. */
+  /** The actions answered or withdrawn last; of a thread, with those of its sub-threads. */
   closedItems(threadId?: number): Action[] {
+    const ofThread = 'AND thread_id IN (SELECT id FROM tasks WHERE id = ? OR parent_id = ?)';
     const rows = this.db
       .prepare(
         `SELECT * FROM actions
-         WHERE state IN ('answered', 'done', 'withdrawn') ${threadId === undefined ? '' : 'AND thread_id = ?'}
-         ORDER BY id DESC LIMIT ${CLOSED_LIMIT}`,
+         WHERE state IN ('answered', 'done', 'withdrawn') ${threadId === undefined ? '' : ofThread}
+         ORDER BY COALESCE(answered_at, updated_at) DESC, id DESC LIMIT ${CLOSED_LIMIT}`,
       )
-      .all(...(threadId === undefined ? [] : [threadId])) as ActionRow[];
+      .all(...(threadId === undefined ? [] : [threadId, threadId])) as ActionRow[];
     return rows.map(toAction);
   }
 }

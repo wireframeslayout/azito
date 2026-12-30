@@ -10077,7 +10077,7 @@
     },
     "/api/actions": {
       "get": {
-        "summary": "Confirmations and to-dos. `open`: oldest first, without those of archived threads; `closed`: the newest 100.",
+        "summary": "Confirmations and to-dos. `open`: oldest first, without those of archived threads; `closed`: the 100 answered or withdrawn last, with those of the sub-threads of `threadId`.",
         "parameters": [
           {
             "name": "threadId",
