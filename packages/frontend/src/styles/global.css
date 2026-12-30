@@ -1778,7 +1778,7 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 /* ---- Token prompt (TokenForm / PairingForm) ---- */
 .token-gate-instruction { font-size: var(--font-base); color: var(--text-dim); margin-bottom: var(--space-2); }
 .token-gate-label { display: block; font-size: var(--font-sm); color: var(--text-dim); margin: var(--space-2) 0 var(--space-1); }
-.token-gate-code { font-family: var(--mono); letter-spacing: 0.12em; }
+.token-gate-code { font-family: var(--font-mono); letter-spacing: 0.12em; }
 .token-gate-error { color: var(--danger); font-size: var(--font-sm); margin-top: var(--space-1); }
 .scope-unknown { display: flex; justify-content: center; padding: var(--space-6) var(--space-4); }
 .scope-unknown > * { max-width: 420px; }
@@ -1805,7 +1805,7 @@ ul.storage-options:has(> li > .list-row) { box-shadow: none; }
 .input-suggest [role="group"] + [role="group"] .option-section { padding-top: var(--space-2); }
 .input-suggest .option-title > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .input-suggest .option-match { background: var(--accent-a15); color: var(--text); border-radius: var(--radius-sm); }
-.input-suggest .option-hint { font-family: var(--mono); overflow-wrap: anywhere; }
+.input-suggest .option-hint { font-family: var(--font-mono); overflow-wrap: anywhere; }
 /* Nothing is ever checked here, and a long description must not push the other candidates out of sight. */
 .input-suggest .option-marker { display: none; }
 .input-suggest .option-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
