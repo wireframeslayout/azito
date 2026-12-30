@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../../shared/db/Database';
+import { SqliteTurnRepository } from '../sessions/SqliteTurnRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { ThreadError } from '../threads/Thread';
 import { ActionError, type Action, type ActionOrigin, type NewAction } from './Action';
@@ -307,6 +308,25 @@ describe('delivery of answers', () => {
     expect(service.require(action.id)).toMatchObject(expected);
     expect(changes).toHaveLength(1);
     expect(stamp(action.id)).toBe('2026-01-01 00:00:00');
+  });
+
+  it('follows the messages of turns not over or over within the last day, and no older ones', () => {
+    const turns = new SqliteTurnRepository(db);
+    const handed = (answerId: string): Action => {
+      const action = answered(answerId);
+      turns.record({ id: answerId, sessionId: action.sessionId!, generation: 1, kind: 'user', body: 'x', turnKind: 'answer' });
+      service.markDelivered(action.id);
+      return action;
+    };
+    const [old, recent, open] = [handed('old'), handed('recent'), handed('open')];
+    turns.finish('old', 'broken', 'runner_lost');
+    turns.finish('recent', 'broken', 'runner_lost');
+    db.prepare("UPDATE session_turns SET ended_at = datetime('now', '-2 days') WHERE command_id = 'old'").run();
+    db.prepare("UPDATE session_turns SET created_at = datetime('now', '-3 days') WHERE command_id = 'open'").run();
+
+    expect(new SqliteActionRepository(db).followed().map(({ id }) => id).sort()).toEqual([recent.id, open.id].sort());
+    service.followMessages();
+    expect([old, recent, open].map(({ id }) => service.require(id).deliveryReason)).toEqual([null, 'runner_lost', null]);
   });
 
   it('writes nothing on an action that waits for no delivery', () => {

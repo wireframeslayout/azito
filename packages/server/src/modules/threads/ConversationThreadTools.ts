@@ -134,7 +134,7 @@ export class ConversationThreadTools {
     return this.deps.findSession(sessionId)?.forStep === false;
   }
 
-  /** Returns at once; only an answer still to be sent to the conversation is first taken off what is to be sent. */
+  /** Returns at once, except for an answer: whether it may be shown waits for what is being sent to the conversation. */
   act(caller: ConversationCaller, { id, ...input }: ConversationActionInput): ActAnswer | Promise<ActAnswer> {
     assertAction(input);
     const { action } = this.write(caller, ({ session, threadId }) => this.deps.actions.create(
@@ -147,10 +147,11 @@ export class ConversationThreadTools {
         }
       },
     ));
-    if (action.state !== 'answered') return this.actAnswer(action);
-    return this.deps.answers.handOver(action.id).then((handed) => (handed === 'on_its_way'
-      ? { id: action.requestId, state: action.state, answer: null, note: ON_ITS_WAY_NOTE }
-      : this.actAnswer(this.deps.actions.require(action.id))));
+    if (action.answer === null) return this.actAnswer(action);
+    return this.deps.answers.handOver(action.id).then((handed) => {
+      const now = this.deps.actions.require(action.id);
+      return handed === 'on_its_way' ? { id: now.requestId, state: now.state, answer: null, note: ON_ITS_WAY_NOTE } : this.actAnswer(now);
+    });
   }
 
   addReference(caller: ConversationCaller, input: ConversationReference): { referenceId: number; created: boolean } {

@@ -396,6 +396,31 @@ describe('an answer and the tools', () => {
     expect(JSON.parse((await tool(key, 'ask_confirm', confirm({ id: asked.id }))).text)).toMatchObject({ state: 'done', answer: { optionId: 'b' } });
   });
 
+  it('is not in the reply of the tool between the receipt of its message and the start of its turn', async () => {
+    const { id, key } = await harness.running();
+    await harness.sessions.service.send(id, { id: crypto.randomUUID(), text: `hold:${harness.fixture.root}/never`, kind: 'typed' });
+    const asked = JSON.parse((await tool(key, 'ask_confirm', confirm())).text) as { id: string };
+    const actionId = db.prepare('SELECT id FROM actions').pluck().get() as number;
+    harness.actions.answer(actionId, { rev: 1, answer: { action: 'choose', optionId: 'b' }, answerId: 'answer-3' });
+    // Answered while the conversation works: claude has the message, and has not begun on it.
+    const turns = new SqliteTurnRepository(db);
+    const { generation } = harness.sessions.service.detail(id).session;
+    turns.record({ id: 'answer-3', sessionId: id, generation, kind: 'user', body: 'the answer', written: 'the answer', turnKind: 'answer' });
+    turns.markReceived('answer-3');
+    const read = async () => JSON.parse((await tool(key, 'ask_confirm', confirm({ id: asked.id }))).text) as object;
+    const onItsWay = { id: asked.id, answer: null, note: expect.stringContaining('on its way') };
+
+    expect(await read()).toEqual({ ...onItsWay, state: 'answered' });
+    // The same once the ledger has it as delivered.
+    harness.delivery.start();
+    await until(() => harness.actions.require(actionId).state === 'done', 'the ledger');
+    harness.delivery.stop();
+    expect(await read()).toEqual({ ...onItsWay, state: 'done' });
+
+    turns.start('answer-3');
+    expect(await read()).toEqual({ id: asked.id, state: 'done', answer: { action: 'choose', optionId: 'b' } });
+  });
+
   it('cannot be written by another conversation: its message arrives as the one line of a notice', async () => {
     const asker = await harness.running();
     const other = await harness.running();

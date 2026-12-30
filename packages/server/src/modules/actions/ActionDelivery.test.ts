@@ -447,6 +447,34 @@ describe('an answer written down as a message the conversation is still to get',
   });
 });
 
+describe('a continued answer cut off again after its turn began', () => {
+  it('has arrived, also when the hub only sees it after starting again', async () => {
+    await talk();
+    // The fake claude holds on to the continued message, which has the comment in it.
+    const action = ask();
+    const answerId = give(action, { action: 'comment', comment: `hold:${path.join(fixture.root, 'never')}` });
+    const turnRepo = new SqliteTurnRepository(hub.db);
+    const { generation } = hub.sessions.service.detail(session).session;
+    const text = answerText(now(action));
+    turnRepo.record({ id: answerId, sessionId: session, generation, kind: 'user', body: text, written: text, turnKind: 'answer' });
+    turnRepo.markReceived(answerId);
+    turnRepo.finish(answerId, 'broken', 'runner_lost');
+    delivery.start();
+    await done(action);
+    await until(() => now(action).deliveryReason === 'runner_lost', 'the reason');
+    delivery.stop();
+
+    const continued = randomUUID();
+    await hub.sessions.service.resolve(session, turns().at(-1)!.id, { action: 'continue', id: continued });
+    await until(() => turns().at(-1)!.state === 'running', 'the turn to begin');
+    new SqliteTurnRepository(hub.db).finish(continued, 'broken', 'claude_exited');
+    await restartHub();
+    delivery.start();
+    await until(() => now(action).deliveryReason === null, 'the reason to go');
+    expect(now(action)).toMatchObject(delivered);
+  });
+});
+
 describe('what is kept and told of an answer', () => {
   const secrets = ['SECRET_TITLE', 'SECRET_COMMENT'];
 

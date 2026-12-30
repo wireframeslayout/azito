@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { readEach, type Unreadable } from '../../shared/readEach';
-import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction, UndeliveredAnswer } from './Action';
+import type { Action, ActionAnswer, ActionContent, ActionKind, ActionOrigin, ActionState, OpenAction, UndeliveredAnswer, FollowedAnswer } from './Action';
 
 export interface ActionRow {
   id: number;
@@ -131,26 +131,21 @@ export class SqliteActionRepository {
     this.db.prepare('UPDATE actions SET delivery_command_id = ? WHERE COALESCE(delivery_command_id, answer_id) = ?').run(to, from);
   }
 
-  /** Handed over, and then its message was cut off before the turn began. */
-  cutOff(): Array<{ id: number; reason: string }> {
-    return this.db
+  /**
+   * Handed-over answers whose message can still change what is noted of them: its turn is not over, or was over within
+   * the last day.
+   */
+  followed(): FollowedAnswer[] {
+    const rows = this.db
       .prepare(
-        `SELECT a.id, t.reason FROM actions a JOIN session_turns t ON t.command_id = COALESCE(a.delivery_command_id, a.answer_id)
-         WHERE a.state = 'done' AND a.delivered_at IS NOT NULL AND a.delivery_reason IS NULL AND t.state = 'broken' AND t.started_at IS NULL`,
+        `SELECT a.id, a.delivered_at AS deliveredAt, a.delivery_reason AS deliveryReason, a.delivery_command_id IS NOT NULL AS continued,
+                t.state AS turnState, t.started_at AS turnStartedAt, t.reason AS turnReason, c.state AS commandState
+         FROM actions a JOIN session_turns t ON t.command_id = COALESCE(a.delivery_command_id, a.answer_id)
+         JOIN session_commands c ON c.id = t.command_id
+         WHERE a.state = 'done' AND (t.ended_at IS NULL OR t.ended_at >= datetime('now', '-1 day'))`,
       )
-      .all() as Array<{ id: number; reason: string }>;
-  }
-
-  /** Actions with a reason whose answer the conversation has after all, in the message that went on with it. */
-  arrivedSince(): number[] {
-    return this.db
-      .prepare(
-        `SELECT a.id FROM actions a JOIN session_turns t ON t.command_id = a.delivery_command_id
-         JOIN session_commands c ON c.id = a.delivery_command_id
-         WHERE a.state = 'done' AND a.delivery_reason IS NOT NULL AND c.state = 'received' AND t.state != 'broken'`,
-      )
-      .pluck()
-      .all() as number[];
+      .all() as Array<Omit<FollowedAnswer, 'continued'> & { continued: number }>;
+    return rows.map((row) => ({ ...row, continued: row.continued === 1 }));
   }
 
   markCutOff(id: number, reason: string): boolean {

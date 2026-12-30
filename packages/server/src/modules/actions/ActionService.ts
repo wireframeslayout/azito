@@ -127,11 +127,14 @@ export class ActionService {
 
   /** Brings the reasons of handed-over answers in line with what became of their messages since. */
   followMessages(): void {
-    for (const { id, reason } of this.actions.cutOff()) {
-      if (this.actions.markCutOff(id, reasonWord(reason))) this.announce(id);
-    }
-    for (const id of this.actions.arrivedSince()) {
-      if (this.actions.markArrived(id)) this.announce(id);
+    for (const answer of this.actions.followed()) {
+      // Cut off before its turn began: the conversation has not worked on it.
+      const cutOff = answer.turnState === 'broken' && answer.turnStartedAt === null;
+      if (cutOff) {
+        if (answer.deliveredAt !== null && answer.deliveryReason === null && this.actions.markCutOff(answer.id, reasonWord(answer.turnReason!))) this.announce(answer.id);
+      } else if (answer.continued && answer.deliveryReason !== null && answer.commandState === 'received') {
+        if (this.actions.markArrived(answer.id)) this.announce(answer.id);
+      }
     }
   }
 

@@ -98,8 +98,21 @@ describe('an answer that cannot be handed over', () => {
     await seconds(600);
     expect(now(failing)).toMatchObject({ state: 'done', deliveredAt: null, deliveryReason: 'send_failed' });
     expect(now(next)).toMatchObject({ state: 'done', deliveryReason: null });
-    expect(tried).toEqual([...Array<string>(5).fill(failing.answerId), next.answerId]);
+    // 0, 5, 15, 35, 75, 155, 315 s: the first try after five minutes of failing is the last.
+    expect(tried).toEqual([...Array<string>(7).fill(failing.answerId), next.answerId]);
     expect(logged).toHaveLength(1);
+  });
+
+  it('is not given up for tries that follow each other closely', async () => {
+    const failing = answered();
+    refusal = () => new Error('busy');
+    delivery.start();
+    for (let change = 0; change < 20; change += 1) {
+      delivery.conversationChanged(session);
+      await seconds(0);
+    }
+    expect(tried.length).toBeGreaterThan(5);
+    expect(now(failing)).toMatchObject({ state: 'answered', deliveryReason: 'error' });
   });
 
   it('is never given up while whether it was written cannot be told', async () => {
@@ -127,6 +140,17 @@ describe('a conversation that keeps refusing', () => {
     await seconds(600);
     // 615, 915 s.
     expect(tried).toHaveLength(9);
+  });
+
+  it.each(['too_many_conversations', 'open_elsewhere'])('is tried at least every 30 seconds while it waits for %s', async (reason) => {
+    refusal = () => new SessionError(409, reason, 'x');
+    const waiting = answered();
+    delivery.start();
+    // Just after a try of the doubling waits (615 s): the next of those would be minutes away.
+    await seconds(620);
+    refusal = () => null;
+    await seconds(30);
+    expect(now(waiting)).toMatchObject({ state: 'done', deliveryReason: null });
   });
 
   it('is looked at again at once when something of it changes', async () => {

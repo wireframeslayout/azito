@@ -32,8 +32,15 @@ const FOR_GOOD: ReadonlySet<string> = new Set(['harness_unsupported', 'conversat
 
 /** The longest wait between two tries of a conversation that keeps giving the same reason. */
 const RETRY_MAX_MS = 5 * 60_000;
-/** This many unexplained failures in a row, with no message written, give one answer up: those behind it go on. */
+/** Waits that end when something elsewhere does, which nothing tells of: they stay short. */
+const SHORT_WAITS: ReadonlySet<string> = new Set(['too_many_conversations', 'open_elsewhere']);
+const SHORT_RETRY_MAX_MS = 30_000;
+/**
+ * Unexplained failures in a row, with no message written, give one answer up (those behind it go on) when there are this
+ * many and they have gone on this long: changes of the conversation make tries follow each other closely.
+ */
 const SEND_FAILURES_BEFORE_GIVING_UP = 5;
+const SEND_FAILING_BEFORE_GIVING_UP_MS = 5 * 60_000;
 
 function codeOf(err: unknown): string {
   const { code } = err as { code?: unknown };
@@ -58,7 +65,7 @@ export class ActionDelivery {
   private readonly carrying = new Set<Target>();
   private readonly changedWhileCarrying = new Set<Target>();
   /** Unexplained failures in a row, by action. */
-  private readonly sendFailures = new Map<number, number>();
+  private readonly sendFailures = new Map<number, { count: number; since: number }>();
   private readonly warned = new Set<string>();
   private readonly wakeTimers = new Map<Target, ReturnType<typeof setTimeout>>();
   private readonly unreadable: Unreadable;
@@ -97,17 +104,21 @@ export class ActionDelivery {
   }
 
   /**
-   * The agent asks for the answer with its tool. `read`: it may be shown, and counts as handed over. `on_its_way`: it is
-   * written down as a message the conversation is still to get, and showing it too would give it twice.
+   * The agent asks for the answer with its tool, the one place that says whether it may be shown. `on_its_way`: it is
+   * written down as a message whose turn has neither begun nor ended, and showing it too would give it twice. `read`: it
+   * may be shown; one still to be handed over then counts as handed over.
    */
   async handOver(actionId: number): Promise<'read' | 'on_its_way'> {
-    const action = this.deps.actions.find(actionId);
-    if (action?.state !== 'answered') return 'read';
-    return this.mutex.withLock(String(action.sessionId), async () => {
-      if (this.deps.actions.find(actionId)?.state !== 'answered') return 'read';
-      const { sessionId } = action;
-      const sent = sessionId === null ? null : this.outcomeOfTurn(sessionId, this.deps.actions.answerCommandOf(actionId)!);
-      if (sent?.outcome === 'later') return 'on_its_way';
+    const { sessionId } = this.deps.actions.find(actionId)!;
+    return this.mutex.withLock(String(sessionId), async () => {
+      const action = this.deps.actions.find(actionId);
+      const commandId = this.deps.actions.answerCommandOf(actionId);
+      if (!action || commandId === null) return 'read';
+      const turn = sessionId === null ? null : this.deps.sessions.turnOfCommand(commandId);
+      const isItsTurn = turn !== null && turn.kind === 'answer' && turn.sessionId === sessionId;
+      if (isItsTurn && turn.startedAt === null && turn.endedAt === null) return 'on_its_way';
+      if (action.state !== 'answered') return 'read';
+      const sent = sessionId === null ? null : this.outcomeOfTurn(sessionId, commandId);
       if (sent?.outcome === 'failed') this.deps.actions.markUndeliverable(actionId, sent.reason);
       else this.deps.actions.markDelivered(actionId);
       return 'read';
@@ -189,7 +200,8 @@ export class ActionDelivery {
   private waitFor(target: Target, actionId: number, reason: string): void {
     const base = this.deps.retryMs ?? LATER_RETRY_MS;
     const before = this.waits.get(target);
-    const delayMs = before?.reason === reason ? Math.min(before.delayMs * 2, RETRY_MAX_MS) : base;
+    const max = SHORT_WAITS.has(reason) ? SHORT_RETRY_MAX_MS : RETRY_MAX_MS;
+    const delayMs = before?.reason === reason ? Math.min(before.delayMs * 2, max) : base;
     const until = Date.now() + (this.changedWhileCarrying.has(target) ? base : delayMs);
     // Set before the write, whose notice asks for another look.
     this.waits.set(target, { reason, delayMs, until });
@@ -251,9 +263,11 @@ export class ActionDelivery {
     if (err instanceof ExecutionBlockedError || err instanceof HubStoppingError) return { outcome: 'later', reason: 'blocked' };
     if (!(err instanceof SessionError)) {
       this.warnOnce(`action ${actionId}`, codeOf(err), `answer of action ${actionId} not delivered now`);
-      const failures = (this.sendFailures.get(actionId) ?? 0) + 1;
-      this.sendFailures.set(actionId, failures);
-      return failures < SEND_FAILURES_BEFORE_GIVING_UP ? { outcome: 'later', reason: 'error' } : { outcome: 'failed', reason: 'send_failed' };
+      const before = this.sendFailures.get(actionId);
+      const failing = { count: (before?.count ?? 0) + 1, since: before?.since ?? Date.now() };
+      this.sendFailures.set(actionId, failing);
+      const givenUp = failing.count >= SEND_FAILURES_BEFORE_GIVING_UP && Date.now() - failing.since >= SEND_FAILING_BEFORE_GIVING_UP_MS;
+      return givenUp ? { outcome: 'failed', reason: 'send_failed' } : { outcome: 'later', reason: 'error' };
     }
     if (err.code === 'session_not_found') return { outcome: 'failed', reason: 'conversation_gone' };
     if (FOR_GOOD.has(err.code)) return { outcome: 'failed', reason: err.code };
