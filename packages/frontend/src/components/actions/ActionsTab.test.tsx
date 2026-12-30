@@ -1472,3 +1472,10 @@ describe('choosing the rest as recommended', () => {
     expect(Object.keys(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).items)).toEqual(['action:1']);
   });
 });
+
+it('tells what a permission request is about after the name of the tool, as written', async () => {
+  hub.items = [confirmation(1, { source: 'session_request', title: 'Bash', subject: 'git push\nrm -r build\u202e', choices: [], openFirst: true, commentable: null })];
+  await mount();
+  const title = document.querySelector('.action-row-title')!;
+  expect(title).toHaveTextContent('Bash git pushU+000Arm -r buildU+202E');
+});

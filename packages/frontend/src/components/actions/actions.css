@@ -33,6 +33,7 @@
 .action-row.has-message .action-row-title, .action-row-message { -webkit-line-clamp: 1; }
 .action-row-message { color: color-mix(in srgb, var(--warning) 55%, var(--text)); font-size: var(--font-xs); line-height: 1.4; }
 .action-row-context { margin-right: var(--space-2); color: var(--text-dim); font-size: var(--font-xs); }
+.action-row-subject { color: var(--text-dim); font-family: var(--mono); font-size: var(--font-sm); }
 .action-row.is-covered-row .action-row-title { color: var(--text-dim); }
 
 .action-row-comment { flex-basis: 100%; min-width: 0; }

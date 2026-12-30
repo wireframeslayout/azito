@@ -100,6 +100,11 @@ export class SessionRequests {
     return this.repo.answeredWith(id, sessionId, answerId);
   }
 
+  /** What a permission request is about, told beside the tool's name; null for a question, or when nothing says it. */
+  subjectOf({ sessionId, kind, input }: PendingRequest): string | null {
+    return kind === 'permission' && input ? this.rulesShownFor(sessionId)?.subjectOf(input) ?? null : null;
+  }
+
   find(id: number): PendingRequest | null {
     return this.repo.findById(id);
   }

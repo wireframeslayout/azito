@@ -15429,6 +15429,9 @@
                         "title": {
                           "type": "string"
                         },
+                        "subject": {
+                          "type": "string"
+                        },
                         "titleKey": {
                           "type": "string",
                           "enum": [
@@ -61251,6 +61254,9 @@
                           "title": {
                             "type": "string"
                           },
+                          "subject": {
+                            "type": "string"
+                          },
                           "titleKey": {
                             "type": "string",
                             "enum": [
@@ -61679,6 +61685,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "subject": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -62157,6 +62166,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -62538,6 +62550,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "subject": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -62999,6 +63014,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -63288,6 +63306,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "subject": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -63774,6 +63795,9 @@
                               ]
                             },
                             "title": {
+                              "type": "string"
+                            },
+                            "subject": {
                               "type": "string"
                             },
                             "titleKey": {
