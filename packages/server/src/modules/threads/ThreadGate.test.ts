@@ -20,7 +20,7 @@ beforeEach(() => {
   repo = new SqliteThreadRepository(db);
   db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'one', 'one')").run();
   close = vi.fn(async () => {});
-  const closer: ThreadRunCloser = { assertCloseable: vi.fn(), close, reopen: vi.fn() };
+  const closer: ThreadRunCloser = { assertCloseable: vi.fn(), stopSteps: vi.fn(), close, reopen: vi.fn() };
   gate = new ThreadGate(repo, new KeyedMutex());
   service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });

@@ -47,6 +47,7 @@ function makeCloser(overrides: Partial<TaskThreadRunCloserDeps> = {}) {
     logRepo,
     auditLog,
     log: { warn: vi.fn() },
+    stopStepsRun: vi.fn(async () => undefined),
     ...overrides,
   } as unknown as TaskThreadRunCloserDeps;
   return { closer: new TaskThreadRunCloser(deps), cleanup, windowRepo, auditLog, logRepo, projectRepo, executeTaskUseCase, deps };
@@ -97,6 +98,21 @@ describe('TaskThreadRunCloser', () => {
     expect(archiveColumns(id).archived_at).toEqual(expect.any(String));
     expect(tokens.verify(id, token.split('.')[3])).toBe(false);
     expect(run.runId).toBeGreaterThan(0);
+  });
+
+  it('stops a workflow run of the thread, and nothing for a Unit run or a thread that never ran', async () => {
+    const stopStepsRun = vi.fn(async () => undefined);
+    const { closer } = makeCloser({ stopStepsRun });
+    const never = addRow(1);
+    const unit = addRow(1);
+    taskRepo.startRun(unit, { unitId: null, serverName: null });
+    const workflow = addRow(1);
+    const run = taskRepo.startRun(workflow, { unitId: null, serverName: null });
+    db.prepare("UPDATE runs SET engine = 'steps' WHERE id = ?").run(run.runId);
+
+    for (const id of [never, unit, workflow]) await closer.stopSteps(id);
+
+    expect(stopStepsRun.mock.calls).toEqual([[run]]);
   });
 
   it('assertCloseable delegates to the cleanup service for a project task and throws its error unchanged', () => {

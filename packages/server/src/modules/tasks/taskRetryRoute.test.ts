@@ -112,6 +112,7 @@ function makeOpts(
       task.tmuxWindow = null;
       return true;
     }),
+    stepsWorktree: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn((id: number, expectedWindowName: string, status: TaskStatus) => {
       if (id !== task.id || task.tmuxWindow !== expectedWindowName) return false;
       task.status = status;

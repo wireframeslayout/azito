@@ -100,7 +100,7 @@ export async function createMcpHarness(): Promise<McpHarness> {
   notificationBus.on((event) => harness.events.push(event));
   const threads = new SqliteThreadRepository(db);
   const threadGate = new ThreadGate(threads, new KeyedMutex());
-  const archive = new ThreadArchiveService(threads, { assertCloseable: () => {}, close: async () => {}, reopen: () => {} }, NO_CONVERSATIONS, threadGate);
+  const archive = new ThreadArchiveService(threads, { assertCloseable: () => {}, stopSteps: async () => {}, close: async () => {}, reopen: () => {} }, NO_CONVERSATIONS, threadGate);
   const actions = new ActionService(new SqliteActionRepository(db), threads, () => {});
   const sessionRepo = new SqliteSessionRepository(db);
   const threadTools = new ConversationThreadTools({

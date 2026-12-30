@@ -249,6 +249,10 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
     return row ? this.toEntity(row) : null;
   }
 
+  stepsWorktree(taskId: number): { path: string; serverName: string } | null {
+    return this.runs.stepsWorktree(taskId);
+  }
+
   findOwnTitle(id: number): string | null {
     const row = this.ownTitleStmt.get(id) as { title: string } | undefined;
     return row ? row.title : null;

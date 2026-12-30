@@ -102,6 +102,7 @@ import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
+import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -766,6 +767,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sessionService: wiring.sessions.service,
     notificationBus,
   });
+  await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,

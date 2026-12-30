@@ -34,7 +34,7 @@ beforeEach(async () => {
   notificationBus = new NotificationBus();
   updated = [];
   notificationBus.on((event) => { if (event.type === 'thread:updated') updated.push(event.payload.threadId); });
-  const archive = new ThreadArchiveService(threadRepo, { assertCloseable: vi.fn(), close: vi.fn(), reopen: vi.fn() },
+  const archive = new ThreadArchiveService(threadRepo, { assertCloseable: vi.fn(), stopSteps: vi.fn(), close: vi.fn(), reopen: vi.fn() },
     NO_CONVERSATIONS, new ThreadGate(threadRepo, new KeyedMutex()));
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });

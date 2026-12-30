@@ -333,6 +333,7 @@ function buildUseCase(opts: {
     // generation (a newer generation always writes its own window name
     // first, so NULL is never evidence of a takeover). Same CAS shape as
     // clearTmuxWindowIfMatches above, plus the NULL branch.
+    stepsWorktree: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
       if (opts.task.tmuxWindow !== expectedWindowName && opts.task.tmuxWindow !== null) return false;
       opts.task.status = status;
@@ -1790,6 +1791,7 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
         task.tmuxWindow = null;
         return true;
       }),
+      stepsWorktree: vi.fn(() => null),
       updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
         if (task.tmuxWindow !== expectedWindowName && task.tmuxWindow !== null) return false;
         task.status = status;

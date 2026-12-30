@@ -216,6 +216,7 @@ function buildWorld(): World {
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
+    stopStepsRun: async () => {},
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId, events } as unknown as ExecuteTaskUseCase,

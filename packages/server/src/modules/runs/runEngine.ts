@@ -31,10 +31,24 @@ export function assertLegacyStart(task: Pick<Task, 'id' | 'runEngine' | 'runStar
   if (!task.runStarted || WORKING_STATUSES.includes(task.status)) throw new RunEngineUnsupportedError(task.id, task.runEngine);
 }
 
-/** Translates `RunEngineUnsupportedError` for routes whose catch turns unknown errors into 400/500. */
+/** A Unit execution would make anew the worktree a workflow run left, with what is not committed in it. */
+export class RunWorktreeKeptError extends Error {
+  readonly code = 'steps_worktree_kept';
+
+  constructor(readonly taskId: number, readonly path: string) {
+    super(`Task ${taskId}: the worktree of its workflow run is still at ${path}. Nothing was changed: move or remove it, then run the task again`);
+    this.name = 'RunWorktreeKeptError';
+  }
+}
+
+/** Translates the errors of this module for routes whose catch turns unknown errors into 400/500. */
 export function replyToRunEngineError(err: unknown, reply: { status: (code: number) => { send: (body: unknown) => unknown } }): boolean {
   if (err instanceof RunEngineUnsupportedError) {
     reply.status(409).send({ error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE });
+    return true;
+  }
+  if (err instanceof RunWorktreeKeptError) {
+    reply.status(409).send({ error: err.message, code: err.code });
     return true;
   }
   return false;

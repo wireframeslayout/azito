@@ -82,6 +82,7 @@ function buildArchive(): ThreadArchiveService {
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
+    stopStepsRun: async () => {},
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId, events } as unknown as ConstructorParameters<typeof TaskThreadRunCloser>[0]['executeTaskUseCase'],

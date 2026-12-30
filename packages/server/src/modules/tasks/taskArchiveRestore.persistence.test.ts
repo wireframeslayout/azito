@@ -76,6 +76,7 @@ function makeCleanup(): TaskCleanupService {
 
 function makeArchiveService(cleanup: TaskCleanupService = makeCleanup()): ThreadArchiveService {
   const closer = new TaskThreadRunCloser({
+    stopStepsRun: async () => {},
     taskRepo,
     taskCleanupService: cleanup,
     executeTaskUseCase: { stopByTaskId: vi.fn(() => false), events } as unknown as ExecuteTaskUseCase,

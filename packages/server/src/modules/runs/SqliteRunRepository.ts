@@ -1,8 +1,8 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
-import { currentRunSql, lastStartedRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
+import { currentRunSql, lastStartedRunSql, lastWorktreeRunSql, nextRunNumberSql, runReplacedSql } from '../../shared/db/currentRun';
 import type { RunEndReason, RunEngine, RunPlacement, RunRef, RunSnapshot, RunSummary } from './Run';
 import { RunEngineUnsupportedError } from './runEngine';
-import { createRun, writeRun } from './runWrite';
+import { createRun, writeRun, writeStepsRun } from './runWrite';
 
 export interface LatestRun {
   id: number;
@@ -19,6 +19,16 @@ const INHERITED_COLUMNS = [
   'changed_files', 'summary_json', 'pr_url', 'agent_session_id', 'distribution_repository_id',
   'execution_approved_fingerprint_hash',
 ] as const;
+
+/** What a run of the new execution system is made with. */
+export interface NewStepsRun {
+  serverName: string;
+  baseBranch: string;
+  /** The worktree of an earlier run it goes on in; null: it makes its own. */
+  worktree: { path: string; branch: string } | null;
+  request: { id: string; hash: string };
+  snapshot: RunSnapshot;
+}
 
 const RUN_RECORD_TABLES = ['agent_turns', 'execution_log', 'windows', 'supervisor_launches', 'browser_groups', 'task_tokens'] as const;
 const WORKING = "('running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval')";
@@ -83,6 +93,67 @@ export class SqliteRunRepository {
       `).run(placement.unitId, placement.serverName, runId).changes);
       return { taskId, runId };
     })();
+  }
+
+  /**
+   * Makes a `steps` run that is at work, together with the snapshot it was started with. It takes nothing over from the
+   * run before it. The caller has seen that no run of the task is at work.
+   */
+  startSteps(taskId: number, made: NewStepsRun): RunRef {
+    return this.db.transaction((): RunRef => {
+      const previous = this.latest(taskId);
+      if (previous && previous.engine !== 'steps' && previous.started_at !== null && previous.ended_at === null) {
+        writeRun(this.db, { taskId, runId: previous.id }, () => this.db.prepare(
+          "UPDATE runs SET ended_at = datetime('now') WHERE id = ?",
+        ).run(previous.id).changes);
+      }
+      const runId = createRun(this.db, () => {
+        const inserted = this.db.prepare(`
+          INSERT INTO runs (task_id, number, engine, status, started_at, server_name, base_branch, worktree_path, worktree_branch,
+            start_request_id, start_request_hash)
+          SELECT id, ${nextRunNumberSql('tasks.id')}, 'steps', 'running', datetime('now'), ?, ?, ?, ?, ?, ? FROM tasks WHERE id = ?
+        `).run(made.serverName, made.baseBranch, made.worktree?.path ?? null, made.worktree?.branch ?? null, made.request.id, made.request.hash, taskId);
+        if (inserted.changes === 0) throw new Error(`Task ${taskId} is gone`);
+        return Number(inserted.lastInsertRowid);
+      });
+      const run = { taskId, runId };
+      writeStepsRun(this.db, run, () => {
+        const snapshot = this.db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', ?, ?)")
+          .run(runId, made.snapshot.content, made.snapshot.fingerprint);
+        this.db.prepare('UPDATE runs SET approved_snapshot_id = ? WHERE id = ?').run(Number(snapshot.lastInsertRowid), runId);
+      });
+      this.db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(taskId);
+      return run;
+    })();
+  }
+
+  /** The run a start request made, with the hash of what was asked. */
+  findByStartRequest(requestId: string): (RunRef & { hash: string }) | null {
+    const row = this.db.prepare('SELECT task_id AS taskId, id AS runId, start_request_hash AS hash FROM runs WHERE start_request_id = ?')
+      .get(requestId) as (RunRef & { hash: string }) | undefined;
+    return row ?? null;
+  }
+
+  /** The newest run of the task whose worktree was made. */
+  lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null } | null {
+    const row = this.db.prepare(
+      `SELECT worktree_path AS path, worktree_branch AS branch, server_name AS serverName FROM runs WHERE id = ${lastWorktreeRunSql('?')}`,
+    ).get(taskId) as { path: string; branch: string; serverName: string | null } | undefined;
+    return row ?? null;
+  }
+
+  /** The worktree of the task's current run when that is a `steps` run that has one; null otherwise. */
+  stepsWorktree(taskId: number): { path: string; serverName: string } | null {
+    const row = this.db.prepare(
+      `SELECT worktree_path AS path, server_name AS serverName FROM runs WHERE id = ${currentRunSql('?')} AND engine = 'steps' AND worktree_path IS NOT NULL`,
+    ).get(taskId) as { path: string; serverName: string } | undefined;
+    return row ?? null;
+  }
+
+  /** Which execution system a run of the task belongs to; null when the task has no such run. */
+  engineOf(run: RunRef): RunEngine | null {
+    const row = this.db.prepare('SELECT engine FROM runs WHERE id = ? AND task_id = ?').get(run.runId, run.taskId) as { engine: RunEngine } | undefined;
+    return row ? row.engine : null;
   }
 
   /**

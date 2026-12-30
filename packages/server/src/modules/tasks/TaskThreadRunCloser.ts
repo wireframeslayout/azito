@@ -22,6 +22,8 @@ export interface TaskThreadRunCloserDeps {
   logRepo: IExecutionLogRepository;
   auditLog: AuditLogService;
   log: { warn: (msg: string) => void };
+  /** Stops a run of the workflow execution system. */
+  stopStepsRun(run: RunRef): Promise<void>;
 }
 
 /** The task side of archiving a thread: stop the run, clean up, and set the status that drives `tasks.archived_at`. */
@@ -31,6 +33,11 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
   assertCloseable(threadId: number): void {
     const task = this.projectTask(this.deps.taskRepo.findThreadTask(threadId));
     if (task) this.deps.taskCleanupService.assertWindowCloseable(task);
+  }
+
+  async stopSteps(threadId: number): Promise<void> {
+    const row = this.deps.taskRepo.findThreadTask(threadId);
+    if (row?.hasRun && row.runEngine === 'steps') await this.deps.stopStepsRun(this.deps.taskRepo.currentRun(threadId));
   }
 
   async close(threadId: number, principal: Principal): Promise<void> {

@@ -233,6 +233,27 @@ The `claude` of a step's conversation is not given the hub's operator key (`AZIT
 - A fork of a step's conversation is an ordinary conversation, and is given the key.
 - This is not a complete boundary: a process of the same OS user can read the files that hold the hub's keys (`data/ui-token`, `~/.azito/operator.env`, the MCP token in the Claude Code settings). Guarding against that needs isolated execution.
 
+## Starting and stopping a workflow
+
+The API that makes a `steps` run on a thread. Operator only (conversation keys, step keys, task keys and read-only devices are refused). The `claude` of an ordinary chat holds the UI token (current behaviour), so it can call this API too.
+
+| Route | What it does |
+|---|---|
+| `POST /api/threads/:id/workflow-runs/preview` | What would run (steps, profiles, place, branches) and why it cannot be started. A `fingerprint` is given only when it can |
+| `POST /api/threads/:id/workflow-runs` | Starts it, with the `fingerprint` that was shown and a `requestId` (UUID). If anything changed: 409 `workflow_changed` with the new preview. The same `requestId` again answers with the run it started |
+| `POST /api/threads/:id/workflow-runs/:runId/stop` | Stops the run and the conversations of its steps. The worktree and branch stay. A run that has ended answers `ok` |
+
+- A person starts what was shown, so starting is the approval (there is no approval wait). The request is the `request` of the body only; a thread's title or the text it points at never becomes the request.
+- For a thread made from text someone outside wrote (`untrusted`), `externalText` of the preview holds all of the title and description, and the fingerprint covers it. A server whose input policy is `deny` refuses it.
+- `workspace` is required. With `new` the run makes its own worktree. With `continue` it goes on in the worktree and branch of the run before (a Unit run's too); the preview shows the number of files not committed. Neither removes or remakes anything.
+- Workflows run on the hub's own server only (isolated and agent servers are refused). A profile whose harness is not `claude`, one with extra arguments, and a skill with an unknown variable are refused before the start.
+- A thread with a run of either kind at work or waiting is refused.
+- A hub that stops right after writing the run goes on with it after the start.
+- Archiving a thread stops its run before closing its conversations.
+- While the worktree of a stopped or ended `steps` run is there, no Unit execution starts on that thread (409 `steps_worktree_kept`: making it again would lose what is not committed). Move or remove the worktree, then run again.
+
+Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
+
 ## Background work
 
 A `run_in_background` command and the like keeps running after its turn is completed, and when it ends `claude` starts a turn of its own. While any runs, the process is not ended for being idle. One that never ends (a dev server) is not ended behind the user's back: it is listed in `background` with an operation to stop it. A conversation with background work cannot be archived, and after a settings change a message is refused until the work is stopped. The exception: with no hub for 24 hours the runner ends once the current turn is over, background tasks included, and the next hub puts a `background_ended` notice on the turn.

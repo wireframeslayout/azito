@@ -9,11 +9,12 @@ import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
-import { answerMessage, stepPrompt, unknownVariables } from './stepPrompt';
+import { answerMessage, stepPrompt } from './stepPrompt';
 import type { StepSender } from './StepSender';
 import { stopWithin } from './stopWithin';
 import type { PreparedWorkspace, StepWorkspace } from './StepWorkspace';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { unsupportedStep } from './unsupportedStep';
 
 export interface SessionStepRuntimeDeps {
   db: SqliteDatabase;
@@ -30,15 +31,8 @@ export interface SessionStepRuntimeDeps {
 
 /** What this build cannot carry out is refused before anything is made. */
 function assertSupported(step: StepStart): void {
-  const { profile, target } = step;
-  if (profile.harness !== 'claude') throw new Error(`harness_unsupported: ${profile.harness} cannot carry out a step yet`);
-  if (target.server.type !== 'local' || target.server.isolationIntent) {
-    throw new Error('server_unsupported: steps run on the hub\'s own server only');
-  }
-  // A conversation takes no extra arguments: dropping them would start something else than the profile says.
-  if (profile.extraArgs.length > 0) throw new Error(`extra_args_unsupported: the profile "${profile.name}" has extra arguments`);
-  const unknown = unknownVariables(step);
-  if (unknown.length > 0) throw new Error(`unknown_variables: ${unknown.join(', ')}`);
+  const unsupported = unsupportedStep(step);
+  if (unsupported) throw new Error(`${unsupported.code}: ${unsupported.message}`);
 }
 
 /** Carries the steps out as headless Claude Code conversations. */

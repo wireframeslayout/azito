@@ -130,6 +130,7 @@ export function withThreadArchive<T extends ArchiveDeps>(
     taskTempFiles: options.taskTempFiles,
   });
   const closer = new TaskThreadRunCloser({
+    stopStepsRun: async () => {},
     taskRepo: options.taskRepo,
     taskCleanupService,
     executeTaskUseCase: options.executeTaskUseCase,

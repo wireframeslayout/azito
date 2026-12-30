@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { TreeState } from '../../git/readTreeState';
+import type { TaskStatus } from '../../tasks/TaskStatus';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
@@ -81,9 +82,14 @@ export class StepRunner {
   /** By run: the comparison of the worktree under way, which a stop does not wait for. */
   private looks = new Map<number, AbortController>();
   private stopping = new Set<number>();
+  /** By run: the stop under way, which another call for it waits for too. */
+  private stops = new Map<number, Promise<void>>();
 
-  /** `changed` is told after anything is written: what waits for a person may be different. */
-  constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: () => void) {
+  /**
+   * `changed` is told after anything is written: what waits for a person may be different. `moved` is the run's status when
+   * the write changed it, else null.
+   */
+  constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: (run: RunRef, moved: TaskStatus | null) => void) {
     this.rows = new SqliteRunStepRepository(db);
     this.store = new SqliteStepsRunStore(db);
   }
@@ -91,6 +97,12 @@ export class StepRunner {
   /** Starts what can be started. Calling it again asks nothing twice. */
   async begin(run: RunRef): Promise<void> {
     await this.turn(run, () => this.advance(run));
+  }
+
+  /** As `begin`, but resolves once the rows are written: what is asked of the partners is not waited for. */
+  async kickoff(run: RunRef): Promise<void> {
+    const starts = await this.locked(run, () => this.advance(run));
+    for (const start of starts ?? []) this.launch(this.request(run, start), start.stepRowId);
   }
 
   /**
@@ -275,7 +287,15 @@ export class StepRunner {
   }
 
   /** A run a later one has replaced, or that is no longer going on, only has its partners called off. */
-  async stop(run: RunRef): Promise<void> {
+  stop(run: RunRef): Promise<void> {
+    const under = this.stops.get(run.runId);
+    if (under) return under;
+    const stopped = this.stopNow(run).finally(() => this.stops.delete(run.runId));
+    this.stops.set(run.runId, stopped);
+    return stopped;
+  }
+
+  private async stopNow(run: RunRef): Promise<void> {
     const asked: number[] = [];
     this.stopping.add(run.runId);
     this.looks.get(run.runId)?.abort();
@@ -325,10 +345,12 @@ export class StepRunner {
       if (this.closed) return null;
       const write = await look();
       if (this.closed) return null;
+      const before = this.store.status(run);
       const starts = writeStepsRun(this.db, run, write);
+      const after = this.store.status(run);
       // Taken before the lock is let go of: a recovery that follows does not ask them again.
       for (const start of starts) this.handing.add(start.stepRowId);
-      this.changed();
+      this.changed(run, after === before ? null : after);
       return starts;
     });
   }

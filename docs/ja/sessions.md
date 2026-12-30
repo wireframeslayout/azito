@@ -233,6 +233,27 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - ステップの会話を分けた（フォークした）新しい会話は、ふつうの会話なので鍵が入る。
 - これは完全な境界ではない。同じ OS の利用者のプロセスは、ハブの鍵のファイル（`data/ui-token`、`~/.azito/operator.env`、Claude Code の設定の MCP の鍵）を読める。そこまで守るには、実行の隔離が要る。
 
+## ワークフローを始める・止める
+
+スレッドで `steps` の実行を作る API。operator だけが使える（会話の鍵・ステップの鍵・タスクの鍵・読むだけの端末は使えない）。ただし、通常のチャットの `claude` は UI トークンを持つので（いまの仕様）、この API も呼べる。
+
+| 道 | 中身 |
+|---|---|
+| `POST /api/threads/:id/workflow-runs/preview` | 何が動くか（ステップ・実行設定・場所・枝）と、始められない理由を返す。始められるときだけ `fingerprint` が付く |
+| `POST /api/threads/:id/workflow-runs` | 見せた `fingerprint` と `requestId`（UUID）を付けて始める。中身が変わっていたら 409 `workflow_changed` と新しい preview。同じ `requestId` の送り直しは、始まっている実行を返す |
+| `POST /api/threads/:id/workflow-runs/:runId/stop` | 実行と、そのステップの会話を止める。作業ツリーと枝は残る。終わっている実行は `ok` |
+
+- 人が、見せられた中身を選んで始めるので、これが実行の承認になる（承認待ちは無い）。依頼文は本文の `request` だけで、スレッドの題や参照先の本文を依頼文にはしない。
+- スレッドが外の人の書いた文から出来たもの（`untrusted`）のときは、preview の `externalText` にその題と説明の全部が入り、指紋にも含まれる。サーバーの入力の決まりが `deny` のときは始められない。
+- `workspace` は必ず指定する。`new` は実行が自分の作業ツリーを作る。`continue` は、前の実行（Unit の実行も含む）の作業ツリーと枝をそのまま使う。コミットしていないファイルの数が preview に出る。どちらも、何も消さず作り直さない。
+- 動くのは、ハブ自身のサーバーだけ（隔離したサーバーとエージェントのサーバーは断る）。ハーネスが `claude` でない実行設定、追加の引数を持つ実行設定、スキルの知らない変数も、始める前に断る。
+- 同じスレッドに、動いているか待っている実行（新旧どちらも）があるときは断る。
+- 書いた直後にハブが止まっても、起動のあとに続きから始まる。
+- スレッドをしまうと、会話を閉じる前に実行を止める。
+- 止めた・終わった `steps` の実行の作業ツリーがある間は、そのスレッドで Unit の実行を始められない（409 `steps_worktree_kept`。作り直すとコミットしていない変更が消えるため）。作業ツリーを移すか消してから、もう一度実行する。
+
+始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
+
 ## 裏の作業
 
 `run_in_background` のコマンドなどは、発言が完了したあとも動き、終わると `claude` が自分で次の回を始める。動いている間は、無活動でも終わらせない。終わりの無いもの（開発サーバーなど）は勝手に終わらせず、`background` に出して、止める操作を用意する（使う人が頼んだ作業を黙って消さないため）。裏の作業がある間はアーカイブできない。設定を変えたあとの発言も、止めるまで断る。例外は、ハブが 24 時間つながらないときで、いまの回を終えたら裏の作業ごと終わり、次につながったときに発言へ `background_ended` の印を付ける。

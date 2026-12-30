@@ -24,7 +24,7 @@ beforeEach(() => {
   assertCloseable = vi.fn((_threadId: number): void => {});
   close = vi.fn(async (_threadId: number, _principal: Principal): Promise<void> => {});
   reopen = vi.fn((_threadId: number): void => {});
-  closer = { assertCloseable, close, reopen };
+  closer = { assertCloseable, stopSteps: vi.fn(), close, reopen };
   gate = new ThreadGate(repo, new KeyedMutex());
   service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });
@@ -54,6 +54,22 @@ describe('ThreadArchiveService.archive', () => {
     expect(assertCloseable.mock.calls.map(([id]) => id)).toEqual([root.id, active.id]);
     expect(close.mock.calls.map(([id]) => id)).toEqual([active.id, root.id]);
     expect(close.mock.calls.every(([, principal]) => principal === OPERATOR_PRINCIPAL)).toBe(true);
+  });
+
+  it('stops the workflow run of each thread before its conversations are closed', async () => {
+    const root = parent();
+    const active = child(root.id, 'Active');
+    const calls: string[] = [];
+    closer.stopSteps = async (id) => { calls.push(`stop ${id}`); };
+    const conversations: ThreadConversationCloser = { ...NO_CONVERSATIONS, close: async (id) => { calls.push(`close ${id}`); } };
+
+    await new ThreadArchiveService(repo, closer, conversations, gate).archive(root.id, OPERATOR_PRINCIPAL, { endConversations: false });
+
+    for (const id of [root.id, active.id]) {
+      expect(calls.indexOf(`stop ${id}`)).toBeGreaterThanOrEqual(0);
+      expect(calls.indexOf(`stop ${id}`)).toBeLessThan(calls.indexOf(`close ${id}`));
+    }
+    expect(calls.filter((call) => call.startsWith('close'))).toHaveLength(calls.filter((call) => call.startsWith('stop')).length);
   });
 
   it('rejects an unclosable child in the pre-check without changing anything', async () => {

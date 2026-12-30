@@ -97,6 +97,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
       countChildren: vi.fn(() => 0),
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
+      stepsWorktree: vi.fn(() => null),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     projectRepo: {

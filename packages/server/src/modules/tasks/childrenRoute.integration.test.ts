@@ -108,6 +108,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     countChildren: vi.fn(() => 0),
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
+    stepsWorktree: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
   const taskRepo = runKeyed(fake);

@@ -17,6 +17,7 @@ import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';
 import { threadRouteContract } from './routes/threads';
+import { workflowRunRouteContract } from './routes/workflowRuns';
 import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
@@ -74,6 +75,7 @@ export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './r
 export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
+export type { WorkflowRunPreview, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -129,6 +131,7 @@ export const contract = {
   ...workflowRouteContract,
   ...profileRouteContract,
   ...threadRouteContract,
+  ...workflowRunRouteContract,
   ...threadNoteRouteContract,
   ...threadChangeRouteContract,
 } satisfies Record<string, RouteDefinition>;

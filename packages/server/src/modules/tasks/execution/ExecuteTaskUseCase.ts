@@ -5,7 +5,7 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
-import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError, RunWorktreeKeptError } from '../../runs/runEngine';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
 import type { IUnitRepository, Unit } from '../../units/Unit';
@@ -984,6 +984,15 @@ export class ExecuteTaskUseCase {
     if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
   }
 
+  /** A new run takes over the worktree path of the one before and makes it again: not where a workflow run left one. */
+  private async assertStepsWorktreeGone(taskId: number): Promise<void> {
+    const kept = this.taskRepo.stepsWorktree(taskId);
+    const server = kept ? this.serverRepo.findByName(kept.serverName) : null;
+    if (kept && server && await this.transportFactory.getTransport(server).files().stat(kept.path) !== null) {
+      throw new RunWorktreeKeptError(taskId, kept.path);
+    }
+  }
+
   private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
@@ -991,6 +1000,7 @@ export class ExecuteTaskUseCase {
     const task = this.taskRepo.findById(taskId);
     if (!task) throw new TaskNotFoundError();
     assertLegacyStart(task);
+    if (task.runEngine === 'steps') await this.assertStepsWorktreeGone(taskId);
     // An execution refused before it starts makes no run of its own for a legacy task: what it records goes on the run the
     // task shows. A finished steps run is not written to: the refusal goes on the new legacy run this execution would have
     // started (a block that waits for an approval also waits on that run, see the gate).

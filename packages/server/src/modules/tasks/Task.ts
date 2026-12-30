@@ -367,6 +367,8 @@ export interface ITaskRepository {
   /** A task or cross-project thread by id, without the project condition `findById` has. */
   findThreadTask(id: number): ThreadTask | null;
   /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  /** The worktree of the current run when the workflow execution system made it; null otherwise. */
+  stepsWorktree(taskId: number): { path: string; serverName: string } | null;
   findOwnTitle(id: number): string | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;

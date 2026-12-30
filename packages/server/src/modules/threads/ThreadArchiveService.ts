@@ -7,6 +7,11 @@ import type { ThreadGate } from './ThreadGate';
 export interface ThreadRunCloser {
   /** Throws when a run of the thread cannot have its window closed here and now; changes nothing. */
   assertCloseable(threadId: number): void;
+  /**
+   * Stops a workflow run of the thread. Asked before its conversations are closed: a step that saw its conversation end
+   * would start the next one.
+   */
+  stopSteps(threadId: number): Promise<void>;
   /** Stops the run and cleans up its window, worktree and temporary files, then marks the thread archived. */
   close(threadId: number, principal: Principal): Promise<void>;
   /**
@@ -137,13 +142,18 @@ export class ThreadArchiveService {
     for (const child of this.threads.list({ parentId: rootId, archived: true })) await this.closeLeftovers(child.id, rootId, options);
   }
 
+  private async closeConversations(threadId: number, options: ArchiveOptions): Promise<void> {
+    await this.runs.stopSteps(threadId);
+    await this.conversations.close(threadId, options);
+  }
+
   /**
    * `askedId`: the thread the person is archiving. One whose run marked it archived before the conversations (its own or a
    * subthread's) could all be stopped says so, not that it is active.
    */
   private async closeLeftovers(threadId: number, askedId: number, options: ArchiveOptions): Promise<void> {
     try {
-      await this.conversations.close(threadId, options);
+      await this.closeConversations(threadId, options);
     } catch (err) {
       const asked = this.threads.find(askedId);
       if (!asked || asked.archivedAt === null) throw err;
@@ -173,7 +183,7 @@ export class ThreadArchiveService {
     for (const child of initial) await this.archiveWithParent(child, principal, options);
     await this.archiveRemainingChildren(root.id, principal, options);
     await this.closeArchivedChildren(root.id, options);
-    await this.conversations.close(root.id, options);
+    await this.closeConversations(root.id, options);
 
     const current = this.threads.find(root.id);
     if (!current || current.archivedAt !== null) return;
@@ -205,7 +215,7 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
-    await this.conversations.close(child.id, options);
+    await this.closeConversations(child.id, options);
     try {
       await this.runs.close(child.id, principal);
     } catch (err) {
@@ -228,7 +238,7 @@ export class ThreadArchiveService {
       if (isThreadNotFound(err)) return;
       throw err;
     }
-    await this.conversations.close(child.id, options);
+    await this.closeConversations(child.id, options);
     try {
       await this.runs.close(child.id, principal);
     } catch (err) {
