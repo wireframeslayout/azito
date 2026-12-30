@@ -2,10 +2,15 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { claudeReader } from '../shared/sessionRunner/harness/claudeEvents';
 import type { RunnerSchedule } from '../shared/sessionRunner/protocol';
-import { ScheduleFile } from './scheduleFile';
+import { CommandLedger } from './CommandLedger';
+import { Conversation } from './Conversation';
+import { OutputLog } from './OutputLog';
+import { ScheduleFile, type OpenedSchedules } from './scheduleFile';
 
 const NOW = 1_800_000_000_000;
+const HOUR = 60 * 60_000;
 let dir: string;
 let file: string;
 
@@ -120,11 +125,30 @@ describe('a list another runner may have run over (an earlier version writes non
     expect(open(4)).toMatchObject({ unknown: false, unconfirmed: [], schedules: [{ id: 'a' }] });
   });
 
-  it('is not known, unsigned, when a runner started after it was written', () => {
+  /** Whether a runner with this list is still there a day after the last thing that happened. */
+  const stays = (tracker: OpenedSchedules['tracker']): boolean => {
+    const conversation = new Conversation(
+      new CommandLedger(path.join(dir, 'ledger')), new OutputLog(path.join(dir, 'output'), 1 << 20, claudeReader), claudeReader,
+      { tracker, save: () => {} },
+    );
+    return conversation.hasWork(conversation.lastActivity + 25 * HOUR, 24 * HOUR);
+  };
+
+  // An earlier version that ran since (and may have deleted them), or a clock put back: the runner that wrote the list
+  // seems to have started after it did, and which it was is not told.
+  it('is said to be unsure, unsigned, when only the times say another ran, and its schedules still keep the runner', () => {
     unsigned();
-    ran(1, WRITTEN - 500);
+    ran(1, WRITTEN + 3_600_000);
+    const { tracker } = scheduleFile(1, 2).open({ conversationId: 'c1', resumed: true, forkedFrom: null }, NOW, false);
+    expect(tracker.state).toMatchObject({ unknown: true, unconfirmed: [], schedules: [{ id: 'a' }] });
+    expect(stays(tracker)).toBe(true);
+  });
+
+  it('keeps no runner after a day, signed, when another is known to have run', () => {
+    save([schedule('a')]);
     ran(2, WRITTEN + 30_000);
-    expect(open(3)).toMatchObject({ unknown: true, unconfirmed: ['a'] });
+    const { tracker } = scheduleFile(1, 3).open({ conversationId: 'c1', resumed: true, forkedFrom: null }, NOW, false);
+    expect(stays(tracker)).toBe(false);
   });
 });
 

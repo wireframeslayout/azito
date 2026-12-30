@@ -89,9 +89,11 @@ export class ScheduleFile {
     // A CLI had the conversation in between: what it made or deleted of a list that was not empty is not known.
     const passed = saved.generation !== this.generation;
     // So did a runner that wrote no list (an earlier version's): it may also have made one, where there was none.
+    // Where only the times say so, it is said to be unsure but its schedules still keep the runner: a clock that was put
+    // back looks the same, and a schedule that silently stops firing is worse than one that is not there holding a place.
     const overtaken = this.ranSince(saved.instance);
-    const unknown = saved.unknown || overtaken || (passed && saved.schedules.length > 0);
-    const unconfirmed = passed || overtaken ? saved.schedules.map((schedule) => schedule.id) : saved.unconfirmed;
+    const unknown = saved.unknown || overtaken !== 'no' || (passed && saved.schedules.length > 0);
+    const unconfirmed = passed || overtaken === 'yes' ? saved.schedules.map((schedule) => schedule.id) : saved.unconfirmed;
     const state = opened(
       { ...empty, unknown, unconfirmed, schedules: saved.schedules.filter(runs) },
       saved.schedules.filter((schedule) => !runs(schedule)).map((schedule) => schedule.description || schedule.id),
@@ -126,15 +128,16 @@ export class ScheduleFile {
 
   /**
    * Whether a runner that did not write the list has run since it was written. Where the list does not say who did: every
-   * runner writes it as it starts, so the last one to run wrote it, unless that one started after the time of the file.
+   * runner writes it as it starts, so the last one to run wrote it, unless that one started after the time of the file,
+   * which says no more than `perhaps`.
    */
-  private ranSince(writer: number | undefined): boolean {
+  private ranSince(writer: number | undefined): 'yes' | 'no' | 'perhaps' {
     const mayHaveRun = this.earlierLaunches().filter(({ record }) => record === null || record.claudePid !== null || record.pending);
-    if (writer !== undefined) return mayHaveRun.some(({ instance }) => instance > writer);
+    if (writer !== undefined) return mayHaveRun.some(({ instance }) => instance > writer) ? 'yes' : 'no';
     const last = mayHaveRun.filter(({ record }) => !record?.pending).at(-1);
-    if (!last) return false;
+    if (!last) return 'no';
     const startMs = last.record?.startMs ?? null;
-    return startMs === null || startMs > fs.statSync(this.file).mtimeMs + CLOCK_SLACK_MS;
+    return startMs === null || startMs > fs.statSync(this.file).mtimeMs + CLOCK_SLACK_MS ? 'perhaps' : 'no';
   }
 
   /** The starts of this conversation before this one, in every turn of ownership, oldest first. */
