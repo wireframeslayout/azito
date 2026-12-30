@@ -7,7 +7,7 @@
 // - Its `rev` is the one of the content it was begun on. It moves only when the user ties it to what is shown now, or chooses
 //   on what is shown now. Another tab of the browser does neither for the field being written in here.
 
-import { choiceLabel, sameAnswer, type Answer, type Choice, type WaitingItem } from './actionTypes';
+import { sameAnswer, type Answer, type Choice, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
 
 /** As many characters as the hub takes. */
@@ -41,7 +41,7 @@ const noteOnly = (rev: string, comment: string | undefined): Draft => ({ rev, ..
 export function draftOfAnswer(item: WaitingItem, rev: string, sent: Answer): Draft | null {
   const { choice, comment } = splitAnswer(sent);
   const found = choice && item.choices.find((candidate) => sameAnswer(candidate.answer, choice));
-  if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, comment, ...unsent };
+  if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, labelKey: found.labelKey, comment, ...unsent };
   return choice === null || hasComment(comment) ? noteOnly(rev, comment) : null;
 }
 
@@ -83,7 +83,7 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
   // The ID belongs to one answer to one state of the item.
   const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
   return {
-    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choiceLabel(choice), comment: draft?.comment,
+    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, labelKey: choice.labelKey, comment: draft?.comment,
     holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
   };
 }
@@ -123,7 +123,7 @@ export function withAnswer(draft: Draft | undefined, item: WaitingItem, answer: 
   if (!answer) return draft ? noteLeft({ ...draft, rev: item.rev }) : null;
   const choice = item.choices.find((candidate) => sameAnswer(candidate.answer, answer));
   return {
-    rev: item.rev, choiceId: choice?.id ?? WRITTEN, answer, label: choice ? choiceLabel(choice) : '',
+    rev: item.rev, choiceId: choice?.id ?? WRITTEN, answer, label: choice?.label ?? '', labelKey: choice?.labelKey,
     comment: draft?.comment, ...unsent,
   };
 }
@@ -137,7 +137,7 @@ export function outdatedDraft(draft: Draft): Draft {
 export function withoutConfirmations(draft: Draft): Draft {
   if (!draft.answer || !CONFIRMATIONS.some((key) => key in draft.answer!)) return draft;
   const answer = Object.fromEntries(Object.entries(draft.answer).filter(([key]) => !CONFIRMATIONS.includes(key)));
-  return { ...draft, answer, choiceId: WRITTEN, label: '', ...unsent };
+  return { ...draft, answer, choiceId: WRITTEN, label: '', labelKey: undefined, ...unsent };
 }
 
 /** The note tied to what the item says now. */

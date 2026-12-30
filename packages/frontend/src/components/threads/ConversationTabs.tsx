@@ -1,5 +1,4 @@
-import type { KeyboardEvent } from 'react';
-import type { Ref } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { longPressStyle, useLongPress } from '../../hooks/useLongPress';
@@ -18,8 +17,10 @@ interface ConversationTabsProps {
   selected: number | null | undefined;
   onSelect: (sessionId: number) => void;
   idPrefix: string;
-  /** Absent where no conversation may be added. */
-  add?: { onAdd: () => void; active: boolean; ref: Ref<HTMLButtonElement> };
+  /** At the end of the row. */
+  trailing?: ReactNode;
+  /** A narrow screen leaves the row out: it says nothing that the rest of the screen does not. */
+  hiddenWhenNarrow?: boolean;
   /** A conversation put beside the row, in a tab of its own: in the menu of its tab. */
   openRight: { open: (sessionId: number) => void; isPossible: () => boolean };
 }
@@ -76,7 +77,7 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
 }
 
 /** The row of a thread's conversations: arrows move between them, Enter opens one. The archived ones are in the menu at its end. */
-export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, add, openRight }: ConversationTabsProps) {
+export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, trailing, hiddenWhenNarrow = false, openRight }: ConversationTabsProps) {
   const { t } = useTranslation('workspace');
   const chats = useChatSessions();
   const { attachRef, elRef } = useTabStripScrolling(selected == null ? null : String(selected));
@@ -104,8 +105,14 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
   };
 
   return (
-    <div className="thread-conversations">
-      <div className="thread-conversation-row" role="tablist" aria-label={t('thread.conversations')} ref={attachRef}>
+    <div className={hiddenWhenNarrow ? 'thread-conversations is-hidden-when-narrow' : 'thread-conversations'}>
+      {/* A thread with no conversation has a row for what is at its end alone: an empty list of tabs is none. */}
+      <div
+        className="thread-conversation-row"
+        role={conversations.length > 0 ? 'tablist' : undefined}
+        aria-label={conversations.length > 0 ? t('thread.conversations') : undefined}
+        ref={attachRef}
+      >
         {row.map((conversation, index) => (
           <ConversationTab
             key={conversation.id}
@@ -133,19 +140,7 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
           <Icon name="archive" size={16} />
         </MenuButton>
       )}
-      {add && (
-        <button
-          type="button"
-          ref={add.ref}
-          className="icon-btn toolbar-btn thread-menu thread-add"
-          title={t('thread.addConversation')}
-          aria-label={t('thread.addConversation')}
-          aria-pressed={add.active}
-          onClick={add.onAdd}
-        >
-          <Icon name="plus" size={16} />
-        </button>
-      )}
+      {trailing}
       {menu && <ContextMenu menu={menu} onClose={hide} />}
     </div>
   );

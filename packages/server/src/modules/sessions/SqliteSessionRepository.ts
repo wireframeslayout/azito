@@ -18,7 +18,7 @@ export interface NewSession {
   effort: Effort | null;
   permissionMode: PermissionMode;
   /** For a workflow step, under this name. */
-  step?: { title: string };
+  step?: { title: string; writes: boolean };
   /** The sender's ID of the request and what it asked for. */
   createRequest?: { id: string; asked: string };
 }
@@ -74,6 +74,7 @@ interface SessionRow {
   updated_at: string;
   archived_at: string | null;
   for_step: number;
+  no_file_tools: number;
   schedules_left: number;
   last_result: string | null;
 }
@@ -81,7 +82,7 @@ interface SessionRow {
 function toSession(row: SessionRow): Session {
   if (row.number == null) throw new Error(`Session ${row.id} has no number`);
   return {
-    id: row.id, number: row.number, forStep: row.for_step === 1, schedulesLeft: row.schedules_left === 1, lastResult: row.last_result ? (JSON.parse(row.last_result) as LastResult) : null, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
+    id: row.id, number: row.number, forStep: row.for_step === 1, noFileTools: row.no_file_tools === 1, schedulesLeft: row.schedules_left === 1, lastResult: row.last_result ? (JSON.parse(row.last_result) as LastResult) : null, taskId: row.task_id, projectId: row.project_id, serverName: row.server_name, harness: row.harness,
     harnessSessionId: row.harness_session_id, cwd: row.cwd, configDir: row.config_dir, model: row.model, effort: row.effort,
     permissionMode: row.permission_mode, owner: row.owner, generation: row.generation, runnerInstance: row.runner_instance,
     windowId: row.window_id, cliSessionId: row.cli_session_id, cliConfigDir: row.cli_config_dir, cliWindow: row.cli_window, cliOpened: row.cli_opened === 1, cliRecordOffset: row.cli_record_offset, schedulesUnknown: row.schedules_unknown === 1, windowState: row.switching as WindowState, seenConversations: row.seen_conversations ? (JSON.parse(row.seen_conversations) as string[]) : [],
@@ -99,13 +100,13 @@ export class SqliteSessionRepository {
     return this.db.transaction(() => {
       const number = takeWindowNumber(this.db);
       const result = this.db.prepare(`
-        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, title, create_request_id, create_request)
-        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @title, @requestId, @request)
+        INSERT INTO sessions (number, task_id, project_id, server_name, harness, harness_session_id, cwd, config_dir, model, effort, permission_mode, for_step, no_file_tools, title, create_request_id, create_request)
+        VALUES (@number, @taskId, @projectId, @serverName, @harness, @harnessSessionId, @cwd, @configDir, @model, @effort, @permissionMode, @forStep, @noFileTools, @title, @requestId, @request)
       `).run({
         number, taskId: data.taskId, projectId: data.projectId, serverName: data.serverName, harness: data.harness,
         harnessSessionId: data.harnessSessionId, cwd: data.cwd, configDir: data.configDir,
         model: data.model, effort: data.effort, permissionMode: data.permissionMode,
-        forStep: data.step ? 1 : 0, title: data.step?.title ?? null,
+        forStep: data.step ? 1 : 0, noFileTools: data.step && !data.step.writes ? 1 : 0, title: data.step?.title ?? null,
         requestId: data.createRequest?.id ?? null, request: data.createRequest?.asked ?? null,
       });
       return this.find(Number(result.lastInsertRowid))!;
@@ -410,6 +411,10 @@ export class SqliteSessionRepository {
 
   markSchedulesLeft(id: number): void {
     this.db.prepare('UPDATE sessions SET schedules_left = 1 WHERE id = ?').run(id);
+  }
+
+  setNoFileTools(id: number, noFileTools: boolean): void {
+    this.db.prepare('UPDATE sessions SET no_file_tools = ? WHERE id = ?').run(noFileTools ? 1 : 0, id);
   }
 
   setLastResult(id: number, result: LastResult): void {

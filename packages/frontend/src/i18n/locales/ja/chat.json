@@ -4,6 +4,11 @@
   "numberLabel": "チャットの番号",
   "new": "新しいチャット",
   "newHeading": "何を進めますか",
+  "earlierSend": {
+    "sending": "送信中…",
+    "hint": "前に送った文で、会話を作っています。終わるまでお待ちください。",
+    "failed": "会話を始められませんでした: {{reason}}"
+  },
   "modelDefault": "既定のモデル",
   "start": "開始",
   "open": "進行中",

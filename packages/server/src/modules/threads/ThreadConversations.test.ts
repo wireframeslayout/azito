@@ -22,7 +22,7 @@ beforeEach(() => {
 
 afterEach(() => db.close());
 
-function write(taskId: number | null, projectId = 1, step?: { title: string }) {
+function write(taskId: number | null, projectId = 1, step?: { title: string; writes: boolean }) {
   return sessions.create({
     taskId, projectId, serverName: 'local', harness: 'claude', harnessSessionId: `h${++made}`, cwd: '/work', configDir: null,
     model: null, effort: null, permissionMode: 'default', step,
@@ -31,7 +31,7 @@ function write(taskId: number | null, projectId = 1, step?: { title: string }) {
 
 function add(place: Partial<ConversationPlace> = {}) {
   const full: ConversationPlace = { threadId: null, projectId: 1, forStep: false, ...place };
-  return conversations.add(full, (threadId) => write(threadId, full.projectId, full.forStep ? { title: 'step' } : undefined));
+  return conversations.add(full, (threadId) => write(threadId, full.projectId, full.forStep ? { title: 'step', writes: true } : undefined));
 }
 
 const rows = (table: 'tasks' | 'sessions') => db.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
@@ -140,8 +140,8 @@ describe('ThreadConversations.adoptLoose', () => {
     setTimes(archived.id, '2026-03-03 00:00:00');
     const fork = write(null);
     db.prepare('UPDATE sessions SET forked_from_session_id = ? WHERE id = ?').run(loose.id, fork.id);
-    const step = write(task.id, 1, { title: 'step' });
-    const orphanStep = write(null, 1, { title: 'orphan' });
+    const step = write(task.id, 1, { title: 'step', writes: true });
+    const orphanStep = write(null, 1, { title: 'orphan', writes: true });
     const order = () => sessions.list({ archived: false }).map((s) => [s.id, s.updatedAt]);
     const before = order();
 
@@ -176,7 +176,7 @@ describe('ThreadConversations.adoptLoose', () => {
     setTimes(first.id, '2026-03-03 00:00:00');
     setTimes(second.id, '2026-03-03 00:00:00');
     const stepsOnly = threads.create({ title: 'steps', projectId: 1 });
-    write(stepsOnly.id, 1, { title: 'step' });
+    write(stepsOnly.id, 1, { title: 'step', writes: true });
 
     conversations.adoptLoose();
 

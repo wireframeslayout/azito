@@ -11,7 +11,9 @@ import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
-import { ThreadChatContext } from '../../../threads/threadChatContext';
+import { threadTabScope } from '../../../threads/domIds';
+import SubchatStart from '../../../threads/SubchatStart';
+import { ThreadContext } from '../../../threads/threadChatContext';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import { panelDomId } from './domIds';
@@ -77,9 +79,28 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
 
 /** What the thread around the tabs draws: its tabs hold nothing of it themselves. */
 function ConversationsBody({ isVisible }: TabBodyProps<TabData['conversations']>) {
-  const render = useContext(ThreadChatContext);
-  if (!render) throw new Error('A conversations tab outside a thread');
-  return render(isVisible);
+  const context = useContext(ThreadContext);
+  if (!context) throw new Error('A conversations tab outside a thread');
+  return context.renderChat(isVisible);
+}
+
+const newChatId = (data: TabData['new-chat']): string => `new-chat:${data.threadId}`;
+
+function NewChatBody({ data, isVisible, close, replace }: TabBodyProps<TabData['new-chat']>) {
+  return (
+    <SubchatStart
+      isVisible={isVisible}
+      close={close}
+      onMade={(conversation, title, seen) => {
+        const scope = threadTabScope(data.threadId);
+        // The keyboard goes with the tab when it was in the form (a send leaves it on nothing).
+        const focused = document.activeElement;
+        const had = seen && (focused === document.body || !!document.getElementById(panelDomId(scope, newChatId(data)))?.contains(focused));
+        replace('chat', conversation, title);
+        if (had) focusWhenUsable(() => document.getElementById(panelDomId(scope, chatId(conversation))));
+      }}
+    />
+  );
 }
 
 function ActivityBody({ isVisible }: TabBodyProps<TabData['activity']>) {
@@ -281,6 +302,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     Body: ConversationsBody,
     closeConfirm: () => null,
     closable: false,
+    level: 'thread',
+  },
+  'new-chat': {
+    parse: shape<TabData['new-chat']>({ threadId: count }),
+    idOf: newChatId,
+    watchedId: newChatId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:thread.subchat'),
+    icon: () => ({ name: 'transcript' }),
+    Body: NewChatBody,
+    // What was written is kept as a draft.
+    closeConfirm: () => null,
+    closable: true,
     level: 'thread',
   },
   'thread-archive': {

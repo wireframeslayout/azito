@@ -20,6 +20,8 @@ export interface ContextMenuItem {
 }
 
 export interface ContextMenuOptions {
+  /** A heading over the items, for the eye: `label` is what names the menu. */
+  header?: ReactNode;
   /** A line under the items, outside the scrolling part (what the menu is about). */
   footer?: ReactNode;
   /** Accessible name of the menu. */
@@ -142,6 +144,7 @@ export default function ContextMenu({ menu, onClose }: { menu: ContextMenuState;
     <div ref={ref} role="menu" aria-label={menu.label} tabIndex={-1} className="context-menu floating-surface"
       onKeyDown={handleKeyDown} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
       style={{ top: menu.y, left: menu.x }}>
+      {menu.header && <div className="menu-header" aria-hidden="true">{menu.header}</div>}
       <div className="context-menu-items" role="none">
         {menu.items.map((item, i) => item.separator
           ? <div key={i} role="separator" className="menu-separator" />

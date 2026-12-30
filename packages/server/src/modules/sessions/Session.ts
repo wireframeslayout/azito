@@ -44,6 +44,8 @@ export interface Session {
   number: number;
   /** Made for a workflow step: not in the lists of conversations, and opened by its number only. */
   forStep: boolean;
+  /** A step that is not to change files: its `claude` is not given the tools that write them. */
+  noFileTools: boolean;
   lastResult: LastResult | null;
   /** Its process was ended with schedules a resume brings back: no further workflow step goes on with it. */
   schedulesLeft: boolean;

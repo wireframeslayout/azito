@@ -152,8 +152,13 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 
 ### Tabs and panes inside a thread (the new screen)
 
-The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
+The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
 
+- "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
+- "Side chat" starts another conversation in the same thread. A thread has one start tab; on sending, the conversation's tab takes its place. If the start tab was closed meanwhile, the toast's "Open" opens the conversation.
+- What is written, with the project, server, folder and permissions chosen for it, stays in this browser until it is sent. A form opened anew while the send is under way waits for it, so nothing is made twice. A text left unsent in the form of a thread with no conversation moves into the side chat when that is opened.
+- An archived thread and a read-only device have no "+".
+- Where the screen is narrow, there is a tab row and the thread has one conversation, the conversation row is left out.
 - There are at most three panes, side by side and stacked. A pane is never smaller than 300px wide and 160px high; where one does not fit, it cannot be split. Moving, splitting, closing and reordering work as for the tabs above, with "Split down", "Move down" and "Move up" added.
 - A thread or the list of actions opened from inside opens in the tabs above.
 - Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.

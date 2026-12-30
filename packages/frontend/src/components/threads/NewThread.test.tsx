@@ -358,4 +358,46 @@ describe('the form of a new thread', () => {
     await answer(json(404, { error: 'no such project' }));
     expect(mocks.toast).toHaveBeenCalledWith('newThread.failed', { error: true });
   });
+
+  it('asks for a project anew when the one the text was written for is gone', () => {
+    writeDraftBefore('for nine');
+    localStorage.setItem('azito.frame.next.newThread', JSON.stringify({ v: 1, projectId: 9, cross: false }));
+    mocks.recentIds = [2];
+    show();
+    expect(screen.queryByRole('button', { name: 'start' })).not.toBeInTheDocument();
+    expect(screen.getByText('newThread.chooseAgain')).toBeInTheDocument();
+    expect(project().value).toBe('');
+    fireEvent.change(project(), { target: { value: '2' } });
+    expect(box()).toHaveValue('for nine');
+    expect(project().value).toBe('2');
+  });
+
+  it('keeps the chosen server and folder where only the kind of thread changes', () => {
+    writeDraftBefore('for one');
+    const chosen = { projectId: 1, serverName: 'local', cwd: '/p' };
+    localStorage.setItem('azito.frame.next.newThread', JSON.stringify({ v: 1, projectId: 1, cross: false }));
+    localStorage.setItem('azito.transcript.draftChoices.new-thread', JSON.stringify(chosen));
+    show();
+    fireEvent.change(project(), { target: { value: 'cross' } });
+    expect(JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!)).toMatchObject(chosen);
+    fireEvent.change(project(), { target: { value: '2' } });
+    expect(JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!)).toMatchObject({ projectId: 2 });
+  });
+
+  it('takes what was written since, with its project, once the send of a closed form is over', async () => {
+    const answer = slowHub();
+    const closed = show();
+    write('for one');
+    await start();
+    closed.unmount();
+    show();
+    // Another tab of the browser writes the next one meanwhile.
+    writeDraftBefore('for two');
+    localStorage.setItem('azito.frame.next.newThread', JSON.stringify({ v: 1, projectId: 2, cross: false }));
+    localStorage.setItem('azito.transcript.draftChoices.new-thread', JSON.stringify({ projectId: 2, serverName: 'local', cwd: '/p' }));
+    await answer(made());
+    expect(box()).toHaveValue('for two');
+    expect(project().value).toBe('2');
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.newThread')!).projectId).toBe(2);
+  });
 });

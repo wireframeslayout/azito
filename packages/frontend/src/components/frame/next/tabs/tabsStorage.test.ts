@@ -20,6 +20,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   'thread-archive': {},
   activity: { threadId: 612 },
   'new-thread': { projectId: 1 },
+  'new-chat': { threadId: 612 },
 };
 /** Kinds whose data may be empty. */
 const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread'];

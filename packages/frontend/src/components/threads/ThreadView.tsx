@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
@@ -8,8 +8,13 @@ import { ThreadActivityContext, type ActivityHost } from './activity/threadActiv
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
+import { conversationTabId } from './domIds';
+import { PLUS_ITEMS } from './plusItems';
+import PlusMenu from './PlusMenu';
 import ThreadArchivedBar from './ThreadArchivedBar';
 import ThreadComposer from './ThreadComposer';
+import { firstDraftKey } from './threadDrafts';
+import { useConversationMade } from './useConversationMade';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
 import ThreadPanes from './ThreadPanes';
@@ -71,8 +76,8 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const readOnly = useIsReadOnly();
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
-  const addRef = useRef<HTMLButtonElement>(null);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
+  const made = useConversationMade(isVisible);
   useEffect(() => {
     if (data) onTitle(data.title);
     // The callback is made anew at every render; the name is what changes.
@@ -91,19 +96,25 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   }
   const archived = data.archivedAt !== null;
   const hasConversations = data.conversationList.length > 0;
+  const canAdd = !archived && !readOnly && !gone;
+  // The conversations' tab cannot be closed: with another there is a row of tabs, and "+" is at its end.
+  const hasRow = tabs.items.length > 1;
+  const plus = canAdd && !hasRow
+    ? <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />
+    : undefined;
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
   const archivedBar = archived
     ? (onScreen: boolean) => <ThreadArchivedBar shown={onScreen} busy={archive.busy !== null} onRestore={() => void archive.unarchive(threadId)} />
     : undefined;
   const select = (id: number) => {
-    compose.hide();
+    compose.close();
     onSelectSession(id);
   };
   const cancel = () => {
     compose.close();
     // Once the form is gone.
-    requestAnimationFrame(() => addRef.current?.focus());
+    requestAnimationFrame(() => shown && document.getElementById(conversationTabId(idPrefix, shown))?.focus());
   };
 
   const openRight = (id: number) => {
@@ -113,13 +124,15 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
 
   const chat = (chatVisible: boolean) => gone ? notFound : (
     <div className="thread-view">
-      {hasConversations && (
+      {(hasConversations || plus) && (
         <ConversationTabs
           conversations={data.conversationList}
           selected={selected}
           onSelect={select}
           idPrefix={idPrefix}
-          add={archived || readOnly ? undefined : { onAdd: compose.show, active: compose.front, ref: addRef }}
+          trailing={plus}
+          // One conversation, and not an archived one: the menu of the archived ones is in the row.
+          hiddenWhenNarrow={hasRow && data.conversationList.length === 1 && data.conversationList[0].archivedAt === null}
           openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
         />
       )}
@@ -135,18 +148,13 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         />
         {selected === null && !compose.front && <NoConversation thread={data} />}
         {selected === undefined && !error && <LoadingState />}
-        {/* Hidden rather than taken away: what was written and chosen, and a conversation already made, stay with it. */}
-        {compose.open && (
-          <div
-            ref={compose.ref}
-            className="thread-layer thread-compose"
-            inert={!compose.front}
-            style={compose.front ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
-          >
+        {compose.front && (
+          <div ref={compose.ref} className="thread-layer thread-compose">
             {!hasConversations && <div className="thread-compose-task"><OpenTaskButton thread={data} /></div>}
             <ThreadComposer
               thread={data}
-              onCreated={(session) => { compose.close(); onSelectSession(session.id); refresh(); }}
+              draftKey={firstDraftKey(data.id)}
+              onCreated={(session) => void made(data, session.id, () => { compose.close(); onSelectSession(session.id); refresh(); })}
               onCancel={hasConversations ? cancel : undefined}
             />
           </div>
@@ -187,7 +195,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
-        <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
+        <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} />
       </ThreadActivityContext.Provider>
     </div>
   );

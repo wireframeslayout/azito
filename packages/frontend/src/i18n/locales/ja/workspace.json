@@ -544,7 +544,16 @@
     "makeMain": "この会話を最初に開く",
     "mainChosen": "この会話を最初に開くようにしました",
     "mainFailed": "最初に開く会話を変えられませんでした: {{reason}}",
-    "addConversation": "会話を足す",
+    "addTab": "タブを追加",
+    "subchat": "サブチャット",
+    "conversationMade": "会話を作りました",
+    "conversationNotSent": "会話を作りましたが、まだ送れていません。開くと送り直せます。",
+    "place": {
+      "label": "表示位置",
+      "here": "現在のタブ",
+      "right": "右",
+      "down": "下"
+    },
     "archive": "アーカイブする",
     "restore": "元に戻す",
     "archiving": "アーカイブしています…",
@@ -612,6 +621,22 @@
     "recommended": "おすすめ",
     "open": "開く",
     "stepTitle": "「{{name}}」の確認",
+    "planTitle": "計画の承認（{{name}}）",
+    "planTitleBare": "計画の承認",
+    "executionTitle": "実行の承認: {{name}}",
+    "executionTitleBare": "実行の承認",
+    "phase": {
+      "planning": "計画",
+      "implementing": "実装",
+      "reviewing": "レビュー",
+      "testing": "テスト",
+      "pushing": "プッシュ"
+    },
+    "choice": {
+      "apply": "反映",
+      "reject": "見送り",
+      "done": "済み"
+    },
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
     "previous": "前の答えを送信中:",
@@ -834,6 +859,7 @@
     "createProject": "プロジェクトを作る",
     "sending": "送信中…",
     "sendingHint": "前に送った文で、スレッドを作っています。終わるまでお待ちください。",
+    "chooseAgain": "書きかけのプロジェクトがありません。始めるプロジェクトを選んでください。",
     "unknown": "通信が切れたため、作れたか分かりません。文は残っています。もう一度送ってください。",
     "made": "スレッドを作りました",
     "open": "開く",
