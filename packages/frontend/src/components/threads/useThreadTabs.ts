@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { panelDomId } from '../frame/next/tabs/domIds';
 import { TAB_KINDS } from '../frame/next/tabs/tabKinds';
 import { loadTabs, saveTabs } from '../frame/next/tabs/tabsStorage';
-import type { OpenPlace, OpenTab, TabBodyProps, TabData, TabKindName } from '../frame/next/tabs/tabTypes';
+import type { OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName } from '../frame/next/tabs/tabTypes';
 import { useTabSet, type TabSet, type TabSetConfig } from '../frame/next/tabs/useNextTabs';
 import { threadRules } from './threadRules';
 import { threadTabsKey } from './threadTabsStorage';
@@ -13,6 +14,11 @@ function threadConfig(threadId: number): TabSetConfig {
   const rules = threadRules(threadId);
   const key = threadTabsKey(threadId);
   return { rules, load: () => loadTabs(key, rules), save: (saved) => saveTabs(key, saved) };
+}
+
+/** The element id of the content of a tab inside a thread. */
+export function threadPanelId<K extends TabKindName>(threadId: number, kind: K, data: TabData[K]): string {
+  return panelDomId(`thread-${threadId}-`, (TAB_KINDS[kind] as TabKind<TabData[K]>).idOf(data));
 }
 
 /** The tabs inside a thread. What only the screen's own tabs show is opened there. */

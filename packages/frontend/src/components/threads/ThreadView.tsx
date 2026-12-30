@@ -4,6 +4,7 @@ import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import ReadScopeGate from '../ReadScopeGate';
+import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
@@ -17,7 +18,7 @@ import { useShownConversation } from './useShownConversation';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
-import { useThreadTabs, type ThreadTabHost } from './useThreadTabs';
+import { threadPanelId, useThreadTabs, type ThreadTabHost } from './useThreadTabs';
 import '../chat/chat.css';
 import '../transcript/transcript.css';
 import './threads.css';
@@ -155,9 +156,28 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     </div>
   );
 
+  const activity: ActivityHost = {
+    threadId,
+    detail,
+    open: tabs.open,
+    canOpen: tabs.canOpen,
+    panelId: (kind, data) => threadPanelId(threadId, kind, data),
+    selectConversation: (id) => {
+      select(id);
+      tabs.select(`conversations:${threadId}`);
+    },
+  };
+
   return (
     <div className="thread-view">
-      <ThreadHeader thread={data} shown={selected ?? null} archive={archive} onChanged={refresh} />
+      <ThreadHeader
+        thread={data}
+        shown={selected ?? null}
+        archive={archive}
+        onChanged={refresh}
+        activity={activity}
+        isVisible={isVisible}
+      />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {error && (
         <div className="thread-notice">
@@ -166,7 +186,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
             : <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('thread.loadFailed')}</Notice>}
         </div>
       )}
-      <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
+      <ThreadActivityContext.Provider value={activity}>
+        <ThreadPanes threadId={threadId} tabs={tabs} isVisible={isVisible} renderChat={chat} />
+      </ThreadActivityContext.Provider>
     </div>
   );
 }

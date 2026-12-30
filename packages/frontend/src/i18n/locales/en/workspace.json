@@ -747,5 +747,93 @@
     "open": "Open",
     "notSent": "The thread was made, but your message has not been sent. Open it to send it again.",
     "failed": "The thread could not be made: {{reason}}"
+  },
+  "threadActivity": {
+    "title": "Activity",
+    "pinRight": "Pin to the right",
+    "openTab": "Open as a tab",
+    "retry": "Try again",
+    "loadFailed": "Could not load",
+    "showAll": "Show all",
+    "refreshing": "Reading again",
+    "loadOlder": "Load older",
+    "none": "None",
+    "noReferences": "URLs and files added to a chat appear here",
+    "noChanges": "No changes",
+    "latestOnly": "Showing the latest {{count}}",
+    "noteOf": "Note (#{{id}})",
+    "wikiPending": "Wiki proposal (not applied)",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "uncommitted": "Uncommitted",
+    "omitted_one": "{{count}} more place",
+    "omitted_other": "{{count}} more places",
+    "slowChanges": "Counting is taking long (over 10 seconds)",
+    "untracked": "New untracked files: the diff tab would not match these counts",
+    "problem": {
+      "gone": "The worktree was cleaned up, so there is no diff to open",
+      "unreachable": "Cannot connect",
+      "not_git": "Not under Git",
+      "base_missing": "The base branch does not exist",
+      "git_missing": "Git was not found",
+      "timeout": "Not counted in time",
+      "failed": "Could not be counted"
+    },
+    "working": "Working",
+    "waiting": "Waiting for you",
+    "currentRun": "Run",
+    "run": "Run #{{number}}",
+    "section": {
+      "artifacts": "Made",
+      "references": "References and note",
+      "changes": "Changed files",
+      "running": "In progress",
+      "history": "History"
+    },
+    "kind": {
+      "issue": "Issue",
+      "pull_request": "Pull request",
+      "file": "File",
+      "storage": "Storage",
+      "wiki": "Wiki",
+      "thread": "Thread",
+      "window": "Window",
+      "url": "URL",
+      "note": "Note"
+    },
+    "reason": {
+      "note": "There is no screen to open a note yet",
+      "wiki": "There is no tab to open the wiki yet",
+      "window": "A window cannot be opened from here",
+      "url": "There is no URL to open",
+      "conversation": "This conversation cannot be opened",
+      "run": "The run cannot be opened",
+      "server": "Server information is still loading",
+      "references": "The references and note tab is not ready yet"
+    },
+    "turn": {
+      "completed": "Reply finished",
+      "interrupted": "Reply stopped",
+      "broken": "Reply cut off",
+      "failed": "Reply failed"
+    },
+    "event": {
+      "conversation_started": "Conversation started",
+      "conversation_archived": "Conversation archived",
+      "question_answered": "Question answered",
+      "run_started": "Run started",
+      "run_ended": "Run ended",
+      "step_ended": "Step ended",
+      "action_created": "Confirmation or to-do raised",
+      "action_answered": "Answered",
+      "action_done": "Done",
+      "action_withdrawn": "Withdrawn",
+      "reference_added": "Reference added",
+      "note_updated": "Note updated",
+      "wiki_proposed": "Wiki change proposed",
+      "wiki_applied": "Wiki change applied",
+      "subthread_created": "Subthread created",
+      "thread_archived": "Thread archived"
+    }
   }
 }
