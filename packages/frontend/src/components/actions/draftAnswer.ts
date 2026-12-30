@@ -2,10 +2,10 @@
 //
 // What holds for a note, wherever a draft is changed:
 // - It is deleted only when (a) the user left its field empty, (b) the answer it went with was given (`sent`), or (c) the hub
-//   said, when asked, that its item is closed. That an item left the list says nothing.
+//   said, when asked, that its item is closed. That an item left the list says nothing, of a draft with no note either.
 // - It stays whatever becomes of the choice: taken away, gone from the item, put away, or changed in another tab.
 // - Its `rev` is the one of the content it was begun on. It moves only when the user ties it to what is shown now, or chooses
-//   on what is shown now.
+//   on what is shown now. Another tab of the browser does neither for the field being written in here.
 
 import { sameAnswer, type Choice, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
@@ -81,6 +81,18 @@ export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: 
     rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, comment: draft?.comment,
     holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
   };
+}
+
+/**
+ * What the next words of a note are written on. `here` is the draft this tab shows, `saved` the one kept now, maybe by another
+ * tab. Where the other one stands on other content, this tab's is written on: its note does not move to content that was not
+ * confirmed here.
+ */
+export function writtenHere(here: Draft | undefined, saved: Draft | undefined): Draft | undefined {
+  if (!here) return saved;
+  // Gone meanwhile (sent, or left empty elsewhere): the words go on, on the content they were begun on.
+  if (!saved) return noteOnly(here.rev, here.comment);
+  return saved.rev === here.rev ? saved : here;
 }
 
 /**

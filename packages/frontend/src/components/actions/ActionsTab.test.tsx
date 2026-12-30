@@ -1319,6 +1319,64 @@ describe('what was written is not lost, and not moved to something else', () => 
     expect(saved()).toEqual({});
   });
 
+  it('keeps the rev a note is being written on, though another tab chose again on what is shown now', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await openNote('Question 1');
+    type('Question 1', 'on the first');
+    hub.items = [confirmation(1, { rev: '2' })];
+    await notify();
+    writeElsewhere({ 'action:1': { ...saved()['action:1'], rev: '2', choiceId: 'yes', answer: confirmation(1).choices[0].answer, label: 'Yes 1' } });
+    told();
+    type('Question 1', 'on the first, going on');
+    expect(saved()['action:1']).toMatchObject({ rev: '1', comment: 'on the first, going on' });
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    await choose('Yes 1');
+    await press('Send 1');
+    expect(hub.posts[0]).toMatchObject({ rev: '2', answer: { optionId: 'yes', comment: 'on the first, going on' } });
+  });
+
+  it('keeps a choice without a note over its thread being archived and restored', async () => {
+    hub.items = [confirmation(1)];
+    await mount();
+    await choose('Yes 1');
+    hub.unlisted = hub.items;
+    hub.items = [];
+    await notify();
+    await notify();
+    expect(hub.itemReads).toBe(1);
+    expect(screen.queryByText(/answered elsewhere/)).toBeNull();
+    hub.items = hub.unlisted;
+    hub.unlisted = [];
+    await notify();
+    expect(chosen()).toEqual(['SuggestedYes 1']);
+  });
+
+  it('does not bind a new note to the content an emptied one was begun on before a reload', async () => {
+    hub.items = [confirmation(1)];
+    const first = await mount();
+    await openNote('Question 1');
+    type('Question 1', 'first');
+    type('Question 1', '');
+    first.unmount();
+    hub.items = [confirmation(1, { rev: '2' })];
+    await mount();
+    expect(saved()).toEqual({});
+    await openNote('Question 1');
+    type('Question 1', 'new');
+    expect(saved()['action:1']).toMatchObject({ rev: '2' });
+  });
+
+  it('gives the focus back without moving the list', async () => {
+    hub.items = [confirmation(1), confirmation(2)];
+    await mount();
+    focusRow('Question 2');
+    await press('Choose the rest as suggested');
+    const focused = vi.spyOn(row('Question 2'), 'focus');
+    await press('Close');
+    expect(focused).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
   it.each(['Undo choosing', 'Close'])('keeps the focus on the list after %s', async (name) => {
     hub.items = [confirmation(1), confirmation(2)];
     await mount();

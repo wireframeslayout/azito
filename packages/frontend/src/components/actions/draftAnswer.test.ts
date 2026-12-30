@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { draftOfAnswer, noteLeft, onceLeft, sentAnswer, splitAnswer, withChoice, withComment } from './draftAnswer';
+import { draftOfAnswer, noteLeft, onceLeft, sentAnswer, splitAnswer, withChoice, withComment, writtenHere } from './draftAnswer';
 import { confirmation } from './testing';
 
 const item = confirmation(1);
@@ -44,6 +44,15 @@ describe('a draft', () => {
     expect(noteLeft({ ...chosen, comment: 'why', holdId: 'id' })).toMatchObject({ choiceId: null, comment: 'why', rev: '1', holdId: null });
     // Taking the choice away is no new look at what is asked.
     expect(withChoice({ ...chosen, comment: 'why' }, confirmation(1, { rev: '2' }), null, undefined)).toMatchObject({ rev: '1' });
+  });
+
+  it('is written on as this tab shows it where the kept one stands on other content', () => {
+    const here = withComment(undefined, item, 'mine')!;
+    const same = { ...here, comment: 'theirs' };
+    expect(writtenHere(here, same)).toBe(same);
+    expect(writtenHere(here, { ...here, rev: '2' })).toBe(here);
+    expect(writtenHere(here, undefined)).toMatchObject({ rev: '1', choiceId: null, comment: 'mine' });
+    expect(writtenHere(undefined, same)).toBe(same);
   });
 
   it('is made again from an answer the hub gave back', () => {

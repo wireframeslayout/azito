@@ -58,6 +58,17 @@ export function loadDrafts(storage: () => DraftStorage): Drafts {
   }
 }
 
+/** What a page starts with: a draft that says nothing is thrown away, so that nothing new is written on its old `rev`. */
+export function loadDraftsOnOpen(storage: () => DraftStorage, saysNothing: (draft: Draft) => boolean): Drafts {
+  const drafts = loadDrafts(storage);
+  for (const [key, draft] of Object.entries(drafts)) {
+    if (!saysNothing(draft)) continue;
+    saveDraft(storage, key, null);
+    delete drafts[key];
+  }
+  return drafts;
+}
+
 /** As it would be read back, so that one made here and one read from the browser compare equal. */
 const asSaved = (draft: Draft): string => JSON.stringify(Object.entries(draft).filter(([, value]) => value !== undefined).sort());
 

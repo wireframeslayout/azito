@@ -2,10 +2,10 @@
 // its tabs and the sidebar, outside React, so that choosing in one row redraws that row only.
 
 import { itemKey, sameAnswer, withDeadline, type Held, type HeldAnswer, type WaitingItem, type WaitingRead } from './actionTypes';
-import { loadDrafts, mergeSaved, saveDraft, type Draft, type Drafts } from './answerDrafts';
+import { loadDrafts, loadDraftsOnOpen, mergeSaved, saveDraft, type Draft, type Drafts } from './answerDrafts';
 import { isClosed } from './askClosed';
 import {
-  draftOfAnswer, hasComment, isBlankNote, noteLeft, onceLeft, reboundTo, sameContent, withChoice, withComment,
+  draftOfAnswer, isBlankNote, noteLeft, onceLeft, reboundTo, withChoice, withComment, writtenHere,
 } from './draftAnswer';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
@@ -79,7 +79,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
-    list: null, error: null, drafts: loadDrafts(storage), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
+    list: null, error: null, drafts: loadDraftsOnOpen(storage, isBlankNote), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
     elsewhere: 0, saveFailed: false, announcement: null,
   };
   let overrides: Record<string, Override> = {};
@@ -87,7 +87,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   const listeners = new Set<() => void>();
   /** The browser did not take a write: what it has is behind what is here. */
   let unsaved = false;
-  /** Items with a note that left the list and were asked about. */
+  /** Items with a draft that left the list and were asked about. */
   const asked = new Set<string>();
 
   const update = (change: Partial<ActionState>) => {
@@ -141,16 +141,16 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   };
 
   /** Asked once for each time the item leaves the list: archived, it is not listed and still waits. */
-  const askWhetherClosed = (key: string) => {
-    if (asked.has(key)) return;
+  const askWhetherClosed = async (key: string): Promise<number> => {
+    if (asked.has(key)) return 0;
     asked.add(key);
-    isClosed(key).then(
-      (closed) => {
-        if (closed && !state.list?.items.some((item) => itemKey(item) === key)) tellElsewhere(close(key));
-      },
-      // Not answered: asked again after the next read.
-      () => { asked.delete(key); },
-    );
+    try {
+      if (!await isClosed(key) || state.list?.items.some((item) => itemKey(item) === key)) return 0;
+      return close(key);
+    } catch {
+      asked.delete(key); // Not answered: asked again after the next read.
+      return 0;
+    }
   };
 
   /** Brings the chosen answers up to what a list says. */
@@ -158,7 +158,7 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     const listed = new Set(list.items.map(itemKey));
     // A list that is cut cannot tell that something is gone.
     const complete = list.total <= list.items.length;
-    let elsewhere = 0;
+    const gone: Promise<number>[] = [];
     for (const [key, draft] of Object.entries(state.drafts)) {
       const answer = held[key];
       if (listed.has(key)) asked.delete(key);
@@ -174,11 +174,12 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
         // Taken, and neither waiting nor returned any more while the item still is: it was taken back elsewhere.
         if (draft.accepted && !answer) editSent(key, draft.holdId, (current) => ({ ...current, holdId: null, accepted: false }));
       } else if (!answer && complete && !list.unavailable.some((source) => key.startsWith(`${source}:`))) {
-        if (hasComment(draft.comment)) askWhetherClosed(key);
-        else elsewhere += close(key);
+        if (isBlankNote(draft)) close(key);
+        else gone.push(askWhetherClosed(key));
       }
     }
-    tellElsewhere(elsewhere);
+    // Told once for all that are asked about together.
+    void Promise.all(gone).then((counts) => tellElsewhere(counts.reduce((sum, count) => sum + count, 0)));
   };
 
   /** What is written on from: what is kept, else the answer that came back where this browser kept none of it. */
@@ -223,8 +224,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
 
     writeComment: (item: WaitingItem, text: string) => {
       const key = itemKey(item);
-      const returned = returnedOf(key);
-      editDraft(key, (current) => withComment(writtenOn(current, item, returned), item, text));
+      const [returned, here] = [returnedOf(key), state.drafts[key]];
+      editDraft(key, (current) => withComment(writtenOn(writtenHere(here, current), item, returned), item, text));
     },
 
     /** The note's field was left. */

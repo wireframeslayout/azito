@@ -126,7 +126,7 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   /** The notice goes away with the button that was pressed: the keyboard goes to the row it is on. */
   const backToList = () => {
     const row = scroll.current!.querySelector<HTMLElement>(`ul:not([hidden]) > li[data-row="${cursor.get()}"]`);
-    (row ?? recommendButton.current)?.focus();
+    (row ?? recommendButton.current)?.focus({ preventScroll: true });
   };
   const onKeyDown = useListKeys({ rows, mode, selected, store, answers });
   // The rows the arrows go through, as they are drawn now.
