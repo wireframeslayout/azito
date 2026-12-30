@@ -1,0 +1,80 @@
+import { useEffect } from 'react';
+import type { RouteResponse } from '@azito/contract';
+import { callApiWithStatusAt } from '../../api/contractClient';
+import { useChatSessions, useChatSessionsRead } from '../../hooks/useChatSessions';
+import { useLoaded } from '../../hooks/useLoaded';
+import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
+import { threadProjects } from './threadProjects';
+import type { ThreadDetail } from './threadTypes';
+
+/** Which folder of which server of which project. */
+export interface Place {
+  projectId: number;
+  /** Absent until chosen: a project may have no server. */
+  serverName?: string;
+  root?: string;
+  /** Chosen among the projects that are not the thread's. */
+  outside?: boolean;
+}
+
+type ProjectServer = RouteResponse<'GET /api/projects/:id/servers'>[number];
+
+export interface ThreadPlace {
+  /** The projects the thread is at work in. */
+  threadProjectIds: number[];
+  /** `missing`: the project was deleted, or has left the thread. */
+  project: 'none' | 'loading' | 'failed' | 'missing' | 'ok';
+  /** The servers of the project; empty until it is `ok`. */
+  servers: ProjectServer[];
+  /** The row of the server of the place; undefined when the project has no such server. */
+  server: ProjectServer | undefined;
+  /** Why the servers could not be read, and a way to read them again. */
+  error: string | null;
+  retry: () => void;
+}
+
+/** The place of something of a thread: where it starts, and whether what was chosen is still there. */
+export function useThreadPlace(thread: ThreadDetail, place: Place | undefined, onResolve: (place: Place) => void): ThreadPlace {
+  const chats = useChatSessions();
+  const chatsRead = useChatSessionsRead();
+  const catalog = useWorkspaceCatalog();
+  const threadProjectIds = threadProjects(thread);
+  const projectId = place?.projectId;
+  const rows = useLoaded<ProjectServer[]>(String(projectId), async () => (projectId === undefined
+    ? { status: 200, body: [] }
+    : callApiWithStatusAt('GET /api/projects/:id/servers', `/projects/${projectId}/servers`)));
+
+  const listed = catalog.allProjects.some((p) => p.id === projectId);
+  const detached = place !== undefined && !place.outside && !threadProjectIds.includes(place.projectId);
+  const project = place === undefined ? 'none'
+    : !catalog.projectsLoaded ? (catalog.error ? 'failed' : 'loading')
+      : !listed || detached ? 'missing'
+        : rows.data ? 'ok' : rows.error ? 'failed' : 'loading';
+  const servers = project === 'ok' ? rows.data! : [];
+
+  // The main conversation's folder; without one, the first server of the thread's first project.
+  useEffect(() => {
+    if (place !== undefined || !chatsRead) return;
+    const main = chats.find((chat) => chat.id === thread.mainSessionId);
+    if (main && main.projectId !== null) onResolve({ projectId: main.projectId, serverName: main.serverName, root: main.cwd });
+    else if (threadProjectIds.length > 0) onResolve({ projectId: threadProjectIds[0] });
+    // What arrives is looked at; the callback is made anew at every render.
+  }, [place, chatsRead, chats, thread]);
+
+  const first = servers.find((row) => row.workingDirectory);
+  useEffect(() => {
+    if (place && !place.serverName && first) onResolve({ ...place, serverName: first.serverName, root: first.workingDirectory! });
+  }, [place, first?.serverName, first?.workingDirectory]);
+
+  return {
+    threadProjectIds,
+    project,
+    servers,
+    server: servers.find((row) => row.serverName === place?.serverName),
+    error: catalog.error?.message ?? rows.error?.error ?? null,
+    retry: () => {
+      void catalog.refresh();
+      rows.refresh();
+    },
+  };
+}

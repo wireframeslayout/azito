@@ -14,7 +14,7 @@ export function useBinaryFileDocument(backend: BinaryFilesBackend, path: string,
     delete: (path, type) => backend.delete(path, type),
     download: (path) => backend.download(path),
     read: async (path) => { const doc = await backend.readBinary(path); return { kind: 'text', content: encodeBase64(doc.bytes), version: doc.version, language: 'binary' }; },
-    save: async (path, content, version, force) => { const result = await backend.saveBinary(path, decodeBase64(content), version, force); return result.kind === 'conflict' ? { kind: 'conflict', latest: null } : result; },
+    save: async (path, content, version, force) => { const result = await backend.saveBinary(path, decodeBase64(content), version, force); return result.kind === 'conflict' ? { kind: 'conflict', latest: null, gone: result.gone } : result; },
   }), [backend]);
   const document = useTextFileDocument(adapter, path, onDirtyChange);
   const bytes = useMemo(() => document.document ? decodeBase64(document.content) : null, [document.document, document.content]);

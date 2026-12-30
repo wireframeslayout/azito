@@ -24,10 +24,11 @@ export type FileReadResult =
 
 export type FileSaveResult =
   | { kind: 'saved'; version: string }
-  | { kind: 'conflict'; latest: FileReadResult | null };
+  /** `gone`: the file is not there any more, and saving over it would make it again. */
+  | { kind: 'conflict'; latest: FileReadResult | null; gone?: boolean };
 
 export interface BinaryFile { bytes: Uint8Array; version: string }
-export type BinarySaveResult = { kind: 'saved'; version: string } | { kind: 'conflict' };
+export type BinarySaveResult = { kind: 'saved'; version: string } | { kind: 'conflict'; gone?: boolean };
 
 export interface FilesBackend {
   /** Identifies where documents live; a new backend instance with the same source reads the same files. */

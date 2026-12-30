@@ -12,5 +12,6 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   'new-chat': false,
   'thread-archive': false,
   activity: false,
+  files: false,
   'new-thread': false,
 };

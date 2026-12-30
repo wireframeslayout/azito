@@ -39,6 +39,12 @@ export interface FileExplorerProps {
   onRefreshRef?: (fn: () => void) => void;
   /** Where the header's "add" menu reaches the tree: it lives outside it. */
   actionsRef?: MutableRefObject<FileAddActions | null>;
+  /** The file marked as open, when the owner decides it: a press alone does not move the mark then. */
+  selectedPath?: string | null;
+  onRenamed?: (from: string, to: string, type: 'file' | 'directory') => void;
+  onDeleted?: (path: string, type: 'file' | 'directory') => void;
+  /** Why the folder itself could not be listed; null once it can. */
+  onRootError?: (error: string | null) => void;
 }
 
 /** Waits for the server's OS (every path it builds depends on it), then shows the tree. */
@@ -48,11 +54,12 @@ export default function FileExplorer(props: FileExplorerProps) {
   return <FileExplorerTree {...props} pathApi={pathApi} />;
 }
 
-function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
+function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, selectedPath: givenPath, onRenamed, onDeleted, onRootError, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
   const { t } = useTranslation('files');
   const { showToast } = useToast();
   const [filter, setFilter] = useState('');
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [ownPath, setSelectedPath] = useState<string | null>(null);
+  const selectedPath = givenPath === undefined ? ownPath : givenPath;
   const backend = useMemo(() => new ServerFilesBackend(serverName, projectId), [serverName, projectId]);
   const { tree, loading, error, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames } = useFileTree(backend, rootPath);
   const { menu: contextMenu, show: showContextMenu, showAt: showContextMenuAt, hide: hideContextMenu } = useContextMenu();
@@ -66,6 +73,8 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
     loadRoot,
     expandDir,
     refreshDir,
+    onRenamed,
+    onDeleted,
     onFileCreated: (filePath) => {
       setSelectedPath(filePath);
       onFileSelect?.(serverName, filePath);
@@ -124,7 +133,7 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
       { label: t('explorer.newFolder'), icon: <Icon name="folder-plus" size={14} />, onClick: () => crud.startCreate(parentPath, 'directory') },
       ...(projectId === undefined ? [] : [{ label: t('upload.here'), icon: <Icon name="upload" size={14} />, onClick: () => pickers.pickFiles(parentPath) }]),
       { separator: true, label: '', onClick: () => {} },
-      { label: t('explorer.rename'), icon: <Icon name="edit" size={14} />, onClick: () => crud.startRename(node.path, node.name) },
+      { label: t('explorer.rename'), icon: <Icon name="edit" size={14} />, onClick: () => crud.startRename(node.path, node.name, node.type) },
       { label: t('explorer.copyPath'), icon: <Icon name="clipboard" size={14} />, onClick: () => { navigator.clipboard.writeText(node.path); showToast(t('explorer.pathCopied')); } },
       {
         label: t('explorer.download'),
@@ -160,6 +169,12 @@ function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRef
   useEffect(() => {
     onRefreshRef?.(loadRoot);
   }, [onRefreshRef, loadRoot]);
+
+  const rootError = !loading && tree.length === 0 ? error : null;
+  useEffect(() => {
+    onRootError?.(rootError);
+    // The callback may be made anew at every render; the reason is what changes.
+  }, [rootError]);
 
   const visibleTree = filter ? filterFileTree(tree, filter, crud.pendingRename?.path, crud.pendingCreate?.parentPath) : tree;
   const areaLongPressHandlers = bindAreaLongPress((x, y) => showContextMenuAt(x, y, buildAreaMenuItems()));

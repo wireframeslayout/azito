@@ -1,6 +1,7 @@
 import React from 'react';
 import type { HostPathApi } from '@azito/shared';
 import { parentOrRoot } from '../../lib/serverPath';
+import { pressValue } from '../../hooks/usePressGuard';
 import { Icon } from '../ui/Icon';
 import type { TreeNode } from './useFileTree';
 import type { PendingCreate, PendingRename } from './useFileCrud';
@@ -91,6 +92,7 @@ function DefaultFileTree({
     return (
       <div key={node.path}>
         <div
+          data-press={pressValue('entry', node.path)}
           onClick={() => onSelect(node)}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(node, e); }}
           {...longPressHandlers((x, y) => onLongPress(node, x, y))}

@@ -2,6 +2,7 @@ import { uploadFile } from '../api/client';
 import { StorageBrowser } from './storage/StorageBrowser';
 import { StorageStatusGate } from './storage/StorageStatusGate';
 import { contractPathAt } from '../api/contractClient';
+import type { FileChange } from './files/fileChange';
 
 export interface StoredFile { key: string; originalName: string; size: number; lastModified: string }
 
@@ -9,6 +10,8 @@ interface StoragePanelProps {
   projectId: number;
   onFilePreview?: (file: StoredFile) => void;
   activeTabId?: string | null;
+  /** A change made in the list: an entry renamed, moved or deleted. */
+  onChange?: (change: FileChange) => void;
 }
 
 /** The storage sidebar: the browser once storage answers, otherwise how to connect it or what is wrong. */

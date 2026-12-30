@@ -90,9 +90,9 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
         {parseError && <Notice tone="danger" role="alert" style={{ margin: 'var(--space-2)' }}>{t('preview.loadError')}</Notice>}
         {locked && <Notice tone="info" style={{ margin: 'var(--space-2)' }}>{t('office.truncated')}</Notice>}
         {document.conflict !== undefined && <Notice tone="warning" role="alert" style={{ margin: 'var(--space-2)' }} action={<div className="viewer-notice-actions">
-          <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>
-          <Button size="sm" variant="danger" disabled={locked || parsing || parseError} onClick={() => save(true)}>{t('office.overwrite')}</Button>
-        </div>}>{t('office.conflict')}</Notice>}
+          {!document.gone && <Button size="sm" onClick={() => void document.reload()}>{t('office.reload')}</Button>}
+          <Button size="sm" variant="danger" disabled={locked || parsing || parseError} onClick={() => save(true)}>{t(document.gone ? 'editor.recreate' : 'office.overwrite')}</Button>
+        </div>}>{t(document.gone ? 'editor.gone' : 'office.conflict')}</Notice>}
         {document.bytes?.length === 0 && <p role="status" className="viewer-note">{t('office.empty')}</p>}
         {mode === 'text'
           ? <textarea className="csv-text" aria-label={t('office.textView')} value={new TextDecoder().decode(document.bytes ?? new Uint8Array())} readOnly={locked} spellCheck={false} onChange={(event) => editText(event.target.value)} />

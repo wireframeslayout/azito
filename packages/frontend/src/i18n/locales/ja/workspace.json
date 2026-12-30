@@ -861,5 +861,41 @@
       "subthread_created": "サブスレッドを作りました",
       "thread_archived": "スレッドをしまいました"
     }
+  },
+  "place": {
+    "threadProjects": "対象プロジェクト",
+    "otherProjects": "ほかのプロジェクトを選択",
+    "notFound": "見つかりません",
+    "server": "サーバー",
+    "serverMissing": "{{server}}（見つかりません）"
+  },
+  "threadFiles": {
+    "folder": "ファイル",
+    "storage": "ストレージ",
+    "sourceLabel": "表示する面",
+    "sourceFolder": "フォルダ",
+    "sourceStorage": "ストレージ",
+    "showList": "一覧を表示",
+    "hideList": "一覧を隠す",
+    "resizeList": "一覧の幅",
+    "empty": "左の一覧からファイルを選択",
+    "gone": "このファイルはありません",
+    "goneEditing": "このファイルは一覧から削除されました。編集中の内容は残っています。",
+    "renamed": "このファイルは「{{name}}」に変わりました。編集中の内容は、元のファイルのものです。",
+    "openRenamed": "新しい名前で開く",
+    "discardTitle": "保存していない変更があります",
+    "discardMessage": "{{name}} の変更を破棄して、移りますか？",
+    "discard": "破棄して開く",
+    "chooseProject": "プロジェクトを選択してください",
+    "projectMissing": "このプロジェクトは見つかりません",
+    "projectFailed": "プロジェクトの情報を読み込めませんでした",
+    "noServer": "このプロジェクトには、作業フォルダーのあるサーバーがありません",
+    "serverMissing": "このプロジェクトに、サーバー「{{server}}」がありません",
+    "serversUnavailable": "サーバー一覧を取得できません: {{reason}}",
+    "rootFailed": "このフォルダーを開けません",
+    "chooseAgain": "場所を選び直す",
+    "outside": "このフォルダーは読めますが、保存・作成・検索はプロジェクトの作業フォルダーの中だけです。",
+    "toWorkingDirectory": "作業フォルダーへ移る",
+    "retry": "もう一度"
   }
 }

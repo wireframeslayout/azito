@@ -72,13 +72,14 @@ export function TextFileEditor({ backend, path, file, initialLine, onDirtyChange
       <ViewerBar file={file} dirty={doc.dirty} details={details} menuItems={doc.document ? [restoreItem] : []}
         view={markdown ? { label: t('editor.viewMode'), options, value: currentMode, onChange: (value) => selectMode(value as Mode) } : undefined}
         actions={doc.dirty && <Button size="sm" variant="primary" disabled={!canSave} onClick={save} title={`${t('editor.save')} (Ctrl+S)`}>{doc.saving ? t('editor.saving') : t('editor.save')}</Button>} />
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{doc.conflict !== undefined ? t('editor.conflict') : doc.saving ? t('editor.saving') : doc.dirty ? t('editor.unsaved') : doc.saved ? t('editor.saved') : ''}</div>
-      {doc.conflict !== undefined && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }} sub={doc.conflict === null ? t('editor.latestUnavailable') : doc.conflict.kind === 'unavailable' ? unavailableText(doc.conflict) : undefined}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{doc.conflict !== undefined ? t(doc.gone ? 'editor.gone' : 'editor.conflict') : doc.saving ? t('editor.saving') : doc.dirty ? t('editor.unsaved') : doc.saved ? t('editor.saved') : ''}</div>
+      {doc.conflict !== undefined && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }} sub={doc.gone ? undefined : doc.conflict === null ? t('editor.latestUnavailable') : doc.conflict.kind === 'unavailable' ? unavailableText(doc.conflict) : undefined}
         action={<div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-          <Button size="sm" onClick={showDiff}>{t('editor.diff')}</Button>
-          <Button size="sm" disabled={doc.saving} onClick={async () => { if (await confirm({ title: t('editor.discardConfirm'), confirmLabel: t('editor.reload'), danger: true })) void doc.reload(); }}>{t('editor.reload')}</Button>
-          <Button size="sm" variant="danger" disabled={doc.saving} onClick={() => void doc.save(true)}>{t('editor.overwrite')}</Button>
-        </div>}>{t('editor.conflict')}</Notice>}
+          {/* Nothing to compare with or to read again once the file is gone. */}
+          {!doc.gone && <Button size="sm" onClick={showDiff}>{t('editor.diff')}</Button>}
+          {!doc.gone && <Button size="sm" disabled={doc.saving} onClick={async () => { if (await confirm({ title: t('editor.discardConfirm'), confirmLabel: t('editor.reload'), danger: true })) void doc.reload(); }}>{t('editor.reload')}</Button>}
+          <Button size="sm" variant="danger" disabled={doc.saving} onClick={() => void doc.save(true)}>{t(doc.gone ? 'editor.recreate' : 'editor.overwrite')}</Button>
+        </div>}>{t(doc.gone ? 'editor.gone' : 'editor.conflict')}</Notice>}
       {doc.unavailable && <Notice tone="warning" style={{ margin: 'var(--space-2)', flexShrink: 0 }}
         action={<div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <Button size="sm" onClick={file.download}>{t('explorer.download')}</Button>

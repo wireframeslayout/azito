@@ -13,6 +13,7 @@ export function useTextFileDocument(backend: FilesBackend, path: string, onDirty
   const [saved, setSaved] = useState(false);
   const [loadRevision, setLoadRevision] = useState(0);
   const [conflict, setConflict] = useState<FileReadResult | null | undefined>(undefined);
+  const [gone, setGone] = useState(false);
   const contentRef = useRef(content);
   const documentRef = useRef(document);
   documentRef.current = document;
@@ -50,7 +51,7 @@ export function useTextFileDocument(backend: FilesBackend, path: string, onDirty
     try {
       const result = await backendRef.current.save(path, snapshot, document.version, force);
       if (generation.current !== current) return;
-      if (result.kind === 'conflict') setConflict(result.latest);
+      if (result.kind === 'conflict') { setGone(result.gone === true); setConflict(result.latest); }
       else { setDocument({ ...document, content: snapshot, version: result.version }); setConflict(undefined); setSaved(contentRef.current === snapshot); }
     } catch (err) {
       if (generation.current === current) setError(err instanceof Error ? err.message : String(err));
@@ -61,5 +62,5 @@ export function useTextFileDocument(backend: FilesBackend, path: string, onDirty
     contentRef.current = document.content; setContent(document.content); setSaved(false);
     return true;
   }, [document, conflict]);
-  return { restore, document, content, loading, error, unavailable, saving, saved, dirty, conflict, change, save, reload: load, loadRevision };
+  return { restore, document, content, loading, error, unavailable, saving, saved, dirty, conflict, gone: conflict !== undefined && gone, change, save, reload: load, loadRevision };
 }

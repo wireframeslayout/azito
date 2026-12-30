@@ -1,12 +1,13 @@
 import { fetchBlob } from '../../../api/client';
 import { unavailableFrom, type FileEntry, type FileReadResult, type FileSaveResult, type FilesBackend } from './FilesBackend';
 import { decodeBase64, encodeBase64 } from './binaryCodec';
+import { reportOutsideRefusal } from '../../../lib/outsideRefusal';
 import { callApiWithStatusAt, contractPathAt } from '../../../api/contractClient';
 
 /** The answer as this backend reads it: every field checked before use. */
 type Answer<T = ResponseBody> = Promise<{ status: number; body: T }>;
 
-interface ResponseBody { error?: string; code?: string; content?: string; language?: string; mtime?: number; hash?: string; type?: string; url?: string }
+interface ResponseBody { currentMtime?: number | null; error?: string; code?: string; content?: string; language?: string; mtime?: number; hash?: string; type?: string; url?: string }
 
 export class ServerFilesBackend implements FilesBackend {
   constructor(private readonly serverName: string, private readonly projectId?: number) {}
@@ -38,8 +39,11 @@ export class ServerFilesBackend implements FilesBackend {
     const base = JSON.parse(version) as { mtime: number; hash: string };
     const { status, body } = await (callApiWithStatusAt('PUT /api/servers/:name/files/content', `${this.root}/content`, { body: { path, content, projectId: this.projectId, force, ...(force ? {} : { baseMtime: base.mtime, baseHash: base.hash }) } }) as Answer);
     if (status === 409 || body.error === 'conflict') {
+      // No time of change to tell: there is no file.
+      if (body.currentMtime === null) return { kind: 'conflict', latest: null, gone: true };
       try { return { kind: 'conflict', latest: await this.read(path) }; } catch { return { kind: 'conflict', latest: null }; }
     }
+    reportOutsideRefusal(this.serverName, path, body.error);
     if (status >= 400 || body.error) throw new Error(body.error || 'Failed to save file');
     if (typeof body.mtime !== 'number' || typeof body.hash !== 'string') throw new Error('Invalid save response');
     return { kind: 'saved', version: JSON.stringify({ mtime: body.mtime, hash: body.hash }) };
@@ -48,6 +52,7 @@ export class ServerFilesBackend implements FilesBackend {
   private async mutate(method: 'POST' | 'PATCH' | 'DELETE', body: { path: string; type?: 'file' | 'directory'; newName?: string }): Promise<void> {
     if (this.projectId == null) throw new Error('projectId is required');
     const result = await (callApiWithStatusAt(`${method} /api/servers/:name/files` as const, this.root, { body: { ...body, projectId: this.projectId } }) as Answer);
+    reportOutsideRefusal(this.serverName, body.path, result.body.error);
     if (result.status >= 400 || result.body.error) throw new Error(result.body.error || 'File operation failed');
   }
   async create(path: string, type: 'file' | 'directory'): Promise<string> { await this.mutate('POST', { path, type }); return path; }
@@ -64,7 +69,8 @@ export class ServerFilesBackend implements FilesBackend {
     if (this.projectId == null) throw new Error('projectId is required');
     const base = JSON.parse(version) as { mtime: number; hash: string };
     const { status, body } = await (callApiWithStatusAt('PUT /api/servers/:name/files/binary', `${this.root}/binary`, { body: { path, projectId: this.projectId, content: encodeBase64(bytes), force, ...(force ? {} : { baseMtime: base.mtime, baseHash: base.hash }) } }) as Answer);
-    if (status === 409) return { kind: 'conflict' as const };
+    if (status === 409) return { kind: 'conflict' as const, gone: body.currentMtime === null };
+    reportOutsideRefusal(this.serverName, path, body.error);
     if (status >= 400 || typeof body.mtime !== 'number' || typeof body.hash !== 'string') throw new Error(body.error || 'Invalid save response');
     return { kind: 'saved' as const, version: JSON.stringify({ mtime: body.mtime, hash: body.hash }) };
   }
