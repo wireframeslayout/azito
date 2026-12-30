@@ -213,6 +213,16 @@ describe('what a working tree was and what became of it', () => {
       expect(await filesAfter(() => write('sub/in.txt', 'two\n'))).toContain('sub/in.txt');
     });
 
+    it('finds a submodule as it was checked out, once it is no repository any more', async () => {
+      addSubmodule();
+      git('submodule', '--quiet', 'deinit', '-f', 'sub');
+      git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', 'sub');
+      expect(await filesAfter(() => {
+        rmSync(join(repo, 'sub', '.git'), { recursive: true, force: true });
+        write('sub/in.txt', 'edited\n');
+      })).toEqual(['sub']);
+    });
+
     it('says it cannot compare where one of them cannot be read', async () => {
       makeInner(join(repo, 'nest'));
       writeFileSync(join(repo, 'nest', '.git', 'index'), 'broken');

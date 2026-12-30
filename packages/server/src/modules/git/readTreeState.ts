@@ -182,6 +182,9 @@ async function isRepository(reader: TreeReader, dirPath: string): Promise<boolea
   return true;
 }
 
+/** A clean submodule at the recorded commit, as `git submodule update --init` leaves it. */
+const CHECKED_OUT = 'checked out';
+
 /** Reads the repository at `dirPath` and those inside it into `walk`, each path behind `prefix`. */
 async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, prefix: string): Promise<{ head: string | null; branch: string | null }> {
   const git = reader.gitFor(dirPath);
@@ -216,9 +219,8 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     const inside = `${prefix}${folder}/`;
     const inner = await readRepository(reader, walk, child, inside);
     const said = walk.files.get(`${prefix}${folder}`);
-    // A clean submodule at the recorded commit, as `git submodule update --init` leaves it, is as if it were not checked out.
-    if (said === undefined && inner.branch === null && ![...walk.files.keys()].some((path) => path.startsWith(inside))) continue;
-    walk.files.set(`${prefix}${folder}`, `${said ?? ''} repo ${inner.head} ${inner.branch}`);
+    const asRecorded = said === undefined && inner.branch === null && ![...walk.files.keys()].some((path) => path.startsWith(inside));
+    walk.files.set(`${prefix}${folder}`, asRecorded ? CHECKED_OUT : `${said ?? ''} repo ${inner.head} ${inner.branch}`);
   }
   return { head, branch };
 }
@@ -243,7 +245,9 @@ async function committedBetween(reader: TreeReader, from: string | null, to: str
 export async function treeChangesSince(reader: TreeReader, before: TreeState): Promise<TreeChanges | null> {
   const after = await readTreeState(reader);
   const [was, is] = [before, after].map((state) => new Map(Object.entries(state.files)));
-  const files = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path)));
+  // Checking a submodule out changes nothing; the other way round (its `.git` is gone) what is in it is not seen any more.
+  const wasCheckedOut = (path: string): boolean => !was.has(path) && is.get(path) === CHECKED_OUT;
+  const files = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path) && !wasCheckedOut(path)));
   for (const path of await committedBetween(reader, before.head, after.head)) files.add(path);
   const branch = before.branch === after.branch ? null : { from: before.branch, to: after.branch };
   const head = before.head === after.head ? null : { from: before.head, to: after.head };
