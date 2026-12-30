@@ -44,6 +44,8 @@ export interface RemotePullRequest {
   labels: { name: string; color: string }[];
   htmlUrl: string;
   headBranch: string;
+  /** The head branch is in another repository than the one asked. Null: the provider did not say (a deleted fork). */
+  fromFork: boolean | null;
   baseBranch: string;
   draft: boolean;
   createdAt: string;

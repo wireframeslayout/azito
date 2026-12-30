@@ -35,8 +35,8 @@ async function openFiles(page: Page, title: string): Promise<void> {
   await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
   await page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).first().click();
   const sheet = page.getByRole('dialog', { name: 'タブを追加' });
-  const choice = (await sheet.count()) > 0 ? sheet.getByRole('button', { name: 'ファイル' }) : page.getByRole('menuitem', { name: 'ファイル' });
-  await choice.click();
+  // A narrow screen has a sheet, a wide one a menu: whichever comes.
+  await sheet.getByRole('button', { name: 'ファイル' }).or(page.getByRole('menuitem', { name: 'ファイル' })).click();
   await expect(row(page, 'alpha.txt')).toBeVisible();
 }
 

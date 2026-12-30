@@ -34,8 +34,11 @@ export function useSectionRead<T>(
   key: string,
   isVisible: boolean,
   read: () => Promise<{ status: number; body: unknown }>,
-  { poll, gapMs = MIN_READ_GAP_MS }: { poll: boolean; gapMs?: number },
+  { poll, gapMs = MIN_READ_GAP_MS, idle = false }: { poll: boolean; gapMs?: number; idle?: boolean },
 ): SectionRead<T> {
+  // With nothing to read yet, a notice leaves nothing to be read later.
+  const nothing = useRef(idle);
+  nothing.current = idle;
   const visible = useRef(isVisible);
   visible.current = isVisible;
   const stale = useRef(false);
@@ -73,6 +76,7 @@ export function useSectionRead<T>(
   const { refresh } = loaded;
 
   const request = useCallback(() => {
+    if (nothing.current) return;
     // Not queued in `useLoaded`, which would read at once when the answer comes.
     if (flight.current && Date.now() - flight.current.since < GIVEN_UP_MS) {
       asked.current = true;

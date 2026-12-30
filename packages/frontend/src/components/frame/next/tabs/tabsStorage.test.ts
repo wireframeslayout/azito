@@ -15,6 +15,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   file: { serverName: 'local', path: '/work/a.ts', projectId: 1, line: 3 },
   'storage-file': { projectId: 1, filename: 'f1', originalName: 'note.md' },
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
+  git: { threadId: 612, projectId: 1, serverName: 'local', path: '/work' },
   actions: { threadId: 612 },
   conversations: { threadId: 612 },
   'thread-archive': {},

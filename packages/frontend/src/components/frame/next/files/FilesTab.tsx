@@ -11,9 +11,10 @@ import { storageRelativeKey } from '../../../files/storageKey';
 import ReadScopeGate from '../../../ReadScopeGate';
 import StoragePanel from '../../../StoragePanel';
 import { PlaceFolder, PlaceProject } from '../../../threads/PlacePicker';
+import { usePlaceProblem } from '../../../threads/PlaceProblem';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import { useThreadPlace, type ThreadPlace } from '../../../threads/useThreadPlace';
-import { Button, EmptyState, LoadingState, Notice } from '../../../ui';
+import { Button, LoadingState, Notice } from '../../../ui';
 import { Icon } from '../../../ui/Icon';
 import { SegmentedToggle } from '../../../ui/SegmentedToggle';
 import SidebarResizeHandle from '../sidebar/SidebarResizeHandle';
@@ -60,23 +61,6 @@ function useOutsideRefusal({ source, place, path }: TabData['files']): string | 
   return refusal?.scope === scope ? refusal.reason : null;
 }
 
-/** Why there is no list, or null when there can be one. */
-function usePlaceProblem({ data, context }: { data: TabData['files']; context: ThreadPlace }) {
-  const { t } = useTranslation('workspace');
-  const { place, source } = data;
-  const retry = <Button size="sm" onClick={context.retry}>{t('threadFiles.retry')}</Button>;
-  if (context.project === 'none') return <EmptyState title={t('threadFiles.chooseProject')} />;
-  if (context.project === 'loading') return <LoadingState />;
-  if (context.project === 'failed') {
-    return <Notice tone="danger" role="alert" sub={context.error} action={retry} style={{ margin: 'var(--space-2)' }}>{t('threadFiles.projectFailed')}</Notice>;
-  }
-  if (context.project === 'missing') return <EmptyState title={t('threadFiles.projectMissing')} />;
-  if (source === 'storage') return null;
-  if (!context.servers.some((row) => row.workingDirectory)) return <EmptyState title={t('threadFiles.noServer')} />;
-  if (place!.serverName !== undefined && !context.server?.workingDirectory) return <EmptyState title={t('threadFiles.serverMissing', { server: place!.serverName })} />;
-  return null;
-}
-
 function ListColumn({ data, context, selection, open, onOpen }: {
   data: TabData['files'];
   context: ThreadPlace;
@@ -92,7 +76,7 @@ function ListColumn({ data, context, selection, open, onOpen }: {
   const picker = useRef<HTMLDivElement>(null);
   const { place, source, path, storageKey } = data;
   const scope = scopeOf(data);
-  const problem = usePlaceProblem({ data, context });
+  const problem = usePlaceProblem(place, context, source === 'folder');
 
   if (source === 'storage') {
     if (problem) return problem;

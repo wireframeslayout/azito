@@ -69,10 +69,10 @@ describe('dirty submodule diffs with real git', () => {
     try { git(repo, 'submodule', 'update', '--checkout', '--', 'nested/child'); } catch { /* already at index */ }
   };
 
-  it('shows tracked child edits as one dirty subproject change; ignores untracked-only edits', async () => {
+  it('shows tracked child edits, and a new file alone, as one dirty subproject change', async () => {
     resetChild();
     writeFileSync(join(childPath, 'new.txt'), 'untracked\n');
-    expect((await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files).toEqual([]);
+    expect((await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files.map((f) => f.file)).toEqual(['nested/child']);
     rmSync(join(childPath, 'new.txt'));
     writeFileSync(join(childPath, 'tracked.txt'), 'after\n');
     const files = (await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' })).files;

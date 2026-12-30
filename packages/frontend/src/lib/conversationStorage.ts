@@ -129,16 +129,24 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  // A terminal opened by its ref is named by its window's name, also where the panes list it: it goes, and they with it.
-  const kept = value.tabs.filter((tab: unknown) => !(isRecord(tab) && tab.kind === 'terminal' && isRecord(tab.data) && tab.data.ref !== undefined));
-  const tabs = kept.map((tab: unknown) => {
+  // A Git or diff tab is of a folder, and a terminal opened by its ref of a window's name, which its id names too: none
+  // of it is kept.
+  const isNamed = (tab: unknown): tab is Record<string, unknown> => isRecord(tab)
+    && (tab.kind === 'git' || tab.kind === 'diff' || (tab.kind === 'terminal' && isRecord(tab.data) && tab.data.ref !== undefined));
+  const gone = new Set<unknown>(value.tabs.filter(isNamed).map((tab) => tab.id));
+  const tabs = value.tabs.filter((tab: unknown) => !isNamed(tab)).map((tab: unknown) => {
     if (!isRecord(tab)) return tab;
     if (tab.kind === 'files') return withoutPaths(tab);
     return isPrivate(tab.kind) ? { ...tab, title: null } : tab;
   });
-  if (kept.length === value.tabs.length) return JSON.stringify({ ...value, tabs });
-  const { layout: _layout, activeId: _activeId, ...envelope } = value;
-  return JSON.stringify({ ...envelope, tabs: tabs.map((tab: unknown) => (isRecord(tab) ? { ...tab, openerId: null } : tab)) });
+  return JSON.stringify(withoutIds({ ...value, tabs }, gone));
+}
+
+/** The saved value with no mention of those tabs: in the panes, as the selection or as an opener. */
+function withoutIds(value: unknown, ids: ReadonlySet<unknown>): unknown {
+  if (Array.isArray(value)) return value.filter((item) => !ids.has(item)).map((item) => withoutIds(item, ids));
+  if (!isRecord(value)) return ids.has(value) ? null : value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutIds(item, ids)]));
 }
 
 function sweep(storage: Storage): void {

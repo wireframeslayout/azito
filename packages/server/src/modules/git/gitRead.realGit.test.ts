@@ -184,3 +184,24 @@ describe('git read paths with a real git', () => {
     expect(repos.map((r) => r.relativePath)).toContain(join('my repo 日本語', '.worktrees', 'task-7'));
   });
 });
+
+describe('counting the changes of a working tree with a real git', () => {
+  it('does not start the filter program the repository configures', async () => {
+    const spied = join(root, 'spied');
+    mkdirSync(spied);
+    git(spied, 'init', '-q', '-b', 'main');
+    writeFileSync(join(spied, '.gitattributes'), '*.txt filter=spy\n');
+    writeFileSync(join(spied, 'a.txt'), 'one\n');
+    git(spied, 'add', '.');
+    git(spied, 'commit', '-q', '-m', 'first');
+    // Leaves a file beside the repository when it runs.
+    git(spied, 'config', 'filter.spy.clean', 'tee ../filter-ran');
+    writeFileSync(join(spied, 'a.txt'), 'two\n');
+    git(spied, 'status', '--porcelain');
+    expect(existsSync(join(root, 'filter-ran'))).toBe(true);
+    rmSync(join(root, 'filter-ran'));
+
+    await expect(new GitDiffService(factory).countChanges(server, spied)).resolves.toBe(1);
+    expect(existsSync(join(root, 'filter-ran'))).toBe(false);
+  });
+});

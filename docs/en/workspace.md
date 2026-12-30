@@ -201,6 +201,18 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - The place, the chosen file, and whether and how wide the list is shown are kept per tab in this browser. Contents are not.
 - Under 560px of tab width, either the list or the file is shown; the button at the top left goes back to the list.
 
+### Git and diff inside a thread
+
+- Open them with "Git" and "Diff" of "+". The head chooses the project, server and working tree; the first place is chosen as for files.
+- "Git" shows the branch, the merge base, the pull request, the changed files and the commits. The merge base is that of the thread's latest run when it was in the same place, else the branch of the project's server. With neither, it says "Not set" and lists uncommitted changes only.
+- New files git does not track yet are listed with "New (untracked)"; pressing one opens the diff of the uncommitted changes. The "Diff" tab's comparison with the merge base includes them too.
+- When the chosen working tree was removed, the tab says so and offers to choose another (a folder left behind is not read as the repository around it). A folder under a repository that holds tracked files is read as part of it; with none, the tab says it cannot tell which it is.
+- Pressing a changed file opens the diff at that file (an open one is read again and moved there); pressing a commit opens its diff.
+- Only a pull request of this repository's own branch is shown (an open one first, then the newest, among the 100 last updated). One from a fork is not.
+- "Git" reads when it is opened, when a conversation or run of the thread ends, and on "Reload". While not seen it does not read; it reads once when seen again. "Diff" does not read again by itself: press "Reload" on it, or open it again from "Git".
+- Up to 300 changed files are listed; the rest are counted.
+- Not available on a read-only device.
+
 ### The detail
 
 Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.

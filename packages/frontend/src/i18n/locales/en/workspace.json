@@ -1099,6 +1099,42 @@
     "toWorkingDirectory": "Go to the working directory",
     "retry": "Retry"
   },
+  "threadGit": {
+    "unverified": "Nothing git tracks is in this folder: it is what is left of a removed working tree, or a new folder",
+    "gone": "The working tree was removed",
+    "git": "Git",
+    "diff": "Diff",
+    "reload": "Reload",
+    "showDiff": "Show diff",
+    "openPull": "Open PR",
+    "loadFailed": "Couldn't read the Git information",
+    "branch": "Branch",
+    "detached": "Not on a branch",
+    "base": "Merge base",
+    "noBase": "Not set",
+    "pull": "PR",
+    "pullState": {
+      "open": "Open",
+      "closed": "Closed",
+      "merged": "Merged"
+    },
+    "pullProblem": {
+      "none": "No PR for this branch",
+      "noRepository": "Can't check (no repository registered)",
+      "unavailable": "Can't check",
+      "unknownHead": "Can't check (the PR doesn't say which repository its head is in)"
+    },
+    "files": "Changed files",
+    "commits": "Commits",
+    "uncommittedOnly": "Only uncommitted changes are listed",
+    "noChanges": "No changes",
+    "noDifference": "No difference from {{base}}",
+    "untracked": "New (untracked)",
+    "binary": "Binary",
+    "truncated": "The diff is too large and was cut off. Some files may be missing from the list.",
+    "moreFiles": "{{count}} more",
+    "noCommits": "No commits"
+  },
   "threadReferences": {
     "title": "References and note",
     "filter": "Filter references",

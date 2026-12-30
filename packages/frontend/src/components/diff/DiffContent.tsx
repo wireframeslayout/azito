@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import DiffHunkView from './DiffHunkView';
 import type { FileDiff } from './types';
-import { STATUS_COLOR } from './types';
+import { diffEntryId, STATUS_COLOR } from './types';
 import { Icon } from '../ui/Icon';
 
 const EXT_LANG: Record<string, string> = {
@@ -35,7 +35,7 @@ function computeInitialCollapsed(files: FileDiff[]): Set<string> {
     const f = files[i];
     const totalLines = f.hunks.reduce((sum, h) => sum + h.lines.length, 0);
     if (i >= INITIAL_EXPAND_COUNT || totalLines > LARGE_FILE_THRESHOLD) {
-      s.add(f.file);
+      s.add(diffEntryId(f));
     }
   }
   return s;
@@ -47,7 +47,7 @@ function computeInitialExpanded(files: FileDiff[]): Set<string> {
     const f = files[i];
     const totalLines = f.hunks.reduce((sum, h) => sum + h.lines.length, 0);
     if (totalLines <= LARGE_FILE_THRESHOLD) {
-      s.add(f.file);
+      s.add(diffEntryId(f));
     }
   }
   return s;
@@ -67,14 +67,14 @@ export default function DiffContent({ files, activeFile, fileRefs }: DiffContent
     }
   }, [files]);
 
-  const toggleCollapse = (file: string) => {
+  const toggleCollapse = (id: string) => {
     setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(file)) {
-        next.delete(file);
-        setExpanded((prev2) => new Set(prev2).add(file));
+      if (next.has(id)) {
+        next.delete(id);
+        setExpanded((prev2) => new Set(prev2).add(id));
       } else {
-        next.add(file);
+        next.add(id);
       }
       return next;
     });
@@ -83,18 +83,20 @@ export default function DiffContent({ files, activeFile, fileRefs }: DiffContent
   return (
     <div style={{ overflowY: 'auto', height: '100%', padding: '10px 12px' }}>
       {files.map((f) => {
-        const isCollapsed = collapsed.has(f.file);
-        const hasBeenExpanded = expanded.has(f.file);
+        const id = diffEntryId(f);
+        const isCollapsed = collapsed.has(id);
+        const hasBeenExpanded = expanded.has(id);
         const language = getLanguage(f.file);
-        const isActive = activeFile === f.file;
+        const isActive = activeFile === id;
         const statusLetter = f.group === 'untracked' ? 'U' : f.status;
         const statusColor = f.group === 'untracked' ? STATUS_COLOR.U : (STATUS_COLOR[f.status] || 'var(--text)');
 
         return (
           <div
-            key={f.file}
+            key={id}
+            data-diff-file
             ref={(el) => {
-              if (el) fileRefs.current.set(f.file, el);
+              if (el) fileRefs.current.set(id, el);
             }}
             style={{
               borderRadius: 'var(--radius-md)',
@@ -107,7 +109,7 @@ export default function DiffContent({ files, activeFile, fileRefs }: DiffContent
             }}
           >
             <button
-              onClick={() => toggleCollapse(f.file)}
+              onClick={() => toggleCollapse(id)}
               style={{
                 display: 'flex',
                 alignItems: 'center',

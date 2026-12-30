@@ -1099,6 +1099,42 @@
     "toWorkingDirectory": "作業フォルダーへ移る",
     "retry": "もう一度"
   },
+  "threadGit": {
+    "unverified": "この場所には Git に登録したファイルがありません。片付けられた作業ツリーか、新しいフォルダーです",
+    "gone": "作業ツリーが片付けられました",
+    "git": "Git",
+    "diff": "差分",
+    "reload": "読み直す",
+    "showDiff": "差分を表示",
+    "openPull": "PR を開く",
+    "loadFailed": "Git の情報を読み込めませんでした",
+    "branch": "ブランチ",
+    "detached": "ブランチの上にありません",
+    "base": "マージ先",
+    "noBase": "未設定",
+    "pull": "PR",
+    "pullState": {
+      "open": "オープン",
+      "closed": "クローズ",
+      "merged": "マージ済み"
+    },
+    "pullProblem": {
+      "none": "このブランチの PR はありません",
+      "noRepository": "確認できません（リポジトリが未登録）",
+      "unavailable": "確認できません",
+      "unknownHead": "確認できません（PR の head のリポジトリが分かりません）"
+    },
+    "files": "変更ファイル",
+    "commits": "コミット",
+    "uncommittedOnly": "コミットしていない変更だけを出しています",
+    "noChanges": "変更はありません",
+    "noDifference": "{{base}} との差分はありません",
+    "untracked": "新規（未登録）",
+    "binary": "バイナリ",
+    "truncated": "差分が大きいため途中で切れています。一覧に無いファイルがあるかもしれません。",
+    "moreFiles": "ほか {{count}} 件",
+    "noCommits": "コミットはありません"
+  },
   "threadReferences": {
     "title": "参照とメモ",
     "filter": "参照を絞り込む",

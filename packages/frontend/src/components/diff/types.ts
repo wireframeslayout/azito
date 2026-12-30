@@ -24,6 +24,9 @@ export interface FileDiff {
   group?: 'staged' | 'unstaged' | 'untracked';
 }
 
+/** One entry of a diff: a removed file and a new, untracked one of the same path are two. */
+export const diffEntryId = ({ file, group }: Pick<FileDiff, 'file' | 'group'>): string => `${group === 'untracked' ? 'u' : 't'}:${file}`;
+
 export type DiffScope = 'uncommitted' | 'base' | 'commit';
 
 export interface DiffResponse {
