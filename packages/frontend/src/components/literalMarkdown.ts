@@ -207,8 +207,13 @@ export function buildLiteralHtml(content: string, controls?: Marks): LiteralDraw
   const read = literal.lexer(content);
   if (controls?.copy) {
     const blocks: Tokens.Code[] = [];
-    literal.walkTokens(read, (token) => { if (token.type === 'code') blocks.push(token as Tokens.Code); });
-    codeSources(content, blocks)?.forEach((found, index) => sources.set(blocks[index]!, found));
+    let isFencedInHtml = false;
+    literal.walkTokens(read, (token) => {
+      if (token.type === 'code') blocks.push(token as Tokens.Code);
+      if (token.type === 'html' && /^[ \t>]*(?:```|~~~)/m.test(token.raw)) isFencedInHtml = true;
+    });
+    // What looks like a code block inside HTML could be taken for one that is drawn: then nothing is offered to be copied.
+    if (!isFencedInHtml) codeSources(content, blocks)?.forEach((found, index) => sources.set(blocks[index]!, found));
   }
   const html = literal.parser(read);
   // `marked` gives what is in a list with its tabs made spaces: the two are compared as the same.

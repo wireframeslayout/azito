@@ -74,9 +74,9 @@ const block = (...lines: string[]) => lines.join('\n');
 describe('the block a button copies is the block it stands on', () => {
   it.each([
     ['a line behind the closing mark of the block before', block('```text', 'one', '```', 'echo\tx', '', '```text', 'echo    x', '```'), ['one', 'echo    x']],
-    ['the same line inside <pre>', block('<pre>', '```', 'echo\tx', '```', '</pre>', '', '```', 'echo    x', '```'), ['echo    x']],
-    ['the same line inside a comment', block('<!--', '```', 'echo\tx', '```', '-->', '', '```', 'echo    x', '```'), ['echo    x']],
-    ['the same line inside an HTML block', block('<div>', '```', 'echo\tx', '```', '', '```', 'echo    x', '```'), ['echo    x']],
+    ['the same line inside <pre>', block('<pre>', '```', 'echo\tx', '```', '</pre>', '', '```', 'echo    x', '```'), []],
+    ['the same line inside a comment', block('<!--', '```', 'echo\tx', '```', '-->', '', '```', 'echo    x', '```'), []],
+    ['the same line inside an HTML block', block('<div>', '```', 'echo\tx', '```', '', '```', 'echo    x', '```'), []],
     ['two blocks that read the same', block('```', 'a\tb', '```', '', '```', 'a    b', '```'), ['a\tb', 'a    b']],
     ['a fence inside a fence', block('````', '```', '\tx', '```', '````', '', '```', '\tx', '```'), ['```\n\tx\n```', '\tx']],
     ['a tilde fence holding backticks', block('~~~', '```', '\tx', '~~~'), ['```\n\tx']],
@@ -121,6 +121,13 @@ describe('a source that cannot be read the same way', () => {
     expect(codeSources(content, [token('a')])).toBeNull();
     expect(codeSources(content, [token('a'), token('b'), token('c')])).toBeNull();
   });
+});
+
+it.each([
+  ['closed by another tag', '<pre>\n</style>\n```\necho\tx\n```\n</pre>\n\n<div\tx>\n```\necho    x\n```'],
+  ['of a comment', '<!--\n```\n    x\n```\n-->\n\n- a\n\n  ```\n  \tx\n  ```'],
+])('offers nothing to copy where HTML holds the marks of a code block (%s)', async (_name, content) => {
+  expect((await draw(content)).copied).toEqual([]);
 });
 
 it('says nothing is left out of a quote in a list that holds a tab', async () => {
