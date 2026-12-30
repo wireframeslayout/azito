@@ -37,8 +37,20 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
 - The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
-- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
+- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it gives way to the [menu at the bottom](#on-a-phone-new-screen).
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+
+### On a phone (new screen)
+
+At 768px and below, a menu of five at the bottom takes the sidebar's place: Threads, Actions, New, Projects and Menu. A device that only reads has no "New".
+
+- **Threads**: the thread list over the whole screen. Choosing a thread opens it; pressing "Threads" again returns to the list where it was. It shows the newest 30 at first (the sidebar shows 7). With nothing open, the list is what is shown. It is marked with new replies and the number of things waiting for you. While the list is shown the tabs under it count as unseen; a terminal is disconnected and connects again on the way back.
+- **Actions** (with the number waiting), **New** (what was written is kept) and **Projects** (the list).
+- **Menu**: search, environments ("+" adds one), settings, the archive, active windows, usage, server health, and back to the current screen.
+- The browser's "back" closes what is open (the list, a sheet, a dialog, a menu) first, and does not leave the app. On a confirmation it is "Cancel".
+- The menu is hidden while the on-screen keyboard or a terminal's row of keys is shown.
+- A row of tabs scrolls sideways. With two tabs or more it ends with a button for the list of tabs; the tab switcher of a terminal's keys opens the same list, which also leads to the thread list.
+- Going to a wide screen and back (turning the phone, say) keeps what was open, what was written and the list's place.
 
 ### New thread (the new screen)
 
@@ -68,8 +80,8 @@ The sidebar lists the threads of every project, the one that moved last first (a
   - A spinner: a conversation or a window of the thread is working
   - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
 - While the mouse is over the list, while something is pressed and while you move with the arrow keys, no row moves (order, rows added or removed, open or closed; titles and marks stay current). A row that left keeps its place and cannot be pressed; the changes are applied once you leave. Opening or closing a row and "N more" take effect at once when you press them. Opening a row ends the hold of the arrow keys, and a mouse left still for 3 seconds has the changes applied once. While rows are held, the mark of a new subthread is shown on its parent, and what waits for you under "N more" is shown on that row.
-- The sheet of a narrow screen keeps its height from a press until you let go.
-- In the sidebar (the sheet included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
+- The "Menu" sheet of a narrow screen keeps its height from a press until you let go.
+- In the sidebar (the list and the sheet of a narrow screen included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
 - While the mouse or the arrow keys are left where they are, each change is applied 3 seconds after it comes.
 - If something else shifts the list during a press, what opens is the row you pressed; nothing opens if it is gone.
 - With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.

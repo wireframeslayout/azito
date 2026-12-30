@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAgentActivity } from '../../../../hooks/useAgentActivity';
 import { useSplitPane } from '../../../../hooks/useSplitPane';
@@ -11,6 +11,7 @@ import ReadScopeGate from '../../../ReadScopeGate';
 import { TerminalContainer } from '../../../TerminalContainer';
 import { Button, EmptyState, LoadingState } from '../../../ui';
 import ExclusiveView from '../tabs/exclusiveView';
+import { TabSwitcherContext } from '../tabs/tabSwitcherContext';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import { terminalRefOfData, terminalTabData } from './terminalTabData';
 import { useTerminalWindow, type TerminalWindow } from './useTerminalWindow';
@@ -33,6 +34,7 @@ function Shown({ terminalRef, terminalWindow: { sessions, row, project, allTasks
   const { entries } = useAgentActivity();
   const { onOpenTask } = useWorkspaceTargets();
   const splitPane = useSplitPane();
+  const openTabList = useContext(TabSwitcherContext);
   const windowId = row?.id ?? (terminalRef.kind === 'windowId' ? terminalRef.windowId : undefined);
   const watchedId = terminalTabId(windowId === undefined ? terminalRef
     : { kind: 'windowId', serverName: terminalRef.serverName, windowId, pane: terminalRef.pane });
@@ -58,6 +60,7 @@ function Shown({ terminalRef, terminalWindow: { sessions, row, project, allTasks
         registeredWindow={windowId === undefined ? undefined : { id: windowId, taskId: row?.taskId }}
         isAgent={isAgentWindow(windowId ?? null, row?.windowType, entries.values())}
         takesFocus={isAtTab}
+        onOpenTabSwitcher={openTabList}
         onSplitPane={(direction) => void splitPane(terminalRef.serverName, '', direction,
           terminalRef.kind === 'windowId' ? terminalRef.windowId : undefined,
           terminalRef.kind === 'ref' ? terminalRef.ref : undefined, terminalRef.pane)}

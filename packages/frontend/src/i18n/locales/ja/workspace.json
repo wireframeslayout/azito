@@ -457,7 +457,6 @@
       "collapse": "サイドバーを折りたたむ",
       "expand": "サイドバーを開く",
       "resize": "サイドバーの幅",
-      "menu": "メニュー",
       "emptyTitle": "ここには、まだ何もありません",
       "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。",
       "tabs": {
@@ -521,6 +520,23 @@
       "exclusive": {
         "elsewhere": "別の場所で表示しています",
         "showHere": "ここに表示"
+      },
+      "mobile": {
+        "nav": {
+          "label": "下のメニュー",
+          "threads": "スレッド",
+          "actions": "アクション",
+          "newThread": "新規",
+          "projects": "プロジェクト",
+          "menu": "メニュー"
+        },
+        "list": "スレッドの一覧",
+        "usage": "使用量",
+        "tabs": {
+          "open": "タブの一覧",
+          "title": "開いているタブ",
+          "threadList": "スレッドの一覧"
+        }
       }
     },
     "loadFailed": {

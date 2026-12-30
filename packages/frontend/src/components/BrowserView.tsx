@@ -7,6 +7,7 @@ import { BrowserTouchGesture } from './browserTouchGesture';
 import { WheelVelocityTracker, BrowserWheelInertia } from './browserWheelGesture';
 import BrowserDialog from './BrowserDialog';
 import type { BrowserDialogInfo } from './BrowserDialog';
+import { useCloseOnBack } from '../hooks/useCloseOnBack';
 import { useToast } from '../hooks/useToast';
 import { callApi } from '../api/contractClient';
 import { useBrowserSocket, type BrowserSocketFailure } from '../hooks/useBrowserSocket';
@@ -1708,6 +1709,7 @@ interface BrowserHistoryDropdownProps {
 function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDropdownProps) {
   const { t } = useTranslation('browser');
   const ref = useRef<HTMLDivElement>(null);
+  useCloseOnBack(true, onClose);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {

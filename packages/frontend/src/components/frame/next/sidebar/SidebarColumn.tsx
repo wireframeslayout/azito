@@ -11,11 +11,12 @@ import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, type Sideb
 /** The content beside the sidebar is never drawn narrower than this. */
 const CONTENT_MIN_WIDTH = 320;
 
-export default function SidebarColumn({ layout, onAddEnvironment, replacedSheet }: {
+export default function SidebarColumn({ layout, onAddEnvironment, replacedSheet, scrollTop }: {
   layout: SidebarLayout;
   onAddEnvironment: () => void;
-  /** True when the screen was widened with the sheet open: the focus it held comes to the column. */
+  /** True when the screen was widened with the narrow screen's menu open: the focus it held comes to the column. */
   replacedSheet: MutableRefObject<boolean>;
+  scrollTop: MutableRefObject<number>;
 }) {
   const { t } = useTranslation('workspace');
   const openSearch = useOpenGlobalSearch();
@@ -76,7 +77,7 @@ export default function SidebarColumn({ layout, onAddEnvironment, replacedSheet 
         </IconButton>
       ) : (
         <>
-          <NextSidebar onSearch={() => openSearch()} onAddEnvironment={onAddEnvironment} collapse={{ onCollapse: () => setCollapsed(true), ref: toggle }} />
+          <NextSidebar scrollTop={scrollTop} onSearch={() => openSearch()} onAddEnvironment={onAddEnvironment} collapse={{ onCollapse: () => setCollapsed(true), ref: toggle }} />
           <SidebarResizeHandle
             label={t('frame.next.resize')}
             width={width}

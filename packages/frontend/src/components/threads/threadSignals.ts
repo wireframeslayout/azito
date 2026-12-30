@@ -103,6 +103,12 @@ export function undrawnWaiting(nodes: ThreadNode[], sources: MarkSources, isDraw
   return { stopped: false, mine, working: false, fresh: false };
 }
 
+/** What waits and what is new in all the threads, said where none of them is drawn. */
+export function waitingInAll(nodes: ThreadNode[], sources: MarkSources): ThreadSignals {
+  const all = nodes.map((node) => totalSignals(node, sources));
+  return { stopped: false, mine: all.reduce((sum, s) => sum + s.mine, 0), working: false, fresh: all.some((s) => s.fresh) };
+}
+
 export function pickMark({ stopped, mine, working, fresh }: ThreadSignals): ThreadMarkKind | null {
   if (stopped) return 'stopped';
   if (mine > 0) return 'mine';

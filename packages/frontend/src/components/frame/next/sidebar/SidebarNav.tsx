@@ -7,16 +7,18 @@ import { useOptionalActionStore } from '../../../actions/useWaitingItems';
 import { useOpenActions } from '../useOpenActions';
 import { useOpenNewThread } from '../useOpenNewThread';
 import ActionsCount from './ActionsCount';
-import { SIDEBAR_ITEMS, type SidebarCommand } from './sidebarItems';
+import { SIDEBAR_ITEMS, type SidebarCommand, type SidebarItem } from './sidebarItems';
 
 interface SidebarNavProps {
   /** Null: this device may not add one, and the row has no "+". */
   onAddEnvironment: (() => void) | null;
-  /** Called before a row opens what may not change the location. */
-  onOpen?: () => void;
+  /** Runs what a row opens, where something has to be put away first. */
+  through?: (open: () => void) => void;
+  /** Only these rows. */
+  items?: readonly SidebarItem[];
 }
 
-export default function SidebarNav({ onAddEnvironment, onOpen }: SidebarNavProps) {
+export default function SidebarNav({ onAddEnvironment, through = (open) => open(), items: rows = SIDEBAR_ITEMS }: SidebarNavProps) {
   const { t } = useTranslation('workspace');
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -25,11 +27,11 @@ export default function SidebarNav({ onAddEnvironment, onOpen }: SidebarNavProps
   const actionStore = useOptionalActionStore();
   const readOnly = useIsReadOnly();
   const commands: Record<SidebarCommand['command'], () => void> = {
-    newThread: () => { onOpen?.(); openNewThread({}); },
+    newThread: () => openNewThread({}),
     actions: () => openActions({}),
   };
   // A `read` device makes nothing: it has no row for it.
-  const items = SIDEBAR_ITEMS.filter((item) => !(readOnly && 'command' in item && item.command === 'newThread'));
+  const items = rows.filter((item) => !(readOnly && 'command' in item && item.command === 'newThread'));
 
   return (
     <nav className="next-sidebar-nav" aria-label={t('frame.next.nav.label')}>
@@ -42,7 +44,7 @@ export default function SidebarNav({ onAddEnvironment, onOpen }: SidebarNavProps
                 type="button"
                 className={`next-sidebar-link row-hover${isCurrent ? ' row-selected' : ''}`}
                 aria-current={isCurrent ? 'page' : undefined}
-                onClick={'path' in item ? () => navigate(item.path) : commands[item.command]}
+                onClick={() => through('path' in item ? () => navigate(item.path) : commands[item.command])}
               >
                 <Icon name={item.icon} size={16} />
                 <span>{t(item.labelKey)}</span>

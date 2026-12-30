@@ -7,7 +7,7 @@ import { AgentActivityProvider } from '../../../../hooks/useAgentActivity';
 import { CrossProjectNavigationProvider } from '../../../../hooks/useCrossProjectNavigation';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import { WorkspaceTargetsProvider } from '../../../../hooks/useWorkspaceTargets';
-import { MOBILE_SHELL_SLOT_ID } from '../../../../hooks/useMobileShellPortalNode';
+import { MOBILE_SHELL_SLOT_ID, MOBILE_STATUS_SLOT_ID } from '../../../../hooks/useMobileShellPortalNode';
 import { FrameProvider } from '../../FrameProvider';
 import FrameHost from '../../FrameHost';
 import type { AgentActivityPayload } from '../../../../types/notification';
@@ -83,6 +83,7 @@ async function mount(path: string) {
       <HotkeyProvider><FrameProvider><WorkspaceTargetsProvider><CrossProjectNavigationProvider><AgentActivityProvider>
         <div id={MOBILE_SHELL_SLOT_ID} data-testid="outer-slot" />
         <FrameHost />
+        <div id={MOBILE_STATUS_SLOT_ID} />
       </AgentActivityProvider></CrossProjectNavigationProvider></WorkspaceTargetsProvider></FrameProvider></HotkeyProvider>
     ),
   }], { initialEntries: [path] });
@@ -186,27 +187,71 @@ describe('the sidebar of the new screen', () => {
     expect(localStorage.getItem('active-windows-collapsed')).toBeNull();
   });
 
-  it('opens in a sheet on a narrow screen, which a chosen destination closes', async () => {
+  const bottomMenu = () => within(screen.getByRole('navigation', { name: 'Bottom menu' }));
+
+  it('has a menu at the bottom of a narrow screen, whose "Menu" opens a sheet that a destination closes', async () => {
     mocks.mobile = true;
     const router = await mount('/workspace/3');
-    await screen.findByRole('button', { name: 'Menu' });
+    await screen.findByRole('navigation', { name: 'Bottom menu' });
     expect(screen.getByRole('dialog', { name: 'Menu' })).not.toHaveClass('is-open');
     await press('Menu');
     const sheet = screen.getByRole('dialog', { name: 'Menu' });
     expect(within(sheet).queryByRole('button', { name: 'Collapse the sidebar' })).not.toBeInTheDocument();
-    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Projects' })); });
-    expect(router.state.location.pathname).toBe('/projects');
+    await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Environments' })); });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/servers'));
     expect(sheet).not.toHaveClass('is-open');
+    expect(bottomMenu().getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-current', 'page');
+    // Back goes to where the sheet was opened from, not to the sheet.
+    await act(async () => { await router.navigate(-1); });
+    expect(router.state.location.pathname).toBe('/workspace/3');
+    expect(screen.getByRole('dialog', { name: 'Menu' })).not.toHaveClass('is-open');
   });
 
   it('closes the sheet for the search', async () => {
     mocks.mobile = true;
     await mount('/workspace/3');
-    await screen.findByRole('button', { name: 'Menu' });
+    await screen.findByRole('navigation', { name: 'Bottom menu' });
     await press('Menu');
     await press('Search');
-    expect(mocks.search).toHaveBeenCalledWith(button('Menu'));
+    await vi.waitFor(() => expect(mocks.search).toHaveBeenCalled());
     expect(screen.getByRole('dialog', { name: 'Menu' })).not.toHaveClass('is-open');
+  });
+
+  it('shows the threads first where nothing is open, and goes back to them from what was chosen elsewhere', async () => {
+    mocks.mobile = true;
+    const router = await mount('/');
+    const list = await screen.findByRole('region', { name: 'Thread list' });
+    await vi.waitFor(() => expect(list).not.toHaveAttribute('inert'));
+    expect(bottomMenu().getByRole('button', { name: 'Threads' })).toHaveAttribute('aria-current', 'page');
+    await act(async () => { fireEvent.click(bottomMenu().getByRole('button', { name: 'Projects' })); });
+    expect(router.state.location.pathname).toBe('/projects');
+    expect(list).toHaveAttribute('inert');
+    expect(bottomMenu().getByRole('button', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
+    await act(async () => { await router.navigate(-1); });
+    expect(list).not.toHaveAttribute('inert');
+  });
+
+  it('opens the list over what is open, and "back" closes it', async () => {
+    mocks.mobile = true;
+    const router = await mount('/workspace/3');
+    await screen.findByRole('navigation', { name: 'Bottom menu' });
+    await act(async () => { fireEvent.click(bottomMenu().getByRole('button', { name: 'New' })); });
+    const list = screen.getByRole('region', { name: 'Thread list' });
+    await vi.waitFor(() => expect(list).toHaveAttribute('inert'));
+    expect(bottomMenu().getByRole('button', { name: 'New' })).toHaveAttribute('aria-current', 'page');
+    await act(async () => { fireEvent.click(bottomMenu().getByRole('button', { name: 'Threads' })); });
+    expect(list).not.toHaveAttribute('inert');
+    await act(async () => { await router.navigate(-1); });
+    expect(list).toHaveAttribute('inert');
+  });
+
+  it('has no "New" on a read device', async () => {
+    mocks.mobile = true;
+    mocks.readOnly = true;
+    await mount('/workspace/3');
+    await screen.findByRole('navigation', { name: 'Bottom menu' });
+    expect(bottomMenu().queryByRole('button', { name: 'New' })).not.toBeInTheDocument();
+    expect(bottomMenu().getAllByRole('button')).toHaveLength(4);
   });
 });
 

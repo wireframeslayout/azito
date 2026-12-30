@@ -63,7 +63,7 @@ beforeEach(async () => {
   mocks.chats = [{ id: 9, number: 9, taskId: null, projectId: 1, serverName: 'local', title: 'talk', owner: 'chat', windowId: null, activity: 'running', lastTurn: 'running', problem: null }];
   mocks.finished = [ended(1, 2), ended(2, 1)];
   await i18n.changeLanguage('en');
-  render(<RouterProvider router={createMemoryRouter([{ path: '*', element: <NextSidebar onSearch={mocks.search} onAddEnvironment={() => {}} /> }])} />);
+  render(<RouterProvider router={createMemoryRouter([{ path: '*', element: <NextSidebar onSearch={mocks.search} onAddEnvironment={() => {}} collapse={{ onCollapse: () => {}, ref: () => {} }} scrollTop={{ current: 0 }} /> }])} />);
 });
 
 describe('a press on the sidebar whose click lands on something else', () => {
