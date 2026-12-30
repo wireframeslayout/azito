@@ -18,20 +18,25 @@ type Archived = ChatSession[] | 'failed';
 /** The archived conversations, read only when a number is asked for that no open conversation or window has. */
 function useArchivedChats() {
   const asked = useRef(new Set<number>());
-  asked.current.clear();
-  const readFor = useRef('');
+  /** The numbers the archive was read for. One that is found open again is let go: it may be put away later. */
+  const covered = useRef(new Set<number>());
   const [archived, setArchived] = useState<Archived | null>(null);
   // After every draw: the numbers not found are known only once the rows have been made.
   useEffect(() => {
-    const numbers = [...asked.current].sort().join(',');
-    if (numbers === '' || numbers === readFor.current) return;
-    readFor.current = numbers;
+    const fresh = [...asked.current].filter((number) => !covered.current.has(number));
+    asked.current.clear();
+    if (fresh.length === 0) return;
+    for (const number of fresh) covered.current.add(number);
     void callApiWithStatus('GET /api/sessions', { query: { archived: 'true' } }).then(
       ({ status, body }) => setArchived(status === 200 ? body as ChatSession[] : 'failed'),
       () => setArchived('failed'),
     );
   });
-  return { archived, ask: (number: number) => { asked.current.add(number); } };
+  return {
+    archived,
+    ask: (number: number) => { asked.current.add(number); },
+    found: (number: number) => { covered.current.delete(number); },
+  };
 }
 
 /** What pressing a reference does here. `onOpened` follows whatever is opened inside AZITO. */
@@ -42,7 +47,7 @@ export function useReferenceTargets(host: ActivityHost, onOpened: () => void): (
   const { openTerminal } = useCrossProjectNavigation();
   const openThread = useOpenThread();
   const serverPathApi = useServerPathApi();
-  const { archived, ask } = useArchivedChats();
+  const { archived, ask, found } = useArchivedChats();
 
   const opening = (open: () => void, panelId?: string): RowTarget => ({ run: () => openFrom(onOpened, open, panelId) });
   const reason = (name: string): RowTarget => ({ reason: t(`threadActivity.reason.${name}`) });
@@ -67,14 +72,22 @@ export function useReferenceTargets(host: ActivityHost, onOpened: () => void): (
     return null;
   };
 
-  const windowNumber = (number: number): RowTarget => {
+  const openNow = (number: number): RowTarget => {
     const open = chats.find((c) => c.number === number);
     if (open) return chat(open);
-    const window = terminal(number);
-    if (window) return window;
+    const inTerminal = terminal(number);
+    if (inTerminal) return inTerminal;
     // A window that was moved into a chat is that conversation.
     const moved = chats.find((c) => c.formerNumbers.includes(number));
-    if (moved) return chat(moved);
+    return moved ? chat(moved) : null;
+  };
+
+  const windowNumber = (number: number): RowTarget => {
+    const open = openNow(number);
+    if (open) {
+      found(number);
+      return open;
+    }
     ask(number);
     if (archived === null) return reason('loading');
     if (archived === 'failed') return reason('conversations');

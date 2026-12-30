@@ -265,6 +265,52 @@ describe('the references of a thread', () => {
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 
+  it('keeps the menu of a row that is taken out elsewhere while it is open', async () => {
+    await mount();
+    const menu = await menuOf('page 2');
+    stored = [url(1)];
+    await notified();
+    expect(screen.getByRole('menu')).toBe(menu);
+    expect(within(menu).getByRole('menuitem', { name: 'Removed' })).toBeDisabled();
+  });
+
+  it('adds the wiki page that was picked, also when an older search answers late', async () => {
+    const hit = (pageId: string) => ({ scope: { type: 'global' }, pageId, title: `title ${pageId}` });
+    let late: (value: Answer) => void = () => {};
+    const sent: unknown[] = [];
+    write = (route, input) => {
+      if (route !== 'GET /api/wiki/search') {
+        sent.push(input.body);
+        return { status: 201, body: { reference: full(url(3)), created: true } };
+      }
+      const { q } = (input as unknown as { query: { q: string } }).query;
+      return q === 'old' ? new Promise((resolve) => { late = resolve; }) : { status: 200, body: [hit('new-page')] };
+    };
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('tab', { name: 'Wiki' }));
+    const search = within(screen.getByRole('dialog')).getByRole('textbox');
+    fireEvent.change(search, { target: { value: 'old' } });
+    await settle(400);
+    fireEvent.change(search, { target: { value: 'new' } });
+    await settle(400);
+    await act(async () => late({ status: 200, body: [hit('old-page')] }));
+    fireEvent.click(screen.getByRole('button', { name: /title new-page/ }));
+    await settle(50);
+    expect(sent).toEqual([{ kind: 'wiki', target: { projectId: null, pageId: 'new-page' }, title: 'title new-page' }]);
+  });
+
+  it('reads the archive once however the list is filtered', async () => {
+    stored = [{ ...url(1), kind: 'window', target: { number: 30 } }, { ...url(2), kind: 'window', target: { number: 31 } }];
+    await mount();
+    const filter = screen.getByRole('textbox', { name: 'Filter references' });
+    for (const value of ['page 1', '', 'page 2', '']) {
+      fireEvent.change(filter, { target: { value } });
+      await settle();
+    }
+    expect(calls('GET /api/sessions')).toHaveLength(1);
+  });
+
   it('filters 500 by title and target', async () => {
     stored = Array.from({ length: 500 }, (_, index) => url(index + 1));
     await mount();

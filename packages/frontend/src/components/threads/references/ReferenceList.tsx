@@ -103,6 +103,7 @@ export default function ReferenceList({ references, query, removed, target, acti
             <ListRow
               key={key}
               size="sm"
+              separateActions
               iconTone="plain"
               className={gone ? 'reference-row is-gone' : 'reference-row'}
               selected={highlight === reference.id}

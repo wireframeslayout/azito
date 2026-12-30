@@ -53,6 +53,8 @@ interface ListRowProps {
   /** More of the row's own link (where `href` makes it one). */
   linkProps?: AnchorHTMLAttributes<HTMLAnchorElement> & { 'data-press'?: string };
   showChevron?: boolean;
+  /** `rightActions` stand beside the row also while it is not pressable, so that they are not made anew when that changes. */
+  separateActions?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
   style?: CSSProperties;
@@ -82,7 +84,7 @@ const rowInnerSmStyle: CSSProperties = {
   gap: 8,
 };
 
-export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, buttonProps, href, linkProps, showChevron, disabled, ariaLabel, style, className: itemClassName }: ListRowProps) {
+export function ListRow({ icon, iconTone = 'default', title, description, chips, rightActions, selected, accentColor, size = 'md', onClick, buttonProps, href, linkProps, showChevron, separateActions, disabled, ariaLabel, style, className: itemClassName }: ListRowProps) {
   const isSm = size === 'sm';
   const isMobile = useIsMobile();
   const iconSize = isSm ? 24 : 30;
@@ -91,7 +93,7 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
   const className = ['list-row', selected ? 'row-selected' : ''].filter(Boolean).join(' ');
   const stackChips = isMobile && !!chips;
   // A button or a link cannot hold buttons: where the row is one itself, its actions stand beside it.
-  const splitActions = !!rightActions && !!(onClick || href);
+  const splitActions = !!rightActions && !!(separateActions || onClick || href);
   const actions = rightActions && (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -218,6 +220,8 @@ export function ListRow({ icon, iconTone = 'default', title, description, chips,
               style={{ ...baseStyle, flex: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }}>
               {content}
             </a>
+          ) : !onClick ? (
+            <div className="list-row-main" style={{ ...baseStyle, flex: 1, minWidth: 0 }}>{content}</div>
           ) : (
             <button
               {...buttonProps}

@@ -1,3 +1,4 @@
+import type { AddReferenceBody } from '@azito/contract';
 import { useHeldStill } from '../../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../../hooks/useKeptPlaces';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
@@ -8,7 +9,8 @@ import { ListRow } from '../../ui/ListRow';
 export interface PickerChoice {
   key: string;
   title: string;
-  note?: string;
+  note: string;
+  body: AddReferenceBody;
 }
 
 interface ReferencePickerProps {
@@ -16,7 +18,7 @@ interface ReferencePickerProps {
   /** What was searched for: another one starts the list over. */
   view: string;
   disabled: boolean;
-  onPick: (key: string) => void;
+  onPick: (body: AddReferenceBody) => void;
 }
 
 /** The pages or threads to choose from. A row does not change into another one under the finger. */
@@ -38,7 +40,7 @@ export default function ReferencePicker({ choices, view, disabled, onPick }: Ref
             title={<span className="reference-title"><VisibleText text={row.title} /></span>}
             description={row.note}
             disabled={disabled || row.gone}
-            onClick={() => onPick(row.key)}
+            onClick={() => onPick(row.body)}
             buttonProps={{ 'data-press': pressValue('pick', row.key) }}
           />
         ))}

@@ -49,7 +49,7 @@ function useChoices(query: string | null, read: (query: string) => Promise<Picke
 }
 
 function Choices({ read, view, empty, busy, onPick }: {
-  read: ReturnType<typeof useChoices>; view: string; empty: string; busy: boolean; onPick: (key: string) => void;
+  read: ReturnType<typeof useChoices>; view: string; empty: string; busy: boolean; onPick: Add;
 }) {
   const { t } = useTranslation('workspace');
   if (read.failed) {
@@ -57,32 +57,31 @@ function Choices({ read, view, empty, busy, onPick }: {
   }
   if (!read.choices) return <LoadingState />;
   if (read.choices.length === 0) return <p className="references-empty">{empty}</p>;
-  return <ReferencePicker choices={read.choices} view={view} disabled={busy} onPick={onPick} />;
+  return <ReferencePicker choices={read.choices} view={view} disabled={busy} onPick={(body) => void onPick(body)} />;
 }
 
 function WikiChoices({ busy, add }: { busy: boolean; add: Add }) {
   const { t } = useTranslation('workspace');
   const [query, setQuery] = useState('');
-  const hits = useRef<RouteResponse<'GET /api/wiki/search'>>([]);
-  const keyOf = (hit: RouteResponse<'GET /api/wiki/search'>[number]) => `${hit.scope.type === 'global' ? 'global' : hit.scope.projectId}:${hit.pageId}`;
   const read = useChoices(query.trim() || null, async (q) => {
     const { status, body } = await callApiWithStatus('GET /api/wiki/search', { query: { q, limit: '20' } });
     if (status !== 200) throw new Error('wiki search failed');
-    hits.current = body as RouteResponse<'GET /api/wiki/search'>;
-    return hits.current.map((hit) => ({ key: keyOf(hit), title: hit.title, note: hit.pageId }));
+    return (body as RouteResponse<'GET /api/wiki/search'>).map((hit) => {
+      const projectId = hit.scope.type === 'global' ? null : hit.scope.projectId;
+      return {
+        key: `${projectId ?? 'global'}:${hit.pageId}`,
+        title: hit.title,
+        note: hit.pageId,
+        body: { kind: 'wiki' as const, target: { projectId, pageId: hit.pageId }, title: hit.title.slice(0, TITLE_MAX) },
+      };
+    });
   });
-  const pick = (key: string) => {
-    const hit = hits.current.find((candidate) => keyOf(candidate) === key);
-    if (!hit) return;
-    const projectId = hit.scope.type === 'global' ? null : hit.scope.projectId;
-    void add({ kind: 'wiki', target: { projectId, pageId: hit.pageId }, title: hit.title.slice(0, TITLE_MAX) });
-  };
   return (
     <>
       <FilterField label={t('threadReferences.add.searchWiki')} value={query} onChange={setQuery} />
       {query.trim() === ''
         ? <p className="references-empty">{t('threadReferences.add.typeToSearch')}</p>
-        : <Choices read={read} view={query.trim()} empty={t('threadReferences.noMatch')} busy={busy} onPick={pick} />}
+        : <Choices read={read} view={query.trim()} empty={t('threadReferences.noMatch')} busy={busy} onPick={add} />}
     </>
   );
 }
@@ -94,7 +93,12 @@ function ThreadChoices({ threadId, busy, add }: { threadId: number; busy: boolea
     const { status, body } = await callApiWithStatus('GET /api/threads', { query: { limit: '500' } });
     if (status !== 200) throw new Error('thread list failed');
     return (body as RouteResponse<'GET /api/threads'>).threads.filter((thread) => thread.id !== threadId)
-      .map((thread) => ({ key: String(thread.id), title: thread.title || `#${thread.id}`, note: `#${thread.id}` }));
+      .map((thread) => ({
+        key: String(thread.id),
+        title: thread.title || `#${thread.id}`,
+        note: `#${thread.id}`,
+        body: { kind: 'thread' as const, target: { threadId: thread.id } },
+      }));
   });
   const words = filter.trim().toLowerCase();
   const choices = read.choices?.filter((choice) => `${choice.note} ${choice.title}`.toLowerCase().includes(words)) ?? null;
@@ -102,7 +106,7 @@ function ThreadChoices({ threadId, busy, add }: { threadId: number; busy: boolea
     <>
       <FilterField label={t('threadReferences.add.searchThread')} value={filter} onChange={setFilter} />
       <Choices read={{ ...read, choices }} view={words} empty={t('threadReferences.noMatch')} busy={busy}
-        onPick={(key) => void add({ kind: 'thread', target: { threadId: Number(key) } })}
+        onPick={add}
       />
     </>
   );

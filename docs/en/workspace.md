@@ -131,7 +131,7 @@ What a thread uses (issues, pull requests, files, storage, wiki pages, threads, 
 - "Add reference" takes a URL (issues and pull requests are told apart), `#number` (a thread), `W-number`, a wiki page or a thread. The same target is not added twice. What was not sent stays until the page is reloaded.
 - The menu of a row renames it, marks it as made here or takes the mark off, and removes it after asking. The issue and run pull requests that were added automatically cannot be removed.
 - An archived thread can only be read.
-- Rows do not move while one is pressed, a mouse is over the list or a menu is open. One removed elsewhere keeps its place and cannot be pressed.
+- Rows do not move while one is pressed, a mouse is over the list, a menu is open or the keyboard is on the list. One removed elsewhere keeps its place and cannot be pressed.
 
 ## Actions (new screen)
 

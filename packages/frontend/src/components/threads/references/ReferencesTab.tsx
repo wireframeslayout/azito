@@ -108,6 +108,13 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
     say(t(created ? 'threadReferences.added' : 'threadReferences.alreadyAdded'));
   };
 
+  const renamedGone = !!renaming && !!references && !references.some((reference) => reference.id === renaming.id);
+  const closeRename = () => {
+    setRenaming(null);
+    // The button the keyboard would go back to is leaving with its row.
+    if (renamedGone) setEmptied({ at: 0 });
+  };
+
   const list = () => {
     if (!references) {
       if (!error) return <LoadingState />;
@@ -153,8 +160,8 @@ function References({ host, isVisible, setDirty }: ReferencesTabProps & { host: 
       {adding && <AddReferenceDialog threadId={host.threadId} archived={archived} add={store.add} onAdded={onAdded} onClose={() => setAdding(false)} />}
       {renaming && (
         <RenameReferenceDialog reference={renaming} archived={archived} update={store.update} setDirty={setDirty}
-          gone={!!references && !references.some((reference) => reference.id === renaming.id)}
-          onClose={() => setRenaming(null)}
+          gone={renamedGone}
+          onClose={closeRename}
         />
       )}
     </div>
