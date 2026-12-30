@@ -5,7 +5,7 @@ import type { HeldAnswer, WaitingItem, WaitingList } from './actionTypes';
 export function confirmation(id: number, over: Partial<WaitingItem> = {}): WaitingItem {
   return {
     source: 'action', itemId: String(id), threadId: 1, projectId: 1, title: `Question ${id}`, open: true, rev: '1',
-    irreversible: false, createdAt: `2026-01-01T00:00:${String(id % 60).padStart(2, '0')}Z`, kind: 'confirm', openFirst: false,
+    irreversible: false, createdAt: `2026-01-01T00:00:${String(id % 60).padStart(2, '0')}Z`, kind: 'confirm', openFirst: false, commentable: 'alone',
     choices: [
       { id: 'yes', label: `Yes ${id}`, recommended: true, answer: { action: 'choose', optionId: 'yes' } },
       { id: 'no', label: `No ${id}`, recommended: false, answer: { action: 'choose', optionId: 'no' } },
@@ -18,6 +18,10 @@ export interface HoldBody { id: string; source: HeldAnswer['source']; itemId: st
 
 export class FakeHub {
   items: WaitingItem[] = [];
+  /** Still there when asked for by ID, though the list leaves them out: what is in an archived thread. */
+  unlisted: WaitingItem[] = [];
+  /** How often one item was asked for. */
+  itemReads = 0;
   held: HeldAnswer[] = [];
   unavailable: WaitingList['unavailable'] = [];
   total: number | null = null;
@@ -51,7 +55,8 @@ export class FakeHub {
     }
     if (route === 'POST /api/held-answers') return this.hold(input!.body as HoldBody);
     if (route === 'GET /api/waiting-items/:source/:itemId') {
-      const item = this.items.find((candidate) => candidate.itemId === input!.params!.itemId);
+      this.itemReads += 1;
+      const item = [...this.items, ...this.unlisted].find((candidate) => candidate.itemId === input!.params!.itemId);
       return item ? { status: 200, body: { item, detail: {} } } : { status: 404, body: { error: 'none', code: 'not_found' } };
     }
     const held = this.held.find((candidate) => candidate.id === input!.params!.id)!;

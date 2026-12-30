@@ -32,6 +32,7 @@ function itemOf(entry: WaitingStep): SourceItem {
     kind: 'confirm',
     openFirst: !asked,
     choices: [],
+    commentable: null,
     sessionId: entry.sessionId,
   };
 }

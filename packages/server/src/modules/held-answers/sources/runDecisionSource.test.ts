@@ -77,7 +77,7 @@ describe('runDecisionSource', () => {
 
   it('treats missing question type as free text and does not expose missing question text as a title', async () => {
     const fx = source([row({ pendingQuestions: JSON.stringify([{ text: 'Choose', options: ['one'] }]) })]);
-    expect(fx.waiting.list()[0]).toMatchObject({ title: 'Choose', choices: [] });
+    expect(fx.waiting.list()[0]).toMatchObject({ title: 'Choose', choices: [], commentable: null });
     await expect(fx.waiting.detail('8')).resolves.toMatchObject({ questions: [{ text: 'Choose', type: 'text' }], questionsReadable: true });
   });
 
@@ -154,7 +154,7 @@ describe('runDecisionSource', () => {
   it('requires plan detail to be opened and separates rejection from revision', () => {
     const fx = source([row({ status: 'phase_review', currentPhase: 'review', planMarkdown: 'plan', pendingQuestions: null })]);
     const item = fx.waiting.list()[0];
-    expect(item).toMatchObject({ title: 'review', titleKey: 'plan', openFirst: true, choices: [] });
+    expect(item).toMatchObject({ title: 'review', titleKey: 'plan', openFirst: true, choices: [], commentable: null });
     expect(() => fx.waiting.check('8', { action: 'revise', comment: 'fix it' })).not.toThrow();
     expect(() => fx.waiting.check('8', { action: 'reject' })).not.toThrow();
   });

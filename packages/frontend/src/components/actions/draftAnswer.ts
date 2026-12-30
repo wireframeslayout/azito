@@ -1,0 +1,115 @@
+// The answer that is being written for one item: a choice, a note, or both. No React.
+//
+// What holds for a note, wherever a draft is changed:
+// - It is deleted only when (a) the user left its field empty, (b) the answer it went with was given (`sent`), or (c) the hub
+//   said, when asked, that its item is closed. That an item left the list says nothing, of a draft with no note either.
+// - It stays whatever becomes of the choice: taken away, gone from the item, put away, or changed in another tab.
+// - Its `rev` is the one of the content it was begun on. It moves only when the user ties it to what is shown now, or chooses
+//   on what is shown now. Another tab of the browser does neither for the field being written in here.
+
+import { sameAnswer, type Choice, type WaitingItem } from './actionTypes';
+import type { Draft } from './answerDrafts';
+
+/** As many characters as the hub takes. */
+export const COMMENT_MAX = 10_000;
+
+type Answer = Record<string, unknown>;
+
+export function hasComment(comment: string | undefined): boolean {
+  return comment !== undefined && comment.trim() !== '';
+}
+
+/** The answer as it is sent: the choice's, with the note; the note alone where nothing is chosen. */
+export function sentAnswer({ answer, comment }: Pick<Draft, 'answer' | 'comment'>): Answer {
+  if (answer === null) return { action: 'comment', comment };
+  return hasComment(comment) ? { ...answer, comment } : answer;
+}
+
+/** A sent answer taken apart. `choice` null: only a note was sent. */
+export function splitAnswer(sent: Answer): { choice: Answer | null; comment: string | undefined } {
+  const { comment, ...rest } = sent;
+  return { choice: rest.action === 'comment' ? null : rest, comment: typeof comment === 'string' ? comment : undefined };
+}
+
+const unsent = { holdId: null, accepted: false, returned: false };
+const noChoice = { choiceId: null, answer: null, label: '' };
+
+const noteOnly = (rev: string, comment: string | undefined): Draft => ({ rev, ...noChoice, comment, ...unsent });
+
+/**
+ * The draft of an answer the hub gave back. Where what it chose is not among the item's choices any more, its note alone; null
+ * where there is none.
+ */
+export function draftOfAnswer(item: WaitingItem, rev: string, sent: Answer): Draft | null {
+  const { choice, comment } = splitAnswer(sent);
+  const found = choice && item.choices.find((candidate) => sameAnswer(candidate.answer, choice));
+  if (found) return { rev, choiceId: found.id, answer: found.answer, label: found.label, comment, ...unsent };
+  return choice === null || hasComment(comment) ? noteOnly(rev, comment) : null;
+}
+
+/** A draft that says nothing: no choice and no words. */
+export function isBlankNote(draft: Draft): boolean {
+  return draft.choiceId === null && !hasComment(draft.comment);
+}
+
+/** What stays when the answer a draft was is done away with: its note. */
+export function noteLeft(draft: Draft): Draft | null {
+  return hasComment(draft.comment) ? noteOnly(draft.rev, draft.comment) : null;
+}
+
+/**
+ * What is left once the user has left the note's field. An empty one goes, except over an answer that came back, whose note
+ * would show again.
+ */
+export function onceLeft(draft: Draft, hasReturned: boolean): Draft | null {
+  return isBlankNote(draft) && !hasReturned ? null : draft;
+}
+
+/**
+ * The draft after `choice` was chosen (null: the choice was taken away) on the item as it is shown. A note stays; null when
+ * nothing is left.
+ */
+export function withChoice(draft: Draft | undefined, item: WaitingItem, choice: Choice | null, returnedId: string | undefined): Draft | null {
+  if (!choice) {
+    if (!draft) return null;
+    // Over an answer that came back, an erased note is kept too.
+    return returnedId !== undefined && draft.comment !== undefined ? noteOnly(draft.rev, draft.comment) : noteLeft(draft);
+  }
+  // The ID belongs to one answer to one state of the item.
+  const same = draft && draft.rev === item.rev && sameAnswer(draft.answer, choice.answer) && draft.holdId !== returnedId;
+  return {
+    rev: item.rev, choiceId: choice.id, answer: choice.answer, label: choice.label, comment: draft?.comment,
+    holdId: same ? draft.holdId : null, accepted: same ? draft.accepted : false, returned: false,
+  };
+}
+
+/**
+ * What the next words of a note are written on. `here` is the draft this tab shows, `saved` the one kept now, maybe by another
+ * tab. Where the other one stands on other content, this tab's is written on: its note does not move to content that was not
+ * confirmed here.
+ */
+export function writtenHere(here: Draft | undefined, saved: Draft | undefined): Draft | undefined {
+  if (!here) return saved;
+  // Gone meanwhile (sent, or left empty elsewhere): the words go on, on the content they were begun on.
+  if (!saved) return noteOnly(here.rev, here.comment);
+  return saved.rev === here.rev ? saved : here;
+}
+
+/**
+ * The draft after its note was written; typing is no new look at what is asked. An emptied one stays until the field is left.
+ * Null when there is none and nothing was written.
+ */
+export function withComment(draft: Draft | undefined, item: WaitingItem, text: string): Draft | null {
+  if (!draft) return text === '' ? null : noteOnly(item.rev, text);
+  return { ...draft, comment: text, ...unsent };
+}
+
+/** The note tied to what the item says now. */
+export function reboundTo(draft: Draft, rev: string): Draft {
+  return { ...draft, rev, ...unsent };
+}
+
+/** Whether two drafts would send the same, on the same content. */
+export function sameContent(a: Draft, b: Draft): boolean {
+  return a.rev === b.rev && a.choiceId === b.choiceId && (a.comment ?? '') === (b.comment ?? '') && sameAnswer(a.answer, b.answer);
+}
