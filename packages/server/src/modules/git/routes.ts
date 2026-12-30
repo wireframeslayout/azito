@@ -5,7 +5,7 @@ import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import type { IProjectRepository } from '../projects/Project';
-import { GitDiffService, SAFE_BRANCH, SAFE_HASH, WorktreeGoneError, type DiffScope } from './GitDiffService';
+import { GitDiffService, SAFE_BRANCH, SAFE_HASH, WorktreeError, type DiffScope } from './GitDiffService';
 import type { WorktreeServiceFactory } from './WorktreeServiceFactory';
 import type { GitProviderService } from './providers/GitProviderService';
 import type { ProviderFilter } from './RepositoryCandidateService';
@@ -16,7 +16,9 @@ import { assertGitPathArg } from './assertSafeGitArgs';
 import { taskIdOfWorktreePath } from './gitPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
 import { registerRoute } from '../../shared/http/registerRoute';
+import { mapWithConcurrency } from '../../shared/utils/mapWithConcurrency';
 
+const COUNTED_AT_ONCE = 3;
 const VALID_SCOPES = new Set<string>(['uncommitted', 'base', 'commit']);
 /**
  * Whether a task-named folder is this task's: only when the task recorded that name. The number alone does not say it — the
@@ -73,7 +75,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         return await gitDiffService.getCommits(srv, dirPath, base || undefined, { worktree: request.query.worktree === '1' });
       } catch (e) {
         // Git for Windows missing is a reason of its own (mapAppError -> 501 git_not_found), not a failed read.
-        if (e instanceof GitNotFoundError || e instanceof WorktreeGoneError) throw e;
+        if (e instanceof GitNotFoundError || e instanceof WorktreeError) throw e;
         return reply.status(500).send({ error: e instanceof Error ? e.message : 'Failed to get commits' });
       }
     },
@@ -110,7 +112,7 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
           worktree: request.query.worktree === '1',
         });
       } catch (e) {
-        if (e instanceof GitNotFoundError || e instanceof WorktreeGoneError) throw e;
+        if (e instanceof GitNotFoundError || e instanceof WorktreeError) throw e;
         return reply.status(500).send({ error: e instanceof Error ? e.message : 'Failed to get diff' });
       }
     },
@@ -140,9 +142,10 @@ const gitRoutes: FastifyPluginCallback<GitRouteOptions> = (fastify, opts, done) 
         const worktreeService = wsf.create(transport);
         const entries = await worktreeService.list(workingDir);
 
-        const changedCounts = await Promise.all(
-          entries.map((entry) => gitDiffService.countChanges(srv, entry.path).catch(() => null)),
-        );
+        // Each count may look into every submodule of its tree: only a few trees are counted at a time.
+        const changedCounts = request.query.counts === '0'
+          ? entries.map(() => null)
+          : await mapWithConcurrency(entries, COUNTED_AT_ONCE, (entry) => gitDiffService.countChanges(srv, entry.path).catch(() => null));
 
         const worktrees = entries.map((entry, i) => {
           const taskId = taskIdOfWorktreePath(platform, entry.path);

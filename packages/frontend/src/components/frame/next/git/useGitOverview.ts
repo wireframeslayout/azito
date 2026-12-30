@@ -1,6 +1,6 @@
 import type { RouteResponse } from '@azito/contract';
 import type { HostPathApi } from '@azito/shared';
-import { useContext, useRef } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { callApiWithStatusAt } from '../../../../api/contractClient';
 import { findByPath } from '../../../../lib/serverPath';
 import type { DiffResponse } from '../../../diff/types';
@@ -57,7 +57,7 @@ async function readPull(project: Project, row: ProjectServer | undefined, branch
   }
 }
 
-async function readOverview(target: GitTarget, fresh: boolean): Promise<GitOverview> {
+async function readOverview(target: GitTarget, fresh: boolean, onBranch: (branch: GitOverview['branch']) => void): Promise<GitOverview> {
   const { threadId, projectId, serverName, path, api } = target;
   const server = encodeURIComponent(serverName);
   const { base, row } = await readMergeBase(threadId, projectId, serverName, path, api);
@@ -68,8 +68,13 @@ async function readOverview(target: GitTarget, fresh: boolean): Promise<GitOverv
     okBody<DiffResponse>(callApiWithStatusAt('GET /api/servers/:name/git/diff', `/servers/${server}/git/diff?${new URLSearchParams({ ...place, ...range })}`)),
     okBody<Commit[]>(callApiWithStatusAt('GET /api/servers/:name/git/commits', `/servers/${server}/git/commits?${new URLSearchParams(base ? { ...place, base } : place)}`)),
     // Only for the commit of a detached head: without the list, the diff still names the branch.
-    okBody<Worktrees>(callApiWithStatusAt('GET /api/servers/:name/git/worktrees', `/servers/${server}/git/worktrees?project_id=${projectId}`))
-      .then(({ worktrees }) => findByPath(api, worktrees, path), () => null),
+    okBody<Worktrees>(callApiWithStatusAt('GET /api/servers/:name/git/worktrees', `/servers/${server}/git/worktrees?project_id=${projectId}&counts=0`))
+      .then(({ worktrees }) => {
+        const found = findByPath(api, worktrees, path);
+        // Said at once: the changes of a large tree take longer.
+        if (found) onBranch({ name: found.branch, head: found.head });
+        return found;
+      }, () => null),
   ]);
   const branch = listed
     ? { name: listed.branch, head: listed.head }
@@ -97,12 +102,13 @@ export function useGitOverview(target: GitTarget | null, isVisible: boolean) {
   const seen = useRef('');
   if (isVisible) seen.current = wanted;
   const key = seen.current === wanted ? wanted : '';
+  const [early, setEarly] = useState<{ key: string; branch: GitOverview['branch'] } | null>(null);
   const read = useSectionRead<GitOverview | null>(key, isVisible, async () => {
     if (!target || !key) return { status: 200, body: null };
     const asked = fresh.current;
     fresh.current = false;
     try {
-      return { status: 200, body: await readOverview(target, asked) };
+      return { status: 200, body: await readOverview(target, asked, (branch) => setEarly({ key, branch })) };
     } catch (error) {
       if (error instanceof Refused) return { status: error.status, body: error.body };
       throw error;
@@ -111,6 +117,8 @@ export function useGitOverview(target: GitTarget | null, isVisible: boolean) {
   useWorkEnded(host, read.request);
   return {
     data: read.data,
+    /** The branch of the place, as soon as it is known. */
+    branch: early?.key === key ? early.branch : null,
     error: read.error,
     reading: read.reading !== 0,
     reload: () => {

@@ -29324,6 +29324,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "counts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

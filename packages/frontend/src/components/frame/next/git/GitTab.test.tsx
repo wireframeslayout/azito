@@ -28,11 +28,11 @@ vi.mock('../../../../api/contractClient', () => ({
   contractPathAt: (_key: string, path: string) => path,
 }));
 vi.mock('../../../diff', () => ({
-  DiffViewer: (props: { serverName: string; baseBranch?: string; untracked?: boolean; worktree?: boolean; reloadRequest?: number; onWorktreeGone?: () => void }) => (
+  DiffViewer: (props: { serverName: string; baseBranch?: string; untracked?: boolean; worktree?: boolean; reloadRequest?: number; onWorktreeProblem?: (code: string) => void }) => (
     <>
       <p>diff of {props.serverName} from {props.baseBranch}</p>
       <p>untracked {String(props.untracked)} worktree {String(props.worktree)} reload {String(props.reloadRequest)}</p>
-      <button type="button" onClick={props.onWorktreeGone}>lose the tree</button>
+      <button type="button" onClick={() => props.onWorktreeProblem?.('worktree_gone')}>lose the tree</button>
     </>
   ),
 }));
@@ -177,7 +177,7 @@ describe('what the Git tab shows', () => {
     fireEvent.click(row('a.ts'));
     expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: 'base', threadId: 9, request: { at: expect.any(Number), file: 'src/a.ts' } }));
     fireEvent.click(row('new.ts'));
-    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: undefined, request: { at: expect.any(Number), file: 'src/new.ts' } }));
+    expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ baseBranch: undefined, request: { at: expect.any(Number), file: 'src/new.ts', untracked: true } }));
     fireEvent.click(row('first change'));
     expect(open).toHaveBeenLastCalledWith('diff', expect.objectContaining({ commit: commit.hash, request: { at: expect.any(Number) } }));
   });
@@ -263,6 +263,22 @@ describe('what must not be missed or mistaken', () => {
     expect(await screen.findByText('作業ツリーが片付けられました')).toBeTruthy();
     expect(screen.getByRole('button', { name: '場所を選び直す' })).toBeTruthy();
     expect(asked.filter((path) => /git\/(diff|commits)/.test(path)).every((path) => path.includes('worktree=1'))).toBe(true);
+  });
+
+  it('does not claim a removal of a folder that holds nothing tracked', async () => {
+    repo = { ...repo, failure: { status: 409, body: { error: 'Nothing git tracks is in this folder', code: 'worktree_unverified' } } };
+    draw({ initial: { ...SAVED, path: '/work/fresh' } });
+    expect(await screen.findByText(/Git に登録したファイルがありません/)).toBeTruthy();
+    expect(screen.queryByText('作業ツリーが片付けられました')).toBeNull();
+    expect(screen.getByRole('button', { name: '場所を選び直す' })).toBeTruthy();
+  });
+
+  it('shows the branch of the place without waiting for the counts or the changes', async () => {
+    gate = (path) => (path.includes('/git/diff') ? new Promise<void>(() => {}) : undefined);
+    draw();
+    expect(await screen.findByText('feat', { selector: '.git-facts code' })).toBeTruthy();
+    expect(asked.filter((path) => path.includes('/git/worktrees') && path.includes('counts=0'))).toHaveLength(1);
+    expect(screen.queryByText('a.ts')).toBeNull();
   });
 
   it('reads the working folder of the project as a folder of its repository', async () => {
@@ -390,9 +406,12 @@ describe('another place', () => {
 
 describe('the diff tab of a thread', () => {
   const replaced = vi.fn();
+  /** Asks the drawn tab again, as `openTab` does. */
+  let ask: (request: NonNullable<TabData['diff']['request']>) => void;
 
   function DiffHarness({ initial }: { initial: TabData['diff'] }) {
     const [data, setData] = useState(initial);
+    ask = (request) => setData((current) => ({ ...current, request }));
     return (
       <ThreadContext.Provider value={threadContext}>
         <DiffTab
@@ -415,6 +434,15 @@ describe('the diff tab of a thread', () => {
     expect(screen.getByText('作業ツリーが片付けられました')).toBeTruthy();
     expect(screen.queryByText(/diff of/)).toBeNull();
     expect(screen.getByRole('button', { name: '場所を選び直す' })).toBeTruthy();
+  });
+
+  it('reads again a tree that was made again, when it is asked anew', async () => {
+    render(<DiffHarness initial={{ threadId: 9, projectId: 1, serverName: 'local', path: '/work/.worktrees/w1', request: { at: 1 } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'lose the tree' }));
+    expect(screen.getByText('作業ツリーが片付けられました')).toBeTruthy();
+    act(() => ask({ at: 2 }));
+    expect(screen.getByText(/diff of local/)).toBeTruthy();
+    expect(screen.queryByText('作業ツリーが片付けられました')).toBeNull();
   });
 
   it.each([

@@ -80,8 +80,8 @@ describe('a working tree that was removed and left its folder', () => {
     git(repo, 'worktree', 'remove', '--force', tree);
     mkdirSync(join(tree, 'node_modules'), { recursive: true });
 
-    await expect(service.getDiff(server, tree, '', undefined, { scope: 'uncommitted', worktree: true })).rejects.toMatchObject({ code: 'worktree_gone' });
-    await expect(service.getCommits(server, tree, 'main', { worktree: true })).rejects.toMatchObject({ code: 'worktree_gone' });
+    await expect(service.getDiff(server, tree, '', undefined, { scope: 'uncommitted', worktree: true })).rejects.toMatchObject({ code: 'worktree_unverified' });
+    await expect(service.getCommits(server, tree, 'main', { worktree: true })).rejects.toMatchObject({ code: 'worktree_unverified' });
     await expect(service.getDiff(server, join(repo, '.worktrees', 'never'), '', undefined, { scope: 'uncommitted', worktree: true }))
       .rejects.toMatchObject({ code: 'worktree_gone' });
 
@@ -90,7 +90,7 @@ describe('a working tree that was removed and left its folder', () => {
     await app.register(gitRoutes, { serverRepo: { findByName: () => server } as unknown as IServerRepository, transportFactory: factory });
     const answer = await app.inject({ url: `/api/servers/local/git/diff?scope=uncommitted&worktree=1&path=${encodeURIComponent(tree)}` });
     await app.close();
-    expect([answer.statusCode, answer.json().code]).toEqual([409, 'worktree_gone']);
+    expect([answer.statusCode, answer.json().code]).toEqual([409, 'worktree_unverified']);
   });
 
   it('a folder under the repository is still read when it is not said to be a working tree', async () => {
@@ -190,5 +190,122 @@ describe('every way these screens read', () => {
     await service.countChanges(server, repo);
 
     expect(existsSync(join(root, 'ran'))).toBe(false);
+  });
+});
+
+describe('a folder whose name holds an emoji', () => {
+  it('is read as itself, not as the folder of the name without it, and keeps its file and branch names', async () => {
+    const plain = makeRepo();
+    const dressed = join(root, `\u{1F4C1}repo${made}`);
+    git(root, 'clone', '-q', plain, dressed);
+    git(dressed, 'checkout', '-q', '-b', 'feature/\u{1F680}');
+    write(plain, 'new.txt', 'of the other folder\n');
+    // The name the emoji-less path would reach.
+    const other = join(root, `repo${made}`);
+    mkdirSync(other, { recursive: true });
+    write(other, 'new.txt', 'of the other folder\n');
+    write(dressed, 'new.txt', 'of this folder \u{1F600}\n');
+    write(dressed, '\u{1F4C4}a.txt', 'x\n');
+    git(dressed, 'add', '\u{1F4C4}a.txt');
+
+    const result = await service.getDiff(server, dressed, '', undefined, { scope: 'uncommitted' });
+    expect(result.headBranch).toBe('feature/\u{1F680}');
+    expect(result.files.map((f) => f.file).sort()).toEqual(['new.txt', '\u{1F4C4}a.txt']);
+    expect(result.files.find((f) => f.file === 'new.txt')!.hunks[0].lines[0].content).toBe('of this folder \u{1F600}');
+  });
+});
+
+describe('a place beside the working folder that is under the top of its repository', () => {
+  const read = (dir: string) => service.getCommits(server, dir, 'main', { worktree: true });
+  const reason = (dir: string) => read(dir).then(() => 'read', (error: { code?: string }) => error.code);
+
+  /** A repository with a tracked folder `sub` and a working tree under it. */
+  function withTree(name = 'w1') {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'sub'));
+    write(join(repo, 'sub'), 'kept.txt', 'k\n');
+    git(repo, 'add', 'sub');
+    git(repo, 'commit', '-q', '-m', 'sub');
+    const tree = join(repo, '.worktrees', name);
+    git(repo, 'worktree', 'add', '-q', '-b', `side${made}`, tree);
+    return { repo, tree };
+  }
+
+  it('is read when it is a folder of another working tree, or of the repository itself', async () => {
+    const { repo, tree } = withTree();
+    await expect(reason(join(tree, 'sub'))).resolves.toBe('read');
+    await expect(reason(join(repo, 'sub'))).resolves.toBe('read');
+  });
+
+  it('is gone when git still lists it as a working tree and it is one no longer', async () => {
+    const { tree } = withTree();
+    rmSync(tree, { recursive: true, force: true });
+    mkdirSync(tree);
+    await expect(reason(tree)).resolves.toBe('worktree_gone');
+  });
+
+  it.each(process.platform === 'win32' ? ['w1', 'w[1]'] : ['w1', 'w[1]', 'w*'])('cannot be said to be either when nothing under %s is tracked', async (name) => {
+    const { repo, tree } = withTree(name);
+    git(repo, 'worktree', 'remove', '--force', tree);
+    mkdirSync(join(tree, 'node_modules'), { recursive: true });
+    // A tracked file that the name would match as a pattern.
+    if (name !== 'w1') {
+      mkdirSync(join(repo, '.worktrees', 'w1'), { recursive: true });
+      write(join(repo, '.worktrees', 'w1'), 'tracked.txt', 't\n');
+      git(repo, 'add', '-f', '.worktrees/w1/tracked.txt');
+    }
+    await expect(reason(tree)).resolves.toBe('worktree_unverified');
+  });
+
+  it('cannot be said to be either when only the working tree itself was recorded in the repository', async () => {
+    const { repo, tree } = withTree();
+    git(repo, 'add', '-f', '.worktrees/w1');
+    expect(git(repo, 'ls-files', '-s', '--', '.worktrees/w1')).toMatch(/^160000 /);
+    git(repo, 'worktree', 'remove', '--force', tree);
+    mkdirSync(tree, { recursive: true });
+    await expect(reason(tree)).resolves.toBe('worktree_unverified');
+  });
+
+  it('cannot be said to be either when it is a folder just made', async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, 'fresh'));
+    await expect(reason(join(repo, 'fresh'))).resolves.toBe('worktree_unverified');
+  });
+});
+
+describe('the list of working trees', () => {
+  it('can be had without counting, and counts only a few trees at a time', async () => {
+    const counting = new Set<string>();
+    let most = 0;
+    let asked = 0;
+    const count = vi.spyOn(GitDiffService.prototype, 'countChanges').mockImplementation(async (_server, dir) => {
+      asked += 1;
+      counting.add(dir);
+      most = Math.max(most, counting.size);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      counting.delete(dir);
+      return 1;
+    });
+    const entries = Array.from({ length: 12 }, (_, i) => ({ path: `/repo/.worktrees/t${i}`, branch: 'b', head: 'abc', isMain: false, locked: false }));
+    const app = Fastify();
+    await app.register(gitRoutes, {
+      serverRepo: { findByName: () => server } as unknown as IServerRepository,
+      transportFactory: factory,
+      taskRepo: { findById: () => null } as never,
+      projectServerRepo: { find: () => ({ workingDirectory: '/repo' }) } as never,
+      worktreeServiceFactory: { create: () => ({ list: async () => entries }) } as never,
+    });
+
+    const counted = await app.inject({ url: '/api/servers/local/git/worktrees?project_id=1' });
+    expect(counted.json().worktrees.map((w: { changedCount: number }) => w.changedCount)).toEqual(Array(12).fill(1));
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(3);
+
+    asked = 0;
+    const uncounted = await app.inject({ url: '/api/servers/local/git/worktrees?project_id=1&counts=0' });
+    expect(uncounted.json().worktrees[0]).toMatchObject({ branch: 'b', changedCount: null });
+    expect(asked).toBe(0);
+    await app.close();
+    count.mockRestore();
   });
 });

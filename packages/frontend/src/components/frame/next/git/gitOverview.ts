@@ -79,6 +79,12 @@ export function changedFiles(diff: readonly FileDiff[]): ChangedFile[] {
     ({ file, status, additions, deletions, isBinary, untracked: group === 'untracked' }));
 }
 
+/** What a place that cannot be read as a working tree is called, by the hub's code. */
+export const WORKTREE_PROBLEMS: Record<string, string | undefined> = {
+  worktree_gone: 'threadGit.gone',
+  worktree_unverified: 'threadGit.unverified',
+};
+
 /** Whether a folder of a project is a working tree chosen beside its working folder. */
 export function isWorktreePlace(row: ProjectServer | undefined, path: string, api: HostPathApi): boolean {
   return !row?.workingDirectory || !api.samePath(row.workingDirectory, path);

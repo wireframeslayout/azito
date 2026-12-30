@@ -138,7 +138,7 @@ const storageFileId = (data: TabData['storage-file']): string => `storage-file:$
 
 const diffRequest: Guard = (value) => {
   const saved = asRecord(value);
-  return !!saved && count(saved.at) && optional(text)(saved.file);
+  return !!saved && count(saved.at) && optional(text)(saved.file) && optional(flag)(saved.untracked);
 };
 
 /** A diff is of a folder; only one of a thread may still be without it. */

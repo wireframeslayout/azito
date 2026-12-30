@@ -13,8 +13,8 @@ import { focusWhenUsable } from '../tabs/focusWhenUsable';
 import { diffTabId, gitTabId } from './gitTabIds';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import GitPlaceHead from './GitPlaceHead';
-import { isWebUrl } from './gitOverview';
-import GitSections, { type DiffRequest } from './GitSections';
+import { isWebUrl, WORKTREE_PROBLEMS } from './gitOverview';
+import GitSections, { BranchFact, type DiffRequest } from './GitSections';
 import { moveTab } from './moveTab';
 import { useGitOverview } from './useGitOverview';
 import { useGitPlace } from './useGitPlace';
@@ -50,8 +50,8 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
     isSettled && !problem && api ? { threadId, projectId: data.projectId!, serverName: data.serverName!, path: data.path!, api } : null,
     isVisible,
   );
-  const isGone = (overview.error as { code?: string } | null)?.code === 'worktree_gone';
-  const shown = isSettled && !problem && !isGone ? overview.data : null;
+  const treeProblem = WORKTREE_PROBLEMS[(overview.error as { code?: string } | null)?.code ?? ''];
+  const shown = isSettled && !problem && !treeProblem ? overview.data : null;
 
   const openDiff = ({ file, commit }: DiffRequest) => {
     const { projectId, serverName, path, outside } = data;
@@ -60,7 +60,7 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
     const next: TabData['diff'] = {
       threadId, projectId, serverName, path, outside, baseBranch, commit,
       // A tab that is already open reads what is there now, at the file asked for or none.
-      request: { at: Date.now(), ...(file && { file: file.file }) },
+      request: { at: Date.now(), ...(file && { file: file.file, ...(file.untracked && { untracked: true }) }) },
     };
     open('diff', next);
     // The row that had the keyboard is put away with this tab.
@@ -93,7 +93,7 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
           <Notice
             tone="danger"
             role="alert"
-            sub={isGone ? undefined : overview.error.error}
+            sub={treeProblem ? undefined : overview.error.error}
             style={{ margin: 'var(--space-2)' }}
             action={(
               <span className="git-notice-actions">
@@ -102,10 +102,12 @@ function Git({ data, isVisible, open, setData, replace }: GitProps) {
               </span>
             )}
           >
-            {t(isGone ? 'threadGit.gone' : 'threadGit.loadFailed')}
+            {t(treeProblem ?? 'threadGit.loadFailed')}
           </Notice>
         )}
-        {isGone ? null : shown ? <GitSections overview={shown} onOpenDiff={openDiff} /> : !overview.error && <LoadingState />}
+        {shown && <GitSections overview={shown} onOpenDiff={openDiff} />}
+        {!shown && !treeProblem && overview.branch && <dl className="git-facts"><BranchFact branch={overview.branch} /></dl>}
+        {!shown && !overview.error && <LoadingState />}
       </>
     );
   };

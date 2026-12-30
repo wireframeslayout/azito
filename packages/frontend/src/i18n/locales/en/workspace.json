@@ -1093,6 +1093,7 @@
     "retry": "Retry"
   },
   "threadGit": {
+    "unverified": "Nothing git tracks is in this folder: it is what is left of a removed working tree, or a new folder",
     "gone": "The working tree was removed",
     "git": "Git",
     "diff": "Diff",

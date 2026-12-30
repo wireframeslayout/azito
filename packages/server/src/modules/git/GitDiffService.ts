@@ -1,13 +1,13 @@
 import type { ServerConfig } from '../servers/Server';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { parseUnifiedDiff, type FileDiff } from './DiffParser';
-import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
 import { FileOpsError } from '../../shared/fs/fileOps';
 import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
 import { normalizeGitPath, resolveGitPath, type GitTransport } from './gitPath';
+import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
 import { findDirtySubmodules, sortFiles, withDirtySubmodules, type ProtectedGit, type ReadGit } from './dirtySubmodules';
@@ -83,16 +83,22 @@ export interface GetDiffOptions {
   includeUncommitted?: boolean;
   /** With `scope: 'base'` and the working tree: the files git does not track yet too. */
   untracked?: boolean;
-  /** The folder is a working tree of its own, not merely a folder of a repository. */
+  /** The folder is beside the project's working folder: a working tree, or a folder of one. */
   worktree?: boolean;
 }
 
-/** A working tree that is no longer there: its folder is gone, or what is left of it is a folder of the repository around it. */
-export class WorktreeGoneError extends Error {
-  readonly code = 'worktree_gone';
-  constructor() {
-    super('The working tree was removed');
-    this.name = 'WorktreeGoneError';
+const WORKTREE_PROBLEMS = {
+  /** The folder is gone, or git lists it as a working tree and it is one no longer. */
+  worktree_gone: 'The working tree was removed',
+  /** A folder under the repository that holds nothing git tracks: what is left of a removed tree, or a new folder. */
+  worktree_unverified: 'Nothing git tracks is in this folder',
+};
+
+/** A place that was said to be a working tree, or a folder of one, and cannot be read as that. */
+export class WorktreeError extends Error {
+  constructor(readonly code: keyof typeof WORKTREE_PROBLEMS) {
+    super(WORKTREE_PROBLEMS[code]);
+    this.name = 'WorktreeError';
   }
 }
 
@@ -117,7 +123,7 @@ async function existingDirectory(transport: GitTransport & Pick<IServerTransport
 
 /** The checked-out branch name from `rev-parse --abbrev-ref HEAD`; 'HEAD' when git cannot say (detached, no commits). */
 function headBranchOf(result: CommandResult): string {
-  return result.exitCode === 0 ? stripTerminalArtifacts(result.stdout).trim() || 'HEAD' : 'HEAD';
+  return result.exitCode === 0 ? result.stdout.trim() || 'HEAD' : 'HEAD';
 }
 
 interface PorcelainState { staged: boolean; unstaged: boolean; untracked: boolean }
@@ -187,19 +193,41 @@ export class GitDiffService {
     return findDirtySubmodules({ ops: transport.files(), dirPath, gitFor: (path, timeoutMs) => this.readGit(transport, path, timeoutMs) });
   }
 
-  private async assertWorktreeTop(transport: ReturnType<TransportFactory['getTransport']>, requestedDirPath: string): Promise<void> {
+  /**
+   * A place beside the project's working folder: the top of a working tree, or a folder of one that holds tracked files.
+   * Anything else under a repository is not read as that repository.
+   */
+  private async assertWorktreePlace(transport: ReturnType<TransportFactory['getTransport']>, requestedDirPath: string): Promise<void> {
     const dirPath = await existingDirectory(transport, requestedDirPath);
-    if (dirPath === null) throw new WorktreeGoneError();
-    const prefix = await this.readGit(transport, dirPath).git('rev-parse', '--show-prefix');
-    assertGitSucceeded(prefix, 'git rev-parse');
-    if (prefix.stdout.trim() !== '') throw new WorktreeGoneError();
+    if (dirPath === null) throw new WorktreeError('worktree_gone');
+    const { git } = this.readGit(transport, dirPath);
+    const prefixed = await git('rev-parse', '--show-prefix');
+    assertGitSucceeded(prefixed, 'git rev-parse');
+    const prefix = prefixed.stdout.replace(/\r?\n$/, '');
+    if (prefix === '') return;
+
+    const ops = transport.files();
+    const listed = await git('worktree', 'list', '--porcelain');
+    assertGitSucceeded(listed, 'git worktree list');
+    const real = await ops.realpath(dirPath);
+    const api = pathApiFor(ops.platform);
+    if (parseWorktreePorcelain(listed.stdout, ops.platform).some((entry) => api.relative(entry.path, real) === '')) {
+      throw new WorktreeError('worktree_gone');
+    }
+
+    const top = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(top, 'git rev-parse');
+    const tracked = await this.readGit(transport, normalizeGitPath(ops.platform, top.stdout)).git('ls-files', '-s', '-z', '--', `:(literal)${prefix}`);
+    assertGitSucceeded(tracked, 'git ls-files');
+    // A working tree recorded by mistake is one entry of mode 160000: nothing of the folder itself is tracked by it.
+    if (!tracked.stdout.split('\0').some((entry) => entry !== '' && !entry.startsWith('160000 '))) throw new WorktreeError('worktree_unverified');
   }
 
   async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string, { worktree }: { worktree?: boolean } = {}): Promise<GitCommit[]> {
     if (base && !SAFE_BRANCH_PATTERN.test(base)) throw new Error(`Invalid base branch: ${base}`);
     if (base) assertNotOptionLike(base, 'base branch');
     const transport = this.transportFactory.getTransport(srv);
-    if (worktree) await this.assertWorktreeTop(transport, requestedDirPath);
+    if (worktree) await this.assertWorktreePlace(transport, requestedDirPath);
     const dirPath = await resolveGitPath(transport, requestedDirPath);
 
     const { git, loadFilterOverrides } = this.readGit(transport, dirPath);
@@ -211,8 +239,7 @@ export class GitDiffService {
     const result = await git('log', '--no-show-signature', '--submodule=short', `--pretty=format:${fmt}`, ...range);
     assertGitSucceeded(result, 'git log');
 
-    const raw = stripTerminalArtifacts(result.stdout);
-    return raw
+    return result.stdout
       .split(RECORD_SEP)
       .map((s) => s.trim())
       .filter(Boolean)
@@ -327,7 +354,7 @@ export class GitDiffService {
    */
   async getDiff(srv: ServerConfig, requestedDirPath: string, base: string, commit?: string, options?: GetDiffOptions): Promise<GitDiffResult> {
     const transport = this.transportFactory.getTransport(srv);
-    if (options?.worktree) await this.assertWorktreeTop(transport, requestedDirPath);
+    if (options?.worktree) await this.assertWorktreePlace(transport, requestedDirPath);
     const dirPath = await resolveGitPath(transport, requestedDirPath);
     const scope = options?.scope;
     if (scope === 'commit' && !commit) throw new Error('commit hash is required for commit scope');
@@ -374,7 +401,7 @@ export class GitDiffService {
     const diffResult = await git('show', '--format=', '--unified=3', '--no-show-signature', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', commit);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { baseBranch: `${commit}^`, headBranch: commit.slice(0, 7), files, truncated };
   }
@@ -389,7 +416,7 @@ export class GitDiffService {
     const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { baseBranch: base || 'HEAD', headBranch, files, truncated };
   }
@@ -406,7 +433,7 @@ export class GitDiffService {
     // Parse the combined diff
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     let { files, truncated } = this.parseDiffWithTruncation(rawDiff);
 
     // Assign groups to tracked files
@@ -434,7 +461,7 @@ export class GitDiffService {
     if (paths.length === 0) return { files, truncated };
     const top = await git('rev-parse', '--show-toplevel');
     assertGitSucceeded(top, 'git rev-parse');
-    const root = normalizeGitPath(transport.files().platform, stripTerminalArtifacts(top.stdout));
+    const root = normalizeGitPath(transport.files().platform, top.stdout);
     for (const filePath of paths.slice(0, MAX_UNTRACKED_FILES)) {
       const diff = await this.synthesizeUntrackedDiff(transport, root, filePath);
       if (diff) files.push(diff);
@@ -489,7 +516,7 @@ export class GitDiffService {
     }
 
     // Synthesize the diff from the content
-    const content = stripTerminalArtifacts(data.toString('utf-8'));
+    const content = data.toString('utf-8');
     const lines = content.split('\n');
     // Remove trailing empty line from final newline
     if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -539,7 +566,7 @@ export class GitDiffService {
       // Resolve merge-base and diff against working tree
       const mergeBaseResult = await git('merge-base', base, 'HEAD');
       assertGitSucceeded(mergeBaseResult, 'git merge-base');
-      diffRef = stripTerminalArtifacts(mergeBaseResult.stdout).trim();
+      diffRef = mergeBaseResult.stdout.trim();
     } else {
       diffRef = `${base}...HEAD`;
     }
@@ -547,7 +574,7 @@ export class GitDiffService {
     const diffResult = await git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', diffRef);
     assertGitSucceeded(diffResult, 'git diff');
 
-    const rawDiff = stripTerminalArtifacts(diffResult.stdout);
+    const rawDiff = diffResult.stdout;
     const { files, truncated } = this.parseDiffWithTruncation(rawDiff);
     return { result: { baseBranch: base, headBranch, files, truncated }, includesWorktree };
   }

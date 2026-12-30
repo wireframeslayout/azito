@@ -6,7 +6,7 @@ import { InlineToggle } from '../ui/InlineToggle';
 import DiffFileList from './DiffFileList';
 import DiffContent from './DiffContent';
 import CommitList from './CommitList';
-import type { DiffResponse, DiffScope } from './types';
+import { diffEntryId, type DiffResponse, type DiffScope } from './types';
 import { Icon } from '../ui/Icon';
 
 interface DiffViewerProps {
@@ -15,6 +15,8 @@ interface DiffViewerProps {
   baseBranch?: string;
   commit?: string;
   initialFile?: string | null;
+  /** Which of two entries of `initialFile`: the untracked one. */
+  initialUntracked?: boolean;
   /** A new value asks again for what was given: the range and commit go back to it, and `initialFile` is shown. */
   fileRequest?: number;
   /** A new value reads again what is chosen. */
@@ -23,11 +25,12 @@ interface DiffViewerProps {
   untracked?: boolean;
   /** The folder is a working tree of its own: one that was removed is not read as what is around it. */
   worktree?: boolean;
-  onWorktreeGone?: () => void;
+  /** The folder cannot be read as a working tree: `worktree_gone` or `worktree_unverified`. */
+  onWorktreeProblem?: (code: string) => void;
   onOpenFile?: (relPath: string) => void;
 }
 
-export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, fileRequest, reloadRequest, untracked, worktree, onWorktreeGone, onOpenFile }: DiffViewerProps) {
+export default function DiffViewer({ serverName, path, baseBranch, commit: commitProp, initialFile, initialUntracked, fileRequest, reloadRequest, untracked, worktree, onWorktreeProblem, onOpenFile }: DiffViewerProps) {
   const { t } = useTranslation('git');
 
   // Derive initial scope from props
@@ -45,8 +48,8 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
   const [fileListOpen, setFileListOpen] = useState(() => !window.matchMedia('(max-width: 768px)').matches);
   const fileRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const reads = useRef(0);
-  const goneRef = useRef(onWorktreeGone);
-  goneRef.current = onWorktreeGone;
+  const problemRef = useRef(onWorktreeProblem);
+  problemRef.current = onWorktreeProblem;
   const [asked, setAsked] = useState(fileRequest);
   // While drawing, so that the diff is read once, with what was given.
   if (asked !== fileRequest) {
@@ -88,7 +91,8 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
     callApiAt('GET /api/servers/:name/git/diff', `/servers/${serverName}/git/diff?${params.toString()}`)
       .then((res) => {
         if (read !== reads.current) return;
-        if ((res as { code?: string }).code === 'worktree_gone') goneRef.current?.();
+        const { code } = res as { code?: string };
+        if (code?.startsWith('worktree_')) problemRef.current?.(code);
         if (res.error) throw new Error(res.error);
         if (!Array.isArray(res.files)) throw new Error(t('diff.errors.invalidResponse'));
         setData(res);
@@ -102,14 +106,17 @@ export default function DiffViewer({ serverName, path, baseBranch, commit: commi
   }, [fetchDiff]);
 
   useEffect(() => {
-    if (data && initialFile) {
-      setActiveFile(initialFile);
-      requestAnimationFrame(() => {
-        const el = fileRefs.current.get(initialFile);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-  }, [data, initialFile]);
+    if (!data || !initialFile) return;
+    const named = data.files.filter((f) => f.file === initialFile);
+    const target = named.find((f) => (f.group === 'untracked') === !!initialUntracked) ?? named[0];
+    if (!target) return;
+    const id = diffEntryId(target);
+    setActiveFile(id);
+    requestAnimationFrame(() => {
+      const el = fileRefs.current.get(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, [data, initialFile, initialUntracked]);
 
   // Close commit dropdown on outside click
   useEffect(() => {

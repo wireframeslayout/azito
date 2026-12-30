@@ -33,7 +33,7 @@ export const gitRouteContract = {
     errors: { ...errors, 409: apiErrorSchema },
   },
   'GET /api/servers/:name/git/worktrees': {
-    summary: 'The worktrees of the project, with the task of each.', params: name, query: z.object({ project_id: z.string() }),
+    summary: 'The worktrees of the project, with the task of each.', params: name, query: z.object({ project_id: z.string(), counts: z.string().optional() }),
     response: z.object({
       worktrees: z.array(z.object({
         path: z.string(), branch: z.string().nullable(), head: z.string(), isMain: z.boolean(), locked: z.boolean(),

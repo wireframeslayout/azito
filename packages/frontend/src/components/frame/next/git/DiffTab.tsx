@@ -12,7 +12,7 @@ import { Icon } from '../../../ui/Icon';
 import { diffTabId } from './gitTabIds';
 import type { TabBodyProps, TabData } from '../tabs/tabTypes';
 import GitPlaceHead from './GitPlaceHead';
-import { isWorktreePlace, readMergeBase } from './gitOverview';
+import { isWorktreePlace, readMergeBase, WORKTREE_PROBLEMS } from './gitOverview';
 import { moveTab } from './moveTab';
 import { useGitPlace } from './useGitPlace';
 import { useServersNotice } from './useServersNotice';
@@ -35,7 +35,7 @@ export default function DiffTab(props: DiffProps) {
 interface InThread {
   worktree: boolean;
   reload: number;
-  onGone: () => void;
+  onProblem: (code: string) => void;
 }
 
 function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
@@ -52,11 +52,12 @@ function Viewer({ data, open, inThread }: DiffProps & { inThread?: InThread }) {
       baseBranch={data.baseBranch}
       commit={data.commit}
       initialFile={data.request?.file}
+      initialUntracked={data.request?.untracked}
       fileRequest={data.request?.at}
       reloadRequest={inThread?.reload}
       untracked={inThread && true}
       worktree={inThread?.worktree}
-      onWorktreeGone={inThread?.onGone}
+      onWorktreeProblem={inThread?.onProblem}
       onOpenFile={(relativePath) => {
         const api = serverPathApi(serverName);
         if (!api) return; // the server's OS is not known yet
@@ -83,20 +84,21 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
   const problem = usePlaceProblem(place, context, true);
   const serversNotice = useServersNotice();
   const [reload, setReload] = useState(0);
-  const [goneAt, setGoneAt] = useState<string | null>(null);
+  const [problemAt, setProblemAt] = useState<{ at: string; code: string } | null>(null);
   const folder = useRef<HTMLDivElement>(null);
-  const at = [data.serverName, data.path].join('\n');
-  const isGone = goneAt === at;
+  // Of this folder, as last asked for: a new request reads again.
+  const at = [data.serverName, data.path, data.request?.at].join('\n');
+  const treeProblem = problemAt?.at === at ? WORKTREE_PROBLEMS[problemAt.code] : undefined;
   // What is found while the tab is not seen is read once it is.
   const seen = useRef(false);
   if (props.isVisible) seen.current = true;
   const readAgain = () => {
-    setGoneAt(null);
+    setProblemAt(null);
     setReload((n) => n + 1);
   };
   const body = () => {
     if (problem) return problem;
-    if (isSettled && isGone) {
+    if (isSettled && treeProblem) {
       return (
         <Notice
           tone="danger"
@@ -109,7 +111,7 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
             </span>
           )}
         >
-          {t('threadGit.gone')}
+          {t(treeProblem)}
         </Notice>
       );
     }
@@ -123,7 +125,7 @@ function ThreadDiff({ thread, threadId, ...props }: DiffProps & { thread: Thread
     const api = isSettled && seen.current ? serverPathApi(data.serverName!) : null;
     if (api) {
       const worktree = isWorktreePlace(context.server, data.path!, api);
-      return <Viewer {...props} inThread={{ worktree, reload, onGone: () => setGoneAt(at) }} />;
+      return <Viewer {...props} inThread={{ worktree, reload, onProblem: (code) => setProblemAt({ at, code }) }} />;
     }
     // A place waits for the list of servers: its paths are read by the server's OS.
     return serversNotice ?? <LoadingState />;

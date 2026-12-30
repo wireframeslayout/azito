@@ -26,7 +26,7 @@ export interface TabData {
     threadId?: number;
     commit?: string;
     /** What was last asked of the tab: a new `at` asks again, with the file to show if any. */
-    request?: { at: number; file?: string };
+    request?: { at: number; file?: string; untracked?: boolean };
     /** The project was chosen among those that are not the thread's. */
     outside?: boolean;
   };

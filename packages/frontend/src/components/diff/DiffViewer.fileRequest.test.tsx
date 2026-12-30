@@ -67,11 +67,41 @@ describe('a diff inside a thread', () => {
   it('tells a removed working tree, and does not say "no changes" of a cut diff', async () => {
     const gone = vi.fn();
     vi.mocked(callApiAt).mockResolvedValueOnce({ error: 'removed', code: 'worktree_gone' } as never);
-    render(<DiffViewer serverName="local" path="/w" worktree onWorktreeGone={gone} />);
+    render(<DiffViewer serverName="local" path="/w" worktree onWorktreeProblem={gone} />);
     await waitFor(() => expect(gone).toHaveBeenCalled());
     vi.mocked(callApiAt).mockResolvedValue(answerOf([], true) as never);
     render(<DiffViewer serverName="local" path="/work" untracked />);
     await screen.findByText(i18n.t('git:diff.truncatedEmpty'));
     expect(screen.queryByText(i18n.t('git:diff.noChanges'))).toBeNull();
+  });
+});
+
+describe('a removed and a new file of one path', () => {
+  const entry = (status: 'D' | 'A', group: 'unstaged' | 'untracked') => ({ file: 'a.ts', status, additions: 0, deletions: 0, hunks: [], isBinary: false, group });
+  const cards = () => [...document.querySelectorAll<HTMLElement>('[data-diff-file]')];
+  const outlined = () => cards().map((card) => card.style.outline !== 'none' && card.style.outline !== '');
+
+  beforeEach(() => {
+    scrolled.mockClear();
+    vi.mocked(callApiAt).mockReset();
+    vi.mocked(callApiAt).mockResolvedValue({ baseBranch: 'main', headBranch: 'x', truncated: false, files: [entry('D', 'unstaged'), entry('A', 'untracked')] } as never);
+  });
+
+  it.each([[false, [true, false]], [true, [false, true]]])('goes to the one asked for (untracked: %s)', async (untracked, expected) => {
+    render(<DiffViewer serverName="local" path="/work" initialFile="a.ts" initialUntracked={untracked} />);
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    expect(outlined()).toEqual(expected);
+    expect(scrolled.mock.contexts.at(-1)).toBe(cards()[untracked ? 1 : 0]);
+  });
+
+  it('goes to the one whose row is pressed in the list', async () => {
+    render(<DiffViewer serverName="local" path="/work" />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    const rows = screen.getAllByRole('option');
+    fireEvent.click(rows[0]);
+    expect(outlined()).toEqual([true, false]);
+    fireEvent.click(rows[1]);
+    expect(outlined()).toEqual([false, true]);
+    expect(scrolled.mock.contexts.at(-1)).toBe(cards()[1]);
   });
 });

@@ -25,6 +25,20 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+export function BranchFact({ branch }: { branch: GitOverview['branch'] }) {
+  const { t } = useTranslation('workspace');
+  return (
+    <Fact label={t('threadGit.branch')}>
+      {branch.name !== null ? <code><VisibleText text={branch.name} oneLine /></code> : (
+        <>
+          {branch.head && <code>{branch.head.slice(0, 7)}</code>}
+          <span className="git-dim">{t('threadGit.detached')}</span>
+        </>
+      )}
+    </Fact>
+  );
+}
+
 function PullFact({ pull }: { pull: PullState }) {
   const { t } = useTranslation('workspace');
   if (pull.kind === 'notSearched') return null;
@@ -75,14 +89,7 @@ export default function GitSections({ overview, onOpenDiff }: { overview: GitOve
   return (
     <>
       <dl className="git-facts">
-        <Fact label={t('threadGit.branch')}>
-          {branch.name !== null ? <code><VisibleText text={branch.name} oneLine /></code> : (
-            <>
-              {branch.head && <code>{branch.head.slice(0, 7)}</code>}
-              <span className="git-dim">{t('threadGit.detached')}</span>
-            </>
-          )}
-        </Fact>
+        <BranchFact branch={branch} />
         <Fact label={t('threadGit.base')}>
           {base !== null ? <code><VisibleText text={base} oneLine /></code> : <span className="git-dim">{t('threadGit.noBase')}</span>}
         </Fact>
