@@ -85,6 +85,13 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
     tabs.move(key, to);
   };
 
+  /** The place a step away from the tab in its own pane; undefined past either end. */
+  const stepped = (key: string, step: -1 | 1): number | undefined => {
+    const { tabIds } = findPaneByTab(tabs.layout.root, key)!;
+    const to = tabIds.indexOf(key) + step;
+    return to >= 0 && to < tabIds.length ? to : undefined;
+  };
+
   const onDrop = (paneId: string, zone: DropZone, index?: number) => {
     if (!drag) return;
     const key = drag.tabId;
@@ -231,6 +238,8 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
           activeId={tabs.activeId}
           onSelect={tabs.select}
           onClose={tabs.close}
+          canMove={(key, step) => stepped(key, step) !== undefined}
+          onMove={(key, step) => tabs.move(key, stepped(key, step)!)}
           openerRef={listOpener}
         />
       )}

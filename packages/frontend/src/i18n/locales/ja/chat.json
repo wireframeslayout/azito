@@ -1,6 +1,7 @@
 {
   "title": "チャット",
   "untitled": "チャット W-{{number}}",
+  "conversationNumber": "この会話: {{number}}",
   "numberLabel": "チャットの番号",
   "new": "新しいチャット",
   "askedFolderMissing": "指定のフォルダーからは始められません。下のサーバーとフォルダーを確認してください。",

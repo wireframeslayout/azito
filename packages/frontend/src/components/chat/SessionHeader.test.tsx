@@ -62,11 +62,12 @@ it('puts what it holds into the thread\'s header and menu, and keeps its heading
   expect(screen.getByRole('heading', { level: 3 })).toHaveClass('sr-only');
   expect(buttons).toHaveTextContent('agents');
   const items = setMenuItems.mock.lastCall![0] as { label: string; onClick: () => void }[];
-  expect(items.map((item) => item.label)).toEqual(
-    ['conversations.current', 'conversations.earlier', 'cli.open', 'settings', 'archiveThisConversation']
+  expect(items.map((item) => item.label)).toEqual([
+    i18n.t('chat:conversationNumber', { number: 'W-34' }),
+    ...['conversations.current', 'conversations.earlier', 'cli.open', 'settings', 'archiveThisConversation']
       .map((key) => i18n.t(`chat:${key}`, { number: 1 })),
-  );
-  items[3].onClick();
+  ]);
+  items[4].onClick();
   expect(onSettings).toHaveBeenCalled();
   buttons.remove();
 });

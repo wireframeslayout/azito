@@ -7,7 +7,7 @@ import { readLayers } from '../mobile/mobileLayers';
 import { drawnSets, subscribeOpenTabs } from '../tabs/openTabs';
 import type { TabsState } from '../tabs/tabTypes';
 import { historyIndex } from './historyIndex';
-import { lookOf, numbersOf, recordedOf, restorePlan, stepFor, viewOf, type RestorePlan, type View } from './tabHistory';
+import { awaitsThread, lookOf, numbersOf, recordedOf, restorePlan, stepFor, viewOf, type RestorePlan, type View } from './tabHistory';
 
 /** An entry that "back" leaves by closing what is over the screen (a sheet, a dialog): the tabs are not taken back with it. */
 const closesSomething = (state: unknown): boolean => readLayers(state).sheet !== null || hasMarker(state);
@@ -43,8 +43,10 @@ export function useTabHistory(opening: boolean): void {
     from: null as string | null,
     /** The entry of a request that changed nothing is being left. */
     dropping: false,
-    /** Numbers to be selected once their set is drawn. */
+    /** Numbers of the entry still to be selected: once their set is drawn. */
     wanted: [] as number[],
+    /** What was seen when they were asked for: something else chosen since lets go of them. */
+    wantedLook: '',
   });
 
   const tie = () => {
@@ -56,17 +58,25 @@ export function useTabHistory(opening: boolean): void {
 
     if (key !== m.key) {
       const leaving = m.state;
-      const back = historyIndex() <= m.index;
+      const from = m.index;
       const first = m.key === null;
+      const back = historyIndex() <= from;
       Object.assign(m, { key, index: historyIndex(), state });
       if (type === 'PUSH' && asksToOpen(pathname, search, state)) m.from = m.screen;
-      if (type === 'POP' && !first) {
+      const covered = (narrow && readLayers(state).list) || isGlobalPagePath(pathname);
+      const target = covered ? null : recordedOf(state);
+      if (first) {
+        // Loaded anew: the entry says what was on screen, and the saved tabs may have been left by another browser tab.
+        if (target) {
+          m.wanted = target;
+          m.wantedLook = lookOf(viewOf(restorePlan(drawnStates(), target).sets, narrow));
+        }
+      } else if (type === 'POP') {
         const dropped = m.dropping;
         Object.assign(m, { from: null, dropping: false, wanted: [] });
-        if (!dropped && !closesSomething(leaving)) {
-          const target = recordedOf(state);
-          const covered = (narrow && readLayers(state).list) || isGlobalPagePath(pathname);
-          const plan = target && !covered ? restorePlan(drawnStates(), target) : null;
+        // "Back" to the entry a sheet or dialog was opened over closes it, and the tabs stay as they are.
+        if (!dropped && !(historyIndex() === from - 1 && closesSomething(leaving))) {
+          const plan = target ? restorePlan(drawnStates(), target) : null;
           const view = viewOf(plan?.sets ?? drawnStates(), narrow);
           const screen = screenOf(pathname, state, view, narrow);
           const dead = plan?.upperGone || screen === m.screen;
@@ -78,7 +88,7 @@ export function useTabHistory(opening: boolean): void {
           if (plan) {
             select(plan);
             restored = plan.sets;
-            Object.assign(m, { view, screen, wanted: plan.missing });
+            Object.assign(m, { view, screen, wanted: plan.missing, wantedLook: lookOf(view) });
           }
         }
       }
@@ -87,16 +97,22 @@ export function useTabHistory(opening: boolean): void {
     // The history has moved on and this draw has not yet: the next one writes.
     const at = (window.history.state as { key?: string } | null)?.key;
     if (opening || asksToOpen(pathname, search, state) || (at !== undefined && at !== key)) return;
-    let sets = restored ?? drawnStates();
-    const late = restorePlan(sets, m.wanted);
-    if (late.selections.length > 0) {
-      select(late);
-      m.wanted = late.missing;
-      sets = new Map(late.sets);
+    const sets = restored ?? drawnStates();
+    let prev = m.view;
+    if (m.wanted.length > 0) {
+      const plan = restorePlan(sets, m.wanted);
+      // Written once it is drawn.
+      if (plan.changes) {
+        select(plan);
+        return;
+      }
+      // Not written over while a thread has still to draw the tabs the entry names.
+      if (awaitsThread(sets, narrow) && lookOf(viewOf(sets, narrow)) === m.wantedLook) return;
+      m.wanted = [];
+      // Selected for the entry, not chosen by the person.
+      prev = null;
     }
     const next = viewOf(sets, narrow);
-    // Taken as seen already: selecting it is not the person's choice.
-    const prev = late.selections.length > 0 ? next : m.view;
     const recorded = recordedOf(state);
     const screen = screenOf(pathname, state, next, narrow);
     const unchanged = recorded === null && m.from === screen && historyIndex() > 0;

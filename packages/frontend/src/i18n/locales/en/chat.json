@@ -1,6 +1,7 @@
 {
   "title": "Chat",
   "untitled": "Chat W-{{number}}",
+  "conversationNumber": "This conversation: {{number}}",
   "numberLabel": "Chat number",
   "new": "New chat",
   "askedFolderMissing": "A conversation cannot start in the folder you came from. Check the server and folder below.",

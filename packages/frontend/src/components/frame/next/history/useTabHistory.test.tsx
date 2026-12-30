@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { useCallback, useEffect, useState } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listPanes } from '../../../../hooks/paneLayoutTree';
 import { useCloseOnBack } from '../../../../hooks/useCloseOnBack';
+import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import BackCloses from '../mobile/BackCloses';
 import { publishTabs, withdrawTabs } from '../tabs/openTabs';
+import TabListSheet from '../tabs/TabListSheet';
 import { activeKey, closeTab, emptyState, moveToSide, openTab, selectTab, type NewTab } from '../tabs/tabsState';
 import { TABS_KEY } from '../tabs/tabsStorage';
 import type { TabsState } from '../tabs/tabTypes';
@@ -19,10 +21,12 @@ const tab = (name: string): NewTab => ({ key: `file:local:/work/${name}`, kind: 
 
 let change: (update: (state: TabsState) => TabsState) => void;
 let now: TabsState;
+/** What the next screen loads its tabs as. */
+let loaded: TabsState | null = null;
 let sheet: (open: boolean) => void;
 
 function Set_() {
-  const [state, setState] = useState(emptyState);
+  const [state, setState] = useState(() => loaded ?? emptyState());
   now = state;
   change = setState;
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), []);
@@ -38,6 +42,25 @@ function Sheet() {
   return null;
 }
 
+const listOpener: { current: (() => void) | undefined } = { current: undefined };
+
+/** The real list of tabs of a narrow screen, over the same set. */
+function List() {
+  const [state, setState] = useState<TabsState | null>(null);
+  useEffect(() => { setState(now); });
+  const items = (state?.tabs ?? []).map((t) => ({
+    tab: t, key: t.key, title: t.title!, icon: { name: 'transcript' as const }, dirty: false, unsaved: [], closable: true, endLabel: null, hidesRow: false, Body: null,
+  }));
+  return (
+    <HotkeyProvider>
+      <TabListSheet
+        scope="" items={items} activeId={state ? activeKey(state) : null} openerRef={listOpener} onClose={() => {}} canMove={() => false} onMove={() => {}}
+        onSelect={(key) => change((current) => selectTab(current, key))}
+      />
+    </HotkeyProvider>
+  );
+}
+
 function Screen() {
   useTabHistory(false);
   return (
@@ -45,6 +68,7 @@ function Screen() {
       <Set_ />
       <BackCloses />
       <Sheet />
+      {narrow.value && <List />}
     </>
   );
 }
@@ -71,6 +95,7 @@ async function mount() {
 
 beforeEach(() => {
   narrow.value = false;
+  loaded = null;
   window.history.replaceState(null, '', '/');
 });
 
@@ -168,5 +193,58 @@ describe('"back" and "forward" over the tabs', () => {
     expect(window.location.pathname).toBe('/projects');
     await back();
     expect([window.location.pathname, shown()]).toEqual(['/', 'b']);
+  });
+});
+
+describe('what a reload and a sheet of the history leave', () => {
+  it('selects what the entry says when the screen is loaded anew', async () => {
+    await mount();
+    await open('a');
+    await open('b');
+    const entry = window.history.state;
+    const saved = now;
+    cleanup();
+    // Another tab of the browser has left "a" selected in what is saved; this entry showed "b".
+    loaded = selectTab(saved, tab('a').key);
+    window.history.replaceState(entry, '');
+    await mount();
+    expect(shown()).toBe('b');
+  });
+
+  it('goes back from a tab chosen in the list of tabs to the one before, with the list closed', async () => {
+    narrow.value = true;
+    await mount();
+    await open('a');
+    await open('b');
+    const at = index();
+    await run(() => listOpener.current!());
+    await run(() => fireEvent.click(screen.getByRole('button', { name: /^a/ })));
+    await wait();
+    expect(shown()).toBe('a');
+    expect(window.history.state.usr.mobileSheet).toBeUndefined();
+    expect(index()).toBe(at + 1);
+    await back();
+    expect(shown()).toBe('b');
+    // The list is not there again: a sheet stays drawn while it slides out.
+    expect(window.history.state.usr.mobileSheet).toBeUndefined();
+  });
+
+  it('goes back and forward to the end through what was opened from a sheet', async () => {
+    narrow.value = true;
+    await mount();
+    await open('a');
+    for (const name of ['b', 'c']) {
+      await run(() => sheet(true));
+      await run(() => { sheet(false); change((state) => openTab(state, tab(name))); });
+    }
+    for (const name of ['b', 'a']) {
+      await back();
+      expect(shown()).toBe(name);
+    }
+    for (const name of ['b', 'c']) {
+      await forward();
+      await wait();
+      expect(shown()).toBe(name);
+    }
   });
 });

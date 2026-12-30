@@ -73,11 +73,21 @@ export function stepFor(prev: View | null, next: View, recorded: number[] | null
   return chosen ? 'push' : 'replace';
 }
 
+/** Whether a thread on screen has not drawn its tabs yet. */
+export function awaitsThread(sets: ReadonlyMap<string, TabsState>, narrow: boolean): boolean {
+  const upper = sets.get(TABS_KEY);
+  if (!upper) return true;
+  const { shown } = setView(upper, narrow);
+  return upper.tabs.some((tab) => tab.status === 'ok' && tab.kind === 'thread' && shown.includes(tab.no) && !sets.has(threadTabsKey(tab.data.threadId)));
+}
+
 export interface RestorePlan {
   /** In the order to be selected: the last one is the tab last touched. */
   selections: { set: string; key: string }[];
   /** The sets as they are once all are selected. */
   sets: ReadonlyMap<string, TabsState>;
+  /** Whether selecting them would change what a set shows or which pane was touched last. */
+  changes: boolean;
   /** Numbers found in no set: closed, or of a thread that has not been drawn since the page was loaded. */
   missing: number[];
   /** Nothing of the screen's own tabs that the entry showed is left. */
@@ -99,5 +109,6 @@ export function restorePlan(sets: ReadonlyMap<string, TabsState>, numbers: numbe
     next.set(set, selectTab(state, key));
     selections.push({ set, key });
   }
-  return { selections, sets: next, missing, upperGone: numbers.length > 0 && !selections.some(({ set }) => set === TABS_KEY) };
+  const changes = [...next].some(([set, state]) => JSON.stringify(state.layout) !== JSON.stringify(sets.get(set)!.layout));
+  return { selections, sets: next, changes, missing, upperGone: numbers.length > 0 && !selections.some(({ set }) => set === TABS_KEY) };
 }

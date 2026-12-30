@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { formatWindowId } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -46,6 +47,8 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
     { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
   ];
   useHeaderMenuItems(slot, [
+    // The heading that shows it has no row here.
+    { label: t('conversationNumber', { number: formatWindowId(session.number) }), disabled: true, onClick: () => {} },
     ...(conversations.length > 0 ? earlier.map(({ id, label }) => ({ label, selected: id === shown, onClick: () => onShow(id) })) : []),
     ...(openCli ? [{ label: t('cli.open'), onClick: openCli }] : []),
     ...actions,
