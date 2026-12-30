@@ -6,14 +6,14 @@ import '../../../../i18n';
 import type { TabData } from '../tabs/tabTypes';
 import TerminalTab from './TerminalTab';
 
-const state = vi.hoisted(() => ({ props: null as any, windows: [] as unknown[] }));
+const state = vi.hoisted(() => ({ props: null as any, windows: [] as unknown[], status: 200 }));
 
 vi.mock('../../../TerminalContainer', () => ({ TerminalContainer: (props: unknown) => { state.props = props; return null; } }));
 vi.mock('../../../../lib/fetchServerSessions', async (original) => ({
   ...await original<typeof import('../../../../lib/fetchServerSessions')>(),
   fetchSessionListing: async () => ({ sessions: [], unavailable: [] }),
 }));
-vi.mock('../../../../api/contractClient', () => ({ callApiWithStatus: async () => ({ status: 200, body: { id: 1, name: 'P', windows: state.windows } }) }));
+vi.mock('../../../../api/contractClient', () => ({ callApiWithStatus: async () => ({ status: state.status, body: { id: 1, name: 'P', windows: state.windows } }) }));
 vi.mock('../../../../hooks/useWorkspaceCatalog', () => ({
   useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'P', windows: state.windows }], allTasks: [], projectsLoaded: true, error: null, refresh: async () => {} }),
 }));
@@ -40,6 +40,7 @@ async function mount(data: TabData['terminal']) {
 
 beforeEach(() => {
   state.props = null;
+  state.status = 200;
   state.windows = [row(8), row(7)];
   replace.mockClear();
 });
@@ -55,6 +56,12 @@ describe('a terminal tab', () => {
     state.windows = [row(8)];
     const props = await mount({ serverName: 'local', pane: 1, windowId: 7 });
     expect(props.project?.windows ?? []).toEqual([]);
+  });
+
+  it('still knows its window when the project cannot be read', async () => {
+    state.status = 500;
+    const props = await mount({ serverName: 'local', pane: 1, windowId: 7 });
+    expect(props.project.windows.map((w: { id: number }) => w.id)).toEqual([7]);
   });
 
   it('puts another tab in its place for another pane or window, and stays for the same one', async () => {

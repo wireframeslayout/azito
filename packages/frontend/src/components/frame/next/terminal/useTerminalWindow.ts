@@ -67,13 +67,15 @@ export function useTerminalWindow(ref: TerminalRef, savedProjectId: number | und
   ready.current ||= settled || waitedEnough;
 
   const row = findRegisteredWindow(ref, project.data?.windows ?? []) ?? catalogRow;
+  // Where the project itself could not be read, the catalog's: a registered window must not read as unregistered.
+  const owner = project.data ?? (catalog.allProjects.find((p) => p.id === projectId) as Project | undefined);
   const only = (windows: readonly Window[] | undefined) => (row ? (windows ?? []).filter((w) => w.id === row.id) : []);
 
   return {
     ready: ready.current,
     sessions: listing.sessions,
     row,
-    project: project.data ? { ...project.data, windows: only(project.data.windows) } : null,
+    project: owner ? { ...owner, windows: only(owner.windows) } : null,
     allTasks: catalog.allTasks.map((task) => ({ ...task, windows: only(task.windows) })),
     refresh: () => {
       project.request();

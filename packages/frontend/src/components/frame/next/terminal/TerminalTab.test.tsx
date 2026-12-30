@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   log: [] as string[],
   live: 0,
   most: 0,
-  sockets: [] as { url: string; sent: string[]; onopen: (() => void) | null }[],
+  sockets: [] as { url: string; sent: string[]; readyState: number; onopen: (() => void) | null }[],
   listing: [] as unknown[],
   readOnly: false,
   listed: vi.fn(),
@@ -109,7 +109,8 @@ function Places({ places }: { places: Place[] }) {
 }
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-const opened = () => act(async () => { state.sockets.filter((s) => s.onopen).forEach((s) => s.onopen!()); });
+const opened = () => act(async () => { // A socket that was closed never says it opened.
+  state.sockets.filter((s) => s.readyState === 1 && s.onopen).forEach((s) => s.onopen!()); });
 async function mount(places: Place[]) {
   const view = render(<Places places={places} />);
   await settle();
@@ -155,10 +156,17 @@ describe('the sockets of a terminal', () => {
     const { update } = await mount([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: false }]);
     await update([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: true }]);
     expect(state.live).toBe(2);
+    await opened();
+    // The person is typing into the one that will give way.
+    const typingAt = screen.getByTestId('panel-1').querySelector('textarea')!;
+    typingAt.focus();
     state.listing = window7;
     await act(async () => { state.notice!('local'); await new Promise((resolve) => setTimeout(resolve, 1100)); });
     await update([{ data: byNumber(), isVisible: true }, { data: byRef, isVisible: true }]);
+    await opened();
     expect(state.live).toBe(1);
+    // What is typed on goes nowhere: not into the terminal that is left.
+    expect(document.body).toHaveFocus();
   });
 
   it('asks for nothing and connects to nothing on a read-only device', async () => {
