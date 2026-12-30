@@ -50,7 +50,7 @@ function kindOf(stats: fs.Stats | fs.Dirent): EntryKind {
 }
 
 function toFileStat(stats: fs.Stats): FileStat {
-  return { kind: kindOf(stats), size: stats.size, mtimeMs: stats.mtimeMs, mode: stats.mode & 0o7777 };
+  return { kind: kindOf(stats), size: stats.size, mtimeMs: stats.mtimeMs, ctimeMs: stats.ctimeMs, mode: stats.mode & 0o7777 };
 }
 
 /** The operation's own errors for the failures a caller can act on; anything else is unexpected and propagates unchanged. */
@@ -541,6 +541,11 @@ export class LocalFileOps implements IFileOps {
     const sorted = [...new Set(keys)].sort();
     const run = (i: number): Promise<T> => (i === sorted.length ? fn() : pathLocks.withLock(sorted[i], () => run(i + 1)));
     return run(0);
+  }
+
+  async readlink(path: string): Promise<string> {
+    const target = this.checked(path);
+    return guarded(() => fs.promises.readlink(target));
   }
 
   async realpath(path: string): Promise<string> {

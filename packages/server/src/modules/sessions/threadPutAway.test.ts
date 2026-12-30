@@ -67,7 +67,7 @@ const archive = (endConversations = false, id = thread) => archiving.archive(id,
 const isArchived = (id: number) => repo().find(id)!.archivedAt !== null;
 const threadArchived = (id = thread) => threads.find(id)!.archivedAt !== null;
 
-async function add(taskId = thread, step?: { title: string }): Promise<number> {
+async function add(taskId = thread, step?: { title: string; writes: boolean }): Promise<number> {
   const session = await service().create({ projectId: 1, serverName: 'local', cwd: null, taskId, model: null, effort: null, permissionMode: 'bypassPermissions', step });
   return session.id;
 }
@@ -91,7 +91,7 @@ async function talked(taskId = thread): Promise<number> {
 describe('archiving a thread', () => {
   it('stops and archives every conversation, a step\'s and a subthread\'s too, and leaves no process and no key', async () => {
     const child = threads.create({ title: 'sub', projectId: 1, parentId: thread }).id;
-    const ids = [await talked(), await add(thread, { title: 'step' }), await talked(child)];
+    const ids = [await talked(), await add(thread, { title: 'step', writes: true }), await talked(child)];
 
     await archive();
 

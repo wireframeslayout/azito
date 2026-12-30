@@ -18,6 +18,8 @@ export interface TabData {
   actions: { threadId?: number };
   /** The conversations of a thread, inside its own tabs only. */
   conversations: { threadId: number };
+  /** The form for another conversation of a thread, inside its own tabs only. */
+  'new-chat': { threadId: number };
   /** The archived threads. */
   'thread-archive': Record<string, never>;
   /** What a thread uses, and its note, inside its own tabs only. */

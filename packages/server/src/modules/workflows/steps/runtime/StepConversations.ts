@@ -4,6 +4,8 @@ export interface ConversationSettings {
   model: string | null;
   effort: Effort | null;
   permissionMode: PermissionMode;
+  /** Without it the agent is not given the tools that write files. */
+  writes: boolean;
 }
 
 export interface NewStepConversation extends ConversationSettings {

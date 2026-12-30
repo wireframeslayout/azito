@@ -1,5 +1,6 @@
 import { runReplacedSql } from '../../../shared/db/currentRun';
 import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { TreeState } from '../../git/readTreeState';
 import type { Unreadable } from '../../../shared/readEach';
 import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -14,6 +15,15 @@ export interface StepQuestion {
   questionId: string;
   text: string;
   type: 'text';
+}
+
+/** `runs.read_only_baseline`: the worktree the read-only steps of a run are compared with. */
+export interface ReadOnlyBaseline {
+  serverName: string;
+  cwd: string;
+  state: TreeState;
+  /** The rows that found it changed: kept until a person approves one of them. */
+  flagged: number[];
 }
 
 /** A run something of which may wait for a person. */
@@ -101,6 +111,18 @@ export class SqliteStepsRunStore {
   /** Why the run cannot be moved on, or null. Kept in `current_phase`, which a `steps` run uses for nothing else. */
   setHold(run: RunRef, reason: 'snapshot_mismatch' | null): void {
     writeStepsRun(this.db, run, () => this.db.prepare('UPDATE runs SET current_phase = ? WHERE id = ?').run(reason, run.runId));
+  }
+
+  readOnlyBaseline(run: RunRef): ReadOnlyBaseline | null {
+    const { baseline } = this.db.prepare('SELECT read_only_baseline AS baseline FROM runs WHERE id = ?')
+      .get(run.runId) as { baseline: string | null };
+    return baseline === null ? null : JSON.parse(baseline) as ReadOnlyBaseline;
+  }
+
+  /** Null: the next read-only step takes the worktree anew. */
+  setReadOnlyBaseline(run: RunRef, baseline: ReadOnlyBaseline | null): void {
+    writeStepsRun(this.db, run, () => this.db.prepare('UPDATE runs SET read_only_baseline = ? WHERE id = ?')
+      .run(baseline === null ? null : JSON.stringify(baseline), run.runId));
   }
 
   questions(run: RunRef): StepQuestion[] {

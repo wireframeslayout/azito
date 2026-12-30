@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../hooks/usePressGuard';
 import { Button, ChoiceButtons, VisibleText } from '../ui';
 import type { ActionStore, RowNote } from './actionStore';
+import { choiceLabel } from './actionTypes';
 import { hasComment, isBlankNote, splitAnswer } from './draftAnswer';
 import HeldStatus from './HeldStatus';
 import { canChoose, canComment, canResend, chosenDraft, type ListKind, type Row } from './listModel';
@@ -78,7 +79,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const chosen = chosenDraft(draft, held);
   const outdated = mode === 'confirm' && item !== null && chosen !== undefined && !isBlankNote(chosen) && chosen.rev !== item.rev
     && !waiting && !queued;
-  const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft.label : undefined);
+  const answerLabel = useAnswerLabel(row, held, returned && draft?.holdId === returned.id ? draft : undefined);
   const resendable = canResend(item, draft, held);
   // Also `busy`: what is pressed next is disabled until the request is over.
   const focus = useKeptFocus(`${gone}:${held?.state}:${item?.rev}:${busy}:${queued !== undefined}`);
@@ -96,7 +97,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   const showOpen = mode === 'confirm' && item !== null && !canChoose(item);
   const read = () => onOpen({
     title: row.title,
-    choices: item?.choices.map((choice) => choice.label) ?? [],
+    choices: item?.choices.map(choiceLabel) ?? [],
     messages,
     elsewhere: item !== null && !canChoose(item),
     noScreen: item?.source === 'run_step',
@@ -155,7 +156,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
   if (status) said = status;
   else if (waiting || queued) said = t('actions.row.sending');
   else if (noteOnly) said = t('actions.comment.only');
-  else if (chosen && chosen.choiceId !== null && !outdated) said = t('actions.row.chosen', { answer: chosen.label });
+  else if (chosen && chosen.choiceId !== null && !outdated) said = t('actions.row.chosen', { answer: choiceLabel(chosen) });
   else if (showOpen) said = t('actions.row.openOnly');
   else if (showChoices) said = t('actions.row.none');
 
@@ -191,7 +192,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
           )}
           {showChoices && (!returned || !resendable) && (
             <ChoiceButtons
-              options={item.choices}
+              options={item.choices.map((choice) => ({ ...choice, label: choiceLabel(choice) }))}
               value={chosen && !outdated ? chosen.choiceId : null}
               onChange={(choiceId) => store.choose(item, choiceId)}
               disabled={busy}

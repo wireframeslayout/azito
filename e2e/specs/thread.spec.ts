@@ -21,6 +21,10 @@ const overflows = (page: Page) => page.evaluate(() => document.documentElement.s
 
 const tabOf = (page: Page, name: string) => page.getByRole('tablist', { name: '会話' }).getByRole('tab', { name: new RegExp(name) });
 const input = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' }).filter({ visible: true });
+const addSubchat = async (page: Page) => {
+  await page.getByRole('button', { name: 'タブを追加' }).click();
+  await page.getByRole('menuitem', { name: 'サブチャット' }).click();
+};
 const menu = async (page: Page, item: string) => {
   await page.getByRole('button', { name: 'スレッドのメニュー' }).click();
   await page.getByRole('menuitem', { name: item }).click();
@@ -39,10 +43,14 @@ test('two conversations of a thread are both read after it is archived and resto
   await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
 
-  await page.getByRole('button', { name: '会話を足す' }).click();
+  await addSubchat(page);
   await first.fill('ふたつめ');
   await page.getByRole('button', { name: '開始' }).click();
-  await expect(tabOf(page, 'ふたつめ')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'ふたつめ', exact: true }).filter({ visible: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  // It is in the row of conversations too, where it is read on.
+  await page.getByRole('button', { name: 'ふたつめ を閉じる' }).click();
+  await tabOf(page, 'ふたつめ').click();
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
   await input(page).fill('書きかけ');
   await page.setViewportSize({ width: 320, height: 800 });
@@ -54,7 +62,7 @@ test('two conversations of a thread are both read after it is archived and resto
   await expect(ask).toContainText('未回答の確認: 0');
   await ask.getByRole('button', { name: 'アーカイブする' }).click();
   await expect(page.getByText('アーカイブ済みのスレッドです').filter({ visible: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '会話を足す' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'タブを追加' })).toHaveCount(0);
 
   await page.getByRole('button', { name: '元に戻す' }).click();
   await expect(page.getByText('アーカイブ済みのスレッドです').filter({ visible: true })).toHaveCount(0);
@@ -73,7 +81,7 @@ test('two conversations of a thread are both read after it is archived and resto
     await expect(dialog).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'スレッドのメニュー' })).toBeFocused();
   }
-  await page.getByRole('button', { name: '会話を足す' }).click();
+  await addSubchat(page);
   await page.getByRole('button', { name: 'キャンセル' }).click();
-  await expect(page.getByRole('button', { name: '会話を足す' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'タブを追加' })).toBeFocused();
 });

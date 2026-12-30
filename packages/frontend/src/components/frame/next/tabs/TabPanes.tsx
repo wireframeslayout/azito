@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findPaneByTab, listPanes, type DropZone, type PaneNode } from '../../../../hooks/paneLayoutTree';
 import { usePaneRects } from '../../../../hooks/usePaneRects';
@@ -37,10 +38,12 @@ interface TabPanesProps {
   tabs: NextTabs;
   /** Set for tabs inside a tab: what keeps their ids apart, and whether the tab around them is seen. */
   nested?: { scope: string; isVisible: boolean };
+  /** At the very end of every pane's row; `isNarrow`: the panes are shown as one. */
+  rowEnd?: (paneId: string, isNarrow: boolean) => ReactNode;
 }
 
 /** The tabs in one pane or several: a row of tabs for each, and their content laid over them. */
-export default function TabPanes({ tabs, nested }: TabPanesProps) {
+export default function TabPanes({ tabs, nested, rowEnd }: TabPanesProps) {
   const { t } = useTranslation('workspace');
   const rects = usePaneRects();
   const size = useContainerSize(rects.containerRef);
@@ -144,7 +147,7 @@ export default function TabPanes({ tabs, nested }: TabPanesProps) {
   ];
 
   return (
-    <div className="next-tab-split" ref={rects.containerRef}>
+    <div className={view.isNarrow ? 'next-tab-split is-narrow' : 'next-tab-split'} ref={rects.containerRef}>
       <SplitLayout
         root={view.root}
         focusedPaneId={view.focusedPaneId}
@@ -163,7 +166,7 @@ export default function TabPanes({ tabs, nested }: TabPanesProps) {
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
             activeId={pane.activeTabId}
             label={rowLabel(pane)}
-            actions={rowAction(pane)}
+            actions={rowEnd ? <>{rowAction(pane)}{rowEnd(pane.id, view.isNarrow)}</> : rowAction(pane)}
             onSelect={tabs.select}
             onEnter={enter}
             onClose={(key) => {

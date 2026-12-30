@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
+import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
 import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
+import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
 import { answerMessage, stepPrompt, unknownVariables } from './stepPrompt';
@@ -20,6 +22,7 @@ export interface SessionStepRuntimeDeps {
   sender: StepSender;
   watcher: StepEndWatcher;
   workspace: Pick<StepWorkspace, 'prepare'>;
+  guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
   stopMs: number;
@@ -52,6 +55,8 @@ export class SessionStepRuntime implements StepRuntime {
     assertSupported(step);
     const run = { taskId: step.taskId, runId: step.runId };
     const workspace = await this.deps.workspace.prepare(step);
+    // Before anything of this step can touch it.
+    if (!step.writes) await this.deps.guard.capture(run, workspace.server.name, workspace.cwd);
     const sessionId = await this.conversationFor(step, run, workspace);
     const commandId = randomUUID();
     const code = randomBytes(4).toString('hex');
@@ -73,6 +78,14 @@ export class SessionStepRuntime implements StepRuntime {
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
+  }
+
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+    return this.deps.guard.compare(run, stepRowId, calledOff);
+  }
+
+  treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {
+    return this.deps.guard.treeNow(run, calledOff);
   }
 
   inspect(stepRowId: number): StepRecoveryFacts {
@@ -129,7 +142,7 @@ export class SessionStepRuntime implements StepRuntime {
 
   private async conversationFor(step: StepStart, run: RunRef, workspace: PreparedWorkspace): Promise<number> {
     const settings: ConversationSettings = {
-      model: step.profile.model, effort: step.profile.effort, permissionMode: step.profile.permissionMode,
+      model: step.profile.model, effort: step.profile.effort, permissionMode: step.profile.permissionMode, writes: step.writes,
     };
     const previous = step.conversation === 'run' ? this.previousSession(step, run) : null;
     if (previous !== null) {

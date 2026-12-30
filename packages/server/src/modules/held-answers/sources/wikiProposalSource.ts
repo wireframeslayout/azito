@@ -40,8 +40,8 @@ function choicesOf({ secretFindings, requiresUnseenConfirmation }: Listed): Answ
     ...(requiresUnseenConfirmation && { confirmUnseen: true }),
   };
   return [
-    { id: 'apply', label: '反映', recommended: false, answer: apply },
-    { id: 'reject', label: '見送り', recommended: false, answer: { action: 'reject' } },
+    { id: 'apply', label: '反映', labelKey: 'apply', recommended: false, answer: apply },
+    { id: 'reject', label: '見送り', labelKey: 'reject', recommended: false, answer: { action: 'reject' } },
   ];
 }
 
