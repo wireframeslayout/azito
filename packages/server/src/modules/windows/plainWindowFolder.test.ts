@@ -10,7 +10,8 @@ const files = new LocalFileOps(localFileOpsHost(resolveCurrentHostEnv()));
 let root: string;
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'azito-plain-')));
+  // As the host itself spells it: Windows may hand out a short name (`RUNNER~1`).
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'azito-plain-')));
   fs.mkdirSync(path.join(root, 'project', 'sub dir'), { recursive: true });
   fs.mkdirSync(path.join(root, 'other'));
 });
