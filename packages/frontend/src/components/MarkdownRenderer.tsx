@@ -9,10 +9,10 @@ import { buildLiteralHtml, type Marks } from './literalMarkdown';
 import { addCopyButtons, addTaskBoxes, type Checklist, type CodeCopy } from './markdownActions';
 
 /** Draws a text somebody is about to act on. `unshown`: some of it is not on screen. */
-function drawQuoted(container: HTMLElement, content: string, label: (url: string) => string, controls: Marks) {
+function drawQuoted(container: HTMLElement, content: string, controls: Marks) {
   try {
     const { html, source, codes, tasks } = buildLiteralHtml(content, controls);
-    container.innerHTML = sanitizeQuoted(html, label);
+    container.innerHTML = sanitizeQuoted(html);
     return { unshown: leavesTextOut(source, drawnText(container)), codes, tasks };
   } catch {
     // What cannot be drawn is still to be read: the text as it was written.
@@ -30,7 +30,7 @@ interface MarkdownRendererProps {
   style?: React.CSSProperties;
   /** For text someone else wrote: nothing is fetched to show it, and `label` words the button that loads an image. */
   remoteImageLabel?: (url: string) => string;
-  /** With `remoteImageLabel`, for text somebody is about to act on: see `sanitizeQuoted`. */
+  /** For text somebody is about to act on: what is written is what is shown (`literalMarkdown.ts`), and nothing is loaded. */
   quoted?: boolean;
   /** With `quoted`: told after each drawing whether some of the text is not on screen. */
   onUnshown?: (unshown: boolean) => void;
@@ -50,9 +50,9 @@ export default function MarkdownRenderer({ content, className, style, remoteImag
   useEffect(() => {
     if (!containerRef.current) return;
 
-    if (quoted && remoteImageLabel) {
+    if (quoted) {
       const controls = { nonce: randomUuid(), copy: codeCopy !== undefined, tasks: checklist !== undefined };
-      const { unshown, codes, tasks } = drawQuoted(containerRef.current, content, remoteImageLabel, controls);
+      const { unshown, codes, tasks } = drawQuoted(containerRef.current, content, controls);
       onUnshown?.(unshown);
       // Added after the drawing was compared with the source: they are the screen's own.
       if (codeCopy) addCopyButtons(containerRef.current, controls.nonce, codes, codeCopy, (source, block) => actions.current.codeCopy!.onCopy(source, block));

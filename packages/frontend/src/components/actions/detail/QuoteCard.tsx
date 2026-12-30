@@ -33,9 +33,7 @@ function AgentMarkdown(props: AgentTextProps & { onUnshown: (unshown: boolean) =
   return (
     <div ref={drawn}>
       {wide && <p className="action-unshown">{t('actions.detail.wideTable')}</p>}
-      <MarkdownRenderer key={i18n.language} {...props} quoted
-        remoteImageLabel={(url) => t('actions.detail.loadImage', { url })}
-      />
+      <MarkdownRenderer key={i18n.language} {...props} quoted />
     </div>
   );
 }

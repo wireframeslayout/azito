@@ -780,7 +780,6 @@
       "capturedUnknown": "いつの内容かは記録がありません",
       "showAll": "全文を表示",
       "showLess": "閉じる",
-      "loadImage": "画像を読み込む: {{url}}",
       "failed": "詳細を読み込めません: {{reason}}",
       "changed": "内容が変わりました",
       "chooseAgain": "もう一度選んでください",
