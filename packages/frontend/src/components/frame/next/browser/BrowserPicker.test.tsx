@@ -95,3 +95,14 @@ it('opens the row that was pressed although the click comes to another', async (
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /New page/ })); });
   expect(open).toHaveBeenCalledExactlyOnceWith('browser', { serverName: 'local', groupId: 'first' }, null, 'right');
 });
+
+it('opens nothing by itself when the list read again has none any more', async () => {
+  vi.useFakeTimers();
+  mocks.pages = { local: [{ id: 't1', group: 'first', clientCount: 0, url: 'http://first/' }] };
+  await mount();
+  mocks.pages = {};
+  await act(async () => { vi.advanceTimersByTime(31_000); });
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  vi.useRealTimers();
+});

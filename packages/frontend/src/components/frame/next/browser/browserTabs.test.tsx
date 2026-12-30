@@ -131,6 +131,14 @@ describe('closing a browser tab', () => {
     expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
   });
 
+  it('does not go on to the next browser while Delete is held down', async () => {
+    save(TABS_KEY, [browser('g1'), browser('g2')]);
+    mount();
+    await act(async () => { fireEvent.keyDown(screen.getByRole('tab', { name: 'g1' }), { key: 'Delete' }); });
+    await act(async () => { fireEvent.keyDown(screen.getByRole('tab', { name: 'g2' }), { key: 'Delete', repeat: true }); });
+    expect(closed()).toEqual([{ server: 'local', group: 'g1' }]);
+  });
+
   it('does not take a press that began on another tab that has since moved away', async () => {
     save(TABS_KEY, [browser('g1'), browser('g2')]);
     mount();

@@ -99,7 +99,10 @@ function Choices({ usable, unusable, isSlow, choose, onClose, thread }: ChoicesP
     if (pressed) pick(pressed);
   });
 
-  const direct = loaded && usable.length === 1 && !groups[usable[0]] && !errors[usable[0]];
+  // Decided by the first list only: one read again while the dialog is up must not open a browser nobody asked for.
+  const directly = useRef<boolean | null>(null);
+  if (loaded) directly.current ??= usable.length === 1 && !groups[usable[0]] && !errors[usable[0]];
+  const direct = directly.current === true;
   const opened = useRef(false);
   useEffect(() => {
     if (!direct || opened.current) return;

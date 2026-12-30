@@ -73,7 +73,7 @@ export default function NextTabBar({
       focusTab(items[event.key === 'Home' ? 0 : items.length - 1].key);
     } else if (event.key === 'ArrowDown') {
       onEnter(key);
-    } else if (event.key === 'Delete' && items[index].closable) {
+    } else if (event.key === 'Delete' && items[index].closable && !(event.repeat && items[index].releases)) {
       onClose(key);
     } else {
       return;
