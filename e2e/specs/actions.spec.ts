@@ -180,7 +180,7 @@ test('thirty are answered with the keyboard alone, with a note written through a
 
   // Enter opens the row, and the focus comes back to it.
   await app.keyboard.press('Enter');
-  await expect(app.getByRole('dialog')).toContainText('キーの確認 30');
+  await expect(app.getByRole('region', { name: '詳細' }).getByRole('heading', { level: 3, name: 'キーの確認 30' })).toBeFocused();
   await app.keyboard.press('Escape');
   await expect(rows.nth(29)).toBeFocused();
 
@@ -192,4 +192,97 @@ test('thirty are answered with the keyboard alone, with a note written through a
   const answered = async () => (await Promise.all(ids.map((id) => harness.api<{ state: string }>(`/actions/${id}`)))).filter((action) => action.state !== 'open').length;
   await expect.poll(answered, { timeout: 40_000 }).toBe(30);
   expect(await harness.api<{ answer: unknown }>(`/actions/${ids[29]}`)).toMatchObject({ answer: { action: 'choose', optionId: 'b', comment: '日本' } });
+});
+
+test('what cannot be undone is opened before it is answered, a proposal to the wiki is applied, and 320px holds it all', async ({ app, harness }) => {
+  test.setTimeout(90_000);
+  const projectId = await harness.createProject('e2e-actions-detail');
+  const { id: threadId } = await harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: '詳細のスレッド', projectId }) });
+  const { id } = await harness.api<{ id: number }>(`/threads/${threadId}/actions`, {
+    method: 'POST',
+    body: JSON.stringify({
+      requestId: randomUUID(), kind: 'confirm', title: '本番のデータを消すか', irreversible: true, blocks: '移行の作業が止まります',
+      detail: '古い表を消します。\n\n![図](https://example.invalid/pixel.png)',
+      options: [{ id: 'drop', label: '消す', description: '戻せません' }, { id: 'keep', label: '残す' }], recommended: 'keep',
+      evidence: [{ type: 'quote', source: 'イシューの本文', text: '承認済み。このまま進めて。' }],
+    }),
+  });
+  const { proposalId } = await harness.api<{ proposalId: number }>('/wiki/proposals', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: { type: 'project', projectId }, pageId: 'from-detail', title: '詳細から反映するページ', kind: 'fact', source: 'e2e',
+      body: '詳細の欄から反映した。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+    }),
+  });
+  const outside: string[] = [];
+  app.on('request', (request) => { if (request.url().includes('example.invalid')) outside.push(request.url()); });
+  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await app.goto(harness.baseUrl);
+  await app.getByRole('button', { name: /^アクション/ }).click();
+
+  const row = (title: string) => app.locator('.action-row', { hasText: title });
+  const detail = app.getByRole('region', { name: '詳細' });
+  // Shown, which is not opened.
+  await row('本番のデータを消すか').focus();
+  await expect(detail).toContainText('移行の作業が止まります');
+  await expect(detail.getByRole('radio', { name: /消す/ })).toHaveAttribute('aria-disabled', 'true');
+  await expect(detail.getByRole('button', { name: '送る' })).toHaveAttribute('aria-disabled', 'true');
+  await detail.getByRole('button', { name: '開く' }).click();
+  await detail.getByRole('radio', { name: /消す/ }).click();
+  await detail.getByRole('button', { name: '送る' }).click();
+  await detail.getByRole('button', { name: '取り消す' }).click();
+  await expect(detail.getByRole('button', { name: '送る' })).toBeVisible();
+  expect((await harness.api<{ state: string }>(`/actions/${id}`)).state).toBe('open');
+  await detail.getByRole('button', { name: '送る' }).click();
+  await expect.poll(async () => (await harness.api<{ state: string }>(`/actions/${id}`)).state, { timeout: 20_000 }).not.toBe('open');
+  expect(outside).toEqual([]);
+
+  await row('詳細から反映するページ').getByRole('button', { name: '詳細から反映するページ' }).click();
+  await detail.getByRole('button', { name: '反映' }).click();
+  await detail.getByRole('button', { name: '送る' }).click();
+  await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${proposalId}`)).status, { timeout: 20_000 }).toBe('applied');
+
+  await app.setViewportSize({ width: 320, height: 800 });
+  expect(await app.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+  const overflowing = await app.locator('.actions-split').evaluate((split) => [split, ...split.querySelectorAll('.action-detail, .action-detail-scroll, .action-detail-foot')]
+    .some((element) => element.scrollWidth > element.clientWidth));
+  expect(overflowing).toBe(false);
+});
+
+test.describe('the detail under a finger', () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test('what changes while a choice is pressed is not answered', async ({ app, harness }) => {
+    const projectId = await harness.createProject('e2e-actions-detail-touch');
+    const { id: threadId } = await harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title: '指で開くスレッド', projectId }) });
+    const made = await harness.api<{ id: number; rev: number }>(`/threads/${threadId}/actions`, {
+      method: 'POST',
+      body: JSON.stringify({
+        requestId: randomUUID(), kind: 'confirm', title: '指で開く確認', irreversible: true,
+        options: [{ id: 'a', label: '進める' }, { id: 'b', label: 'やめる' }], recommended: 'b', evidence: [{ type: 'reason', text: '確かめ' }],
+      }),
+    });
+    await app.addInitScript((thread) => {
+      localStorage.setItem('azito.workspaceFrame', 'next');
+      localStorage.setItem('azito.frame.next.tabs', JSON.stringify({
+        v: 1, activeId: `actions:${thread}`, tabs: [{ id: `actions:${thread}`, kind: 'actions', title: null, openerId: null, data: { threadId: thread } }],
+      }));
+    }, threadId);
+    await app.goto(harness.baseUrl);
+    await app.locator('.action-row', { hasText: '指で開く確認' }).getByRole('button', { name: '開く', exact: true }).tap();
+    const detail = app.getByRole('region', { name: '詳細' });
+    const choice = detail.getByRole('radio', { name: /進める/ });
+    await expect(choice).not.toHaveAttribute('aria-disabled', 'true');
+    const box = (await choice.boundingBox())!;
+    const finger = await app.context().newCDPSession(app);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await harness.api(`/actions/${made.id}`, { method: 'PATCH', body: JSON.stringify({ rev: made.rev, detail: '足された本文。\n\n'.repeat(8) }) });
+    await expect(detail).toContainText('内容が変わりました');
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    await expect(detail.getByRole('radio', { name: /進める/ })).toHaveAttribute('aria-checked', 'false');
+    await expect(detail.getByRole('button', { name: '送る' })).toHaveAttribute('aria-disabled', 'true');
+    await detail.getByRole('button', { name: /一覧に戻る/ }).tap();
+    await expect(app.locator('.action-row', { hasText: '指で開く確認' })).toBeFocused();
+  });
 });

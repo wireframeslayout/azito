@@ -5,7 +5,6 @@ import { VisibleText } from '../ui';
 import ActionRow from './ActionRow';
 import type { ActionStore } from './actionStore';
 import { isSelected, type Group, type ListKind } from './listModel';
-import type { RowText } from './OpenItemDialog';
 import type { RowCursor } from './rowCursor';
 import type { SendAnswers } from './useSendAnswers';
 import { useActionState } from './useWaitingItems';
@@ -17,7 +16,7 @@ interface ActionGroupProps {
   onToggle: (id: string) => void;
   store: ActionStore;
   answers: SendAnswers;
-  onOpen: (text: RowText) => void;
+  onOpen: (key: string) => void;
   cursor: RowCursor;
 }
 

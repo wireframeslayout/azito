@@ -10,6 +10,8 @@ export interface OptionListItem {
   section?: string;
   /** Secondary text beside the label (for example an argument hint). */
   hint?: string;
+  /** `data-press`: for a caller that checks a click against what was pressed. */
+  press?: string;
   /** Part of `label` to mark as matching what was typed. */
   match?: { start: number; length: number };
 }
@@ -140,6 +142,7 @@ export function OptionList({ options, kind = 'listbox', id, ariaLabel, ariaLabel
       <div
         key={option.id ?? option.value}
         id={option.id}
+        data-press={option.press}
         ref={(element) => { rowRefs.current[index] = element; }}
         role={rowRole(kind, interactive)}
         className={[isChoice && 'option-row-choice', isChoice && operable && 'is-operable', (isSelected || isActive) && 'raised-surface'].filter(Boolean).join(' ') || undefined}
