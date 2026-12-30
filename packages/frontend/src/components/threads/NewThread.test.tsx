@@ -261,10 +261,10 @@ describe('the form of a new thread', () => {
     const view = show();
     expect(line()).toHaveTextContent('acme/repo#2');
     view.unmount();
+    full.mockRestore();
     resetNewThreadDraft();
     show();
     expect(line()).not.toBeInTheDocument();
-    full.mockRestore();
   });
 
   it('lets the issue go with a text that another tab of the browser has sent', async () => {

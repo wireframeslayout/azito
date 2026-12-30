@@ -121,7 +121,7 @@ describe('issues', () => {
     mocks.api.mockImplementation(async (path: string) => path.includes('page=1') ? { issues: [issue], hasMore: true } : { error: 'provider rejected token' });
     render(<IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} />);
     await screen.findByText('broken thing');
-    await click(screen.getByRole('button', { name: 'issues.loadMore' }));
+    await click(screen.getByText('issues.loadMore'));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider rejected token');
     expect(screen.getByRole('button', { name: 'issues.loadMore' })).toBeInTheDocument();
     await click(screen.getByRole('button', { name: 'common:actions.retry' }));
@@ -136,6 +136,31 @@ describe('issues', () => {
     expect(screen.queryByRole('button', { name: /issues.viewThread/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+  it('reads again what is shown, keeping the pages read and the search', async () => {
+    let title = 'before';
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path.includes('/search?')) return { issues: [{ ...issue, number: 40, title: `found ${title}` }] };
+      const second = path.includes('&page=2&');
+      return { issues: [{ ...issue, number: second ? 31 : 30, title: `${second ? 'second' : 'first'} ${title}` }], hasMore: !second };
+    });
+    const list = (refreshKey: number) => <IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} refreshKey={refreshKey} />;
+    const view = render(list(0));
+    await act(async () => {});
+    await click(screen.getByText('issues.loadMore'));
+    title = 'after';
+    await act(async () => { view.rerender(list(1)); });
+    expect(screen.getByText('first after')).toBeInTheDocument();
+    expect(screen.getByText('second after')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('issues.searchPlaceholder'), { target: { value: 'found' } });
+    await click(screen.getByRole('button', { name: 'common:actions.search' }));
+    title = 'later';
+    await act(async () => { view.rerender(list(2)); });
+    expect(screen.getByText('found later')).toBeInTheDocument();
+    expect(screen.queryByText('first later')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('issues.searchPlaceholder')).toHaveValue('found');
+  });
+
   it('P0779: 一覧の行のボタンでイシューからタスクを作り、作成済みなら開く', async () => {
     mocks.api.mockResolvedValue({ issues: [issue], hasMore: false, items: [issue] });
     mocks.api.mockImplementation(async (path: string) => (path.includes('remote-issues') ? { issues: [issue], hasMore: false } : []));

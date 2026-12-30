@@ -67,7 +67,8 @@ const closeNew = (page: Page) => page.getByRole('button', { name: '新しいス�
 
 async function openProject(page: Page, name: string): Promise<void> {
   await page.goto(`${hub.harness.baseUrl}/projects`);
-  await page.getByText(name, { exact: true }).filter({ visible: true }).last().click();
+  // The sidebar's threads name their project too: the row of the list of projects is the one with its counts.
+  await page.getByRole('button', { name: new RegExp(`${name}.*ウィンドウ`) }).click();
 }
 
 async function openIssue(page: Page, number = 12): Promise<void> {
@@ -339,8 +340,8 @@ test('two tabs of the browser each send their own issue', async ({ context, page
   await expect(page.getByRole('tab', { name: /first of two/ }).first()).toBeVisible();
   await expect(box(other)).toHaveValue('');
   await expect(reference(other)).toContainText('acme/repo#21');
-  await other.reload();
-  await expect(reference(other)).toContainText('acme/repo#21');
+  // The copy it would take after a reload is its own too. (A reload itself would show the tabs the first one saved.)
+  expect(await other.evaluate(() => localStorage.getItem('azito.transcript.draftChoices.new-thread.issue'))).toContain(issueUrl(21));
 });
 
 test('another issue asked for during a send keeps the screen', async ({ page }) => {
