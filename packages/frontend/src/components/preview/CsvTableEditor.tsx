@@ -31,10 +31,10 @@ export function CsvTableEditor({ backend, path, file, onDirtyChange }: Props) {
   const [requestedPage, setPage] = useState(0);
   const [selected, setSelected] = useState({ row: 0, column: 0 });
   const [restoreCount, setRestoreCount] = useState(0);
-  const { table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText } = useCsvTable(document, path, restoreCount);
+  const { table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText, restoreEndings } = useCsvTable(document, path, restoreCount);
 
   const text = () => toLF(new TextDecoder().decode(document.bytes ?? new Uint8Array()));
-  const save = (force = false) => { if (canSave.current) mayWrite(savedText, text(), () => void document.save(force)); };
+  const save = (force = false) => { if (canSave.current) mayWrite(savedText, text(), () => { restoreEndings(); void document.save(force); }); };
   const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { decodeBase64 } from '../files/backend/binaryCodec';
-import { restoreLineEndings } from '../../utils/lineEndings';
+import { lineEndingKind, restoreLineEndings, toLF } from '../../utils/lineEndings';
 import { InvalidCsvEncodingError, parseCsv, serializeCsv, type CsvDocument } from './csvCodec';
 
 interface Bytes {
@@ -38,6 +38,9 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
   const saved = document.document?.content;
   const savedText = useMemo(() => new TextDecoder().decode(decodeBase64(saved ?? '')), [saved]);
 
+  const savedLF = useMemo(() => toLF(savedText), [savedText]);
+  const encode = (bom: boolean, text: string) => new TextEncoder().encode((bom ? '\ufeff' : '') + text);
+
   const update = async (next: CsvDocument) => {
     const current = ++generation.current;
     canSave.current = false; setParsing(true); setTable(next);
@@ -52,7 +55,8 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
 
   const editText = (text: string) => {
     if (!table) return;
-    const bytes = new TextEncoder().encode((table.bom ? '\ufeff' : '') + restoreLineEndings(savedText, text).text);
+    // While typing the text stays with LF: the endings are put back when saved. Typed back to what was saved, it is that.
+    const bytes = encode(table.bom, text === savedLF ? savedText : text);
     const current = ++generation.current;
     canSave.current = false; setParsing(true); document.changeBytes(bytes);
     void parseCsv(bytes, table.delimiter)
@@ -61,5 +65,11 @@ export function useCsvTable(document: Bytes, path: string, restoreCount: number)
       .finally(() => { if (current === generation.current) setParsing(false); });
   };
 
-  return { table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText };
+  /** Gives what is about to be saved the line endings of the saved file. A CR-only file is written as edited. */
+  const restoreEndings = () => {
+    if (!table || !document.bytes || lineEndingKind(savedText) === 'cr') return;
+    document.changeBytes(encode(table.bom, restoreLineEndings(savedText, new TextDecoder().decode(document.bytes)).text));
+  };
+
+  return { restoreEndings, table, parseError, invalidUtf8, parsing, canSave, update, editText, savedText };
 }

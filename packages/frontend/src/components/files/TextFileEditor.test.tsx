@@ -13,6 +13,11 @@ vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }
 const mobile = vi.hoisted(() => ({ value: false }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => mobile.value }));
 vi.mock('../../hooks/useVirtualKeyboard', () => ({ useVirtualKeyboard: () => false }));
+const matching = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('../../utils/matchLines', async (original) => {
+  const actual = await original<typeof import('../../utils/matchLines')>();
+  return { matchLines: (before: readonly string[], after: readonly string[]) => { matching.calls++; return actual.matchLines(before, after); } };
+});
 vi.mock('../editor/CodeEditorView', () => ({ default: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => <textarea aria-label="editor" value={value} onChange={(event) => onChange(event.target.value)} /> }));
 vi.mock('../editor/EditorStatusBar', () => ({ default: () => null }));
 
@@ -128,6 +133,14 @@ describe('TextFileEditor', () => {
 
 });
 
+/** A mixed file of four lines said over and over, and a rewrite too large to tell its lines apart. */
+function unmatchable() {
+  let state = 7;
+  const lines = () => Array.from({ length: 30_000 }, () => ['', '}', 'a', 'return;'][(state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 30]);
+  const opened = lines().map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join('');
+  return { opened, written: lines().slice(1).join('\n') };
+}
+
 describe('TextFileEditor and line endings', () => {
   const conflicting = (opened: string, latest: string) => ({
     source: 'eol',
@@ -156,26 +169,29 @@ describe('TextFileEditor and line endings', () => {
     expect(screen.getByText('CRLF')).toBeTruthy();
   });
   it('asks once for one press of Ctrl+S that reaches the handler twice', async () => {
-    const lines = Array.from({ length: 8_000 }, (_, index) => `line ${index}`);
-    const backend = conflicting(lines.map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join(''), '');
+    const { opened, written } = unmatchable();
+    const backend = conflicting(opened, '');
     render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
-    fireEvent.change(editor, { target: { value: [...lines].reverse().join('\n') } });
+    fireEvent.change(editor, { target: { value: written } });
     let answer!: (yes: boolean) => void;
     confirm.mockClear();
+    matching.calls = 0;
     confirm.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve; }));
     fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
     fireEvent.keyDown(editor, { key: 's', ctrlKey: true });
     expect(confirm).toHaveBeenCalledTimes(1);
     answer(true);
     await waitFor(() => expect(backend.save).toHaveBeenCalledTimes(1));
+    // The question and the save are answered by one matching.
+    expect(matching.calls).toBe(1);
   });
   it('asks before a mixed file is saved with one ending', async () => {
-    const lines = Array.from({ length: 8_000 }, (_, index) => `line ${index}`);
-    const backend = conflicting(lines.map((line, index) => line + (index % 3 ? '\r\n' : '\n')).join(''), '');
+    const { opened, written } = unmatchable();
+    const backend = conflicting(opened, '');
     render(<TextFileEditor backend={backend} path="file" file={testViewerFile('file')} />);
     const editor = await screen.findByRole('textbox', { name: 'editor' });
-    fireEvent.change(editor, { target: { value: [...lines].reverse().join('\n') } });
+    fireEvent.change(editor, { target: { value: written } });
     confirm.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole('button', { name: 'editor.save' }));
     await waitFor(() => expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'editor.unifyEndings.title' })));

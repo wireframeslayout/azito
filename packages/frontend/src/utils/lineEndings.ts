@@ -80,6 +80,9 @@ function joinMixed(base: string, lines: readonly string[]): RestoredText {
   return { text: parts.join(''), unified: null };
 }
 
+/** The last matching of a mixed file: asking about a save and then making it need the same one. */
+let lastMixed: { base: string; edited: string; result: RestoredText } | null = null;
+
 /**
  * The edited text with the line endings of the file it was read from. Only the endings are decided here: the lines are
  * always those of `edited`. A file that only has CR is written with LF once changed.
@@ -88,6 +91,9 @@ export function restoreLineEndings(base: string, edited: string): RestoredText {
   const target = toLF(edited);
   if (target === toLF(base)) return { text: base, unified: null };
   const kind = lineEndingKind(base);
-  if (kind === 'mixed') return joinMixed(base, target.split('\n'));
+  if (kind === 'mixed') {
+    if (lastMixed?.base !== base || lastMixed.edited !== edited) lastMixed = { base, edited, result: joinMixed(base, target.split('\n')) };
+    return lastMixed.result;
+  }
   return { text: kind === 'crlf' ? target.split('\n').join('\r\n') : target, unified: null };
 }

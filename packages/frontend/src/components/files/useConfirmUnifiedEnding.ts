@@ -13,9 +13,9 @@ export function useConfirmUnifiedEnding(): (base: string, edited: string, write:
   /** One press of Ctrl+S reaches both the editor's key map and the viewer: it is asked once. */
   const asking = useRef(false);
   return (base, edited, write) => {
+    if (asking.current) return;
     const { unified } = restoreLineEndings(base, edited);
     if (!unified) { write(); return; }
-    if (asking.current) return;
     asking.current = true;
     const ending = LINE_ENDING_NAMES[unified];
     void confirm({ title: t('editor.unifyEndings.title', { ending }), message: t('editor.unifyEndings.message', { ending }), confirmLabel: t('editor.unifyEndings.confirm') })

@@ -107,10 +107,13 @@ describe('restoreLineEndings', () => {
   });
 
   it('says so when a mixed file is rewritten too much to tell its lines apart', () => {
-    const lines = Array.from({ length: 40_000 }, (_, index) => `line ${index}`);
-    const base = lines.map((line, index) => line + (index % 3 === 0 ? '\n' : '\r\n')).join('');
+    // Four lines said over and over: no line marks a place, and the two orders have little in common.
+    let state = 7;
+    // The top bits: the low ones of this generator repeat after a short while.
+    const lines = () => Array.from({ length: 40_000 }, () => ['', '}', 'a', 'return;'][(state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 30]);
+    const base = lines().map((line, index) => line + (index % 3 === 0 ? '\n' : '\r\n')).join('');
     const started = performance.now();
-    const result = restoreLineEndings(base, `${[...lines].reverse().join('\n')}\n`);
+    const result = restoreLineEndings(base, lines().slice(1).join('\n'));
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(result.unified).toBe('\r\n');
     expect(splitLines(result.text).endings.every((ending) => ending === '\r\n')).toBe(true);
@@ -126,8 +129,9 @@ describe('restoreLineEndings', () => {
 });
 
 describe('matchLines', () => {
-  it('finds a longest common run of lines', () => {
+  it('pairs equal lines in order, the longest run where no line marks a place', () => {
     const random = generator(42);
+    let unmarked = 0;
     for (let round = 0; round < 20_000; round++) {
       const a = Array.from({ length: random(12) }, () => String(random(4)));
       const b = Array.from({ length: random(12) }, () => String(random(4)));
@@ -140,6 +144,15 @@ describe('matchLines', () => {
         last = source;
         count++;
       });
+      // Lines that stayed in place, and lines each side has once, are settled first: without either, nothing is.
+      let head = 0;
+      while (head < a.length && head < b.length && a[head] === b[head]) head++;
+      let tail = 0;
+      while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+      const inPlace = a.length === b.length && a.slice(head, a.length - tail).some((line, index) => line === b[head + index]);
+      const once = (lines: string[], line: string) => lines.indexOf(line) >= 0 && lines.indexOf(line) === lines.lastIndexOf(line);
+      if (inPlace || a.some((line) => once(a, line) && once(b, line))) continue;
+      unmarked++;
       let row = new Array<number>(b.length + 1).fill(0);
       for (const line of a) {
         const next = [0];
@@ -148,6 +161,7 @@ describe('matchLines', () => {
       }
       if (count !== row[b.length]) expect({ a, b, count }).toEqual({ a, b, count: row[b.length] });
     }
+    expect(unmarked).toBeGreaterThan(5_000);
   });
 });
 
