@@ -200,7 +200,8 @@ test('a lost answer makes one thread, which the issue then opens inside the scre
   await page.evaluate(() => { (window as unknown as { stayed: boolean }).stayed = true; });
   await page.getByRole('tab', { name: 'repo-lost' }).click();
   await openIssue(page);
-  await page.getByRole('button', { name: `スレッドを開く: ${ISSUE}` }).click();
+  // The newest first: an earlier test has a thread of the same issue on this hub.
+  await page.getByRole('button', { name: `スレッドを開く: ${ISSUE}` }).first().click();
   await expect(page.locator('[id^="next-tabpanel-thread"]').filter({ visible: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
   await page.getByRole('tab', { name: '新しいスレッド' }).click();
