@@ -71,7 +71,7 @@ SESSION_FIELD+="$CONFIG_FIELD"
 # itself as its child is one Claude Code. What is claude is told as azito-hook.mjs and the hub tell it. The processes are
 # listed once: this runs while Claude Code starts. The first claude above is the one that ran the hook: its pid tells the
 # hub which process is speaking.
-ABOVE="$(ps -A -ww -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
+ABOVE="$(COLUMNS= ps -A -o pid=,ppid=,command= 2>/dev/null | awk -v from="$PPID" '
   function claude(line,   words, n, i) {
     n = split(line, words)
     if (n == 0) return 0

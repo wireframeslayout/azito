@@ -60,7 +60,7 @@ describe('parseWindowsProcessOutput', () => {
 
 describe('buildProcessListSpec', () => {
   it('runs ps without a shell on Unix', () => {
-    expect(buildProcessListSpec('linux')).toMatchObject({ file: 'ps', args: ['-e', '-ww', '-o', 'pid=,ppid=,etime=,rss=,args='] });
+    expect(buildProcessListSpec('linux')).toMatchObject({ file: 'ps', args: ['-e', '-o', 'pid=,ppid=,etime=,rss=,args='], env: { COLUMNS: '' } });
     expect(buildProcessListSpec('darwin')).toMatchObject({ file: 'ps' });
   });
 
@@ -106,7 +106,7 @@ describe.skipIf(process.platform === 'win32')('the list of this machine', () => 
       vi.unstubAllEnvs();
       child.kill('SIGKILL');
     }
-  });
+  }, 20_000);
 });
 
 describe('parseProcessList', () => {

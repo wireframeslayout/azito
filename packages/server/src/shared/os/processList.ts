@@ -62,8 +62,7 @@ export type RunSpec = (spec: CommandSpec) => Promise<CommandResult>;
  * `etime` (`[[dd-]hh:]mm:ss`) is understood by both Linux and macOS `ps`; `etimes` (plain seconds) is not available on macOS.
  * Every column before `args` is a number or a clock, so a command line with spaces cannot shift them.
  */
-// `-ww`: without it Linux cuts each line to `COLUMNS`, where the environment has it, and a process is not known by its arguments.
-const POSIX_PS_ARGS = ['-e', '-ww', '-o', 'pid=,ppid=,etime=,rss=,args='];
+const POSIX_PS_ARGS = ['-e', '-o', 'pid=,ppid=,etime=,rss=,args='];
 const POSIX_PS_LINE = /^(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(\d+)\s+(.*)$/;
 
 /**
@@ -158,7 +157,9 @@ export function parseWindowsProcessOutput(output: string): ProcessEntry[] {
 export function buildProcessListSpec(platform: NodeJS.Platform, timeoutMs: number = PROCESS_LIST_TIMEOUT_MS): CommandSpec {
   const options = { timeoutMs, maxOutputBytes: PROCESS_LIST_MAX_OUTPUT_BYTES };
   if (platform === 'win32') return buildCommandSpec('powershell.exe', powershellEncodedArgs(WINDOWS_PROCESS_SCRIPT), options);
-  return buildCommandSpec('ps', POSIX_PS_ARGS, options);
+  // Linux cuts each line to `COLUMNS` where the environment has it, and a process is then not known by its arguments. Emptied
+  // rather than answered with `-ww`, which the `ps` of BusyBox refuses.
+  return buildCommandSpec('ps', POSIX_PS_ARGS, { ...options, env: { COLUMNS: '' } });
 }
 
 /**

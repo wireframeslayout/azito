@@ -146,9 +146,10 @@ const PROCESS_LIST_TIMEOUT_MS = 5000;
 function listProcesses(platform) {
   const [file, args] = platform === 'win32'
     ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }']]
-    : ['ps', ['-A', '-ww', '-o', 'pid=,ppid=,command=']];
+    : ['ps', ['-A', '-o', 'pid=,ppid=,command=']];
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: PROCESS_LIST_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? '' : stdout));
+    // Linux cuts each line to `COLUMNS`, where the environment has it.
+    execFile(file, args, { env: { ...process.env, COLUMNS: '' }, timeout: PROCESS_LIST_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => resolve(err ? '' : stdout));
   });
 }
 

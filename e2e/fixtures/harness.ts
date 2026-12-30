@@ -234,7 +234,7 @@ export class Harness {
   /** チャットのランナーは、ハブが終わっても動き続ける作り。このハブのデータを持つものだけを、番号で止める。 */
   private async endRunners(): Promise<void> {
     const runners = async (): Promise<number[]> => {
-      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,args='], { maxBuffer: 16 * 1024 * 1024 });
+      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,args='], { env: { ...process.env, COLUMNS: '' }, maxBuffer: 16 * 1024 * 1024 });
       const spec = `${path.join(this.dataDir, 'sessions')}${path.sep}`;
       return stdout.split('\n').filter((line) => line.includes('/runner/main.ts ') && line.includes(` ${spec}`)).map((line) => Number.parseInt(line, 10));
     };
