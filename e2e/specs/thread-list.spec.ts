@@ -97,8 +97,9 @@ test('opens the row a finger is on although the list changes before it is lifted
   await listed;
   await expect(row(page, 'あとから来た仕事')).toHaveCount(0);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect(page.getByRole('tab', { name: /指で押す仕事/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tab', { name: /あとから来た仕事/ })).toHaveCount(0);
+  // The one tab of a phone has no row: the thread's heading says which thread was opened.
+  await expect(page.getByRole('heading', { level: 2, name: /指で押す仕事/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /あとから来た仕事/ })).toHaveCount(0);
   await context.close();
 });
 
