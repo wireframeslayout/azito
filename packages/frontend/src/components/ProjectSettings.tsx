@@ -461,7 +461,13 @@ export function SettingsSidebar({ section, setSection }: { section: SettingsSect
   );
 }
 
-export function SettingsContent({ settings }: { settings: ReturnType<typeof useProjectSettings> }) {
+interface SettingsContentProps {
+  settings: ReturnType<typeof useProjectSettings>;
+  /** Choose the section here on a wide screen too: there is no sidebar of sections beside it. */
+  alwaysShowSectionPicker?: boolean;
+}
+
+export function SettingsContent({ settings, alwaysShowSectionPicker = false }: SettingsContentProps) {
   const s = settings;
   const { t } = useTranslation(['projects', 'common']);
   const isMobile = useIsMobile();
@@ -490,7 +496,7 @@ export function SettingsContent({ settings }: { settings: ReturnType<typeof useP
         )}
       </div>
 
-      {isMobile && (
+      {(isMobile || alwaysShowSectionPicker) && (
         <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--border)' }}>
           <select
             value={s.section}
@@ -530,6 +536,7 @@ export function SettingsContent({ settings }: { settings: ReturnType<typeof useP
         open={addWindowModal.addWindowOpen}
         onClose={() => addWindowModal.setAddWindowOpen(false)}
         loading={addWindowModal.addWindowLoading}
+        error={addWindowModal.awError}
         onSubmit={() => addWindowModal.handleAddWindow()}
         awMode={addWindowModal.awMode}
         setAwMode={addWindowModal.setAwMode}

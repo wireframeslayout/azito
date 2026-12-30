@@ -21,7 +21,11 @@ export function useStorageEntries(backend: StorageFilesBackend, path: string) {
   const request = useRef<{ key: string; generation: number; pending: boolean; cursor: string | null }>({ key, generation: 0, pending: false, cursor: null });
   if (request.current.key !== key) request.current = { key, generation: request.current.generation + 1, pending: false, cursor: null };
 
-  const refresh = useCallback(async (): Promise<FileEntry[] | undefined> => {
+  const shown = useRef(0);
+  shown.current = state.key === key ? state.entries.length : 0;
+
+  /** `keepPages`: reads on until there are as many rows as are shown, so that none further down is lost. */
+  const refresh = useCallback(async ({ keepPages = false }: { keepPages?: boolean } = {}): Promise<FileEntry[] | undefined> => {
     if (request.current.key !== key) return;
     const generation = ++request.current.generation;
     request.current.pending = true;
@@ -29,11 +33,17 @@ export function useStorageEntries(backend: StorageFilesBackend, path: string) {
     // Reading the same folder again keeps its rows until the answer is here, so the list does not blink.
     setState((previous) => previous.key === key && previous.entries.length ? { ...previous, loadingMore: false, error: null } : initialState(key));
     try {
-      const page = await backend.listPage(path, null);
+      const wanted = keepPages ? shown.current : 0;
+      let page = await backend.listPage(path, null);
+      const entries = [...page.entries];
+      while (entries.length < wanted && page.nextCursor !== null && request.current.generation === generation) {
+        page = await backend.listPage(path, page.nextCursor);
+        entries.push(...page.entries);
+      }
       if (request.current.generation !== generation || request.current.key !== key) return;
       request.current.cursor = page.nextCursor;
-      setState({ key, entries: page.entries, nextCursor: page.nextCursor, loading: false, loadingMore: false, error: null });
-      return page.entries;
+      setState({ key, entries, nextCursor: page.nextCursor, loading: false, loadingMore: false, error: null });
+      return entries;
     } catch (error) {
       if (request.current.generation !== generation || request.current.key !== key) return;
       setState((previous) => ({ ...(previous.key === key ? previous : initialState(key)), nextCursor: null, loading: false, error: error instanceof Error ? error.message : 'Failed to load directory' }));

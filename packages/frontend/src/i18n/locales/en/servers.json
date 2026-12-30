@@ -292,6 +292,8 @@
         "processes": "Agent processes",
         "firewall": "Firewall rule",
         "folder": "Agent folder",
+        "agentSessions": "Conversation records folder",
+        "browserProfile": "Browser profile",
         "misaoTask": "misao task",
         "misaoProcesses": "misao processes",
         "claudeHarnessMcp": "Claude azt-mcp registration",

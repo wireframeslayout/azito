@@ -195,13 +195,12 @@
     "created": "ウィンドウ {{name}}（{{server}}）は作成しました。",
     "registerRefused": "プロジェクトに登録できませんでした（{{error}}）。",
     "registerUnknown": "プロジェクトに登録できたか確認できません（{{error}}）。",
-    "skippedMove": "作業ディレクトリへの移動はしていません。",
+    "attachFailed": "タスクに付けられませんでした（{{error}}）。",
+    "agentRunningUnattached": "エージェントはウィンドウの作成で起動していて、タスクには付いていません。",
     "skippedAgent": "エージェントは起動していません。",
     "nextImport": "使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録してください。不要なら、サーバー画面のウィンドウ一覧でそのペインを削除してください。",
     "nextImportIfMissing": "プロジェクトの一覧に無ければ、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録してください。",
     "registered": "プロジェクトには登録しました。",
-    "moveRefused": "作業ディレクトリへ移動できませんでした（{{error}}）。",
-    "moveUnknown": "作業ディレクトリへ移動できたか確認できません（{{error}}）。",
     "launchRefused": "エージェントを起動できませんでした（{{error}}）。",
     "launchUnknown": "エージェントを起動できたか確認できません（{{error}}）。",
     "nextTerminal": "ウィンドウを開いて状態を確かめ、残りの操作は手で行ってください。"
@@ -318,7 +317,6 @@
     "noTerminalSelected": "ターミナルが選択されていません",
     "sendKeysFailed": "キー送信に失敗しました: {{error}}",
     "browserTabOpened": "{{serverName}} でブラウザタブを開きました",
-    "taskWindowAddFailed": "タスクへの窓の追加に失敗しました",
     "taskWindowRefRequired": "窓を特定できなかったため、タスクに追加できませんでした",
     "taskProjectFailed": "タスクの所属プロジェクト情報の取得に失敗しました",
     "noUnit": "Unitが割り当てられていません",
@@ -488,6 +486,15 @@
         "paneLabel": "区画 {{n}} のタブ",
         "noRoom": "これ以上は分けられません"
       },
+      "terminal": {
+        "unidentified": "確かめられません",
+        "unidentifiedReason": "同じ端末をほかの場所で表示していないか確かめられないため、接続していません。",
+        "retry": "もう一度",
+        "folder": "場所",
+        "title": "ターミナルを開く",
+        "noServer": "このプロジェクトには、作業フォルダーのあるサーバーがありません",
+        "projectFailed": "プロジェクトを読み込めません"
+      },
       "browser": {
         "title": "ブラウザ",
         "picker": {
@@ -544,6 +551,7 @@
     "openParent": "親を開く"
   },
   "thread": {
+    "terminal": "ターミナル",
     "open": "開く",
     "menu": "スレッドのメニュー",
     "copyLink": "リンクをコピー",
@@ -1063,6 +1071,20 @@
     "server": "サーバー",
     "serverMissing": "{{server}}（見つかりません）"
   },
+  "projectTab": {
+    "all": "全体",
+    "sectionsLabel": "プロジェクトの区分",
+    "sections": {
+      "files": "ファイル",
+      "git": "Git",
+      "threads": "スレッド",
+      "settings": "設定"
+    },
+    "notFound": "このプロジェクトは見つかりません",
+    "startHere": "この場所でスレッドを始める",
+    "startUnsupported": "スレッドは、このハブか agent のサーバーでだけ始められます",
+    "toSettings": "設定を開く"
+  },
   "threadFiles": {
     "folder": "ファイル",
     "storage": "ストレージ",
@@ -1120,6 +1142,7 @@
     "files": "変更ファイル",
     "commits": "コミット",
     "uncommittedOnly": "コミットしていない変更だけを出しています",
+    "baseMissing": "既定の枝 {{branch}} が見つからないので、コミットしていない変更だけを出しています",
     "noChanges": "変更はありません",
     "noDifference": "{{base}} との差分はありません",
     "untracked": "新規（未登録）",

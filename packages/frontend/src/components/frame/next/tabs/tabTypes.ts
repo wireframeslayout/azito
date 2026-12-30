@@ -6,6 +6,22 @@ import type { ChatSession } from '../../../chat/sessionTypes';
 import type { Place } from '../../../threads/useThreadPlace';
 import type { IconName } from '../../../ui/Icon';
 
+/** What a list of files has chosen: a folder of a server or the storage, the file in it, and the list's size. */
+export interface FilesData {
+  source: 'folder' | 'storage';
+  /** Absent until the owner says where to start, or one is chosen. */
+  place?: Place;
+  /** The chosen file of the folder. */
+  path?: string;
+  /** The chosen file of the storage, and what it is called. */
+  storageKey?: string;
+  storageName?: string;
+  listHidden?: boolean;
+  listWidth?: number;
+}
+
+export type ProjectSectionId = 'files' | 'git' | 'threads' | 'settings';
+
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
 export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
@@ -29,6 +45,10 @@ export interface TabData {
     request?: { at: number; file?: string; untracked?: boolean };
     /** The project was chosen among those that are not the thread's. */
     outside?: boolean;
+    /** Opened from a project's Git view: the files git does not track are listed too. */
+    untracked?: boolean;
+    /** With it, whether the folder is a working tree beside the project's working folder. */
+    worktree?: boolean;
   };
   /** The branch, pull request, changes and commits of a folder, inside a thread's own tabs only. */
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
@@ -45,23 +65,26 @@ export interface TabData {
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
   /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */
-  files: {
+  files: FilesData & {
     /** Made when opened: the tab stays the same tab whatever is chosen in it. */
     id: string;
     threadId: number;
-    source: 'folder' | 'storage';
-    /** Absent until the thread says where to start, or one is chosen. */
-    place?: Place;
-    /** The chosen file of the folder. */
-    path?: string;
-    /** The chosen file of the storage, and what it is called. */
-    storageKey?: string;
-    storageName?: string;
-    listHidden?: boolean;
-    listWidth?: number;
   };
-  /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
-  'new-thread': { projectId?: number };
+  /**
+   * The form for a new thread. The project, and the folder of one of its servers, that it was asked for from: kept until
+   * the form has taken them.
+   */
+  'new-thread': { projectId?: number; serverName?: string; cwd?: string };
+  /** A project's own screen; without `projectId`, what is of no project. */
+  project: {
+    projectId?: number;
+    /** Absent: the first one. */
+    section?: ProjectSectionId;
+    files?: FilesData;
+    git?: { serverName?: string; path?: string };
+  };
+  /** A pane of a window on a server, by the window's number or (not registered) by its ref: exactly one of the two. */
+  terminal: { serverName: string; pane: number; windowId?: number; ref?: string; projectId?: number };
   /** A browser on a server, with the page last looked at in it. */
   browser: { serverName: string; groupId: string; pageId?: string };
 }
@@ -110,6 +133,7 @@ export interface TabTitleContext {
   chats: readonly ChatSession[];
   /** The listed threads, likewise. */
   threads: readonly ThreadSummary[];
+  projects: readonly { id: number; name: string }[];
 }
 
 /** Where a kind of tab may be: among the screen's own tabs only, inside a thread only, or both. */
@@ -128,7 +152,7 @@ export interface TabKind<D> {
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   /** The name a list gives it now, to be saved too: the list may stop naming it. Null when none does. */
-  listedName?(data: D, context: TabTitleContext): string | null;
+  listed?: { in: 'threads' | 'projects'; name(data: D, context: TabTitleContext): string | null };
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;

@@ -47,7 +47,7 @@ export default function NextFrameHost() {
           <NextFrame />
         </Suspense>
       </FrameErrorBoundary>
-      <OpenElsewhereNotice takesChat={failed} />
+      <OpenElsewhereNotice newScreenFailed={failed} />
     </>
   );
 }

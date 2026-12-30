@@ -4,6 +4,7 @@ import type { HostPathApi } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { ServerFilesBackend } from './files/backend/ServerFilesBackend';
 import { useToast } from '../hooks/useToast';
+import { useSeenAgain } from '../hooks/useSeenAgain';
 import { Icon } from './ui/Icon';
 import { FilterField, LoadingState } from './ui';
 import { useContextMenu } from './ContextMenu';
@@ -45,6 +46,8 @@ export interface FileExplorerProps {
   onDeleted?: (path: string, type: 'file' | 'directory') => void;
   /** Why the folder itself could not be listed; null once it can. */
   onRootError?: (error: string | null) => void;
+  /** What has been listed is read again each time this turns true again, with what is open staying open. */
+  isSeen?: boolean;
   /** The rows of the tree are operated by the keyboard too. */
   focusableRows?: boolean;
 }
@@ -56,14 +59,15 @@ export default function FileExplorer(props: FileExplorerProps) {
   return <FileExplorerTree {...props} pathApi={pathApi} />;
 }
 
-function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, selectedPath: givenPath, onRenamed, onDeleted, onRootError, focusableRows, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
+function FileExplorerTree({ serverName, rootPath, projectId, onFileSelect, onRefreshRef, actionsRef, selectedPath: givenPath, onRenamed, onDeleted, onRootError, focusableRows, isSeen = false, pathApi }: FileExplorerProps & { pathApi: HostPathApi }) {
   const { t } = useTranslation('files');
   const { showToast } = useToast();
   const [filter, setFilter] = useState('');
   const [ownPath, setSelectedPath] = useState<string | null>(null);
   const selectedPath = givenPath === undefined ? ownPath : givenPath;
   const backend = useMemo(() => new ServerFilesBackend(serverName, projectId), [serverName, projectId]);
-  const { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, getSiblingNames } = useFileTree(backend, rootPath);
+  const { tree, loading, error, rootError, loadRoot, toggleDir, expandDir, refreshDir, syncDirs, syncRead, getSiblingNames } = useFileTree(backend, rootPath);
+  useSeenAgain(isSeen, () => void syncRead());
   const { menu: contextMenu, show: showContextMenu, showAt: showContextMenuAt, hide: hideContextMenu } = useContextMenu();
   const bindLongPress = useLongPress();
   const bindAreaLongPress = useLongPress();

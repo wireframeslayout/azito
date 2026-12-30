@@ -5,6 +5,7 @@ import type { ActionStore } from './actionStore';
 import { sameAnswer } from './actionTypes';
 import { sentAnswer } from './draftAnswer';
 import type { PressGuard } from '../../hooks/usePressGuard';
+import { useToastClearance } from '../../hooks/useToastClearance';
 import type { SendAnswers } from './useSendAnswers';
 import { useNow } from './useNow';
 import { useActionState } from './useWaitingItems';
@@ -32,6 +33,8 @@ export default function SendBar({ store, answers, selected, held, guard }: SendB
   const send = useRef<HTMLButtonElement>(null);
   const cancelFocused = useRef(false);
   const cancellable = revocable.length > 0;
+  const bar = useRef<HTMLDivElement>(null);
+  useToastClearance(bar, true);
 
   useEffect(() => {
     if (!cancellable && cancelFocused.current) {
@@ -59,7 +62,7 @@ export default function SendBar({ store, answers, selected, held, guard }: SendB
     void answers.cancel(pressed.filter(([key, id]) => revocableId(key) === id).map(([key]) => key));
   };
   return (
-    <div className="action-bar">
+    <div ref={bar} className="action-bar">
       <span className="action-bar-count">{t('actions.bar.selected', { count: selected.length })}</span>
       {cancellable && (
         <Button size="sm" onFocus={() => { cancelFocused.current = true; }} onBlur={(event) => { if (event.relatedTarget) cancelFocused.current = false; }}

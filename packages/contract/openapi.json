@@ -15519,6 +15519,9 @@
                         "title": {
                           "type": "string"
                         },
+                        "subject": {
+                          "type": "string"
+                        },
                         "titleKey": {
                           "type": "string",
                           "enum": [
@@ -15532,6 +15535,9 @@
                         },
                         "rev": {
                           "type": "string"
+                        },
+                        "waitNo": {
+                          "type": "number"
                         },
                         "irreversible": {
                           "type": "boolean"
@@ -61341,6 +61347,9 @@
                           "title": {
                             "type": "string"
                           },
+                          "subject": {
+                            "type": "string"
+                          },
                           "titleKey": {
                             "type": "string",
                             "enum": [
@@ -61354,6 +61363,9 @@
                           },
                           "rev": {
                             "type": "string"
+                          },
+                          "waitNo": {
+                            "type": "number"
                           },
                           "irreversible": {
                             "type": "boolean"
@@ -61771,6 +61783,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -61784,6 +61799,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -62247,6 +62265,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -62260,6 +62281,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -62630,6 +62654,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -62643,6 +62670,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -63089,6 +63119,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -63102,6 +63135,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -63380,6 +63416,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -63393,6 +63432,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -63866,6 +63908,9 @@
                             "title": {
                               "type": "string"
                             },
+                            "subject": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -63879,6 +63924,9 @@
                             },
                             "rev": {
                               "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
                             },
                             "irreversible": {
                               "type": "boolean"
@@ -82468,6 +82516,9 @@
                       "misao"
                     ]
                   },
+                  "cwd": {
+                    "type": "string"
+                  },
                   "launch": {
                     "type": "object",
                     "properties": {
@@ -82809,6 +82860,9 @@
                       "tmux",
                       "misao"
                     ]
+                  },
+                  "cwd": {
+                    "type": "string"
                   },
                   "launch": {
                     "type": "object",
@@ -112825,6 +112879,9 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "waitNo": {
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -113244,6 +113301,9 @@
                   "sessionId": {
                     "type": "number"
                   },
+                  "requestId": {
+                    "type": "number"
+                  },
                   "number": {
                     "type": "number"
                   },
@@ -113269,6 +113329,7 @@
                 },
                 "required": [
                   "sessionId",
+                  "requestId",
                   "number",
                   "projectId",
                   "serverName",

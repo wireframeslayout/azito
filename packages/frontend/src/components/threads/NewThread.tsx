@@ -23,10 +23,12 @@ import './newThread.css';
 type Choice = Omit<NewThreadChoice, 'projectId'> & { projectId: number | null };
 
 interface NewThreadProps {
-  /** A project the form was asked for from: chosen once, then `onProjectTaken`. */
+  /** A project the form was asked for from, and a folder of one of its servers: chosen once, then `onPlaceTaken`. */
   projectId?: number;
+  serverName?: string;
+  cwd?: string;
   isVisible: boolean;
-  onProjectTaken: () => void;
+  onPlaceTaken: () => void;
   /** The thread and its conversation are made; not called once the form is gone. */
   onMade: (thread: { threadId: number; sessionId: number }, title: string | null) => void;
   onCancel: () => void;
@@ -57,7 +59,7 @@ export default function NewThread(props: NewThreadProps) {
   );
 }
 
-function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
+function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -83,11 +85,18 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
     const first = firstChoice(recentIds, allProjects.map((project) => project.id));
     if (first) setChoice(first);
   }
+  /** The folder last asked for; `nth` makes the form anew, so that it takes it. */
+  const [asked, setAsked] = useState<{ nth: number; place?: { serverName: string; cwd?: string } }>({ nth: 0 });
   useEffect(() => {
     if (projectId === undefined || !projectsLoaded) return;
     setChoice({ projectId, cross: false });
-    onProjectTaken();
-  }, [projectId, projectsLoaded]);
+    if (serverName !== undefined) {
+      // Only the place changes: what is written and chosen for the agent stays.
+      saveDraftChoices(DRAFT_KEY, { projectId, serverName, cwd: cwd ?? '', settings: loadDraftChoices(DRAFT_KEY)?.settings });
+      setAsked((previous) => ({ nth: previous.nth + 1, place: { serverName, cwd } }));
+    }
+    onPlaceTaken();
+  }, [projectId, serverName, cwd, projectsLoaded]);
 
   // Read when the answer comes, which may be long after the send.
   const shown = useRef(isVisible);
@@ -181,6 +190,8 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
   return (
     <div className="new-thread">
       <NewChatForm
+        key={asked.nth}
+        askedPlace={asked.place}
         projectId={current.projectId}
         draftKey={DRAFT_KEY}
         create={create}

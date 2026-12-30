@@ -195,13 +195,12 @@
     "created": "The window {{name}} ({{server}}) was created.",
     "registerRefused": "It could not be registered to the project ({{error}}).",
     "registerUnknown": "Could not confirm that it was registered to the project ({{error}}).",
-    "skippedMove": "It was not moved to the working directory.",
+    "attachFailed": "It could not be attached to the task ({{error}}).",
+    "agentRunningUnattached": "The agent was started with the window and is not attached to the task.",
     "skippedAgent": "The agent was not started.",
     "nextImport": "To use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\". If you do not need it, delete its pane in the window list on the server page.",
     "nextImportIfMissing": "If it is not listed in the project, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
     "registered": "It is registered to the project.",
-    "moveRefused": "It could not be moved to the working directory ({{error}}).",
-    "moveUnknown": "Could not confirm that it moved to the working directory ({{error}}).",
     "launchRefused": "The agent could not be started ({{error}}).",
     "launchUnknown": "Could not confirm that the agent started ({{error}}).",
     "nextTerminal": "Open the window, check its state and do the rest by hand."
@@ -318,7 +317,6 @@
     "noTerminalSelected": "No terminal selected",
     "sendKeysFailed": "Failed to send keys: {{error}}",
     "browserTabOpened": "Browser tab opened on {{serverName}}",
-    "taskWindowAddFailed": "Failed to add the window to the task",
     "taskWindowRefRequired": "This window cannot be added to the task because its identity could not be resolved",
     "taskProjectFailed": "Failed to get task project info",
     "noUnit": "No Unit assigned",
@@ -488,6 +486,15 @@
         "paneLabel": "Tabs in pane {{n}}",
         "noRoom": "There is no room to split further"
       },
+      "terminal": {
+        "unidentified": "Cannot check",
+        "unidentifiedReason": "Not connected: it cannot be told whether this terminal is shown elsewhere.",
+        "retry": "Try again",
+        "folder": "Location",
+        "title": "Open a terminal",
+        "noServer": "This project has no server with a working folder",
+        "projectFailed": "The project could not be read"
+      },
       "browser": {
         "title": "Browser",
         "picker": {
@@ -544,6 +551,7 @@
     "openParent": "Open parent"
   },
   "thread": {
+    "terminal": "Terminal",
     "open": "Open",
     "menu": "Thread menu",
     "copyLink": "Copy link",
@@ -1063,6 +1071,20 @@
     "server": "Server",
     "serverMissing": "{{server}} (not found)"
   },
+  "projectTab": {
+    "all": "All",
+    "sectionsLabel": "Project sections",
+    "sections": {
+      "files": "Files",
+      "git": "Git",
+      "threads": "Threads",
+      "settings": "Settings"
+    },
+    "notFound": "This project was not found",
+    "startHere": "Start a thread here",
+    "startUnsupported": "A thread can be started only on this hub or an agent server",
+    "toSettings": "Open settings"
+  },
   "threadFiles": {
     "folder": "Files",
     "storage": "Storage",
@@ -1120,6 +1142,7 @@
     "files": "Changed files",
     "commits": "Commits",
     "uncommittedOnly": "Only uncommitted changes are listed",
+    "baseMissing": "The default branch {{branch}} was not found, so only uncommitted changes are listed",
     "noChanges": "No changes",
     "noDifference": "No difference from {{base}}",
     "untracked": "New (untracked)",

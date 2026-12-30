@@ -22,6 +22,8 @@ export interface RecordFolderDeps {
 
 /** How the harness's permission requests and questions are answered. */
 export interface HarnessRequests {
+  /** The command or path a permission request is about, as it was written; null when the input names neither. */
+  subjectOf(input: Record<string, unknown>): string | null;
   /** Checks an answer against what was asked and turns it into what the harness is told. */
   replyTo(request: PendingRequest, answer: Answer): Reply;
   /** The answer that allows a request by what was allowed before; null when not all it needs was. */

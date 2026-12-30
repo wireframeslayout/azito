@@ -3,6 +3,7 @@
   "untitled": "チャット W-{{number}}",
   "numberLabel": "チャットの番号",
   "new": "新しいチャット",
+  "askedFolderMissing": "指定のフォルダーからは始められません。下のサーバーとフォルダーを確認してください。",
   "newHeading": "何を進めますか",
   "earlierSend": {
     "sending": "送信中…",

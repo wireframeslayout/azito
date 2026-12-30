@@ -164,7 +164,10 @@ export async function createMcpHarness(): Promise<McpHarness> {
       return { id, key: starts().at(-1)!.key };
     },
     tool: async (key: string, name: string, args: object) => {
-      const answer = (await post(key, rpc('tools/call', { name, arguments: args }))).json() as { result: { content: Array<{ text: string }>; isError?: boolean } };
+      const response = await post(key, rpc('tools/call', { name, arguments: args }));
+      const answer = response.json() as { result?: { content: Array<{ text: string }>; isError?: boolean } };
+      // A refusal of the request itself (a key that no longer holds, say) has no tool result.
+      if (!answer.result) throw new Error(`${name} was not run: ${response.statusCode} ${response.body}`);
       return { isError: answer.result.isError, text: answer.result.content[0]!.text };
     },
     close: async () => {

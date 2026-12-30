@@ -71,7 +71,7 @@ beforeAll(async () => {
   await app.register(resourceGuardRoutes, {
     settingsRepo: new SqliteResourceGuardSettingsRepository(db), resourceGuard: { measure: async () => resources }, serverRepo, transportFactory, muxDriverRegistry: {},
   } as never);
-  await app.register(agentUninstallRoutes, { serverRepo, serverIsolationMutex, agentInstaller: { uninstallFromWindowsHost: async () => ({}) } } as never);
+  await app.register(agentUninstallRoutes, { serverRepo, serverIsolationMutex, hubId: 'hub-1', agentInstaller: { uninstallFromWindowsHost: async () => ({}) } } as never);
   await app.register(agentMisaoRoutes, { serverRepo, transportFactory, serverIsolationMutex, installer: {}, misaoServers: {}, onInstalled: () => {} } as never);
 });
 afterAll(async () => {

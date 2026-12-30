@@ -12,6 +12,8 @@ interface StoragePanelProps {
   activeTabId?: string | null;
   /** A change made in the list: an entry renamed, moved or deleted. */
   onChange?: (change: FileChange) => void;
+  /** The list is read again each time this turns true again, as far as it had been read. */
+  isSeen?: boolean;
 }
 
 /** The storage sidebar: the browser once storage answers, otherwise how to connect it or what is wrong. */

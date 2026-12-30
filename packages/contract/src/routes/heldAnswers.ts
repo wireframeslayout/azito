@@ -79,9 +79,13 @@ export const itemSchema = z.object({
   threadId: z.number().nullable(),
   projectId: z.number().nullable(),
   title: z.string(),
+  /** The command or path a permission request is about, as written; cut with `…` when long. For the list alone. */
+  subject: z.string().optional(),
   titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),
+  /** The number of this wait of a task, as its notice carries it. */
+  waitNo: z.number().optional(),
   irreversible: z.boolean(),
   createdAt: z.string(),
   kind: z.enum(['confirm', 'todo']),

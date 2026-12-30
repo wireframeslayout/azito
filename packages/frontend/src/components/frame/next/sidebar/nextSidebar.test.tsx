@@ -61,6 +61,8 @@ vi.mock('../../../search/GlobalSearch', () => ({
     return mocks.search;
   },
 }));
+// Its content has tests of its own.
+vi.mock('../terminal/TerminalTab', () => ({ default: () => null }));
 vi.mock('./AddServerDialog', () => ({ default: () => <div>add-dialog</div> }));
 vi.mock('../../../ProjectSidebar', () => ({ default: () => null }));
 vi.mock('../../../TerminalBackdrop', () => ({ default: () => null }));
@@ -109,7 +111,7 @@ describe('the sidebar of the new screen', () => {
     expect(router.state.location.pathname).toBe('/servers');
     expect(button('Environments')).toHaveAttribute('aria-current', 'page');
     expect(button('Settings')).not.toHaveAttribute('aria-current');
-    await act(async () => { await router.navigate('/projects/3'); });
+    await act(async () => { await router.navigate('/projects'); });
     expect(button('Projects')).toHaveAttribute('aria-current', 'page');
   });
 
@@ -154,21 +156,25 @@ describe('the sidebar of the new screen', () => {
     expect(button('Collapse the sidebar')).toHaveFocus();
   });
 
-  it.each(['/workspace/3', '/settings/appearance'])('asks before opening a terminal from %s, once', async (path) => {
+  const openedTerminals = () => (JSON.parse(localStorage.getItem('azito.frame.next.tabs') ?? '{"tabs":[]}') as { tabs: { id: string }[] }).tabs
+    .map((tab) => tab.id);
+
+  it.each(['/workspace/3', '/settings/appearance'])('opens a terminal from %s in one tab', async (path) => {
     await mount(path);
     await screen.findByRole('button', { name: 'Environments' });
     act(() => mocks.send(window()));
     await act(async () => { fireEvent.click(screen.getByTitle('win1 · W-1')); });
-    expect(screen.getAllByRole('alertdialog', { name: 'The new screen cannot open this yet' })).toHaveLength(1);
+    expect(openedTerminals()).toEqual(['terminal:local::w1.1']);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('asks once for a terminal of a project, opened from a global page', async () => {
+  it('opens a terminal of a project from a global page, in the project', async () => {
     const router = await mount('/settings/appearance');
     await screen.findByRole('button', { name: 'Environments' });
     act(() => mocks.send(window({ projectId: 3 })));
     await act(async () => { fireEvent.click(screen.getByTitle('win1 · W-1')); });
     expect(router.state.location.pathname).toBe('/workspace/3');
-    expect(screen.getAllByRole('alertdialog', { name: 'The new screen cannot open this yet' })).toHaveLength(1);
+    expect(openedTerminals()).toEqual(['terminal:local::w1.1']);
   });
 
   it('keeps the state of the active windows apart from the current screen', async () => {
@@ -209,6 +215,8 @@ describe('the focus and the handle of the sidebar', () => {
 
   it('gives the focus to "Menu" when a terminal is not opened after all', async () => {
     mocks.mobile = true;
+    mocks.contentBroken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     await mount('/workspace/3');
     await screen.findByRole('button', { name: 'Menu' });
     act(() => mocks.send(window()));
@@ -268,6 +276,9 @@ describe('the focus and the handle of the sidebar', () => {
 
 describe('a finished window', () => {
   async function pressFinished() {
+    // A terminal is asked about only while the new screen cannot be shown.
+    mocks.contentBroken = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     await mount('/workspace/3');
     await screen.findByRole('button', { name: 'Environments' });
     act(() => mocks.send(window()));
@@ -289,6 +300,15 @@ describe('a finished window', () => {
     expect(await screen.findByText('current-body')).toBeInTheDocument();
     const saved = Object.values(localStorage).join();
     expect(saved).toContain('"seenAt"');
+  });
+
+  it('is seen once its terminal is opened in a tab', async () => {
+    await mount('/workspace/3');
+    await screen.findByRole('button', { name: 'Environments' });
+    act(() => mocks.send(window()));
+    act(() => mocks.send(window({ running: false, reason: 'completed' })));
+    await act(async () => { fireEvent.click(screen.getByTitle(/win1 · W-1/)); });
+    expect(Object.values(localStorage).join()).toContain('"seenAt"');
   });
 });
 

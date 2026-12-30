@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useServerPathApi } from '../../../../hooks/useServerPath';
-import { useThreadPlace, type Place } from '../../../threads/useThreadPlace';
-import type { ThreadDetail } from '../../../threads/threadTypes';
+import { useThreadPlace, type Place, type PlaceOwner } from '../../../threads/useThreadPlace';
 
 /** A place with its folder. */
-type FolderPlace = Required<Pick<Place, 'projectId' | 'serverName' | 'root'>> & Pick<Place, 'outside'>;
+export type FolderPlace = Required<Pick<Place, 'projectId' | 'serverName' | 'root'>> & Pick<Place, 'outside'>;
 
-interface SavedPlace {
+export interface SavedPlace {
   projectId?: number;
   serverName?: string;
   path?: string;
@@ -20,7 +19,7 @@ interface SavedPlace {
  * `resolve` asks what the tab needs of a new place and answers with what puts it there; an answer for a place that is no
  * longer on the way is not applied.
  */
-export function useGitPlace(thread: ThreadDetail, saved: SavedPlace, resolve: (place: FolderPlace) => Promise<() => void>) {
+export function useGitPlace(owner: PlaceOwner, saved: SavedPlace, resolve: (place: FolderPlace) => Promise<() => void>) {
   const [pending, setPending] = useState<Place>();
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -28,7 +27,7 @@ export function useGitPlace(thread: ThreadDetail, saved: SavedPlace, resolve: (p
     ? undefined
     : { projectId: saved.projectId, serverName: saved.serverName, root: saved.path, outside: saved.outside };
   const place = pending ?? current;
-  const context = useThreadPlace(thread, place, setPending);
+  const context = useThreadPlace(owner, place, setPending);
   const resolveRef = useRef(resolve);
   resolveRef.current = resolve;
   const serverPathApi = useServerPathApi();

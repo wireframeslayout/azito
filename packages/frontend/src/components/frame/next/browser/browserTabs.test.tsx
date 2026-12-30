@@ -21,6 +21,10 @@ vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
 vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: () => {}, setWatchedThreadId: () => {} }) }));
 vi.mock('../../../../hooks/useThreads', () => ({ useThreads: () => ({ threads: [] }) }));
+vi.mock('../../../../hooks/useWorkspaceCatalog', () => {
+  const value = { allProjects: [], allTasks: [], projectsLoaded: true, error: null };
+  return { useWorkspaceCatalog: () => value };
+});
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../../../BrowserView', () => ({

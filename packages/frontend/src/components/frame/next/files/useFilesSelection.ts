@@ -4,9 +4,7 @@ import { useConfirm } from '../../../../hooks/useConfirm';
 import { savedFiles, type SavedFile } from '../../../../lib/fileSaved';
 import { changeOf, type FileChange } from '../../../files/fileChange';
 import type { Place } from '../../../threads/useThreadPlace';
-import type { TabBodyProps, TabData } from '../tabs/tabTypes';
-
-type Data = TabData['files'];
+import type { FilesData, TabBodyProps } from '../tabs/tabTypes';
 
 /** A file chosen in a list: of the folder by its path, of the storage by its key and name. */
 export type Chosen = { path: string; line?: number } | { storageKey: string; storageName: string };
@@ -14,20 +12,20 @@ export type Chosen = { path: string; line?: number } | { storageKey: string; sto
 const NOTHING = { path: undefined, storageKey: undefined, storageName: undefined };
 
 /** What the lists are looking at. An answer of another one is not for what is on screen. */
-export function scopeOf({ source, place }: Pick<Data, 'source' | 'place'>): string {
+export function scopeOf({ source, place }: Pick<FilesData, 'source' | 'place'>): string {
   return source === 'storage'
     ? `storage\n${place?.projectId}`
     : `folder\n${place?.projectId}\n${place?.serverName}\n${place?.root}`;
 }
 
-const chosenName = ({ source, path, storageName }: Data): string | undefined =>
+const chosenName = ({ source, path, storageName }: FilesData): string | undefined =>
   (source === 'storage' ? storageName : path?.split(/[\\/]/).filter(Boolean).pop());
 
 /**
  * What a files tab has chosen, and the one way to choose something else: with an unsaved edit it asks first, once, and
  * leaves everything as it was when told so.
  */
-export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps<Data>, 'data' | 'setData' | 'setDirty'>) {
+export function useFilesSelection<D extends FilesData>({ data, setData, setDirty }: Pick<TabBodyProps<D>, 'data' | 'setData' | 'setDirty'>) {
   const { t } = useTranslation(['workspace']);
   const confirm = useConfirm();
   // The newest of what is kept: an answer that comes late must not write back what was there when it was asked for.
@@ -58,7 +56,7 @@ export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps
     return () => savedFiles.removeEventListener('saved', listen);
   }, []);
 
-  const update = (patch: Partial<Data>) => {
+  const update = (patch: Partial<FilesData>) => {
     current.current = { ...current.current, ...patch };
     setData(current.current);
   };
@@ -106,7 +104,7 @@ export function useFilesSelection({ data, setData, setDirty }: Pick<TabBodyProps
   };
 
   const changePlace = (place: Place) => leave(() => update({ ...NOTHING, place }));
-  const changeSource = (source: Data['source']) => leave(() => update({ ...NOTHING, source }));
+  const changeSource = (source: FilesData['source']) => leave(() => update({ ...NOTHING, source }));
   const close = () => leave(() => update(NOTHING));
 
   /** A change made in the list of `scope` (one of this place, or one that was left while it was at work). */

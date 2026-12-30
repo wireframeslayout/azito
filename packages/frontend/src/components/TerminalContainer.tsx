@@ -72,6 +72,8 @@ interface TerminalContainerProps {
   onRetargetPane?: (pane: number) => void;
   onRetargetTab?: (serverName: string, windowId: number, sessions?: Session[]) => void;
   reconnectKey?: number;
+  /** See `XTermView`; absent: the terminal takes the keyboard whenever it connects. */
+  takesFocus?: (element: HTMLElement) => boolean;
   /**
    * SP タスク画面の「ウィンドウ」セグメント（Issue #69 修正3）向け: ウィンドウ選択
    * ドロップダウン等をこのツールバーの先頭に差し込む。既存の端末⇄チャットトグル
@@ -103,7 +105,7 @@ interface TerminalContainerProps {
   onViewModeChange?: (mode: WindowViewMode) => void;
 }
 
-export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, leading, trailing, isAgent, isVisible, viewMode: viewModeProp, onViewModeChange }: TerminalContainerProps) {
+export function TerminalContainer({ registeredWindow, serverName, target: rawTarget, terminalRef: terminalRefProp, resolveOnServer, projectId, taskId, project, allTasks, sessions, onSplitPane, onOpenTask, onDisconnect, onWindowChanged, onCloseTab, onTargetRemoved, onRetargetPane, onRetargetTab, reconnectKey, takesFocus, leading, trailing, isAgent, isVisible, viewMode: viewModeProp, onViewModeChange }: TerminalContainerProps) {
   // Tabs opened through connectPane carry a TerminalRef and a `w<id>` placeholder target;
   // everything below that still keys off a tmux target (window-exists check, status dropdown,
   // pane-loading-state fallback) needs the real `<session>:<window>.<pane>`, resolved from
@@ -465,6 +467,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             serverName={serverName}
             target={target}
             terminalRef={terminalRef}
+            takesFocus={takesFocus}
             onDisconnect={onDisconnect}
             onWindowNotFound={() => setWindowMissing(true)}
             onPaneUnavailable={handlePaneUnavailable}

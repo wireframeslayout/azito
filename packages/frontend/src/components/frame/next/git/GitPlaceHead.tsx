@@ -16,9 +16,11 @@ export default function GitPlaceHead({ place, context, onChange, actions, folder
   return (
     <div className="git-head">
       <div className="git-head-row">
-        <div className="git-project">
-          <PlaceProject place={place} context={context} onChange={onChange} />
-        </div>
+        {!context.isProjectFixed && (
+          <div className="git-project">
+            <PlaceProject place={place} context={context} onChange={onChange} />
+          </div>
+        )}
         {actions && <div className="git-actions">{actions}</div>}
       </div>
       {place && context.project === 'ok' && (
