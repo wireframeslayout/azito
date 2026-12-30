@@ -116,6 +116,23 @@ describe('a confirmation as an item', () => {
     expect(source.read(String(id))).toMatchObject({ irreversible: true, openFirst: true });
   });
 
+  it('takes a note with any choice, and by itself', () => {
+    const { id } = make({ recommended: 'c' });
+    const item = source.read(String(id))!;
+    expect(item.commentable).toBe('alone');
+    for (const choice of item.choices) {
+      expect(() => source.check(String(id), actionAnswerSchema.parse({ ...choice.answer, comment: 'note' }))).not.toThrow();
+    }
+    expect(() => source.check(String(id), actionAnswerSchema.parse({ action: 'comment', comment: 'note' }))).not.toThrow();
+  });
+
+  it('takes a note with a to-do, and not by itself', () => {
+    const item = source.read('1')!;
+    expect(item.commentable).toBe('with_choice');
+    expect(() => source.check('1', actionAnswerSchema.parse({ ...item.choices[0].answer, comment: 'note' }))).not.toThrow();
+    expect(() => source.check('1', actionAnswerSchema.parse({ action: 'comment', comment: 'note' }))).toThrow();
+  });
+
   it('offers a to-do as done', async () => {
     const item = source.read('1')!;
     expect(item).toMatchObject({ kind: 'todo', choices: [{ id: 'done', label: '済み', recommended: false, answer: { action: 'done' } }] });

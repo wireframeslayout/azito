@@ -439,6 +439,8 @@
       },
       "threads": {
         "label": "Threads",
+        "menu": "Thread list menu",
+        "viewArchive": "View archive",
         "crossProject": "Cross-project",
         "more": "{{count}} more",
         "empty": "No threads yet",
@@ -502,7 +504,20 @@
       "open": "Open in the current screen"
     }
   },
+  "threadArchive": {
+    "restored": "Restored",
+    "gone": "No longer listed",
+    "title": "Archive",
+    "empty": "No archived threads",
+    "failed": "Could not load the archive",
+    "stale": "Not up to date: {{reason}}",
+    "more": "Show more",
+    "moreFailed": "Could not load more: {{reason}}",
+    "withParent": "Archived with its parent",
+    "openParent": "Open parent"
+  },
   "thread": {
+    "open": "Open",
     "menu": "Thread menu",
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -624,7 +639,8 @@
       "unreachable": "Could not send",
       "cancelFailed": "Could not undo",
       "refused": "Could not send: {{reason}}",
-      "pressedChanged": "It changed. Choose again."
+      "pressedChanged": "It changed. Choose again.",
+      "openToAnswer": "Open it to answer"
     },
     "gone": {
       "sent": "Sent",
@@ -654,7 +670,15 @@
       "returned_one": "{{count}} answer came back",
       "returned_other": "{{count}} answers came back",
       "pressedChanged_one": "It changed. Choose again.",
-      "pressedChanged_other": "It changed. Choose again."
+      "pressedChanged_other": "It changed. Choose again.",
+      "picked_one": "Chose {{name}}",
+      "unpicked_one": "Took away {{name}}",
+      "openToAnswer_one": "Open it to answer",
+      "picked_other": "Chose {{name}}",
+      "unpicked_other": "Took away {{name}}",
+      "openToAnswer_other": "Open it to answer",
+      "recommended_one": "Chose {{count}} answer",
+      "recommended_other": "Chose {{count}} answers"
     },
     "source": {
       "action": "confirmations and to-dos",
@@ -675,7 +699,40 @@
       "saveFailed": "This browser cannot save, so your choices will not survive a reload.",
       "close": "Close"
     },
-    "queued": "Waiting to be sent"
+    "queued": "Waiting to be sent",
+    "commentOnly": "note only",
+    "comment": {
+      "button": "Note",
+      "open": "Add a note to “{{title}}”",
+      "label": "Note for “{{title}}”",
+      "placeholder": "Note (Esc returns to the row)",
+      "only": "The note is sent without a choice",
+      "rebind": "Keep the note for what it says now"
+    },
+    "row": {
+      "chosen": "Chosen: {{answer}}",
+      "none": "Nothing chosen",
+      "openOnly": "Answered once opened",
+      "sending": "Sending"
+    },
+    "recommend": {
+      "button": "Choose the rest as suggested",
+      "caution": "Suggestions come from the agent that asked",
+      "picked_one": "Chose {{count}} answer.",
+      "picked_other": "Chose {{count}} answers.",
+      "toOpen_one": "{{count}} has to be opened to be answered.",
+      "toOpen_other": "{{count}} have to be opened to be answered.",
+      "undo": "Undo choosing"
+    },
+    "keys": {
+      "label": "Keys",
+      "move": "move",
+      "pick": "choose",
+      "note": "note",
+      "open": "details",
+      "send": "send",
+      "back": "back to row"
+    }
   },
   "newThread": {
     "title": "New thread",

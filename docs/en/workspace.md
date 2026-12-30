@@ -77,6 +77,22 @@ The sidebar lists the threads of every project, the one that moved last first (a
 - The list is read again when something changes and every 60 seconds (not while the page is hidden; once when it is seen again). If it cannot be read, the old list stays with "Not up to date".
 - A read-only device is not shown the list.
 
+#### The menu of a row
+
+- A thread row opens a menu by right click, long press, Shift+F10 (or the menu key) and the "⋯" that appears over the row: Open, Rename, Copy link, Archive. They do what the thread's header menu does. Where a finger is the pointer the "⋯" is always shown, and on a narrow screen the menu is a bottom sheet.
+- A conversation row offers only Open; the conversation's own operations are in its header.
+- Rows do not move while the menu is open, and it acts on the thread it was opened for. If that thread is gone, the reason is shown above the list.
+- If the focus was on a row that has been archived, it moves to a near row.
+
+#### The archive
+
+- "⋯" of the "Threads" heading → "View archive" opens it in a tab: 50 at a time, the most recently active first, with title, project and the time of archiving. "Show more" reads the next ones.
+- Pressing a row opens the thread as it is, archived. "Restore" takes it off the list and back into the sidebar; if it cannot be restored the row stays and the reason is shown.
+- Rows do not move while a finger, the mouse or the keys are at them. A restored row stays in its place saying "Restored" and cannot be pressed (one that left for another reason says "No longer listed"); the list closes up when the mouse leaves it, or after about 3 seconds without a touch.
+- A subthread archived with its parent says "Archived with its parent" and offers "Open parent" instead of "Restore".
+- What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
+- A read-only device is shown nothing, and reads nothing.
+
 ### Thread tabs (the new screen)
 
 A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.
@@ -133,6 +149,36 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - Tabs, panes, selections and dividers are saved in this browser for each thread: the 50 threads opened last (and those with a tab open now). Closing a thread's tab keeps them.
 - An unsaved edit in a tab inside marks the thread's tab. Closing that tab or switching screens names what would be lost.
 - When the content is narrow they are shown in one row, as above.
+
+### Notes with an answer
+
+- On a confirmation that an agent registered, press **Note** or `N` to open a field of up to 10,000 characters. The note goes with the choice you send. You can also send the note without a choice; such a row counts as chosen.
+- Other kinds of items, and items that have to be opened first, have no field.
+- A note you are writing stays when you move between rows, switch tabs or panes, or reload. The note of an answer you took back, or that came back, stays too.
+- A choice you made is not dropped just because its item left the list.
+- A note is deleted only when you leave its field empty, when its answer has been delivered, or when the item is closed. It survives archiving and restoring the thread, and working on the same item in another tab of the browser.
+- A note sent by itself is not sent if the item changed after you began it. Check the item and press **Keep the note for what it says now**.
+
+### Choose the rest as suggested
+
+- **Choose the rest as suggested** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
+- It never chooses what cannot be undone, what has to be opened first, an item without a suggestion, one with a held answer, or one that changed and needs choosing again.
+- **Undo choosing** takes away only what that press chose; rows you changed afterwards stay. In a thread's list it works inside that list only.
+
+### Answering with the keyboard
+
+The keys work while you are on a row of the list (not in a text field, while an input method is composing, or while a dialog or menu is open).
+
+| Key | Action |
+|---|---|
+| `↑` `↓` | Previous / next row (closed groups are skipped) |
+| `1`–`6` | Choose that row's option, counted from the left; press again to take it away. You stay on the row |
+| `N` | Open the note field and move to it |
+| `Enter` | Open the details |
+| `Ctrl+Enter` (`⌘Enter` on a Mac) | Send what is chosen (you can take it back for 5 seconds) |
+| `Esc` | From the note field back to the row; the text stays |
+
+A number on a row that has to be opened first says "Open it to answer".
 
 ## Sidebar Modes
 

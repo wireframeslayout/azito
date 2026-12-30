@@ -1,7 +1,8 @@
 // What the list shows, worked out from what was read. No React.
 
-import { itemKey, itemTitle, type Held, type WaitingItem } from './actionTypes';
+import { itemKey, itemTitle, sameAnswer, type Held, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
+import { hasComment, splitAnswer } from './draftAnswer';
 
 export type ListKind = WaitingItem['kind'];
 
@@ -82,8 +83,22 @@ export function chosenDraft(draft: Draft | undefined, held: Held | undefined): D
   return draft && !(held?.state === 'returned' && held.id === draft.holdId) ? draft : undefined;
 }
 
+/** Whether a note can be written for the item in its row. */
+export function canComment(item: WaitingItem): boolean {
+  return item.commentable !== null && canChoose(item);
+}
+
 /** Whether the item's chosen answer is one the send button sends. */
 export function isSelected(item: WaitingItem, draft: Draft | undefined, held: Held | undefined): boolean {
   const chosen = chosenDraft(draft, held);
-  return canChoose(item) && chosen !== undefined && chosen.rev === item.rev && (!held || held.state === 'returned');
+  if (!canChoose(item) || !chosen || chosen.rev !== item.rev || (held && held.state !== 'returned')) return false;
+  return chosen.choiceId !== null || (item.commentable === 'alone' && hasComment(chosen.comment));
+}
+
+/** Whether the returned answer can be sent again as it is: the list can show it, and no other has been written since. */
+export function canResend(item: WaitingItem | null, draft: Draft | undefined, held: Held | undefined): boolean {
+  if (!item || held?.state !== 'returned' || chosenDraft(draft, held) || !canChoose(item) || item.rev !== held.rev) return false;
+  const { choice, comment } = splitAnswer(held.answer!);
+  if (!choice) return item.commentable === 'alone' && hasComment(comment);
+  return item.choices.some((candidate) => sameAnswer(candidate.answer, choice));
 }
