@@ -1,5 +1,6 @@
 import type { ActionStore } from '../actionStore';
 import { sameAnswer } from '../actionTypes';
+import { sameContent } from '../draftAnswer';
 import type { AnyDetailKind } from './kindTypes';
 import { readDetail } from './readDetail';
 
@@ -19,12 +20,14 @@ export async function sendDetail(store: ActionStore, send: (keys: string[]) => P
     store.setDraft(key, { ...draft, holdId: null, accepted: false, returned: false });
   }
   if (item.openFirst) {
-    const { rev } = store.getState().drafts[key];
+    const pressed = store.getState().drafts[key];
     if (!await readDetail(store, key)) {
       store.setNote(key, { kind: 'unreachable' });
       return;
     }
-    if (!store.isOpened(key, rev)) return;
+    // Another view of the same item may have written meanwhile: that was not what was pressed.
+    const now = store.getState().drafts[key];
+    if (!now || !sameContent(now, pressed) || !store.isOpened(key, pressed.rev)) return;
   }
   await send([key]);
 }

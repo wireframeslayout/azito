@@ -86,7 +86,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
         {item ? <DetailHeader item={item} headingRef={heading} onBack={onBack} />
           : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
         <div className="action-detail-scroll">
-          {error !== undefined
+          {gone ? <Notice tone="info">{t('actions.gone.elsewhere')}</Notice> : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
         </div>
@@ -143,7 +143,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
         <div aria-live="polite" className="action-detail-notices">
           {gone && <Notice tone="info">{t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere')}</Notice>}
           {!gone && entry?.changed && (
-            <Notice tone="warning" sub={entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })).join(' · ') || undefined}>
+            <Notice tone="warning" sub={[...new Set(entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })))].join(' · ') || undefined}>
               {t('actions.detail.changed')}
             </Notice>
           )}

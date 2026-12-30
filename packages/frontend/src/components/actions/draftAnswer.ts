@@ -128,16 +128,21 @@ export function withAnswer(draft: Draft | undefined, item: WaitingItem, answer: 
   };
 }
 
-/** The draft once what it was written on has changed: it stays, and is not sent until it is chosen again. */
-export function outdatedDraft(draft: Draft): Draft {
-  const { answer } = withoutConfirmations(draft);
-  return { ...draft, answer, choiceId: answer === draft.answer ? draft.choiceId : WRITTEN, rev: '', ...unsent };
-}
-
+/** Takes the ticked boxes off. What the draft was sent with stays, so that an answer on its way can still be taken back. */
 export function withoutConfirmations(draft: Draft): Draft {
   if (!draft.answer || !CONFIRMATIONS.some((key) => key in draft.answer!)) return draft;
   const answer = Object.fromEntries(Object.entries(draft.answer).filter(([key]) => !CONFIRMATIONS.includes(key)));
-  return { ...draft, answer, choiceId: WRITTEN, label: '', labelKey: undefined, ...unsent };
+  return { ...draft, answer, choiceId: WRITTEN, label: '', labelKey: undefined };
+}
+
+/**
+ * The draft once what was read cannot be taken for what it was written on. The boxes come off; with `changed` the whole answer
+ * stays and is not sent until it is chosen again.
+ */
+export function outdatedDraft(draft: Draft, changed: boolean): Draft {
+  const bare = withoutConfirmations(draft);
+  if (changed) return { ...bare, rev: '', ...unsent };
+  return bare === draft ? draft : { ...bare, ...unsent };
 }
 
 /** The note tied to what the item says now. */

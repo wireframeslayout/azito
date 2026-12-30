@@ -59,6 +59,12 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
     void load(key);
   }, [load]);
 
+  const follow = useCallback((key: string) => {
+    setShown(key);
+    // Left before it was read: coming back to it later is not opening it.
+    setRequest((current) => (current?.key === key ? current : null));
+  }, []);
+
   const focusRow = useCallback((key: string) => {
     const rows = root.current!.querySelectorAll<HTMLElement>('ul:not([hidden]) > li[data-row]');
     const row = [...rows].find((candidate) => candidate.dataset.row === key) ?? rows[0];
@@ -92,7 +98,7 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
     load,
     back,
     /** A row took the keyboard: beside the list, the detail goes with it. */
-    follow: setShown,
+    follow,
     opened: useCallback(() => setRequest(null), []),
     reset: useCallback(() => {
       setShown(null);

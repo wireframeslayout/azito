@@ -24,6 +24,8 @@ interface ExecutionApprovalContentProps {
 export default function ExecutionApprovalContent({ data, followUpBody }: ExecutionApprovalContentProps) {
   const { t } = useTranslation('tasks');
   const followUp = followUpBody ?? data.pendingFollowUpPreview;
+  // Text imported from an issue ends its lines with CR LF: that is a line end, not a character to point out.
+  const lines = (text: string) => text.replace(/\r\n/g, '\n');
   return (
     <>
       {/* Issue #29 Step 3a: the project server is configured for 'allow'
@@ -52,13 +54,13 @@ export default function ExecutionApprovalContent({ data, followUpBody }: Executi
           padding: '10px 12px', maxHeight: 260, overflowY: 'auto',
         }}>
           <div style={{ fontSize: 'var(--font-md)', fontWeight: 600, color: 'var(--text)', marginBottom: 6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-            <VisibleText text={data.title} />
+            <VisibleText text={lines(data.title)} />
           </div>
           <pre style={{
             margin: 0, fontFamily: 'inherit', fontSize: 'var(--font-sm)', color: 'var(--text)',
             whiteSpace: 'pre-wrap', wordBreak: 'break-word',
           }}>
-            {data.description ? <VisibleText text={data.description} /> : t('executionApproval.noDescription')}
+            {data.description ? <VisibleText text={lines(data.description)} /> : t('executionApproval.noDescription')}
           </pre>
         </div>
       </div>
@@ -148,7 +150,7 @@ export default function ExecutionApprovalContent({ data, followUpBody }: Executi
             fontSize: 'var(--font-xs)',
             color: 'var(--text-primary)',
           }}>
-            <VisibleText text={followUp} />
+            <VisibleText text={lines(followUp)} />
           </div>
         </div>
       )}

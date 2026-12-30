@@ -354,6 +354,42 @@ describe('what stays', () => {
     expect(within(detail()).getByRole('checkbox', { name: /checked/i })).not.toBeChecked();
   });
 
+  it('takes the checks off an answer that is held when the content changes meanwhile', async () => {
+    hub.items = [sourced(3, 'wiki_proposal', { title: 'Proposal' })];
+    hub.details.set('3', proposal());
+    await mount();
+    await open('Proposal');
+    await click(within(detail()).getByRole('button', { name: 'Apply' }));
+    await click(within(detail()).getByRole('checkbox', { name: /checked/i }));
+    await pressSend();
+    hub.details.set('3', proposal({ diff: [{ type: 'add', text: 'another line' }] }));
+    await notify();
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    expect(within(detail()).getByRole('checkbox', { name: /checked/i })).not.toBeChecked();
+    expect(sendable()).toBe(false);
+  });
+
+  it('does not open what was left before it was read', async () => {
+    hub.items = [irreversible(1), confirmation(2)];
+    let release!: () => void;
+    hub.itemGate = new Promise((resolve) => { release = resolve; });
+    await mount();
+    await open('Question 1');
+    act(() => { row('Question 2').focus(); });
+    hub.itemGate = null;
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0); });
+    await focusRow('Question 1');
+    expect(detail()).toHaveTextContent('Open it to answer');
+  });
+
+  it('says that it was answered where the item is gone before anything of it was read', async () => {
+    hub.held = [{ id: 'h', source: 'action', itemId: '9', rev: '1', state: 'returned', title: 'Gone one', remainingMs: 0, reasonCode: 'not_found', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
+    await mount();
+    await open('Gone one');
+    expect(detail()).toHaveTextContent('Answered elsewhere');
+    expect(detail()).not.toHaveTextContent('Loading');
+  });
+
   it('tells that it was answered elsewhere and keeps what was written to be copied', async () => {
     hub.items = [confirmation(1)];
     await mount();

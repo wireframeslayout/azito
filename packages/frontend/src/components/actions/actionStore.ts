@@ -251,11 +251,14 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       ...(changed && { opened: without(state.opened, key) }),
       details: { ...state.details, [key]: { read, version, fields, closed: false, changed: changed ? names : known?.changed ?? null } },
     });
-    // What is on its way was answered already.
-    if (state.sending[key] || (state.held[key] && state.held[key].state !== 'returned')) return;
     // Confirmations hold for what was read: after a reload there is no telling what that was.
-    if (!known) editDraft(key, (current) => (current ? withoutConfirmations(current) : null));
-    else if (changed) editDraft(key, (current) => (current ? outdatedDraft(current) : null));
+    if (known && !changed) return;
+    // What is on its way was answered already; taken back, its boxes are to be ticked anew all the same.
+    const onItsWay = state.sending[key] !== undefined || (state.held[key] !== undefined && state.held[key].state !== 'returned');
+    editDraft(key, (current) => {
+      if (!current) return null;
+      return onItsWay ? withoutConfirmations(current) : outdatedDraft(current, changed);
+    });
   };
 
   return {
