@@ -5,7 +5,7 @@ import { Chip, VisibleText } from '../../ui';
 import { problemText } from './problemText';
 import StepCondition from './StepCondition';
 import type { StepMark } from './useChangedPreview';
-import { byLevel } from './workflowSteps';
+import { byLevel } from '../../workflows/stepLevels';
 
 type Step = WorkflowRunPreview['steps'][number];
 type Problem = WorkflowRunPreview['problems'][number];
