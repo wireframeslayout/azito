@@ -1,7 +1,7 @@
 import type {
   IGitProviderClient, GetIssueOptions, ListIssuesOptions, ListIssuesResult, RemoteIssue,
   ListPullRequestsOptions, ListPullRequestsResult, RemotePullRequest,
-  RepoRef, CreatePullRequestParams, ListAccessibleRepositoriesResult, WatchReadOptions,
+  RepoRef, CreatePullRequestParams, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
 } from './types';
 import type { ProjectRepositoryWithToken as ProjectRepository } from '../../projects/Project';
 import { GitHubClient } from './GitHubClient';
@@ -44,6 +44,16 @@ export class GitProviderService {
   async getIssue(repo: ProjectRepository, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue> {
     const ref = this.toRepoRef(repo);
     return this.getClient(ref.provider).getIssue(ref, issueNumber, opts);
+  }
+
+  async getUserByLogin(repo: ProjectRepository, login: string, opts?: WatchReadOptions): Promise<RemoteUser | null> {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).getUserByLogin(ref, login, opts);
+  }
+
+  async getIssueProvenance(repo: ProjectRepository, issueNumber: number, opts?: WatchReadOptions): Promise<IssueProvenance> {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).getIssueProvenance(ref, issueNumber, opts);
   }
 
   async isPublicRepository(repo: ProjectRepository, opts?: WatchReadOptions): Promise<boolean> {

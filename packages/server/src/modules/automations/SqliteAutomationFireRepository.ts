@@ -17,6 +17,8 @@ interface FireRow {
   input_json: string;
   rev: number;
   answer_id: string | null;
+  unattended_author_id: number | null;
+  rerun_of: number | null;
   start_request_id: string;
   child_thread_id: number | null;
   run_id: number | null;
@@ -27,7 +29,7 @@ interface FireRow {
 }
 
 const COLUMNS = `id, automation_id, automation_rev, approval_no, due_at, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
-  run_id, cancel_requested, waiting_since, created_at, ended_at, rev, answer_id`;
+  run_id, cancel_requested, waiting_since, created_at, ended_at, rev, answer_id, unattended_author_id, rerun_of`;
 
 function toFire(row: FireRow): AutomationFire {
   return {
@@ -52,6 +54,8 @@ function toFire(row: FireRow): AutomationFire {
     endedAt: row.ended_at,
     rev: row.rev,
     answerId: row.answer_id,
+    unattendedAuthorId: row.unattended_author_id,
+    rerunOf: row.rerun_of,
   };
 }
 
@@ -96,6 +100,9 @@ export interface NewTrialFire {
   fingerprint: string;
   startRequestId: string;
   snapshot: string;
+  /** The key of the issue tried; null for a request that was written. */
+  sourceKey: string | null;
+  rerunOf: number | null;
 }
 
 /** A fire for a scheduled time, not looked at yet. */
@@ -109,7 +116,7 @@ export interface NewDueFire {
   startRequestId: string;
 }
 
-/** A fire of an issue: it waits for a person, or was never to run. */
+/** A fire of an issue: it waits for a person, is started without one, or was never to run. */
 export interface NewIssueFire {
   automationId: number;
   number: number;
@@ -120,6 +127,8 @@ export interface NewIssueFire {
   sourceKey: string;
   input: FireInput;
   startRequestId: string;
+  /** Set where no person is asked. */
+  unattendedAuthorId: number | null;
 }
 
 const UNSTARTED_DUE = `automation_id = ? AND kind = 'due' AND state IN ('waiting_approval', 'reserved')
@@ -139,10 +148,10 @@ export class SqliteAutomationFireRepository {
   insertTrial(made: NewTrialFire): AutomationFire {
     const inserted = this.db.prepare(`
       INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, input_json, input_hash, approved_hash,
-        start_request_id, snapshot_json)
-      VALUES (?, ?, 'trial', ?, 'reserved', ?, ?, ?, ?, ?)
+        start_request_id, snapshot_json, source_key, rerun_of)
+      VALUES (?, ?, 'trial', ?, 'reserved', ?, ?, ?, ?, ?, ?, ?)
     `).run(made.automationId, made.number, made.automationRev, JSON.stringify(made.input), hashFireInput(made.input), made.fingerprint,
-      made.startRequestId, made.snapshot);
+      made.startRequestId, made.snapshot, made.sourceKey, made.rerunOf);
     return this.find(Number(inserted.lastInsertRowid))!;
   }
 
@@ -162,19 +171,36 @@ export class SqliteAutomationFireRepository {
     return this.find(Number(inserted.lastInsertRowid))!;
   }
 
-  insertIssue(made: NewIssueFire, state: 'waiting_approval' | 'skipped', reason: string | null): AutomationFire {
+  insertIssue(made: NewIssueFire, state: 'waiting_approval' | 'reserved' | 'skipped', reason: string | null): AutomationFire {
     const inserted = this.db.prepare(`
       INSERT INTO automation_fires (automation_id, number, kind, automation_rev, approval_no, due_at, source_key, state, reason,
-        input_json, input_hash, start_request_id, ended_at)
-      VALUES (?, ?, 'due', ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'skipped' THEN datetime('now') END)
+        input_json, input_hash, start_request_id, unattended_author_id, ended_at)
+      VALUES (?, ?, 'due', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'skipped' THEN datetime('now') END)
     `).run(made.automationId, made.number, made.automationRev, made.approvalNo, made.dueAt, made.sourceKey, state, reason,
-      JSON.stringify(made.input), hashFireInput(made.input), made.startRequestId, state);
+      JSON.stringify(made.input), hashFireInput(made.input), made.startRequestId, made.unattendedAuthorId, state);
     return this.find(Number(inserted.lastInsertRowid))!;
   }
 
   countWaitingApproval(automationId: number): number {
     return this.db.prepare("SELECT COUNT(*) FROM automation_fires WHERE automation_id = ? AND state = 'waiting_approval'")
       .pluck().get(automationId) as number;
+  }
+
+  /** The fires to be started without approval that have no run yet. */
+  countQueuedUnattended(automationId: number): number {
+    return this.db.prepare(`SELECT COUNT(*) FROM automation_fires WHERE ${UNSTARTED_DUE} AND unattended_author_id IS NOT NULL`)
+      .pluck().get(automationId) as number;
+  }
+
+  /** Whether a fire of the issue has not ended, or has with a partner not seen to have stopped. */
+  hasOpenForIssue(automationId: number, sourceKey: string): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM automation_fires f WHERE f.automation_id = ? AND f.source_key = ? AND (
+        f.state IN ('waiting_approval', 'reserved', 'started') OR EXISTS (
+          SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
+          WHERE r.start_request_id = f.start_request_id AND r.task_id = f.child_thread_id AND s.stop_pending = 1
+        ))
+    `).get(automationId, sourceKey) !== undefined;
   }
 
   /** Of all automations, oldest first. */
@@ -191,13 +217,14 @@ export class SqliteAutomationFireRepository {
     `).run(decision === 'start' ? 'reserved' : 'skipped', decision === 'start' ? null : 'declined', answerId, decision, id).changes > 0;
   }
 
-  /** The issue reads differently: the person is asked again, about what it says now. False when it was not to be started. */
-  askAgain(id: number, input: FireInput): boolean {
+  /** A person is asked, or asked again, about `input`. False when it was not to be started. */
+  askAgain(id: number, input: FireInput, reason: string): boolean {
     return this.db.prepare(`
-      UPDATE automation_fires SET state = 'waiting_approval', reason = 'body_changed', reason_detail = NULL, input_json = ?, input_hash = ?,
-        rev = rev + 1, child_thread_id = NULL, snapshot_json = NULL, approved_hash = NULL, waiting_since = NULL
+      UPDATE automation_fires SET state = 'waiting_approval', reason = ?, reason_detail = NULL, input_json = ?, input_hash = ?,
+        rev = rev + 1, child_thread_id = NULL, snapshot_json = NULL, approved_hash = NULL, waiting_since = NULL,
+        unattended_author_id = NULL
       WHERE id = ? AND state = 'reserved'
-    `).run(JSON.stringify(input), hashFireInput(input), id).changes > 0;
+    `).run(reason, JSON.stringify(input), hashFireInput(input), id).changes > 0;
   }
 
   /** Waiting ones are of the approval that is on: turning on again does not ask about them twice. */

@@ -29,7 +29,7 @@ export function hasAllLabels(provider: string, labels: string[], issue: RemoteIs
  * The one place an issue's words are changed: line ends become `\n` and the title is one line. Everything after works on
  * these strings as they are.
  */
-export function issueWords(issue: RemoteIssue): { title: string; body: string } {
+export function issueWords(issue: Pick<RemoteIssue, 'title' | 'body'>): { title: string; body: string } {
   return { title: issue.title.replace(/\r\n|\r|\n/g, ' '), body: (issue.body ?? '').replace(/\r\n?/g, '\n') };
 }
 

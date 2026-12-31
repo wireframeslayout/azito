@@ -96,6 +96,7 @@ export function automationFireSource(deps: AutomationFireSourceDeps): AnswerSour
         issue: { repository, number, title, author: fire.input.author, url: sanitizeDiscoveredRemoteUrl(url) },
         text: fire.input.request,
         bodyChanged: fire.reason === 'body_changed',
+        reason: fire.reason,
         settings,
       };
     },

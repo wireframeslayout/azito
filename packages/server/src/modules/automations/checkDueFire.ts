@@ -9,9 +9,10 @@ import type { Automation } from './Automation';
 import type { AutomationFire, FireInput } from './AutomationFire';
 import type { AutomationLook, AutomationPreview } from './AutomationPreview';
 import { MISSED_AFTER_MS } from './dueTime';
+import { approvalNeed } from './issues/approvalNeed';
 import type { IssuesTarget } from './issues/issueInput';
 import { isReadHeld, readHoldUntil } from './issues/readHold';
-import { becamePublic, recheckIssue, type RecheckDeps } from './issues/recheckIssue';
+import { becamePublic, recheckIssue, type Recheck, type RecheckDeps } from './issues/recheckIssue';
 import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
@@ -25,15 +26,15 @@ export type Refusal =
   }
   | { type: 'skip'; reason: 'hub_was_stopped' | 'superseded' | 'waiting_for_person' | 'busy' | 'input_too_large' }
   /** Not now: something that may yet not happen is under way, the hub may not start anything, or an issue cannot be read. */
-  | { type: 'wait'; reason?: 'issue_unreadable' | 'busy' };
+  | { type: 'wait'; reason?: 'issue_unreadable' | 'busy' | 'trial_running' };
 
 export type DueVerdict =
   | { type: 'start'; snapshot: WorkflowRunSnapshot; fingerprint: string }
   | Refusal
   /** What would run is not what a person approved. */
   | { type: 'changed' }
-  /** The issue reads differently from what was approved. */
-  | { type: 'ask_again'; input: FireInput }
+  /** A person is to be asked: the issue reads differently, or is not to start without one any more. */
+  | { type: 'ask_again'; input: FireInput; reason: string }
   /** It could not be looked at, so nothing can be compared. */
   | { type: 'failed'; reason: string; detail: string };
 
@@ -95,6 +96,14 @@ export function inTheWay(
   return atItsMost(automation, work) ? { type: 'skip', reason: 'busy' } : null;
 }
 
+/** Whether a person is trying the issue of this fire now. */
+function beingTried(fire: AutomationFire, work: Pick<FireWork, 'atWork'>): boolean {
+  const { repositoryId, number } = fire.input.issue!;
+  return work.atWork(fire.automationId).some(({ kind, input: { issue } }) => (
+    kind === 'trial' && issue?.repositoryId === repositoryId && issue.number === number
+  ));
+}
+
 /**
  * Everything that can be read without waiting. A fire is held to it before what it would run is read, after, and at the
  * moment its run is made: whatever was waited for in between, the answer is of now. A fire that was tried is a person's
@@ -112,7 +121,10 @@ export function refusalNow(fireId: number, work: FireWork, deps: DueCheckDeps): 
   if (deps.threads.find(automation.threadId)?.archivedAt !== null) return { type: 'cancel', reason: 'thread_archived' };
   if (work.isHeld(automation.id) || deps.threadArchive.isArchiving(automation.threadId) || deps.isBlocked()) return { type: 'wait' };
   if (!due) return null;
-  if (fire.input.issue) return atItsMost(automation, work) ? { type: 'wait', reason: 'busy' } : null;
+  if (fire.input.issue) {
+    if (beingTried(fire, work)) return { type: 'wait', reason: 'trial_running' };
+    return atItsMost(automation, work) ? { type: 'wait', reason: 'busy' } : null;
+  }
   return outdated(fire, deps) ?? inTheWay(automation, work, deps);
 }
 
@@ -130,14 +142,25 @@ function unreadableWait(automationId: number, retryAfterMs: number | null, deps:
   return { type: 'wait', reason: 'issue_unreadable' };
 }
 
+/** A fire started without approval is held to the question again, by the record as it is now. */
+async function unattendedRefusal(
+  fire: AutomationFire, automation: Automation & { target: IssuesTarget },
+  { issue, repository }: Extract<Recheck, { type: 'same' }>, deps: DueCheckDeps,
+): Promise<DueVerdict | null> {
+  const need = await approvalNeed(issue, repository, automation.target.allowedAuthors, deps.recheck);
+  if (!need.required) return null;
+  if (need.retryAfterMs !== null) deps.issues.holdReads(automation.id, readHoldUntil(deps.now(), need.retryAfterMs));
+  return { type: 'ask_again', input: fire.input, reason: need.why ?? 'approval_required' };
+}
+
 /** The last thing waited for: the issue as it reads now, against the copy that was approved. */
 async function issueRefusal(
   fire: AutomationFire, automation: Automation & { target: IssuesTarget }, deps: DueCheckDeps,
 ): Promise<DueVerdict | null> {
   const found = await recheckIssue(fire.input.issue!, automation.target, new Date(deps.now()).toISOString(), deps.recheck);
   switch (found.type) {
-    case 'same': return null;
-    case 'changed': return { type: 'ask_again', input: found.input };
+    case 'same': return fire.unattendedAuthorId === null ? null : unattendedRefusal(fire, automation, found, deps);
+    case 'changed': return { type: 'ask_again', input: found.input, reason: 'body_changed' };
     case 'too_large': return { type: 'skip', reason: 'input_too_large' };
     case 'gone': return { type: 'cancel', reason: found.reason };
     case 'unreadable': return unreadableWait(automation.id, found.retryAfterMs, deps);
@@ -166,7 +189,7 @@ export async function checkDueFire(fire: AutomationFire, work: FireWork, deps: D
   if (after) return after;
   const [first] = look.problems;
   // Not read is not a failure of an issue's fire: it waits, as for the issue itself.
-  if (ofIssue && first?.code === 'repository_unreadable') return { type: 'wait', reason: 'issue_unreadable' };
+  if (ofIssue && first?.code === 'repository_unreadable') return unreadableWait(automation.id, look.retryAfterMs, deps);
   if (first) return { type: 'failed', reason: first.code, detail: first.message };
   const snapshot = look.described.snapshot;
   if (!snapshot || look.fingerprint === null) {
