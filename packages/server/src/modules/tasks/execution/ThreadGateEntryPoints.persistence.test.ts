@@ -1829,7 +1829,7 @@ describe('a start that is stopped before its worker is at work', () => {
       const app = Fastify();
       await app.register(tasksRoutes, {
         ...world.routeOptions(), executeTaskUseCase: world.executeUseCase,
-        deleteThread: async (_id, _running, _principal, work) => { await work(); return undefined; },
+        deleteThread: async (_id, _running, _principal, work) => { await work(); return null; },
         threadConversations: { adoptLoose: () => 0 } as never,
       });
       const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${id}` });

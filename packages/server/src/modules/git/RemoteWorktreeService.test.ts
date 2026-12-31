@@ -46,7 +46,7 @@ function fakeFiles(model: FilesModel, calls: string[]): IFileOps {
 /** git's answer for the branch of the worktree the last `worktree add` made, asked in that worktree. */
 function headOf(added: CommandSpec[], spec: CommandSpec): CommandResult | null {
   if (spec.args[0] !== 'symbolic-ref') return null;
-  const add = added.findLast((c) => c.args[0] === 'worktree' && c.args[1] === 'add');
+  const add = [...added].reverse().find((c) => c.args[0] === 'worktree' && c.args[1] === 'add');
   const flag = add?.args.indexOf('-b') ?? -1;
   const [path, branch] = !add ? [] : flag >= 0 ? add.args.slice(flag + 1, flag + 3).reverse() : add.args.slice(-2);
   return spec.cwd === path ? ok(`refs/heads/${branch}\n`) : null;
