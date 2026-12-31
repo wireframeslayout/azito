@@ -1,0 +1,349 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BatchCandidate, WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
+import i18n from '../../../../i18n';
+import { callApiWithStatus, callApiWithStatusAt } from '../../../../api/contractClient';
+import { HotkeyProvider } from '../../../../hooks/useHotkeys';
+import type { ThreadDetail } from '../../threadTypes';
+import { TYPING_PAUSE_MS } from '../useWorkflowPreview';
+import WorkflowStartDialog from '../WorkflowStartDialog';
+
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), notify: [] as Array<(id: number) => void> }));
+vi.mock('../../../../api/contractClient', () => ({
+  callApiWithStatus: vi.fn(), callApiWithStatusAt: vi.fn(), callApiAt: vi.fn(async () => ({ branches: [] })),
+  contractPathAt: (_key: string, path: string) => path,
+}));
+vi.mock('../../../../hooks/useNotificationChannel', () => ({
+  useNotificationChannel: (handlers: { onThreadUpdated?: (id: number) => void }) => {
+    if (handlers.onThreadUpdated) mocks.notify.push(handlers.onThreadUpdated);
+  },
+}));
+vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 'here', type: 'local' }] }) }));
+vi.mock('../../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+
+type Item = NonNullable<WorkflowRunPreview['batch']>['items'][number];
+type Resume = NonNullable<Item['resume']>;
+
+const step = (id: string, more: object = {}) => ({
+  id, label: id, kind: 'agent' as const, after: [], skill: `${id}-skill`, writes: true, confirm: true, conversation: 'new' as const,
+  profiles: [{ name: 'std', harness: 'claude' as const, model: null, effort: null, permissionMode: 'default' as const }], ...more,
+});
+
+let candidates: BatchCandidate[];
+let external: Record<number, string>;
+let resume: Record<number, Resume>;
+let previous: NonNullable<WorkflowRunPreview['batch']>['previous'];
+let problems: WorkflowRunPreview['problems'];
+let previousWorktree: WorkflowRunPreview['previousWorktree'];
+let asked: WorkflowRunRequest[];
+
+const candidate = (threadId: number, more: Partial<BatchCandidate> = {}): BatchCandidate => (
+  { threadId, title: `Sub ${threadId}`, description: `text of ${threadId}`, unavailable: null, ...more }
+);
+
+const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
+  const items = (body.items ?? []).map(({ threadId, request, after }): Item => ({
+    threadId, title: `Sub ${threadId}`, request, after,
+    external: external[threadId] === undefined ? null : { title: `Sub ${threadId}`, description: external[threadId] },
+    resume: resume[threadId] ?? null,
+  }));
+  const found = [
+    ...problems,
+    ...(items.length === 0 ? [{ stepId: null, code: 'items_required', message: 'choose' }] : []),
+    ...(body.workspace ? [] : [{ stepId: null, code: 'workspace_required', message: 'choose' }]),
+    ...(body.request ? [] : [{ stepId: null, code: 'request_required', message: 'write it' }]),
+  ];
+  return {
+    fingerprint: found.length === 0 ? 'a'.repeat(64) : null,
+    workflow: { name: 'batch', label: 'Batch', layer: 'global' },
+    steps: [step('items', { kind: 'threads', workflow: 'each', skill: null, profiles: [] })],
+    target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: false, continues: null, repository: null },
+    previousWorktree,
+    externalText: null,
+    notices: [],
+    problems: found,
+    batch: {
+      maxParallel: body.maxParallel ?? 2, items, previous: body.workspace === 'continue' ? previous : [],
+      workflow: { name: 'each', label: 'Each', layer: 'global', steps: [step('plan'), step('work')] },
+      fix: { name: 'merge-fix', label: 'Fix', layer: 'builtin', steps: [step('resolve')] },
+    },
+  };
+};
+
+const open = vi.fn();
+const close = vi.fn();
+const sent = () => vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route === 'POST /api/threads/:id/workflow-runs')
+  .map(([, input]) => (input as { body: WorkflowRunRequest }).body);
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  vi.useFakeTimers();
+  candidates = [candidate(1), candidate(2), candidate(3, { unavailable: { code: 'item_run_active' } })];
+  external = {};
+  resume = {};
+  previous = [];
+  problems = [];
+  previousWorktree = null;
+  asked = [];
+  mocks.notify = [];
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input?: { body?: WorkflowRunRequest }) => {
+    if (route === 'GET /api/workflows') return { status: 200, body: { workflows: [{ workflow: { name: 'batch', label: 'Batch', standalone: true, target: { many: true } } }], problems: [] } };
+    if (route === 'GET /api/execution-profiles') return { status: 200, body: [{ name: 'std', label: 'Standard' }] };
+    if (route === 'GET /api/threads/:id/batch-candidates') return { status: 200, body: { items: candidates } };
+    if (route === 'POST /api/threads/:id/workflow-runs/preview') {
+      asked.push(input!.body!);
+      return { status: 200, body: preview(input!.body!) };
+    }
+    return { status: 201, body: { run: { id: 9 } } };
+  }) as never);
+  vi.mocked(callApiWithStatusAt).mockResolvedValue({ status: 200, body: [{ serverName: 'here', workingDirectory: '/p' }] } as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+/** Until what was chosen has been waited for and previewed, also where the preview changes what is chosen. */
+const settle = async () => {
+  for (let i = 0; i < 3; i++) {
+    await wait(TYPING_PAUSE_MS);
+    await wait();
+  }
+};
+async function mount(thread: Partial<ThreadDetail> = {}) {
+  render(
+    <HotkeyProvider>
+      <WorkflowStartDialog thread={{ id: 612, projectId: 1, parentId: null, ...thread } as ThreadDetail} open={open} place="here" onClose={close} />
+    </HotkeyProvider>,
+  );
+  for (let i = 0; i < 5; i++) await wait();
+}
+const submit = () => screen.getByRole('button', { name: 'Start' });
+const card = (id: number) => [...document.querySelectorAll<HTMLElement>('.batch-item')]
+  .find((item) => item.querySelector('.batch-item-title')!.textContent === `Sub ${id}`)!;
+const chooser = (id: number) => card(id).querySelector<HTMLInputElement>('.batch-item-choice input')!;
+const choose = async (...ids: number[]) => {
+  for (const id of ids) fireEvent.click(chooser(id));
+  await settle();
+};
+async function writeRequest() {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Request' }), { target: { value: 'Carry them out' } });
+  await settle();
+}
+const press = async (element: HTMLElement) => {
+  await act(async () => { fireEvent.click(element); });
+  await wait();
+};
+
+describe('choosing the sub-threads', () => {
+  it('offers them with why one cannot be chosen, and starts what was chosen', async () => {
+    await mount();
+    expect(chooser(3)).toBeDisabled();
+    expect(within(card(3)).getByText(/A run is at work/)).toBeInTheDocument();
+    await writeRequest();
+    expect(submit()).toBeDisabled();
+    expect(screen.getByText('Choose the sub-threads.')).toBeInTheDocument();
+    await choose(1, 2);
+    expect(within(card(1)).getByRole('textbox', { name: 'Request for this sub-thread', hidden: true })).toHaveValue('text of 1');
+    const summary = screen.getByRole('region', { name: 'Check' });
+    expect(within(summary).getByText('2 sub-threads')).toBeInTheDocument();
+    expect(within(summary).getByText('Each: Each (2 steps)')).toBeInTheDocument();
+    expect(within(summary).getByText('On conflict: Fix (1 step)')).toBeInTheDocument();
+    expect(within(summary).getByText('No PR for each sub-thread: one for the whole.')).toBeInTheDocument();
+    expect(submit()).toBeEnabled();
+    await press(submit());
+    expect(sent()[0]).toMatchObject({ items: [{ threadId: 1, request: 'text of 1', after: [] }, { threadId: 2, request: 'text of 2', after: [] }] });
+    expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
+  });
+
+  it('keeps the choice until it starts, and takes out what is no longer there', async () => {
+    await mount();
+    await choose(1, 2);
+    fireEvent.change(within(card(1)).getByRole('textbox', { hidden: true }), { target: { value: 'mine' } });
+    cleanup();
+    candidates = [candidate(1)];
+    await mount();
+    await settle();
+    expect(within(card(1)).getByRole('textbox', { hidden: true })).toHaveValue('mine');
+    expect(screen.getByText('Removed, as they no longer exist: #2')).toBeInTheDocument();
+  });
+
+  it('does not offer a circle, and says whose waiting went with what was taken out', async () => {
+    await mount();
+    await choose(1, 2);
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Request and order' }));
+    fireEvent.click(within(card(2)).getByRole('checkbox', { name: 'Sub 1' }));
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Request and order' }));
+    expect(within(card(1)).getByRole('checkbox', { name: /Sub 2/ })).toBeDisabled();
+    await choose(1);
+    expect(screen.getByText('Removed “Sub 1”, so Sub 2 no longer wait for it.')).toBeInTheDocument();
+    expect(asked.at(-1)!.items).toEqual([{ threadId: 2, request: 'text of 2', after: [] }]);
+  });
+
+  it('waits out what is typed for a sub-thread before asking again', async () => {
+    await mount();
+    await choose(1);
+    const before = asked.length;
+    for (const value of ['a', 'ab', 'abc']) {
+      fireEvent.change(within(card(1)).getByRole('textbox', { hidden: true }), { target: { value } });
+      await wait(TYPING_PAUSE_MS / 4);
+    }
+    expect(asked).toHaveLength(before);
+    await settle();
+    expect(asked).toHaveLength(before + 1);
+  });
+
+  it('is not moved onto another row by what is added while it is pressed', async () => {
+    await mount();
+    const first = chooser(1);
+    const second = chooser(2);
+    fireEvent.pointerDown(first, { pointerId: 1 });
+    candidates = [candidate(0), ...candidates];
+    act(() => mocks.notify.forEach((notify) => notify(612)));
+    await wait(1_000);
+    await wait();
+    fireEvent.click(second);
+    expect(second).not.toBeChecked();
+  });
+
+  it('says so on a thread that is itself a sub-thread', async () => {
+    await mount({ parentId: 5 });
+    expect(screen.getByText(/A sub-thread has no sub-threads of its own/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Sub 1' })).toBeNull();
+  });
+
+  it('shows the ways to add where there is no sub-thread', async () => {
+    candidates = [];
+    await mount();
+    expect(screen.getByText(/No sub-threads yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add from issues' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New subthread' })).toBeInTheDocument();
+  });
+});
+
+describe('text written by someone outside', () => {
+  it('has to be read for each, as the hub keeps it and as it is sent', async () => {
+    external = { 1: 'from outside one', 2: 'from outside two' };
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    expect(screen.getByText(/\(2 left\)/)).toBeInTheDocument();
+    expect(submit()).toBeDisabled();
+    for (const box of screen.getAllByRole('checkbox', { name: /I have read/ })) fireEvent.click(box);
+    expect(submit()).toBeEnabled();
+    // Written over: what is sent, outside text in it, has not been read.
+    fireEvent.change(within(card(1)).getByRole('textbox', { hidden: true }), { target: { value: 'from outside one, and more' } });
+    await settle();
+    expect(screen.getByText(/\(1 left\)/)).toBeInTheDocument();
+    expect(within(card(1)).getByText('Request to be sent')).toBeInTheDocument();
+    await press(screen.getByRole('button', { name: 'Go to that text' }));
+    expect(document.activeElement).toHaveTextContent(/outside/i);
+  });
+});
+
+describe('what would run changes while it is looked at', () => {
+  it('marks only the sub-thread that changed', async () => {
+    external = { 1: 'before' };
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have read/ }));
+    external = { 1: 'after' };
+    act(() => mocks.notify.forEach((notify) => notify(1)));
+    await wait(1_000);
+    await settle();
+    expect(card(1)).toHaveAttribute('data-marked');
+    expect(card(2)).not.toHaveAttribute('data-marked');
+    expect(submit()).toBeDisabled();
+  });
+});
+
+describe('the problems', () => {
+  it('are said on the sub-thread they are of, and the others above', async () => {
+    problems = [
+      { stepId: null, code: 'item_run_active', message: 'at work', threadId: 1 },
+      { stepId: null, code: 'previous_batch_unsettled', message: 'not over', detail: 'running', threadId: 3 },
+    ];
+    await mount();
+    await choose(1);
+    expect(within(card(1)).getByText(/A run is at work/)).toBeInTheDocument();
+    await press(screen.getByRole('button', { name: 'Open “Sub 3”' }));
+    expect(close).toHaveBeenCalled();
+    expect(mocks.navigate).toHaveBeenCalledWith(expect.anything(), { state: { openThread: { threadId: 3, title: 'Sub 3', focus: true } } });
+  });
+});
+
+describe('going on from the batch before', () => {
+  const carried = (more: Partial<Resume> = {}): Resume => (
+    { verdict: 'carry', changed: [], choices: ['carry', 'redo'], worktree: null, laterCommits: null, ...more }
+  );
+
+  beforeEach(() => {
+    previousWorktree = { path: '/w', branch: 'b', serverName: 'here', skipPr: false };
+    previous = [
+      { threadId: 1, title: 'Sub 1', state: 'done', request: 'did 1', after: [] },
+      { threadId: 2, title: 'Sub 2', state: 'running', request: 'did 2', after: [1] },
+    ];
+  });
+
+  const goOn = async () => {
+    fireEvent.click(screen.getByRole('radio', { name: /continue/i }));
+    await settle();
+  };
+
+  it('takes in what the batch before had, with what it asked', async () => {
+    resume = { 1: carried(), 2: carried({ verdict: 'continue', choices: ['continue'] }) };
+    await mount();
+    await goOn();
+    expect(asked.at(-1)!.items).toEqual([{ threadId: 1, request: 'did 1', after: [] }, { threadId: 2, request: 'did 2', after: [1] }]);
+    expect(within(card(1)).getByText('Already done')).toBeInTheDocument();
+    expect(within(card(2)).getByText('Go on', { selector: '.batch-resume-head *' })).toBeInTheDocument();
+  });
+
+  it('says how much waits to be chosen, offers only what may be chosen, and only the notes that apply', async () => {
+    resume = {
+      1: carried({
+        verdict: 'choose', changed: ['ran_since'], laterCommits: 2,
+        worktree: { branch: 'b1', baseBranch: 'side', commits: 3, otherBase: true },
+      }),
+    };
+    await mount();
+    await goOn();
+    expect(screen.getByText('1 sub-thread needs your choice.')).toBeInTheDocument();
+    const one = within(card(1));
+    expect(one.getByText('It has run since.')).toBeInTheDocument();
+    expect(one.getByText('3 commits will be brought in.')).toBeInTheDocument();
+    expect(one.getByText('It started from another branch (side).')).toBeInTheDocument();
+    expect(one.getByText(/2 commits were made after it/)).toBeInTheDocument();
+    expect(one.getByRole('button', { name: 'Do again' })).toBeInTheDocument();
+    expect(one.queryByRole('button', { name: 'Go on' })).toBeNull();
+    fireEvent.click(one.getByRole('button', { name: 'Do again' }));
+    await settle();
+    expect(asked.at(-1)!.items![0]).toMatchObject({ threadId: 1, previous: 'redo' });
+  });
+
+  it('leaves out what the person removes, with the waiting for it, and keeps it out', async () => {
+    resume = { 1: carried(), 2: carried({ verdict: 'continue', choices: ['continue'] }) };
+    await mount();
+    await goOn();
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Remove' }));
+    await settle();
+    expect(asked.at(-1)!.items).toEqual([{ threadId: 2, request: 'did 2', after: [] }]);
+    // Chosen again, it does not bring the waiting back.
+    await choose(1);
+    expect(asked.at(-1)!.items).toEqual([{ threadId: 1, request: 'did 1', after: [] }, { threadId: 2, request: 'did 2', after: [] }]);
+  });
+
+  it.each([['merge', 'Only bring in'], ['new', 'Start anew']] as const)('says %s in words', async (verdict, words) => {
+    resume = { 1: carried({ verdict, choices: ['redo'] }) };
+    await mount();
+    await goOn();
+    expect(within(card(1)).getByText(words)).toBeInTheDocument();
+  });
+});
