@@ -10,6 +10,7 @@ import type { AutomationFire, FireInput } from './AutomationFire';
 import type { AutomationLook, AutomationPreview } from './AutomationPreview';
 import { MISSED_AFTER_MS } from './dueTime';
 import type { IssuesTarget } from './issues/issueInput';
+import { isReadHeld, readHoldUntil } from './issues/readHold';
 import { becamePublic, recheckIssue, type RecheckDeps } from './issues/recheckIssue';
 import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
@@ -24,7 +25,7 @@ export type Refusal =
   }
   | { type: 'skip'; reason: 'hub_was_stopped' | 'superseded' | 'waiting_for_person' | 'busy' | 'input_too_large' }
   /** Not now: something that may yet not happen is under way, the hub may not start anything, or an issue cannot be read. */
-  | { type: 'wait'; reason?: 'issue_unreadable' };
+  | { type: 'wait'; reason?: 'issue_unreadable' | 'busy' };
 
 export type DueVerdict =
   | { type: 'start'; snapshot: WorkflowRunSnapshot; fingerprint: string }
@@ -111,17 +112,22 @@ export function refusalNow(fireId: number, work: FireWork, deps: DueCheckDeps): 
   if (deps.threads.find(automation.threadId)?.archivedAt !== null) return { type: 'cancel', reason: 'thread_archived' };
   if (work.isHeld(automation.id) || deps.threadArchive.isArchiving(automation.threadId) || deps.isBlocked()) return { type: 'wait' };
   if (!due) return null;
-  if (fire.input.issue) return atItsMost(automation, work) ? { type: 'wait' } : null;
+  if (fire.input.issue) return atItsMost(automation, work) ? { type: 'wait', reason: 'busy' } : null;
   return outdated(fire, deps) ?? inTheWay(automation, work, deps);
 }
 
 /** What is asked of the repository before what would run is looked at: a public one is not watched without a label. */
 async function repositoryRefusal(automation: Automation & { target: IssuesTarget }, deps: DueCheckDeps): Promise<DueVerdict | null> {
-  const { retryAt } = deps.issues.readState(automation.id);
-  if (retryAt !== null && Date.parse(retryAt) > deps.now()) return { type: 'wait', reason: 'issue_unreadable' };
-  const isPublic = await becamePublic(automation.target, deps.recheck);
-  if (isPublic === null) return { type: 'wait', reason: 'issue_unreadable' };
-  return isPublic ? { type: 'changed' } : null;
+  if (isReadHeld(deps.issues.readState(automation.id).retryAt, deps.now())) return { type: 'wait', reason: 'issue_unreadable' };
+  const visibility = await becamePublic(automation.target, deps.recheck);
+  if (visibility.type === 'unreadable') return unreadableWait(automation.id, visibility.retryAfterMs, deps);
+  return visibility.type === 'public' ? { type: 'changed' } : null;
+}
+
+/** Not now, and not before the provider's own time where it named one. */
+function unreadableWait(automationId: number, retryAfterMs: number | null, deps: DueCheckDeps): Refusal {
+  if (retryAfterMs !== null) deps.issues.holdReads(automationId, readHoldUntil(deps.now(), retryAfterMs));
+  return { type: 'wait', reason: 'issue_unreadable' };
 }
 
 /** The last thing waited for: the issue as it reads now, against the copy that was approved. */
@@ -134,9 +140,7 @@ async function issueRefusal(
     case 'changed': return { type: 'ask_again', input: found.input };
     case 'too_large': return { type: 'skip', reason: 'input_too_large' };
     case 'gone': return { type: 'cancel', reason: found.reason };
-    case 'unreadable':
-      if (found.retryAfterMs !== null) deps.issues.holdReads(automation.id, new Date(deps.now() + found.retryAfterMs).toISOString());
-      return { type: 'wait', reason: 'issue_unreadable' };
+    case 'unreadable': return unreadableWait(automation.id, found.retryAfterMs, deps);
   }
 }
 
@@ -154,14 +158,15 @@ export async function checkDueFire(fire: AutomationFire, work: FireWork, deps: D
 
   let look: AutomationLook;
   try {
-    const { title, request, issue } = fire.input;
-    look = await deps.preview.look(automation, { title, request, description: issue?.body ?? null });
+    look = await deps.preview.look(automation, fire.input);
   } catch (err) {
     return { type: 'failed', reason: 'check_failed', detail: err instanceof Error ? err.message : String(err) };
   }
   const after = refusalNow(fire.id, work, deps);
   if (after) return after;
   const [first] = look.problems;
+  // Not read is not a failure of an issue's fire: it waits, as for the issue itself.
+  if (ofIssue && first?.code === 'repository_unreadable') return { type: 'wait', reason: 'issue_unreadable' };
   if (first) return { type: 'failed', reason: first.code, detail: first.message };
   const snapshot = look.described.snapshot;
   if (!snapshot || look.fingerprint === null) {

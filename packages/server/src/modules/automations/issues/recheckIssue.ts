@@ -18,7 +18,7 @@ export type Recheck =
   | { type: 'gone'; reason: 'issue_closed' | 'label_removed' | 'issue_gone' | 'repository_moved' }
   | { type: 'unreadable'; retryAfterMs: number | null };
 
-const unreadable = (err: unknown, deps: RecheckDeps): Recheck => {
+const unreadable = (err: unknown, deps: RecheckDeps): Extract<Recheck, { type: 'unreadable' }> => {
   deps.warn(`[automations] an issue could not be read again (${readFailure(err)})`);
   return { type: 'unreadable', retryAfterMs: err instanceof GitProviderHttpError ? err.retryAfterMs : null };
 };
@@ -37,19 +37,21 @@ async function refused(err: unknown, repository: ProjectRepositoryWithToken, dep
   return { type: 'gone', reason: 'issue_gone' };
 }
 
+export type Visibility = { type: 'private' | 'public' } | Extract<Recheck, { type: 'unreadable' }>;
+
 /**
- * Whether a repository watched without a label has become public, so that anyone may have written what it holds. Null
- * when it cannot be read.
+ * Whether a repository watched without a label has become public, so that anyone may have written what it holds. One
+ * watched by a label is not asked.
  */
-export async function becamePublic(target: IssuesTarget, deps: RecheckDeps): Promise<boolean | null> {
-  if (target.labels.length > 0) return false;
+export async function becamePublic(target: IssuesTarget, deps: RecheckDeps): Promise<Visibility> {
+  if (target.labels.length > 0) return { type: 'private' };
   const repository = deps.projectRepo.findRepositoryById(target.repositoryId);
-  if (!repository) return null;
+  if (!repository) return { type: 'unreadable', retryAfterMs: null };
   try {
-    return await deps.reader.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
+    const isPublic = await deps.reader.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
+    return { type: isPublic ? 'public' : 'private' };
   } catch (err) {
-    unreadable(err, deps);
-    return null;
+    return unreadable(err, deps);
   }
 }
 

@@ -47,7 +47,6 @@ export class AutomationPreview {
       title: automation.name,
       // An issue's text is each run's own.
       request: automation.target.kind === 'fixed' ? automation.target.request : '',
-      description: null,
     });
     const approved = this.deps.repo.approved(automation.id);
     return {
@@ -64,13 +63,10 @@ export class AutomationPreview {
   }
 
   /** `title` and `request` are what differs from run to run: the fingerprint of the settings does not hold them. */
-  async look(
-    automation: Automation, { title, request, description }: { title: string; request: string; description: string | null },
-  ): Promise<AutomationLook> {
+  async look(automation: Automation, { title, request }: { title: string; request: string }): Promise<AutomationLook> {
     const { described, problems } = await describeAutomationRun(automation, {
       title,
       request,
-      description,
       // What an issue says is always someone else's.
       inputTrust: automation.target.kind === 'issues' ? 'untrusted' : 'trusted',
     }, this.deps);

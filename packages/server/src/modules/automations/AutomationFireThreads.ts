@@ -22,8 +22,8 @@ export class AutomationFireThreads {
       const { title, issue } = fire.input;
       const child = this.deps.threads.create({
         title, projectId: automation.projectId, parentId: automation.threadId,
-        // An issue's title and body are someone else's words, on this thread from now on.
-        ...(issue && { outside: { description: issue.body } }),
+        // An issue's title is someone else's words. Its body stays with the fire: a device that may only read sees threads.
+        ...(issue && { outside: true }),
       });
       if (!this.deps.fires.setChildThread(fire.id, child.id)) throw new Error(`Fire ${fire.id} is no longer to be started`);
       return child.id;
@@ -42,7 +42,7 @@ export class AutomationFireThreads {
   async putAway(childThreadId: number, fire: AutomationFire): Promise<void> {
     try {
       const putAway = await this.deps.threadArchive.archiveIfUntouched(
-        childThreadId, () => this.deps.fires.isUntouched(childThreadId, fire.input.title, fire.input.issue?.body ?? ''),
+        childThreadId, () => this.deps.fires.isUntouched(childThreadId, fire.input.title),
       );
       if (putAway) this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: childThreadId } });
     } catch (err) {

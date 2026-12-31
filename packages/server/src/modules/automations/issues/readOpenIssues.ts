@@ -11,20 +11,27 @@ export const READ_REQUEST_MS = 30_000;
 const READ_ALL_MS = 5 * 60_000;
 const PER_PAGE = 100;
 
+export interface IssuePage {
+  page: number;
+  issues: RemoteIssue[];
+  last: boolean;
+}
+
 /**
- * Page by page, until there is no more. A page that fails fails the whole read. The issues the provider filtered are held
- * to the labels here as well.
+ * Page by page from `from`, until there is no more. A page that fails ends the read with its error; the ones before it
+ * were handed over. The issues the provider filtered are held to the labels here as well.
  */
 export async function* openIssuePages(
-  reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[],
-): AsyncGenerator<RemoteIssue[]> {
+  reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[], from = 1,
+): AsyncGenerator<IssuePage> {
   const all = AbortSignal.timeout(READ_ALL_MS);
-  for (let page = 1; ; page += 1) {
+  for (let page = from; ; page += 1) {
     const result = await reader.listIssues(repository, {
       state: 'open', labels: labels.join(','), page, perPage: PER_PAGE, fresh: true, oldestFirst: true, noRedirect: true,
       signal: AbortSignal.any([all, AbortSignal.timeout(READ_REQUEST_MS)]),
     });
-    yield result.issues.filter((issue) => issue.state === 'open' && hasAllLabels(repository.provider, labels, issue));
+    const issues = result.issues.filter((issue) => issue.state === 'open' && hasAllLabels(repository.provider, labels, issue));
+    yield { page, issues, last: !result.hasMore };
     if (!result.hasMore) return;
   }
 }
@@ -34,7 +41,7 @@ export async function readOpenIssues(
   reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[], limit: number,
 ): Promise<{ numbers: number[]; overLimit: boolean }> {
   const numbers = new Set<number>();
-  for await (const issues of openIssuePages(reader, repository, labels)) {
+  for await (const { issues } of openIssuePages(reader, repository, labels)) {
     for (const issue of issues) numbers.add(issue.number);
     if (numbers.size > limit) return { numbers: [...numbers].slice(0, limit), overLimit: true };
   }

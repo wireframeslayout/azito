@@ -343,12 +343,12 @@ export class SqliteAutomationFireRepository {
   }
 
   /**
-   * Whether a thread is still as its fire made it: not put away, its title and description as they were made, and nothing of
+   * Whether a thread is still as its fire made it: not put away, its title and description not written, and nothing of
    * `TRACES_OF_USE` in it.
    */
-  isUntouched(threadId: number, title: string, description: string): boolean {
+  isUntouched(threadId: number, title: string): boolean {
     const traces = Object.entries(TRACES_OF_USE).map(([table, of]) => `AND NOT EXISTS (SELECT 1 FROM ${table} WHERE ${of})`).join(' ');
     return this.db.prepare(`SELECT 1 FROM tasks t WHERE t.id = ? AND t.archived_at IS NULL AND t.title = ?
-      AND COALESCE(t.description, '') = ? ${traces}`).get(threadId, title, description) !== undefined;
+      AND COALESCE(t.description, '') = '' ${traces}`).get(threadId, title) !== undefined;
   }
 }

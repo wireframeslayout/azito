@@ -216,7 +216,8 @@ describe('automations', { timeout: 120_000 }, () => {
     isPublic.mockResolvedValue(true);
     expect((await post(issues([]))).json().fields).toMatchObject([{ field: 'target.labels', code: 'public_repository_needs_label' }]);
     isPublic.mockRejectedValue(new Error('GitHub API 404'));
-    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'public_repository_needs_label' }]);
+    // Not read is refused as that, not as public.
+    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'repository_unreadable' }]);
     await created(issues(['ready']));
   });
 

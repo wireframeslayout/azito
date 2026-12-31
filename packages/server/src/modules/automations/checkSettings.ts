@@ -4,7 +4,7 @@ import { branchProblems } from '../workflows/start/resolveRunTarget';
 import type { Workflow } from '../workflows/Workflow';
 import type { WorkflowLoader } from '../workflows/WorkflowLoader';
 import type { AutomationSettings, FieldProblem } from './Automation';
-import { READ_REQUEST_MS } from './issues/readOpenIssues';
+import { READ_REQUEST_MS, readFailure } from './issues/readOpenIssues';
 import { isTimeZone } from './nextRunAt';
 
 export interface SettingsCheckDeps {
@@ -63,11 +63,11 @@ async function issueTargetProblems(projectId: number, { target }: CheckedSetting
     // Also asked in the automation's lock: an answer that never comes must not hold it.
     isPublic = await deps.gitProvider.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
   } catch (err) {
-    console.warn(`[automations] whether repository ${repository.id} is public cannot be read: ${err instanceof Error ? err.message : String(err)}`);
-    isPublic = true;
+    console.warn(`[automations] whether repository ${repository.id} is public cannot be read (${readFailure(err)})`);
+    return [field('target.labels', 'repository_unreadable', 'Whether the repository is public cannot be read: name a label, or try again')];
   }
   return isPublic
-    ? [field('target.labels', 'public_repository_needs_label', 'Name a label: the repository is public, or not known to be private')]
+    ? [field('target.labels', 'public_repository_needs_label', 'Name a label: the repository is public')]
     : [];
 }
 

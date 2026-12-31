@@ -15,6 +15,7 @@ import { dueTime } from '../dueTime';
 import type { SqliteAutomationFireRepository } from '../SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from '../SqliteAutomationRepository';
 import { issueInput, issueKey, type IssuesTarget } from './issueInput';
+import { isReadHeld, readHoldUntil } from './readHold';
 import { openIssuePages, readFailure, type IssueReader } from './readOpenIssues';
 import type { SqliteAutomationIssueRepository } from './SqliteAutomationIssueRepository';
 
@@ -29,7 +30,7 @@ const FAILURES_TO_TELL = 3;
 
 export interface AutomationIssueWatchDeps {
   automations: Pick<SqliteAutomationRepository, 'transaction' | 'enabledIds' | 'find' | 'approvalNo' | 'nextAt' | 'setNextAt'>;
-  issues: Pick<SqliteAutomationIssueRepository, 'seen' | 'readState' | 'noteRead' | 'noteReadFailure'>;
+  issues: Pick<SqliteAutomationIssueRepository, 'seen' | 'readState' | 'noteRead' | 'noteReadFailure' | 'holdReads'>;
   fires: Pick<SqliteAutomationFireRepository, 'markSeen' | 'nextNumber' | 'insertIssue' | 'countWaitingApproval'>;
   reader: Pick<IssueReader, 'listIssues'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
@@ -52,15 +53,28 @@ interface Found {
   tooLarge: boolean;
 }
 
+/** What one read came to. */
+interface Read {
+  found: Found[];
+  /** The page to go on from: one that was not read to its end or at all. Null when the last one was read. */
+  resume: number | null;
+  /** How long the provider asked to be left alone where the read was cut short. */
+  waitMs: number | null;
+}
+
 /** What a read was made for: what is written has to be for the same. */
 interface Since {
   rev: number;
   approvalNo: number;
 }
 
+const sinceKey = ({ rev, approvalNo }: Since): string => `${rev}:${approvalNo}`;
+
 export class AutomationIssueWatch {
   private timer: unknown = null;
   private readonly lookedAt = new Set<number>();
+  /** Where the next read of an automation goes on from, for the settings and approval it was reading for. Memory only. */
+  private readonly places = new Map<number, { since: string; page: number }>();
   private closed = false;
   private started = false;
 
@@ -95,7 +109,7 @@ export class AutomationIssueWatch {
       const automation = this.deps.automations.find(id);
       if (!automation?.enabled || automation.target.kind !== 'issues') return;
       const { retryAt } = this.deps.issues.readState(id);
-      if (retryAt !== null && Date.parse(retryAt) > this.deps.clock.now()) return;
+      if (isReadHeld(retryAt, this.deps.clock.now())) return;
       const issues = automation as IssueAutomation;
       if (issues.trigger.kind === 'schedule') await this.atItsTime(issues);
       else await this.watch(issues);
@@ -108,13 +122,16 @@ export class AutomationIssueWatch {
 
   private async watch(automation: IssueAutomation): Promise<void> {
     const { lastCheckedAt } = this.deps.issues.readState(automation.id);
-    if (lastCheckedAt !== null && this.deps.clock.now() - Date.parse(lastCheckedAt) < READ_EVERY_MS) return;
+    // A time ahead of the clock is of one that was set back since: it says nothing of how long ago the read was.
+    const ago = lastCheckedAt === null ? null : this.deps.clock.now() - Date.parse(lastCheckedAt);
+    if (ago !== null && ago >= 0 && ago < READ_EVERY_MS) return;
     const free = WAITING_MAX - this.deps.fires.countWaitingApproval(automation.id);
     // With no room nothing is read: what is there is taken by a later look, oldest first.
     if (free <= 0) return;
     const since = this.sinceOf(automation);
-    const found = await this.read(automation, since, free);
-    if (!found) return;
+    const read = await this.read(automation, since, free);
+    if (!read) return;
+    const { found } = read;
     await this.write(automation.id, since, (current) => {
       const taken: number[] = [];
       for (const issue of found) {
@@ -125,7 +142,8 @@ export class AutomationIssueWatch {
           if (!issue.tooLarge) taken.push(issue.input.issue!.number);
         });
       }
-      this.deps.issues.noteRead(current.id, this.isoNow());
+      this.keepPlace(current.id, since, read.resume);
+      this.noteRead(current.id, read);
       this.tell(current, taken, found.length > 0);
     });
   }
@@ -158,15 +176,23 @@ export class AutomationIssueWatch {
     });
     if (passedOver) return;
 
-    const found = await this.read(automation, since, 1);
-    if (!found) return;
+    const read = await this.read(automation, since, 1);
+    if (!read) return;
+    const { found } = read;
     await this.write(automation.id, since, (current) => {
       // Another save or an earlier look took the time.
       if (this.deps.automations.nextAt(current.id) !== waitingFor) return;
+      // Nothing to choose and more to read: the time stays, and the next look goes on before anything is said of it.
+      if (read.resume !== null && !found.some((issue) => !issue.tooLarge)) {
+        this.keepPlace(current.id, since, read.resume);
+        return this.noteRead(current.id, read);
+      }
       const taken: number[] = [];
       this.deps.automations.transaction(() => {
         this.deps.automations.setNextAt(current.id, nextAt);
-        this.deps.issues.noteRead(current.id, this.isoNow());
+        // The oldest is chosen, so the next time starts from the first page.
+        this.places.delete(current.id);
+        this.noteRead(current.id, read);
         if (!this.deps.fires.markSeen(current.id, `at:${at}`)) return;
         const skipped = this.skippedAs(current);
         if (skipped !== null) return this.recordNothing(current, since, at, skipped);
@@ -190,38 +216,63 @@ export class AutomationIssueWatch {
 
   /**
    * The issues nothing was made of, oldest first, until `wanted` of them can be taken: those dealt with are read past,
-   * however many they are. Null when the read failed, which is written down.
+   * however many they are. It goes on from where the read before stopped, and a read cut short keeps what it got. Null
+   * when no page could be read, which is written down as a failure.
    */
-  private async read(automation: IssueAutomation, since: Since, wanted: number): Promise<Found[] | null> {
+  private async read(automation: IssueAutomation, since: Since, wanted: number): Promise<Read | null> {
     const { target } = automation;
+    const place = this.places.get(automation.id);
+    let next = place?.since === sinceKey(since) ? place.page : 1;
+    const from = next;
+    const found = new Map<string, Found>();
+    const read = (resume: number | null, waitMs: number | null): Read => ({ found: [...found.values()], resume, waitMs });
     try {
       const repository = this.deps.projectRepo.findRepositoryById(target.repositoryId);
       if (!repository) throw new Error('The repository is not registered any more');
       const seen = this.deps.issues.seen(automation.id);
-      const found = new Map<string, Found>();
       let usable = 0;
-      for await (const page of openIssuePages(this.deps.reader, repository, target.labels)) {
-        for (const issue of [...page].sort((a, b) => a.number - b.number)) {
-          const key = issueKey(repository.id, issue.number);
+      for await (const { page, issues, last } of openIssuePages(this.deps.reader, repository, target.labels, from)) {
+        next = page;
+        const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
+        for (const number of [...byNumber.keys()].sort((a, b) => a - b)) {
+          const key = issueKey(repository.id, number);
           if (seen.has(key) || found.has(key)) continue;
-          const copy = issueInput(repository, issue, this.isoNow());
+          const copy = issueInput(repository, byNumber.get(number)!, this.isoNow());
           found.set(key, { key, ...copy });
           if (!copy.tooLarge) usable += 1;
-          if (usable === wanted) return [...found.values()];
+          // The rest of this page is for the next read.
+          if (usable === wanted) return read(page, null);
         }
+        next = page + 1;
+        if (last) return read(null, null);
       }
-      return [...found.values()];
+      return read(null, null);
     } catch (err) {
-      await this.readFailed(automation.id, since, err);
-      return null;
+      if (next === from) {
+        await this.readFailed(automation.id, since, err);
+        return null;
+      }
+      this.deps.warn(`[automations] the read of automation ${automation.id} stopped at page ${next} (${readFailure(err)})`);
+      return read(next, err instanceof GitProviderHttpError ? err.retryAfterMs : null);
     }
+  }
+
+  private keepPlace(id: number, since: Since, page: number | null): void {
+    if (page === null) this.places.delete(id);
+    else this.places.set(id, { since: sinceKey(since), page });
+  }
+
+  /** A read that got somewhere is no failure, also one the provider cut short and asked to be waited for. */
+  private noteRead(id: number, { waitMs }: Read): void {
+    this.deps.issues.noteRead(id, this.isoNow());
+    if (waitMs !== null) this.deps.issues.holdReads(id, readHoldUntil(this.deps.clock.now(), waitMs));
   }
 
   private async readFailed(id: number, since: Since, err: unknown): Promise<void> {
     this.deps.warn(`[automations] the issues of automation ${id} could not be read (${readFailure(err)})`);
     const asked = err instanceof GitProviderHttpError ? err.retryAfterMs : null;
     await this.write(id, since, (current) => {
-      const retryAt = new Date(this.deps.clock.now() + Math.max(READ_EVERY_MS, asked ?? 0)).toISOString();
+      const retryAt = readHoldUntil(this.deps.clock.now(), Math.max(READ_EVERY_MS, asked ?? 0));
       if (this.deps.issues.noteReadFailure(current.id, this.isoNow(), retryAt) !== FAILURES_TO_TELL) return;
       const { threadId, projectId } = current;
       this.deps.notificationBus.emit({ type: 'automation:issues_unreadable', payload: { automationId: current.id, threadId, projectId } });

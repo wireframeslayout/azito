@@ -63,9 +63,8 @@ export function automationFireSource(deps: AutomationFireSourceDeps): AnswerSour
 
   /** Read as of now: what would run and whether it is what was approved. */
   const settingsOf = async (fire: AutomationFire, automation: Automation) => {
-    const { title, request, issue } = fire.input;
     try {
-      const look = await deps.preview.look(automation, { title, request, description: issue!.body });
+      const look = await deps.preview.look(automation, fire.input);
       const approved = deps.automations.approvedFingerprint(automation.id);
       const settings = look.fingerprint === null ? 'unknown' as const : look.fingerprint === approved ? 'same' as const : 'changed' as const;
       return { settings, label: look.described.workflow?.label ?? null };

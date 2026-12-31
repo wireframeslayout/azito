@@ -311,9 +311,11 @@ describe('a person\'s answer', { timeout: 180_000 }, () => {
     await answer(1, 'start', 'whatever', 'once');
     await reaches(1, 'started');
     expect(runText(1)).toMatchObject({
-      title: '#1 Broken thing', description: detail.text, external: { title: '#1 Broken thing', description: 'first line\nzero\u200bwidth' },
+      title: '#1 Broken thing', description: detail.text, external: { title: '#1 Broken thing', description: '' },
     });
-    expect(harness.db.prepare('SELECT input_trust FROM tasks WHERE id = ?').pluck().get(fireOf(1).childThreadId)).toBe('untrusted');
+    // The body is on no row a device that may only read is given: not the subthread's.
+    expect(harness.db.prepare('SELECT input_trust AS trust, description FROM tasks WHERE id = ?').get(fireOf(1).childThreadId))
+      .toEqual({ trust: 'untrusted', description: null });
     expect(JSON.stringify(world.audited)).toContain('automation.fire_approved');
     expect(JSON.stringify(world.audited)).not.toContain('zero');
     release('plan');
@@ -427,7 +429,7 @@ describe('a person\'s answer', { timeout: 180_000 }, () => {
     issues().put(2, { title: 'Two', body: '' });
     await look(world.now + 2 * DAY);
     await answer(2, 'start');
-    await hub.parts.runner.recover();
+    await until(() => fireOf(2).reason === 'busy', 'the fire to say why it waits', 60_000);
     expect(fireOf(2).state).toBe('reserved');
     await stopRun(1);
     await hub.parts.runner.recover();
@@ -527,5 +529,138 @@ describe('the reads before a start', { timeout: 180_000 }, () => {
     await reaches(1, 'started');
     expect(read.mock.calls.at(-1)).toMatchObject([expect.anything(), 1, { fresh: true, signal: expect.any(AbortSignal) }]);
     expect(visibility.mock.calls).toContainEqual([expect.anything(), { signal: expect.any(AbortSignal) }]);
+  });
+});
+
+describe('a repository that is slow or large', { timeout: 180_000 }, () => {
+  const numbers = () => fires().map((fire) => fire.input.issue?.number);
+  /** Every read gets through `pages` pages before it is cut. */
+  function cutAfter(pages: number, error: Error = new DOMException('timed out', 'TimeoutError')): number[] {
+    let served = 0;
+    const asked: number[] = [];
+    issues().onRead = (what, page) => {
+      if (what !== 'list') return;
+      asked.push(page);
+      if (served === pages) {
+        served = 0;
+        throw error;
+      }
+      served += 1;
+    };
+    return asked;
+  }
+
+  async function sevenOfWhichFiveAreDealtWith(more: Parameters<typeof settings>[0] = {}): Promise<void> {
+    issues().pageSize = 1;
+    for (let number = 1; number <= 5; number += 1) issues().put(number, { title: `${number}`, body: '' });
+    await make(more);
+    await enable();
+    issues().put(6, { title: '6', body: '' });
+    issues().put(7, { title: '7', body: '' });
+  }
+
+  it('goes on from where the read before was cut, keeps what it got and counts no failure', async () => {
+    await sevenOfWhichFiveAreDealtWith();
+    const asked = cutAfter(3);
+    await look();
+    expect(numbers()).toEqual([]);
+    await look();
+    expect(numbers()).toEqual([6]);
+    await look();
+    expect(numbers()).toEqual([6, 7]);
+    expect(asked).toEqual([1, 2, 3, 4, 4, 5, 6, 7, 7]);
+    expect(hub.parts.issues.readState(automationId).failures).toBe(0);
+    // The end was reached: the next read starts over.
+    issues().onRead = null;
+    const before = issues().reads.list;
+    await look();
+    expect(issues().reads.list - before).toBe(7);
+  });
+
+  it('counts a failure only when not one page could be read', async () => {
+    await sevenOfWhichFiveAreDealtWith();
+    issues().onRead = () => { throw new TypeError('fetch failed'); };
+    await look();
+    expect(hub.parts.issues.readState(automationId).failures).toBe(1);
+  });
+
+  it('waits as long as asked also when the read was cut short', async () => {
+    await sevenOfWhichFiveAreDealtWith();
+    cutAfter(3, new GitProviderHttpError('GitHub API 429', 429, 60 * MINUTE));
+    await look();
+    const read = issues().reads.list;
+    await look(world.now + 30 * MINUTE);
+    expect(issues().reads.list).toBe(read);
+    expect(hub.parts.issues.readState(automationId).failures).toBe(0);
+  });
+
+  it('does not say there is nothing at a scheduled time before it has read to the end', async () => {
+    await sevenOfWhichFiveAreDealtWith({ schedule: true });
+    cutAfter(3);
+    await look(START + DAY);
+    expect(fires()).toEqual([]);
+    expect(hub.parts.automations.nextAt(automationId)).toBe('2026-01-02T00:00:00.000Z');
+    await look(world.now + MINUTE);
+    expect(states()).toEqual([[6, 'waiting_approval', null]]);
+    expect(fireOf(6).dueAt).toBe('2026-01-02T00:00:00.000Z');
+  });
+});
+
+describe('the clock and the provider\'s waits', { timeout: 180_000 }, () => {
+  it('reads again when the clock was set back after a read, and after a wait it could not have been asked for', async () => {
+    await make();
+    await enable();
+    await look(START + 30 * DAY);
+    const read = issues().reads.list;
+    await look(START);
+    expect(issues().reads.list).toBeGreaterThan(read);
+    hub.parts.issues.holdReads(automationId, new Date(START + 30 * DAY).toISOString());
+    const after = issues().reads.list;
+    await look(START + 10 * MINUTE);
+    expect(issues().reads.list).toBeGreaterThan(after);
+  });
+
+  it('waits a day at most, whatever is asked for', async () => {
+    await make();
+    await enable();
+    issues().failure = new GitProviderHttpError('GitHub API 429', 429, 1e20);
+    await look(START);
+    expect(hub.parts.issues.readState(automationId).retryAt).toBe(new Date(START + DAY).toISOString());
+  });
+
+  it('records a time passed over when an automation over issues is turned on again', async () => {
+    await make({ schedule: true });
+    await enable();
+    world.now = START + DAY + MINUTE;
+    await enable();
+    expect(states()).toEqual([[null, 'skipped', 'settings_changed']]);
+  });
+
+  async function approvedWithoutLabels(): Promise<void> {
+    await make({ labels: [] });
+    await enable();
+    issues().put(1, { title: 'One', body: '' });
+    await look();
+  }
+
+  it('holds the reads as asked when whether the repository is public is refused', async () => {
+    await approvedWithoutLabels();
+    vi.spyOn(issues(), 'isPublicRepository').mockRejectedValue(new GitProviderHttpError('GitHub API 429', 429, 60 * MINUTE));
+    await answer(1, 'start');
+    await until(() => fireOf(1).reason === 'issue_unreadable', 'the fire to wait', 60_000);
+    expect(hub.parts.issues.readState(automationId).retryAt).toBe(new Date(world.now + 60 * MINUTE).toISOString());
+  });
+
+  it('keeps the fire waiting when only the second asking of the visibility fails, and logs no answer text', async () => {
+    await approvedWithoutLabels();
+    const visibility = vi.spyOn(issues(), 'isPublicRepository').mockResolvedValueOnce(false)
+      .mockRejectedValue(new GitProviderHttpError('GitHub API 500: token ghp_x', 500, null));
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await answer(1, 'start');
+    await until(() => fireOf(1).reason === 'issue_unreadable', 'the fire to wait', 60_000);
+    expect(fireOf(1).state).toBe('reserved');
+    expect(visibility.mock.calls.length).toBeGreaterThan(1);
+    expect(warned.mock.calls.join()).not.toContain('ghp_x');
+    warned.mockRestore();
   });
 });
