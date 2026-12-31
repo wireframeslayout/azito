@@ -89,7 +89,7 @@ The hub reads the OS from the agent (`hostProfile`) and shows it on the server l
 | tmux (default mux choice, tmux runtime, apply tmux config, install tmux) | Not offered | Windows has no tmux; misao is the only pane server |
 | Code distribution (the project's server environment option) | Not available: the option cannot be turned on for a Windows agent (the API answers 501 `unsupported_os`, the form shows the reason), and a run on a row that has it on is refused. A Windows hub can still distribute to a Linux / macOS agent | #464 |
 | Isolated server (`isolationIntent`) | Not available: the API answers 501 `unsupported_os` and the server form shows the reason | #464 |
-| Browser runtime (Chromium) install | Disabled in the UI | #500 (out of v0.12.0) |
+| Browser runtime (Chromium) install | Not from Setup. It can be installed with the command the Browser tab shows (needs Node.js) | Installing from Setup is #500 |
 
 A server whose OS is not recorded yet (a Unix agent registered before the OS was kept) is treated as Unix: nothing is disabled.
 
@@ -203,14 +203,14 @@ A run **with a prefix** (`--prefix <p>`, for a second hub) writes only the hooks
 - **It does not defend against a malicious process of the same user.** The safety checks of removal and cleanup (is the task the install's, does the pipe's holder belong to your misao, no links followed) prevent accidents and mix-ups. A race in which a process of the same user swaps the daemon or the folder between the check and the action is an accepted limit (that user can delete outside files anyway, so no boundary is crossed). A path mixing a long name and an 8.3 name that is missed is treated the same way.
 - **Resizing a TUI.** A Node TUI (Claude Code and the like) in a Windows pane does not follow a terminal resize (ConPTY resize). Panes start at 120x40, so resizing the browser window may not change how the TUI draws. This is a known limit on the misao side.
 - **misao does not run on a Windows with application control turned on.** `misao.exe` is not signed. Where Smart App Control, WDAC or AppLocker stops unsigned programs, it cannot start and no pane (misao window) can be opened; the same holds for a Windows hub. AZITO gives that reason at install, in the status, in the Setup row and when "Open in CLI" fails, and ends a task that keeps trying to start it. Smart App Control is under Windows Security > App & browser control. On some versions of Windows it cannot be turned on again once turned off.
-- **Code distribution, isolation and the browser runtime are not available** (the table in [What works](#what-works)).
+- **Code distribution and isolation are not available, and Setup cannot install the browser runtime** (the table in [What works](#what-works)).
 - **Windows panes are cmd.exe, and a command with shell syntax cannot be started** (the same table).
 
 ## Troubleshooting
 
 | Symptom | Cause and steps |
 |---|---|
-| An operation is refused with `unsupported_os` (501), or an entry is greyed out with a reason | That feature is closed on a Windows host. The reason is shown as it is. Closed: tmux, code distribution (#464), isolation (#464), the browser runtime (#500), removal from a Linux / macOS host (#499), starting a command with shell syntax, and some respawns ([What works](#what-works)) |
+| An operation is refused with `unsupported_os` (501), or an entry is greyed out with a reason | That feature is closed on a Windows host. The reason is shown as it is. Closed: tmux, code distribution (#464), isolation (#464), installing the browser runtime from Setup (#500), removal from a Linux / macOS host (#499), starting a command with shell syntax, and some respawns ([What works](#what-works)) |
 | misao reports `app_control_blocked` (exit code 4551 or 1260 in the misao log) | An application control setting of Windows is stopping the unsigned `misao.exe`. Where the setting is, and what to know, is in [Limits](#limits). On a machine an organization manages, ask its administrator |
 | The git screens or tasks fail with `git_not_found` (501) | Git for Windows is not installed on the host. Install it with `winget install --id Git.Git -e` (no restart needed; a miss is forgotten after 30 seconds). The standard locations are in the [Prepare](#prepare) table; the places searched are in the error too |
 | The install stops with `Windows WMI is not available in this user's SSH session` | The SSH user is not an administrator. In v0.12.0, install with an administrator account. Installing for a user who is not an administrator comes in v0.13.0 ([#559](https://github.com/wireframeslayout/azito/issues/559)) |
