@@ -1,0 +1,12 @@
+.exec-profiles { display: flex; flex-direction: column; gap: var(--space-3); }
+.exec-profiles-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.exec-profiles-head > div { flex: 1 1 240px; min-width: 0; }
+.exec-profiles-head p { margin: 0; font-size: var(--font-sm); color: var(--text-dim); line-height: 1.5; }
+.exec-profile-keep { margin: calc(var(--space-2) * -1) 0 var(--space-3); }
+.exec-profile-stale { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+.exec-profile-stale table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--font-sm); }
+.exec-profile-stale th, .exec-profile-stale td { padding: var(--space-1) var(--space-2) var(--space-1) 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
+.exec-profile-stale th { font-weight: 600; color: var(--text-dim); }
+.exec-profile-args { list-style: none; margin: 0; padding: 0; font-family: var(--font-mono); }
+.exec-profile-locked :is(input, select, [role="tablist"]) { opacity: 0.6; cursor: default; }
+.exec-profile-choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
