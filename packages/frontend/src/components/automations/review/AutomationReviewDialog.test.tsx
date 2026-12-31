@@ -53,7 +53,7 @@ it('can be asked again when reading failed', async () => {
 it('leads with when, what, permissions and what acts outside, and draws a long text only when opened', async () => {
   previews = [read(previewOf({ contents: contents('long text\n'.repeat(5000)) }))];
   await show();
-  expect(screen.getByText('std: no confirmation')).toBeTruthy();
+  expect(screen.getByText('std: runs commands without checking')).toBeTruthy();
   expect(screen.getByText('A step pushes and opens a pull request')).toBeTruthy();
   expect(screen.queryByText(/long text/)).toBeNull();
   const fold = screen.getByText('Skill plan-skill').closest('details')!;

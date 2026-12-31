@@ -45,9 +45,9 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
     ...(outdated.includeExisting
       ? [{ id: 'includeExisting', kind: 'includeExisting' as const, before: t('review.issues.existingToo'), after: t('review.issues.newOnly') }]
       : []),
-    ...changesBetween(outdated.view, view),
+    ...changesBetween(t, outdated.view, view),
   ] : [];
-  const sinceApproved: Change[] = view?.approved && view.contents ? changesBetween(view.approved, view) : [];
+  const sinceApproved: Change[] = view?.approved && view.contents ? changesBetween(t, view.approved, view) : [];
   const enableable = !!view?.fingerprint && view.problems.length === 0 && !outdated;
 
   const again = () => {

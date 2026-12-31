@@ -187,14 +187,14 @@
       "issuesAll": "Every issue of {{repository}}"
     },
     "mode": {
-      "bypassPermissions": "no confirmation",
-      "default": "asks first"
+      "bypassPermissions": "runs commands without checking",
+      "default": "asks before running commands"
     },
     "permission": "{{name}}: {{mode}}",
     "unknown": "cannot be read",
     "pushes": "A step pushes and opens a pull request",
     "noPush": "No step pushes or opens a pull request",
-    "unaskedAuthors": "Issues by authors who need no approval ({{authors}}) run with no confirmation and no person looking.",
+    "unaskedAuthors": "Issues by authors who need no approval ({{authors}}) run commands without checking, with no person looking.",
     "problems": "It cannot be turned on until these are fixed",
     "trust": "Trust this folder",
     "go": {
@@ -310,5 +310,78 @@
       "cancelled": "cancelled"
     },
     "unread": "The last run could not be read"
+  },
+  "field": {
+    "id": "ID",
+    "label": "Name",
+    "kind": "Kind",
+    "after": "Steps before",
+    "when": "Condition",
+    "skill": "Skill",
+    "question": "Question",
+    "choices": "Choices",
+    "workflow": "Workflow",
+    "profiles": "Execution profiles",
+    "writes": "Changes files",
+    "confirm": "Asks a person",
+    "conversation": "Conversation",
+    "onFail": "Goes back to on failure",
+    "maxRetries": "Retries",
+    "verify": "How done is checked",
+    "harness": "AI program",
+    "model": "Model",
+    "effort": "Effort",
+    "permissionMode": "Permissions",
+    "extraArgsCount": "Extra arguments",
+    "name": "Name",
+    "layer": "Defined in",
+    "provider": "Service",
+    "url": "URL",
+    "owner": "Owner",
+    "repoName": "Repository name",
+    "tokenSummary": "Mark of the key",
+    "workingDirectory": "Folder",
+    "branch": "Branch",
+    "type": "Type",
+    "host": "Host",
+    "agentPort": "Port",
+    "sshHost": "SSH host",
+    "isolationIntent": "Isolated",
+    "distributeCode": "Distributes code",
+    "distributionRepositoryId": "Distributed repository",
+    "serverName": "Server",
+    "baseBranch": "Base branch",
+    "targetBranch": "Target branch",
+    "workBranch": "Work branch",
+    "taskSkipPr": "Thread without PR",
+    "skipPr": "No PR",
+    "continues": "Worktree carried on",
+    "repository": "Repository",
+    "selfReviewMaxAttempts": "Review attempts",
+    "files": "Attached files"
+  },
+  "value": {
+    "yes": "yes",
+    "no": "no",
+    "file": "{{path}} ({{bytes}} bytes, digest {{digest}})",
+    "executableFile": "{{path}} ({{bytes}} bytes, executable, digest {{digest}})",
+    "layer": {
+      "builtin": "built in",
+      "user": "added by you",
+      "global": "everywhere",
+      "project": "this project"
+    },
+    "kind": {
+      "agent": "AI works",
+      "evaluate": "AI decides",
+      "threads": "runs subthreads in turn"
+    },
+    "conversation": {
+      "run": "one for the run",
+      "new": "a new one"
+    },
+    "verify": {
+      "push": "push and PR"
+    }
   }
 }

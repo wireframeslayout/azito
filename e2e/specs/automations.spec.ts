@@ -118,7 +118,7 @@ test.describe('on a phone', () => {
     await shot(page, 'light-form');
     await page.getByRole('button', { name: '作る', exact: true }).tap();
     await bar(page).getByRole('button', { name: '入れる' }).tap();
-    await expect(review(page).getByText('std: 確認なし')).toBeVisible();
+    await expect(review(page).getByText('std: コマンドを確かめずに実行')).toBeVisible();
     await shot(page, 'light-review');
   });
 

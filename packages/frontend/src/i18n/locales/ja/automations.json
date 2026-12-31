@@ -187,14 +187,14 @@
       "issuesAll": "{{repository}} のすべてのイシュー"
     },
     "mode": {
-      "bypassPermissions": "確認なし",
-      "default": "確認あり"
+      "bypassPermissions": "コマンドを確かめずに実行",
+      "default": "コマンドを実行前に確かめる"
     },
     "permission": "{{name}}: {{mode}}",
     "unknown": "読めません",
     "pushes": "push して PR を作るステップがあります",
     "noPush": "push・PR のステップはありません",
-    "unaskedAuthors": "承認なしの作者（{{authors}}）のイシューは、人が見ないまま「確認なし」の許可で動きます。",
+    "unaskedAuthors": "承認なしの作者（{{authors}}）のイシューは、人が見ないまま、コマンドを確かめずに実行します。",
     "problems": "直すところがあり、入れられません",
     "trust": "このフォルダーを信頼する",
     "go": {
@@ -310,5 +310,78 @@
       "cancelled": "取り消しました"
     },
     "unread": "最後の回を読めませんでした"
+  },
+  "field": {
+    "id": "識別子",
+    "label": "名前",
+    "kind": "種類",
+    "after": "前のステップ",
+    "when": "条件",
+    "skill": "スキル",
+    "question": "質問",
+    "choices": "選択肢",
+    "workflow": "ワークフロー",
+    "profiles": "実行設定",
+    "writes": "ファイルを変える",
+    "confirm": "人の確認を求める",
+    "conversation": "会話",
+    "onFail": "失敗したら戻るステップ",
+    "maxRetries": "やり直しの回数",
+    "verify": "済んだかの確認",
+    "harness": "AI のプログラム",
+    "model": "モデル",
+    "effort": "考える深さ",
+    "permissionMode": "許可",
+    "extraArgsCount": "追加の引数",
+    "name": "名前",
+    "layer": "定義の場所",
+    "provider": "サービス",
+    "url": "URL",
+    "owner": "持ち主",
+    "repoName": "リポジトリ名",
+    "tokenSummary": "鍵の目印",
+    "workingDirectory": "フォルダー",
+    "branch": "枝",
+    "type": "種類",
+    "host": "ホスト",
+    "agentPort": "ポート",
+    "sshHost": "SSH のホスト",
+    "isolationIntent": "隔離",
+    "distributeCode": "コードの配布",
+    "distributionRepositoryId": "配布するリポジトリ",
+    "serverName": "サーバー",
+    "baseBranch": "元の枝",
+    "targetBranch": "取り込み先の枝",
+    "workBranch": "作業の枝",
+    "taskSkipPr": "スレッドの PR なし",
+    "skipPr": "PR を作らない",
+    "continues": "続きの作業ツリー",
+    "repository": "リポジトリ",
+    "selfReviewMaxAttempts": "見直しの回数",
+    "files": "付属ファイル"
+  },
+  "value": {
+    "yes": "はい",
+    "no": "いいえ",
+    "file": "{{path}}（{{bytes}} バイト、中身の目印 {{digest}}）",
+    "executableFile": "{{path}}（{{bytes}} バイト、実行できる、中身の目印 {{digest}}）",
+    "layer": {
+      "builtin": "組み込み",
+      "user": "自分で足したもの",
+      "global": "全体",
+      "project": "プロジェクト"
+    },
+    "kind": {
+      "agent": "AI が作業",
+      "evaluate": "AI が判定",
+      "threads": "サブスレッドを順に実行"
+    },
+    "conversation": {
+      "run": "実行で 1 つの会話",
+      "new": "新しい会話"
+    },
+    "verify": {
+      "push": "push と PR"
+    }
   }
 }

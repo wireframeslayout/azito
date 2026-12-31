@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { AutomationPreviewView } from '@azito/contract';
+import { fieldName, valueName, wordedLines } from './diffWords';
 import { whenText } from './summary';
 
 /** What is compared: of what was last turned on, or of what would be now. */
@@ -23,22 +24,12 @@ export interface Change {
   after: string;
 }
 
-/** One `key: value` line each, in one order, so that the same value reads the same. */
-function lines(value: unknown, prefix = ''): string[] {
-  if (value === null || value === undefined) return [];
-  if (typeof value !== 'object') return [`${prefix}: ${String(value)}`];
-  return Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
-    .flatMap(([key, item]) => lines(item, prefix === '' ? key : `${prefix}.${key}`));
-}
-
-const written = (value: unknown): string => lines(value).join('\n');
-
 const byName = <T extends { name: string }>(items: readonly T[]): Map<string, T> => new Map(items.map((item) => [item.name, item]));
 
 /** The text of a skill with its files, which are told by their digest: their content is not part of what is shown. */
-function skillText(skill: NonNullable<Shown['contents']>['skills'][number]): string {
-  const files = skill.files.map((file) => `${file.path} (${file.bytes} B, ${file.executable ? 'x, ' : ''}sha256 ${file.sha256})`);
-  return [`layer: ${skill.layer}`, ...files, '', skill.body].join('\n');
+function skillText(t: TFunction<'automations'>, skill: NonNullable<Shown['contents']>['skills'][number]): string {
+  const files = skill.files.map((file) => t(file.executable ? 'value.executableFile' : 'value.file', { path: file.path, bytes: file.bytes, digest: file.sha256 }));
+  return [`${fieldName(t, 'layer')}: ${valueName(t, 'layer', skill.layer)}`, ...files, '', skill.body].join('\n');
 }
 
 function named<T extends { name: string }>(kind: ChangeKind, before: readonly T[], after: readonly T[], text: (item: T) => string): Change[] {
@@ -54,14 +45,15 @@ function named<T extends { name: string }>(kind: ChangeKind, before: readonly T[
 const stepsOf = (shown: Shown) => (shown.contents?.steps ?? []).map((step) => ({ ...step, name: String(step.id) }));
 
 /** Everything that differs between what was last turned on and what would be now, item by item. */
-export function changesBetween(before: Shown, after: Shown): Change[] {
+export function changesBetween(t: TFunction<'automations'>, before: Shown, after: Shown): Change[] {
+  const written = (value: unknown): string => wordedLines(t, value).join('\n');
   const was = before.contents;
   const is = after.contents;
   const one = (kind: ChangeKind, a: unknown, b: unknown): Change => ({ id: kind, kind, before: written(a), after: written(b) });
   const found: Change[] = [
     one('workflow', before.workflow, after.workflow),
     ...named('step', stepsOf(before), stepsOf(after), ({ name: _name, ...step }) => written(step)),
-    ...named('skill', was?.skills ?? [], is?.skills ?? [], skillText),
+    ...named('skill', was?.skills ?? [], is?.skills ?? [], (skill) => skillText(t, skill)),
     ...named('module', was?.modules ?? [], is?.modules ?? [], (module) => module.body),
     ...named('profile', was?.profiles ?? [], is?.profiles ?? [], ({ name: _name, ...profile }) => written(profile)),
     { id: 'instructions', kind: 'instructions', before: was?.projectInstructions ?? '', after: is?.projectInstructions ?? '' },
