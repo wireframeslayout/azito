@@ -128,7 +128,7 @@ export class StepRunner {
         active,
         snapshot: active ? this.store.snapshot(run) : null,
         questions: this.store.questions(run),
-        inspect: (rowId) => this.runtime.inspect(rowId),
+        decide: (found) => this.runtime.decideRecovery(found),
         isHanding: (rowId) => this.handing.has(rowId),
         stopPending: this.rows.stopPending(run.runId),
       });
@@ -366,7 +366,7 @@ export class StepRunner {
    */
   unstopped(taskId: number): string[] {
     return this.store.calledOffRows(taskId)
-      .filter((row) => row.pending === 1 || this.runtime.inspect(row.rowId).busy)
+      .filter((row) => row.pending === 1 || this.runtime.isBusy(row.rowId))
       .map((row) => describeRow(row.stepId, row.sessionNumber, 'not known to have stopped'));
   }
 

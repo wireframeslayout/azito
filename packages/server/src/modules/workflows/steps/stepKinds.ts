@@ -86,10 +86,16 @@ const evaluate: StepKind<SnapshotEvaluateStep> = {
 
 const STEP_KINDS: Record<WorkflowStepKind, StepKind> = { agent, evaluate };
 
+/** The kind a step of a snapshot names; null for one this build does not know. */
+export function kindNameOf(step: SnapshotStep): WorkflowStepKind | null {
+  const name = step.kind ?? 'agent';
+  return isWorkflowStepKind(name) ? name : null;
+}
+
 /** Null for a kind this build does not know. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
-  const name = step.kind ?? 'agent';
-  return isWorkflowStepKind(name) ? STEP_KINDS[name] : null;
+  const name = kindNameOf(step);
+  return name === null ? null : STEP_KINDS[name];
 }
 
 /** Whether the step is to change files. An evaluation never is. */

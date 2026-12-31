@@ -1,0 +1,84 @@
+import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { TreeState } from '../../git/readTreeState';
+import type { RunRef } from '../../runs/Run';
+import type { WorkflowStepKind } from '../stepKindRules';
+import { SqliteRunStepRepository } from './SqliteRunStepRepository';
+import { SqliteStepsRunStore } from './SqliteStepsRunStore';
+import { kindNameOf } from './stepKinds';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryRow, StepRuntime, StepStart } from './StepRuntime';
+
+/** What carries out the rows of one kind of step. */
+export type StepPartner = Pick<StepRuntime, 'start' | 'answer' | 'cancel' | 'release' | 'resume' | 'decideRecovery' | 'isBusy'>;
+
+export interface KindStepRuntimeDeps {
+  db: SqliteDatabase;
+  partners: Record<WorkflowStepKind, StepPartner>;
+  /** The worktree of the read-only steps is a run's matter, whatever the kinds of its steps. */
+  worktree: Pick<StepRuntime, 'treeChanges' | 'treeNow'>;
+}
+
+/** Gives each row to the partner of its step's kind, which is read from the run's snapshot. */
+export class KindStepRuntime implements StepRuntime {
+  private rows: SqliteRunStepRepository;
+  private store: SqliteStepsRunStore;
+
+  constructor(private deps: KindStepRuntimeDeps) {
+    this.rows = new SqliteRunStepRepository(deps.db);
+    this.store = new SqliteStepsRunStore(deps.db);
+  }
+
+  async start(step: StepStart): Promise<void> {
+    return this.ofStep({ taskId: step.taskId, runId: step.runId }, step.stepId).start(step);
+  }
+
+  async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
+    return this.ofRow(stepRowId).answer(stepRowId, questionId, answer);
+  }
+
+  async cancel(stepRowId: number): Promise<void> {
+    return this.ofRow(stepRowId).cancel(stepRowId);
+  }
+
+  async release(stepRowId: number): Promise<void> {
+    return this.ofRow(stepRowId).release(stepRowId);
+  }
+
+  async resume(stepRowId: number, restored: RestoredStep): Promise<void> {
+    return this.ofRow(stepRowId).resume(stepRowId, restored);
+  }
+
+  decideRecovery(found: StepRecoveryRow): StepRecoveryDecision {
+    return this.ofRow(found.row.id).decideRecovery(found);
+  }
+
+  isBusy(stepRowId: number): boolean {
+    return this.ofRow(stepRowId).isBusy(stepRowId);
+  }
+
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+    return this.deps.worktree.treeChanges(run, stepRowId, calledOff);
+  }
+
+  treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {
+    return this.deps.worktree.treeNow(run, calledOff);
+  }
+
+  private ofRow(stepRowId: number): StepPartner {
+    const row = this.rows.get(stepRowId);
+    return row ? this.ofStep(this.store.refOf(row.runId), row.stepId) : this.ofUnknown();
+  }
+
+  private ofStep(run: RunRef, stepId: string): StepPartner {
+    const step = this.store.snapshot(run)?.steps.find((candidate) => candidate.id === stepId);
+    const kind = step ? kindNameOf(step) : null;
+    return kind === null ? this.ofUnknown() : this.deps.partners[kind];
+  }
+
+  /**
+   * For a row whose kind cannot be told (it is gone, its snapshot cannot be read, or this build does not know the kind):
+   * it is taken to be a conversation's, so that it can still be stopped and cleaned up after.
+   */
+  private ofUnknown(): StepPartner {
+    return this.deps.partners.agent;
+  }
+}
