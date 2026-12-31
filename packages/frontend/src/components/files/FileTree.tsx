@@ -124,7 +124,7 @@ function DefaultFileTree({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             borderRadius: 'var(--radius-sm)',
-            minHeight: 26,
+            minHeight: 'var(--file-row-min-height, 26px)',
             WebkitUserSelect: 'none',
             userSelect: 'none',
           }}

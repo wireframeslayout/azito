@@ -12,7 +12,7 @@ import ClosedActions from './ClosedActions';
 import { itemKey, type WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
 import { useDetailSelection } from './detail/useDetailSelection';
-import { buildGroups, inThread, isSelected, type ListKind } from './listModel';
+import { buildGroups, inThread, isSelected, nextKey, type ListKind } from './listModel';
 import { createRowCursor } from './rowCursor';
 import { keepRow } from './rowFocus';
 import SendBar from './SendBar';
@@ -28,6 +28,8 @@ import './detail/detail.css';
 interface ActionsTabProps {
   /** Only what is of this thread and its sub-threads. */
   threadId?: number;
+  /** Whether its tab is the one on screen. */
+  isVisible: boolean;
 }
 
 export default function ActionsTab(props: ActionsTabProps) {
@@ -80,21 +82,21 @@ function Announcer() {
   );
 }
 
-function Actions({ threadId }: ActionsTabProps) {
+function Actions({ threadId, isVisible }: ActionsTabProps) {
   const store = useActionStore();
   const list = useActionState(store, (state) => state.list);
   const error = useActionState(store, (state) => state.error);
   return (
     <div className="actions-tab">
       {list
-        ? <ActionList list={list} threadId={threadId} />
+        ? <ActionList list={list} threadId={threadId} isVisible={isVisible} />
         : <Waiting error={error} onRetry={() => store.reread()} />}
       <Announcer />
     </div>
   );
 }
 
-function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }) {
+function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: WaitingRead }) {
   const { t } = useTranslation('workspace');
   const store = useActionStore();
   const answers = useSendAnswers(store);
@@ -112,7 +114,23 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   const scroll = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const split = useRef<HTMLDivElement>(null);
-  const selection = useDetailSelection(store, split);
+  const [finished, setFinished] = useState(false);
+  // An item the history names is shown only while it is listed here: a number may mean another one by now.
+  const restore = useCallback((key: string, kind: string) => {
+    const item = list.items.find((candidate) => itemKey(candidate) === key && candidate.kind === kind && inThread(candidate, threadId));
+    if (!item) {
+      setFinished(list.unavailable.length === 0 && list.total <= list.items.length);
+      return false;
+    }
+    setView(item.kind);
+    return true;
+  }, [list, threadId]);
+  const selection = useDetailSelection(store, split, { list: threadId === undefined ? 'actions' : `actions:${threadId}`, isVisible, restore });
+  // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
+  const places = useRef(new Map<Element, number>());
+  useLayoutEffect(() => {
+    if (!selection.covering) places.current.forEach((top, element) => { element.scrollTop = top; });
+  }, [selection.covering]);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {
     const kind = mode === 'todo' ? 'pressAgain' : 'pressedChanged';
@@ -168,7 +186,6 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
   // What another screen asked for is opened once it is listed, or said to be over.
   const openRequest = useActionState(store, (state) => state.openRequest);
   const listSeq = useActionState(store, (state) => state.listSeq);
-  const [finished, setFinished] = useState(false);
   useEffect(() => {
     if (!openRequest || openRequest.threadId !== threadId) return;
     const listed = list.items.some((item) => item.kind === 'confirm' && itemKey(item) === openRequest.key && inThread(item, threadId));
@@ -182,9 +199,18 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
     selection.open(openRequest.key);
   }, [openRequest, listSeq, list, store, threadId, selection]);
 
+  // Where the item of the detail stood when it was last listed: what comes after it, once it is gone.
+  const listOrder = useRef<string[]>([]);
+  const drawnOrder = groups.length > 0 ? shown.flatMap((group) => group.rows.map((row) => row.key)) : [];
+  if (selection.shown !== null && drawnOrder.includes(selection.shown)) listOrder.current = drawnOrder;
+  const waitingKeys = new Set(rows.filter((row) => !row.gone && !pending.includes(row.key)).map((row) => row.key));
+  const next = selection.shown === null ? null : nextKey(listOrder.current, selection.shown, waitingKeys);
+
   return (
     <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>
-      <div className="actions-list" hidden={selection.covering}>
+      <div className="actions-list" hidden={selection.covering}
+        onScrollCapture={(event) => { places.current.set(event.target as Element, (event.target as Element).scrollTop); }}
+      >
         <header className="actions-head">
           <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
           <SegmentedToggle
@@ -236,7 +262,7 @@ function ActionList({ list, threadId }: { list: WaitingRead; threadId?: number }
         </div>
       </div>
       {selection.shown !== null && (selection.wide || selection.covering) && (
-        <DetailPane key={selection.shown} itemKey={selection.shown} store={store} answers={answers} selection={selection} />
+        <DetailPane key={selection.shown} itemKey={selection.shown} store={store} answers={answers} selection={selection} next={next} />
       )}
       {view !== 'closed' && selection.wide && selection.shown === null && <p className="action-detail is-empty">{t('actions.detail.none')}</p>}
     </div>

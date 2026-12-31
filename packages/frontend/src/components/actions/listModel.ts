@@ -115,3 +115,9 @@ export function canResend(item: WaitingItem | null, draft: Draft | undefined, he
   if (!choice) return item.commentable === 'alone' && hasComment(comment);
   return item.choices.some((candidate) => sameAnswer(candidate.answer, choice));
 }
+
+/** The row to go on to from `current`: the next one in the order they were drawn that still waits, from the top again. */
+export function nextKey(order: readonly string[], current: string, waiting: ReadonlySet<string>): string | null {
+  const at = order.indexOf(current);
+  return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find((key) => waiting.has(key)) ?? null;
+}

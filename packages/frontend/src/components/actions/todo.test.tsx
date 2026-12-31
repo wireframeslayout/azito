@@ -15,6 +15,7 @@ import { actionDetail, confirmation, FakeHub } from './testing';
 import { CHECKS_KEY } from './todoChecks';
 import { CANCEL_ARM_MS } from './useSendAnswers';
 import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
+import { MemoryRouter } from 'react-router-dom';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -80,11 +81,11 @@ const open = async (title: string) => {
 
 async function mount(threadId?: number) {
   const view = render(
-    <ToastProvider>
+    <MemoryRouter><ToastProvider>
       <HotkeyProvider>
-        <WaitingItemsProvider enabled><ActionsTab threadId={threadId} /></WaitingItemsProvider>
+        <WaitingItemsProvider enabled><ActionsTab threadId={threadId} isVisible /></WaitingItemsProvider>
       </HotkeyProvider>
-    </ToastProvider>,
+    </ToastProvider></MemoryRouter>,
   );
   await settle();
   return view;

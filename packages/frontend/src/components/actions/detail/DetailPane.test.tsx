@@ -10,6 +10,7 @@ import type { WaitingItem } from '../actionTypes';
 import { actionDetail, confirmation, FakeHub } from '../testing';
 import { GATHER_MS, WaitingItemsProvider } from '../useWaitingItems';
 import { REREAD_GAP_MS, SETTLE_MS } from './useItemDetail';
+import { MemoryRouter } from 'react-router-dom';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -52,11 +53,11 @@ const notify = async () => {
 
 async function mount(tabs = 1) {
   const view = render(
-    <HotkeyProvider>
+    <MemoryRouter><HotkeyProvider>
       <WaitingItemsProvider enabled>
-        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab /></div>)}
+        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab isVisible /></div>)}
       </WaitingItemsProvider>
-    </HotkeyProvider>,
+    </HotkeyProvider></MemoryRouter>,
   );
   await settle();
   return view;
@@ -1210,5 +1211,50 @@ describe('a table wider than the panel', () => {
     await mount();
     await open('Question 1');
     expect(detail()).toHaveTextContent('The table goes on to the right');
+  });
+});
+
+describe('over the list, an item that is gone', () => {
+  const overList = async (items: number) => {
+    width = 500;
+    hub.items = Array.from({ length: items }, (_, index) => confirmation(index + 1));
+    await mount();
+    await open('Question 1');
+  };
+  /** Answered somewhere else: it is in the list no longer. */
+  const answeredElsewhere = async () => {
+    hub.unlisted = hub.items.slice(0, 1);
+    hub.items = hub.items.slice(1);
+    hub.details.set('1', actionDetail(hub.unlisted[0], { state: 'done' }));
+    hub.unlisted = [{ ...hub.unlisted[0], open: false }];
+    await notify();
+    await wait(SETTLE_MS);
+  };
+  const heading = () => within(detail()).getByRole('heading', { level: 3 });
+
+  it('leads on to the next one that waits', async () => {
+    await overList(2);
+    await answeredElsewhere();
+    await click(within(detail()).getByRole('button', { name: 'Next item' }));
+    await wait(SETTLE_MS);
+    expect(heading()).toHaveTextContent('Question 2');
+  });
+
+  it('leads back to the list where nothing else waits', async () => {
+    await overList(1);
+    await answeredElsewhere();
+    expect(within(detail()).queryByRole('button', { name: 'Next item' })).toBeNull();
+    await click(within(detail()).getByRole('button', { name: 'Back to the list' }));
+    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+  });
+
+  // The way on stands where the send button was.
+  it('does not go on where the press began on the send button', async () => {
+    await overList(2);
+    fireEvent.pointerDown(send(), { pointerId: 1, isPrimary: true });
+    await answeredElsewhere();
+    await click(within(detail()).getByRole('button', { name: 'Next item' }));
+    await wait(SETTLE_MS);
+    expect(heading()).toHaveTextContent('Question 1');
   });
 });

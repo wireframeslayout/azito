@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { currentDestination, DESTINATIONS } from './destinations';
 import { layerState, readLayers } from './mobileLayers';
 
-const none = { list: false, unprompted: false, sheet: null };
+const none = { list: false, unprompted: false, sheet: null, detail: null };
 
 describe('the place the bottom menu marks', () => {
   it.each([
@@ -35,9 +35,9 @@ describe('the place the bottom menu marks', () => {
 
 describe('the layers of a history entry', () => {
   it('are read back as they were put, beside what else the entry holds', () => {
-    const state = layerState({ from: 'global' }, { list: true, unprompted: false, sheet: 'menu' });
+    const state = layerState({ from: 'global' }, { list: true, unprompted: false, sheet: 'menu', detail: null });
     expect(state).toMatchObject({ from: 'global' });
-    expect(readLayers(state)).toEqual({ list: true, unprompted: false, sheet: 'menu' });
+    expect(readLayers(state)).toEqual({ list: true, unprompted: false, sheet: 'menu', detail: null });
     expect(readLayers(layerState(state, none))).toEqual(none);
     expect(readLayers(null)).toEqual(none);
   });
