@@ -113,6 +113,8 @@ function makeOpts(
       return true;
     }),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn((id: number, expectedWindowName: string, status: TaskStatus) => {
       if (id !== task.id || task.tmuxWindow !== expectedWindowName) return false;
       task.status = status;

@@ -267,7 +267,8 @@ function buildService(opts: {
   };
   const sessionStrategyFactory = { conversations: NO_CONVERSATIONS, ...(opts.strategyFactory ?? stubStrategyFactory) } as typeof stubStrategyFactory;
 
-  const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+  const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock' | 'batchOwner'> = {
+    batchOwner: () => null,
     findById: vi.fn(() => opts.task ?? null),
     updateStatus: vi.fn(),
     update: vi.fn(),
@@ -1981,7 +1982,8 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
         conversationLogAgentType: null,
       })),
     };
-    const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock'> = {
+    const taskRepo: Pick<TaskKeyedRepo, 'findById' | 'updateStatus' | 'update' | 'recordExecutionGateBlock' | 'batchOwner'> = {
+    batchOwner: () => null,
       findById: vi.fn(() => task),
       updateStatus: vi.fn(),
       update: vi.fn(),
