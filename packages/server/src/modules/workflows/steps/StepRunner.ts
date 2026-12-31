@@ -400,6 +400,8 @@ export class StepRunner {
       const row = this.rows.get(id);
       return why === null || !row ? null : describeRow(row.stepId, this.store.sessionNumberOfRow(id), why);
     }));
+    // Told again once partners are seen to have stopped: what waits for that need not look for itself.
+    if (!this.closed && left.some((said) => said === null)) this.changed(run, null);
     return left.filter((said) => said !== null);
   }
 

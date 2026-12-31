@@ -109,8 +109,8 @@ export class WorkflowRunStarter {
   /**
    * Starts a run from a snapshot made before. No definition is read and the snapshot is not made again; what may have
    * changed since (the thread, the server, the folder, the worktree) is looked at. Takes the thread family's lock: a
-   * caller that holds it already waits for ever. `beforeCreate` is asked in that lock, with nothing awaited between it
-   * and the writing of the run: a reason it returns keeps the run from being made.
+   * caller that holds it already waits for ever. `beforeCreate` is asked in the lock, with nothing waited for between
+   * its answer and the writing of the run: with a problem, no run is made.
    */
   async startFromSnapshot(threadId: number, prepared: PreparedRun, beforeCreate?: () => StartProblem | null): Promise<RunSummary> {
     const { fingerprint, serverName, requestId } = prepared;
@@ -173,9 +173,9 @@ export class WorkflowRunStarter {
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
     // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
     assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
+    const { continues, branches } = snapshot.target;
     const calledOff = beforeCreate?.();
     if (calledOff) refuse(calledOff);
-    const { continues, branches } = snapshot.target;
     const run = this.deps.runs.startSteps(threadId, {
       serverName,
       baseBranch: branches.base!,

@@ -13,6 +13,7 @@ import { resolvePrincipal } from '../../shared/auth/resolvePrincipal';
 import { evaluateRouteAuth } from '../../shared/auth/routeAuth';
 import { createTokenVerifier } from '../servers/auth/tokenAuth';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
 
 const clients = { authenticate: () => null };
 
@@ -147,6 +148,7 @@ function buildApp(scopedAuthEnabled: boolean, db: SqliteDatabase, createCalls: R
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
 
   const app = Fastify();

@@ -79,6 +79,27 @@ describe('unit execution in a project that is being deleted', () => {
   });
 });
 
+describe('unit execution in a family that is being archived or deleted', () => {
+  it('refuses execute and follow-up with 409 thread_closing', async () => {
+    const root = threadRepo.create({ projectId: 1, parentId: null, title: 'root' });
+    const app = Fastify();
+    await app.register(unitsRoutes, makeOptions());
+
+    await gate.withBatchStopped(root.id, {
+      holdsBatch: () => true,
+      check: () => {},
+      stop: async () => {
+        for (const [url, payload] of [['execute', { taskId: root.id }], ['follow-up', { taskId: root.id, comment: 'go on' }]] as const) {
+          const answer = await app.inject({ method: 'POST', url: `/api/units/1/${url}`, payload });
+          expect([answer.statusCode, answer.json().code]).toEqual([409, 'thread_closing']);
+        }
+        return [];
+      },
+      work: async () => {},
+    });
+  });
+});
+
 describe('unit execution of a child whose parent thread is archived', () => {
   it('refuses execute and follow-up with 409 parent_archived and leaves tasks whose parent is not archived working', async () => {
     const root = threadRepo.create({ projectId: 1, parentId: null, title: 'root' });

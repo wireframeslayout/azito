@@ -38,13 +38,18 @@ export class ThreadGate {
   }
 
   /**
-   * For work that needs the thread's family at rest and cannot wait for that in the lock (what stops takes the lock to
-   * write): marks the family in the lock, stops outside it, then runs `work` in the lock.
+   * Runs `work` in the thread's lock, once no batch of the thread holds sub-threads. What stops a batch takes that lock to
+   * write, so it cannot be waited for inside: the family is marked in the lock, stopped outside it, and `work` runs in the
+   * lock again. A batch that began while the lock was waited for is found in the lock and taken the same way.
    */
-  async withStopped<T>(
+  async withBatchStopped<T>(
     threadId: number,
-    { check, stop, work }: { check: () => void; stop: () => Promise<string[]>; work: () => Promise<T> },
+    { holdsBatch, check, stop, work }: { holdsBatch: () => boolean; check: () => void; stop: () => Promise<string[]>; work: () => Promise<T> },
   ): Promise<T> {
+    if (!holdsBatch()) {
+      const outcome = await this.withThreadLock(threadId, async () => (holdsBatch() ? { held: true as const } : { held: false as const, value: await work() }));
+      if (!outcome.held) return outcome.value;
+    }
     await this.withThreadLock(threadId, () => {
       if (this.stopping.has(threadId)) throw new ThreadError('thread_closing', `Thread ${threadId} is being archived or deleted`);
       check();

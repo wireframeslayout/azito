@@ -32,6 +32,7 @@ import operationsRoutes from '../modules/operations/routes';
 import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
+import { threadDeletion } from './threadDeletion';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
 import threadActivityRoutes from '../modules/threads/activity/routes';
@@ -651,7 +652,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
+    taskRepo, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, deleteThread: threadDeletion(wiring.automationService), auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.
@@ -775,7 +776,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     referenceRepo: wiring.threadReferenceRepo,
   });
   await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
-  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview });
+  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview, trial: wiring.automationTrial });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -800,7 +801,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
-    // Before the conversations: what stopping them makes fail is not written on a step.
+    // Before the conversations: what stopping them makes fail is not written on a step, nor on a fire.
+    wiring.automationFires.close();
     wiring.stepExecution.close();
     wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();

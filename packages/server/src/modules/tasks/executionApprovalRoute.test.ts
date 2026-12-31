@@ -17,6 +17,7 @@ import { buildRespawnManifestInput } from '../windows/WindowRespawnService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { ThreadError } from '../threads/Thread';
 import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
+import { noAutomation } from '../../app/testing/noAutomation';
 
 // GET /api/tasks/:id/execution-approval (Issue #51) — the browser-facing
 // read API for what the untrusted-input execution gate blocked and what a
@@ -228,6 +229,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
 }
 

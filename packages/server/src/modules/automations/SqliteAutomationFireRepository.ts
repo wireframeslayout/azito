@@ -1,0 +1,219 @@
+import type { SqliteDatabase } from '../../shared/db/Database';
+import type { RunRef } from '../runs/Run';
+import { hashFireInput, type AutomationFire, type FireInput } from './AutomationFire';
+
+interface FireRow {
+  id: number;
+  automation_id: number;
+  number: number;
+  kind: AutomationFire['kind'];
+  state: AutomationFire['state'];
+  outcome: AutomationFire['outcome'];
+  reason: string | null;
+  reason_detail: string | null;
+  input_json: string;
+  start_request_id: string;
+  child_thread_id: number | null;
+  run_id: number | null;
+  cancel_requested: number;
+  waiting_since: string | null;
+  created_at: string;
+  ended_at: string | null;
+}
+
+const COLUMNS = `id, automation_id, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
+  run_id, cancel_requested, waiting_since, created_at, ended_at`;
+
+function toFire(row: FireRow): AutomationFire {
+  return {
+    id: row.id,
+    automationId: row.automation_id,
+    number: row.number,
+    kind: row.kind,
+    state: row.state,
+    outcome: row.outcome,
+    reason: row.reason,
+    reasonDetail: row.reason_detail,
+    input: JSON.parse(row.input_json) as FireInput,
+    startRequestId: row.start_request_id,
+    childThreadId: row.child_thread_id,
+    runId: row.run_id,
+    cancelRequested: row.cancel_requested === 1,
+    waitingSince: row.waiting_since,
+    createdAt: row.created_at,
+    endedAt: row.ended_at,
+  };
+}
+
+/**
+ * The tables of a thread `t` whose rows say that it was used, and which of the rows. A test holds every table that names
+ * a thread to be here or in `NOT_TRACES_OF_USE`.
+ */
+export const TRACES_OF_USE: Readonly<Record<string, string>> = {
+  runs: 'task_id = t.id',
+  sessions: 'task_id = t.id',
+  thread_notes: 'thread_id = t.id',
+  actions: 'thread_id = t.id',
+  // What the hub adds by itself comes from a run; anything else was added by a person or a conversation.
+  thread_references: "thread_id = t.id AND created_by_kind != 'system'",
+  windows: 'task_id = t.id',
+};
+
+/** The other tables that name a thread, and why they are not looked at. */
+export const NOT_TRACES_OF_USE: Readonly<Record<string, string>> = {
+  tasks: 'a subthread cannot have subthreads of its own',
+  automations: 'an automation cannot be on a subthread',
+  automation_fires: 'the record of the fire the thread was made for',
+  thread_note_versions: 'there only with a note',
+  run_items: 'made only for the subthreads a `threads` step makes a run of',
+  agent_turns: 'written only by a run',
+  execution_log: 'written only by a run or its window',
+  run_discarded_writes: 'written only by a run',
+  task_tokens: 'made only for a run or a window',
+  supervisor_launches: 'made only for a window',
+  browser_groups: 'made only by an agent of a run or a window',
+  conversation_messages: 'its `thread_id` is a chain of messages between conversations, not a row of `tasks`',
+  windows_merge_backup_068: 'a copy a migration set aside, written by nothing since',
+};
+
+/** A fire to be tried once, with everything it starts from. */
+export interface NewTrialFire {
+  automationId: number;
+  number: number;
+  automationRev: number;
+  input: FireInput;
+  /** Of the run a person was shown. */
+  fingerprint: string;
+  startRequestId: string;
+  snapshot: string;
+}
+
+/**
+ * The record of each time an automation ran. Every change names the state it goes from, so that what comes late writes
+ * over nothing.
+ */
+export class SqliteAutomationFireRepository {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  transaction<T>(work: () => T): T {
+    return this.db.transaction(work)();
+  }
+
+  insertTrial(made: NewTrialFire): AutomationFire {
+    const inserted = this.db.prepare(`
+      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, input_json, input_hash, approved_hash,
+        start_request_id, snapshot_json)
+      VALUES (?, ?, 'trial', ?, 'reserved', ?, ?, ?, ?, ?)
+    `).run(made.automationId, made.number, made.automationRev, JSON.stringify(made.input), hashFireInput(made.input), made.fingerprint,
+      made.startRequestId, made.snapshot);
+    return this.find(Number(inserted.lastInsertRowid))!;
+  }
+
+  find(id: number): AutomationFire | null {
+    const row = this.db.prepare(`SELECT ${COLUMNS} FROM automation_fires WHERE id = ?`).get(id) as FireRow | undefined;
+    return row ? toFire(row) : null;
+  }
+
+  findByRequest(requestId: string): (AutomationFire & { approvedHash: string }) | null {
+    const row = this.db.prepare(`SELECT ${COLUMNS}, approved_hash FROM automation_fires WHERE start_request_id = ?`)
+      .get(requestId) as (FireRow & { approved_hash: string }) | undefined;
+    return row ? { ...toFire(row), approvedHash: row.approved_hash } : null;
+  }
+
+  /** What the fire starts from, as it was written with it. */
+  startsFrom(id: number): { snapshot: string; fingerprint: string } {
+    return this.db.prepare('SELECT snapshot_json AS snapshot, approved_hash AS fingerprint FROM automation_fires WHERE id = ?')
+      .get(id) as { snapshot: string; fingerprint: string };
+  }
+
+  nextNumber(automationId: number): number {
+    return this.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 FROM automation_fires WHERE automation_id = ?').pluck().get(automationId) as number;
+  }
+
+  /** Newest first, those made before the fire `before` when it is named. */
+  page(automationId: number, limit: number, before: number | null): AutomationFire[] {
+    const rows = this.db.prepare(`SELECT ${COLUMNS} FROM automation_fires WHERE automation_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?`)
+      .all(automationId, before, before, limit) as FireRow[];
+    return rows.map(toFire);
+  }
+
+  /** The fires something is still to be done about. */
+  unfinished(): AutomationFire[] {
+    const rows = this.db.prepare(`SELECT ${COLUMNS} FROM automation_fires WHERE state IN ('reserved', 'started') ORDER BY id`).all() as FireRow[];
+    return rows.map(toFire);
+  }
+
+  /** The fires of an automation that may be at work: not ended, or ended with a partner not seen to have stopped. */
+  mayBeAtWork(automationId: number): AutomationFire[] {
+    const rows = this.db.prepare(`
+      SELECT ${COLUMNS} FROM automation_fires f WHERE f.automation_id = ? AND (f.state IN ('reserved', 'started') OR EXISTS (
+        SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
+        WHERE r.start_request_id = f.start_request_id AND r.task_id = f.child_thread_id AND s.stop_pending = 1
+      )) ORDER BY f.id
+    `).all(automationId) as FireRow[];
+    return rows.map(toFire);
+  }
+
+  /** The fire that waits for the end of this run, if one does. */
+  startedWith(run: RunRef): AutomationFire | null {
+    const requestId = this.db.prepare('SELECT start_request_id FROM runs WHERE id = ?').pluck().get(run.runId) as string | null | undefined;
+    if (!requestId) return null;
+    const row = this.db.prepare(`SELECT ${COLUMNS} FROM automation_fires WHERE start_request_id = ? AND child_thread_id = ? AND state = 'started'`)
+      .get(requestId, run.taskId) as FireRow | undefined;
+    return row ? toFire(row) : null;
+  }
+
+  /** False when the fire is no longer to be given a thread. */
+  setChildThread(id: number, childThreadId: number): boolean {
+    return this.db.prepare("UPDATE automation_fires SET child_thread_id = ? WHERE id = ? AND state = 'reserved' AND child_thread_id IS NULL")
+      .run(childThreadId, id).changes > 0;
+  }
+
+  setWaiting(id: number, reason: string, detail: string, since: string): void {
+    this.db.prepare(`UPDATE automation_fires SET reason = ?, reason_detail = ?, waiting_since = COALESCE(waiting_since, ?)
+      WHERE id = ? AND state = 'reserved'`).run(reason, detail, since, id);
+  }
+
+  /** False when the fire was no longer to be started. */
+  setStarted(id: number, runId: number): boolean {
+    return this.db.prepare(`UPDATE automation_fires SET state = 'started', run_id = ?, reason = NULL, reason_detail = NULL, waiting_since = NULL
+      WHERE id = ? AND state = 'reserved'`).run(runId, id).changes > 0;
+  }
+
+  /** Keeps what was made for a fire that was already over. */
+  recordUnwantedRun(id: number, runId: number): void {
+    this.db.prepare("UPDATE automation_fires SET run_id = ?, reason_detail = 'A run was made after the fire was over, and was stopped' WHERE id = ?")
+      .run(runId, id);
+  }
+
+  setEnded(id: number, outcome: NonNullable<AutomationFire['outcome']>, reason: string | null): void {
+    this.db.prepare(`UPDATE automation_fires SET state = 'ended', outcome = ?, reason = ?, ended_at = datetime('now')
+      WHERE id = ? AND state = 'started'`).run(outcome, reason, id);
+  }
+
+  setFailed(id: number, reason: string, detail: string | null, runId: number | null): void {
+    this.db.prepare(`UPDATE automation_fires SET state = 'failed', reason = ?, reason_detail = ?, run_id = COALESCE(?, run_id), ended_at = datetime('now')
+      WHERE id = ? AND state IN ('reserved', 'started')`).run(reason, detail, runId, id);
+  }
+
+  /** Ends a fire that has no run, so that it never starts. */
+  setCancelled(id: number, reason: string): void {
+    this.db.prepare(`UPDATE automation_fires SET state = 'cancelled', cancel_requested = 1, reason = ?, reason_detail = NULL, ended_at = datetime('now')
+      WHERE id = ? AND state = 'reserved'`).run(reason, id);
+  }
+
+  /** Kept, so that a hub that goes away before the run has stopped still stops it. */
+  requestCancel(id: number): void {
+    this.db.prepare("UPDATE automation_fires SET cancel_requested = 1 WHERE id = ? AND state IN ('reserved', 'started')").run(id);
+  }
+
+  /**
+   * Whether a thread is still as its fire made it: not put away, its title and description not written, and nothing of
+   * `TRACES_OF_USE` in it.
+   */
+  isUntouched(threadId: number, title: string): boolean {
+    const traces = Object.entries(TRACES_OF_USE).map(([table, of]) => `AND NOT EXISTS (SELECT 1 FROM ${table} WHERE ${of})`).join(' ');
+    return this.db.prepare(`SELECT 1 FROM tasks t WHERE t.id = ? AND t.archived_at IS NULL AND t.title = ?
+      AND COALESCE(t.description, '') = '' ${traces}`).get(threadId, title) !== undefined;
+  }
+}

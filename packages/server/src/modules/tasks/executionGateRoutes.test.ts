@@ -10,6 +10,7 @@ import type { Task } from './Task';
 import { ExecutionGateDeniedError } from './execution/ExecutionGate';
 import { TaskOriginationService } from './origination/TaskOriginationService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
 
 // Covers Issue #328's client-facing surface on the tasks routes: input_trust
 // must never be settable from a request body (only server-side code paths —
@@ -206,6 +207,7 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
   return { opts, createCalls };
 }

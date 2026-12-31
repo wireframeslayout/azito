@@ -1,4 +1,4 @@
-import type { AutomationTarget, AutomationTrigger, AutomationView } from '@azito/contract';
+import type { AutomationFireView, AutomationTarget, AutomationTrialPreview, AutomationTrigger, AutomationView } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { nextRunAt } from './nextRunAt';
@@ -35,7 +35,9 @@ export interface FieldProblem {
 export class AutomationError extends Error {
   constructor(
     readonly status: number, readonly code: string, message: string,
-    readonly details: { fields?: FieldProblem[]; automation?: AutomationView } = {},
+    readonly details: {
+      fields?: FieldProblem[]; automation?: AutomationView; preview?: AutomationTrialPreview; fires?: AutomationFireView[];
+    } = {},
   ) {
     super(message);
     this.name = 'AutomationError';

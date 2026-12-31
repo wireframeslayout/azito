@@ -1,0 +1,298 @@
+// Lock order: an automation's lock, then its thread family's (never the other way round). No wait for a person or for a stop is held in it.
+import { KeyedMutex } from '../../shared/keyedMutex';
+import type { NotificationBus } from '../notifications/NotificationBus';
+import type { RunRef } from '../runs/Run';
+import type { SqliteRunRepository } from '../runs/SqliteRunRepository';
+import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
+import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { ThreadError } from '../threads/Thread';
+import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
+import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
+import type { AnnounceRun } from '../workflows/start/announceRun';
+import { problem, type StartProblem } from '../workflows/start/problems';
+import { WorkflowRunError, type WorkflowRunStarter } from '../workflows/start/WorkflowRunStarter';
+import type { SqliteRunStepRepository } from '../workflows/steps/SqliteRunStepRepository';
+import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
+import type { Automation } from './Automation';
+import type { AutomationFire } from './AutomationFire';
+import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
+import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
+
+/** How often the fires not ended are looked at again. */
+const LOOK_EVERY_MS = 60_000;
+/** How long a fire waits for room on its server. */
+const ROOM_WAIT_MS = 10 * 60_000;
+
+export interface AutomationFireRunnerDeps {
+  fires: SqliteAutomationFireRepository;
+  automations: Pick<SqliteAutomationRepository, 'find'>;
+  threads: Pick<SqliteThreadRepository, 'find' | 'create'>;
+  threadArchive: Pick<ThreadArchiveService, 'underParent' | 'archiveIfUntouched'>;
+  starter: Pick<WorkflowRunStarter, 'startFromSnapshot' | 'stop'>;
+  runs: Pick<SqliteRunRepository, 'findByStartRequest'>;
+  store: Pick<SqliteStepsRunStore, 'isActive' | 'status'>;
+  rows: Pick<SqliteRunStepRepository, 'list' | 'stopPending'>;
+  /** Whether the hub may not start anything now (an upgrade not confirmed yet). */
+  isBlocked(): boolean;
+  announce: AnnounceRun;
+  notificationBus: Pick<NotificationBus, 'emit'>;
+  now(): number;
+  warn(message: string): void;
+}
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Takes a fire from its record to the end of its run. Everything is read again from the database, so the same call takes
+ * up what a restart of the hub left.
+ */
+export class AutomationFireRunner {
+  private readonly locks = new KeyedMutex();
+  private timer: NodeJS.Timeout | null = null;
+  /** The fires being taken up now. */
+  private readonly takenUp = new Set<number>();
+  private closed = false;
+
+  constructor(private readonly deps: AutomationFireRunnerDeps) {}
+
+  /** What starts, changes, removes and cancels of one automation go through, one at a time. */
+  locked<T>(automationId: number, work: () => Promise<T>): Promise<T> {
+    return this.locks.withLock(String(automationId), work);
+  }
+
+  /** Takes up what is not ended, and looks again from time to time. */
+  start(): void {
+    if (this.closed || this.timer) return;
+    this.timer = setInterval(() => void this.recover(), LOOK_EVERY_MS);
+    this.timer.unref();
+    void this.recover();
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /** Takes up each fire not ended. One that takes long holds up neither the others nor the next look at them. */
+  async recover(): Promise<void> {
+    if (this.closed) return;
+    await Promise.all(this.deps.fires.unfinished().filter(({ id }) => !this.takenUp.has(id)).map((fire) => this.takeUp(fire)));
+  }
+
+  private async takeUp({ id, automationId }: AutomationFire): Promise<void> {
+    this.takenUp.add(id);
+    try {
+      const toStop = await this.locked(automationId, () => this.advance(id));
+      if (toStop) await this.stopAndSettle(toStop);
+    } catch (err) {
+      this.deps.warn(`[automations] fire ${id} could not be taken up: ${messageOf(err)}`);
+    } finally {
+      this.takenUp.delete(id);
+    }
+  }
+
+  /** The fire's own run: another run of its thread is not it. */
+  runOf(fire: AutomationFire): RunRef | null {
+    const run = this.deps.runs.findByStartRequest(fire.startRequestId);
+    return run && run.taskId === fire.childThreadId ? run : null;
+  }
+
+  /** The fires counted against `maxParallel`: to be started, at work, or not seen to have stopped. */
+  atWork(automationId: number): AutomationFire[] {
+    return this.deps.fires.mayBeAtWork(automationId).filter((fire) => {
+      if (fire.state === 'reserved') return true;
+      const run = this.runOf(fire);
+      return run !== null && this.isUnderWay(run);
+    });
+  }
+
+  /**
+   * Goes on with a fire. Called with the automation's lock held. Resolves with the fire when its run is to be stopped,
+   * which the caller does with `stopAndSettle` once it has let go of the lock.
+   */
+  async advance(fireId: number): Promise<AutomationFire | null> {
+    // Looked at first: the database of a hub that has stopped is not read.
+    if (this.closed) return null;
+    let fire = this.deps.fires.find(fireId);
+    if (!fire) return null;
+    if (fire.state === 'reserved') {
+      const run = this.runOf(fire);
+      if (!run) {
+        await this.startReserved(fire);
+        return null;
+      }
+      this.deps.fires.setStarted(fire.id, run.runId);
+      fire = this.deps.fires.find(fireId)!;
+    }
+    const run = fire.state === 'started' ? this.runOf(fire) : null;
+    // Called off, or ended with a partner not seen to have stopped.
+    if (run && this.isUnderWay(run) && (fire.cancelRequested || !this.deps.store.isActive(run))) return fire;
+    this.settle(fire.id);
+    return null;
+  }
+
+  /**
+   * Writes that a fire is to be cancelled: with no run it is cancelled at once, a run is left for `stopAndSettle`. Called
+   * with the automation's lock held.
+   */
+  async callOff(fireId: number): Promise<void> {
+    const fire = this.deps.fires.find(fireId)!;
+    const run = this.runOf(fire);
+    if (run) {
+      this.deps.fires.requestCancel(fire.id);
+      this.deps.fires.setStarted(fire.id, run.runId);
+    } else if (fire.state === 'reserved') {
+      this.deps.fires.setCancelled(fire.id, 'cancelled_by_user');
+      return this.afterNoRun(fire);
+    }
+    this.settle(fire.id);
+  }
+
+  /**
+   * Stops the run of a fire, if it has one under way, and writes what it came to. Throws while it is not seen to have
+   * stopped. Called without the automation's lock: a partner may take long to stop.
+   */
+  async stopAndSettle(fire: AutomationFire): Promise<void> {
+    const run = this.runOf(fire);
+    if (run && this.isUnderWay(run)) await this.deps.starter.stop(run.taskId, run.runId);
+    await this.locked(fire.automationId, async () => this.settle(fire.id));
+  }
+
+  /** Told of every change of a run, inside that run's lock: one look by two indexes, and at most one row written. */
+  runChanged(run: RunRef): void {
+    if (this.closed) return;
+    try {
+      const fire = this.deps.fires.startedWith(run);
+      if (fire) this.settle(fire.id);
+    } catch (err) {
+      this.deps.warn(`[automations] the end of run ${run.runId} was not taken in: ${messageOf(err)}`);
+    }
+  }
+
+  private isUnderWay(run: RunRef): boolean {
+    return this.deps.store.isActive(run) || this.deps.rows.stopPending(run.runId).length > 0;
+  }
+
+  /** Writes what a started fire's run came to, once it has ended. */
+  private settle(fireId: number): void {
+    const fire = this.deps.fires.find(fireId);
+    if (fire?.state !== 'started') return;
+    const run = this.runOf(fire);
+    if (!run) {
+      this.deps.fires.setFailed(fire.id, 'run_gone', 'The run of the fire is gone', null);
+    } else {
+      // Also a run that has ended is not over while a partner of it may still be at work.
+      if (this.isUnderWay(run)) return;
+      const rows = this.deps.rows.list(run.runId);
+      const byPerson = fire.cancelRequested || rows.some((row) => row.reason?.startsWith('stopped_by_user'));
+      const status = this.deps.store.status(run);
+      // A thread put away after its run had finished says `archived` of it.
+      const completed = status === 'review' || (status === 'archived' && !byPerson && rows.length > 0);
+      if (completed) this.deps.fires.setEnded(fire.id, 'completed', null);
+      else this.deps.fires.setEnded(fire.id, 'stopped', byPerson ? 'stopped_by_user' : 'stopped_by_hub');
+    }
+    this.changed(fire.automationId);
+  }
+
+  private async startReserved(fire: AutomationFire): Promise<void> {
+    const automation = this.deps.automations.find(fire.automationId);
+    if (!automation) return;
+    const parent = this.deps.threads.find(automation.threadId);
+    const calledOff = fire.cancelRequested ? 'cancelled_by_user' : !parent || parent.archivedAt !== null ? 'thread_archived' : null;
+    if (calledOff) {
+      this.deps.fires.setCancelled(fire.id, calledOff);
+      return this.afterNoRun(fire);
+    }
+    if (this.deps.isBlocked()) return;
+    try {
+      const childThreadId = fire.childThreadId ?? await this.makeChildThread(fire, automation);
+      const { snapshot: written, fingerprint } = this.deps.fires.startsFrom(fire.id);
+      const snapshot = JSON.parse(written) as WorkflowRunSnapshot;
+      const run = await this.deps.starter.startFromSnapshot(childThreadId, {
+        snapshot, projectId: automation.projectId, fingerprint, serverName: snapshot.target.server.name!, requestId: fire.startRequestId,
+      }, () => this.calledOff(fire.id));
+      if (!this.deps.fires.setStarted(fire.id, run.id)) return this.stopUnwanted(fire.id, { taskId: childThreadId, runId: run.id });
+      this.changed(automation.id);
+      this.settle(fire.id);
+    } catch (err) {
+      await this.startRefused(fire.id, err);
+    }
+  }
+
+  /** Why no run is to be made for the fire any more, as things are at this moment, or null. */
+  private calledOff(fireId: number): StartProblem | null {
+    const fire = this.deps.fires.find(fireId);
+    return fire?.state === 'reserved' && !fire.cancelRequested && this.deps.automations.find(fire.automationId)
+      ? null : problem('fire_called_off', 'The fire is no longer to be started');
+  }
+
+  /** A run nobody is waiting for must not go on unnoticed. */
+  private stopUnwanted(fireId: number, run: RunRef): void {
+    this.deps.warn(`[automations] run ${run.runId} was made for fire ${fireId}, which was over already: it is stopped`);
+    this.deps.fires.recordUnwantedRun(fireId, run.runId);
+    void this.deps.starter.stop(run.taskId, run.runId)
+      .catch((err) => this.deps.warn(`[automations] run ${run.runId} of fire ${fireId} has not stopped: ${messageOf(err)}`));
+  }
+
+  private async makeChildThread(fire: AutomationFire, automation: Automation): Promise<number> {
+    const id = await this.deps.threadArchive.underParent(automation.threadId, () => {
+      const child = this.deps.threads.create({ title: fire.input.title, projectId: automation.projectId, parentId: automation.threadId });
+      if (!this.deps.fires.setChildThread(fire.id, child.id)) throw new Error(`Fire ${fire.id} is no longer to be started`);
+      return child.id;
+    });
+    this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: id } });
+    return id;
+  }
+
+  private async startRefused(fireId: number, err: unknown): Promise<void> {
+    const fire = this.deps.fires.find(fireId);
+    // What fails because the hub stops is not kept: the next start takes the fire up.
+    if (this.closed || !fire) return;
+    if (fire.state !== 'reserved') {
+      // Cancelled while the start was waiting, so no run was made of it.
+      if (fire.state === 'cancelled' && !this.runOf(fire)) await this.afterNoRun(fire);
+      return;
+    }
+    const run = this.runOf(fire);
+    if (run && this.deps.store.isActive(run)) {
+      this.deps.fires.setStarted(fire.id, run.runId);
+      return this.changed(fire.automationId);
+    }
+    if (run) {
+      this.deps.fires.setFailed(fire.id, 'start_failed', messageOf(err), run.runId);
+    } else if (err instanceof ResourceExhaustedError) {
+      const since = fire.waitingSince === null ? this.deps.now() : Date.parse(fire.waitingSince);
+      if (this.deps.now() - since < ROOM_WAIT_MS) {
+        this.deps.fires.setWaiting(fire.id, 'insufficient_resources', err.message, new Date(since).toISOString());
+        return this.changed(fire.automationId);
+      }
+      this.deps.fires.setFailed(fire.id, 'resources_timeout', err.message, null);
+      if (fire.childThreadId !== null) this.deps.announce(fire.childThreadId, 'failed');
+    } else {
+      const code = err instanceof WorkflowRunError || err instanceof ThreadError ? err.code : 'unexpected_error';
+      this.deps.fires.setFailed(fire.id, code, messageOf(err), null);
+    }
+    await this.afterNoRun(fire);
+  }
+
+  /** A thread made for a run that was never made is put away, unless someone has used it since. */
+  private async afterNoRun(fire: AutomationFire): Promise<void> {
+    this.changed(fire.automationId);
+    const childThreadId = this.deps.fires.find(fire.id)?.childThreadId ?? null;
+    if (childThreadId === null) return;
+    try {
+      const putAway = await this.deps.threadArchive.archiveIfUntouched(
+        childThreadId, () => this.deps.fires.isUntouched(childThreadId, fire.input.title),
+      );
+      if (putAway) this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: childThreadId } });
+    } catch (err) {
+      this.deps.warn(`[automations] thread ${childThreadId} of fire ${fire.id} was not put away: ${messageOf(err)}`);
+    }
+  }
+
+  /** The automation's thread shows its fires: its screens read again. */
+  private changed(automationId: number): void {
+    const automation = this.deps.automations.find(automationId);
+    if (automation) this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
+  }
+}

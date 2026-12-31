@@ -20,7 +20,7 @@
   },
   "appearance": {
     "screen": "Screen",
-    "screenDescription": "Choose the frame of the workspace. It is saved in this browser and applies at once. The new screen is still being built: tasks and terminals (windows) cannot be opened in it yet.",
+    "screenDescription": "Choose the frame of the workspace. It is saved in this browser and applies at once. The new screen is still being built: the task screen cannot be opened in it yet (terminals can, inside a thread and from the active windows).",
     "screenCurrent": "Current screen",
     "screenNext": "New screen (in progress)",
     "preview": "Preview",

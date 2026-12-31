@@ -103,8 +103,8 @@ export class ThreadArchiveService {
 
   /** Resolves with the worktrees it left where they are. */
   async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
-    if (!this.runs.holdsBatch(id)) return this.gate.withThreadLock(id, () => this.archiveLocked(id, principal, options));
-    return this.gate.withStopped(id, {
+    return this.gate.withBatchStopped(id, {
+      holdsBatch: () => this.runs.holdsBatch(id),
       check: () => {
         const thread = this.threads.find(id);
         if (!thread) return;
@@ -133,6 +133,18 @@ export class ThreadArchiveService {
     } else if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
     else await this.archiveChild(thread, principal, options, kept);
     return kept;
+  }
+
+  /**
+   * Puts away a thread nothing was done in, only while `isUntouched` holds: it is asked and the mark written in one
+   * transaction, so what a person writes meanwhile is never put away. Such a thread has nothing to stop or clean up.
+   */
+  async archiveIfUntouched(id: number, isUntouched: () => boolean): Promise<boolean> {
+    return this.gate.withThreadLock(id, () => {
+      // A batch that has taken it in is about to work in it.
+      this.runs.assertCloseable(id);
+      return this.threads.transaction(() => isUntouched() && this.threads.markArchived(id, false));
+    });
   }
 
   async unarchive(id: number): Promise<void> {
