@@ -1,0 +1,168 @@
+import { randomUUID } from 'crypto';
+import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
+import { hashRunSnapshot } from '../snapshot/fingerprint';
+import { problem, type StartProblem } from '../start/problems';
+import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
+import type { BatchParent, BatchState } from './BatchState';
+import type { BatchWorkspace } from './batchWorkspace';
+import { childSnapshot, type ChildPlace } from './childSnapshot';
+import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
+
+/** How many times in a row an item may be refused before a person is asked. */
+const REFUSALS_BEFORE_ASKING = 3;
+
+export interface ItemLauncherDeps {
+  state: BatchState;
+  workspace: BatchWorkspace;
+  starter: () => Pick<WorkflowRunStarter, 'startFromSnapshot'>;
+  /** Looks at the step's items again. */
+  schedule(rowId: number): void;
+  retryMs: number;
+}
+
+/** The worktree the attempt before left, when the next one can go on in it. */
+interface PreviousPlace {
+  path: string;
+  branch: string;
+  serverName: string;
+}
+
+const messageOf = (err: unknown): string => {
+  if (!(err instanceof Error)) return String(err);
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' ? `${code}: ${err.message}` : err.message;
+};
+
+/** Makes the run of one item: the attempt is written down first, then the run is asked for under its request ID. */
+export class ItemLauncher {
+  /** Items refused a moment ago: they wait out the interval, whatever else happens meanwhile. */
+  private readonly delayed = new Set<number>();
+  private readonly refusals = new Map<number, number>();
+
+  constructor(private readonly deps: ItemLauncherDeps) {}
+
+  isDelayed(itemId: number): boolean {
+    return this.delayed.has(itemId);
+  }
+
+  /** A person asked for the item again: what it was refused for is counted anew. */
+  forget(itemId: number): void {
+    this.delayed.delete(itemId);
+    this.refusals.delete(itemId);
+  }
+
+  /** The worktree of the attempt before, if it is still there and is the thread's newest. */
+  async previousPlace(item: RunItem): Promise<PreviousPlace | null> {
+    const { state, workspace } = this.deps;
+    const before = state.items.attempts(item.id).filter((attempt) => attempt.childRunId !== null).at(-1);
+    const last = state.runs.lastWorktree(item.threadId);
+    if (!before || !last || last.serverName === null) return null;
+    const own = state.db.prepare('SELECT worktree_path AS path FROM runs WHERE id = ?').get(before.childRunId) as { path: string | null } | undefined;
+    if (own?.path !== last.path || !await workspace.folderExists(last.serverName, last.path)) return null;
+    return { path: last.path, branch: last.branch, serverName: last.serverName };
+  }
+
+  /** Starts a waiting item. */
+  async start(rowId: number, item: RunItem): Promise<void> {
+    const { state, workspace } = this.deps;
+    const parent = state.parent(rowId)!;
+    let baseCommit: string | null;
+    try {
+      baseCommit = await this.previousPlace(item) ? null : (await workspace.head(parent.run, parent.snapshot!.target)).commit;
+    } catch (err) {
+      await this.refused(rowId, item.id, null, err);
+      return;
+    }
+    const attempt = await state.write(rowId, () => {
+      if (!state.wanted(rowId) || state.items.get(item.id)?.state !== 'waiting') return null;
+      state.items.setState(item.id, 'running', null);
+      return state.items.insertAttempt(item.id, { startRequestId: randomUUID(), baseCommit });
+    });
+    if (attempt) await this.launch(rowId, item, attempt);
+  }
+
+  /** Makes the run of a written attempt, or takes up the one its request ID made already. */
+  async launch(rowId: number, item: RunItem, attempt: RunAttempt): Promise<void> {
+    const { state } = this.deps;
+    let made = state.runs.findByStartRequest(attempt.startRequestId);
+    if (!made) {
+      try {
+        await this.ask(state.parent(rowId)!, item, attempt, () => this.calledOffProblem(rowId, attempt));
+      } catch (err) {
+        if (!state.runs.findByStartRequest(attempt.startRequestId)) {
+          await this.refused(rowId, item.id, attempt, err);
+          return;
+        }
+      }
+      made = state.runs.findByStartRequest(attempt.startRequestId);
+    }
+    // The hub is stopping: the request ID finds the run again.
+    if (!made) return;
+    await state.write(rowId, () => state.items.linkAttempt(attempt.id, made.runId));
+    this.forget(item.id);
+  }
+
+  private async ask(
+    parent: BatchParent, item: RunItem, attempt: RunAttempt, beforeCreate: () => StartProblem | null,
+  ): Promise<void> {
+    const { state, workspace, starter } = this.deps;
+    const snapshot = parent.snapshot!;
+    const asked = snapshot.batch!.items.find((each) => each.threadId === item.threadId)!;
+    const { branch } = await workspace.head(parent.run, snapshot.target);
+    let place: ChildPlace;
+    if (attempt.baseCommit !== null) {
+      place = { base: branch, baseCommit: attempt.baseCommit };
+    } else {
+      const previous = await this.previousPlace(item);
+      if (!previous) throw new Error('worktree_missing: the worktree the attempt was to go on in is not there any more');
+      place = { base: branch, continues: { path: previous.path, branch: previous.branch } };
+    }
+    const made = childSnapshot(snapshot, asked, place);
+    const { projectId } = state.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id = ?').get(parent.run.taskId) as { projectId: number };
+    await starter().startFromSnapshot(item.threadId, {
+      snapshot: made, projectId, fingerprint: hashRunSnapshot(made), serverName: made.target.server.name!, requestId: attempt.startRequestId,
+    }, beforeCreate);
+  }
+
+  /** Why no run is to be made after all, asked right where it would be written. */
+  private calledOffProblem(rowId: number, attempt: RunAttempt): StartProblem | null {
+    const { state } = this.deps;
+    const stands = state.wanted(rowId) && state.items.latestAttempt(attempt.itemId)?.id === attempt.id
+      && state.items.latestAttempt(attempt.itemId)!.endedAt === null;
+    return stands ? null : problem('batch_called_off', 'The batch does not ask for this run any more');
+  }
+
+  /** No run was made: the item waits and is tried again, or is put to a person when the refusal stays. */
+  private async refused(rowId: number, itemId: number, attempt: RunAttempt | null, err: unknown): Promise<void> {
+    const { state } = this.deps;
+    await state.write(rowId, () => {
+      const item = state.items.get(itemId)!;
+      // Decided or taken up meanwhile.
+      if (item.state !== (attempt ? 'running' : 'waiting')) return;
+      if (!state.wanted(rowId)) {
+        if (attempt) state.items.deleteAttempt(attempt.id);
+        state.items.setState(itemId, 'waiting', null);
+        return;
+      }
+      const busy = err instanceof ResourceExhaustedError;
+      const count = busy ? 0 : (this.refusals.get(itemId) ?? 0) + 1;
+      this.refusals.set(itemId, count);
+      if (count >= REFUSALS_BEFORE_ASKING) {
+        if (attempt) state.items.endAttempt(attempt.id);
+        state.items.setState(itemId, 'confirm', `start_refused: ${messageOf(err)}`);
+        return;
+      }
+      if (attempt) state.items.deleteAttempt(attempt.id);
+      state.items.setState(itemId, 'waiting', busy ? 'insufficient_resources' : `start_refused: ${messageOf(err)}`);
+      this.delay(rowId, itemId);
+    });
+  }
+
+  private delay(rowId: number, itemId: number): void {
+    this.delayed.add(itemId);
+    setTimeout(() => {
+      this.delayed.delete(itemId);
+      this.deps.schedule(rowId);
+    }, this.deps.retryMs).unref();
+  }
+}

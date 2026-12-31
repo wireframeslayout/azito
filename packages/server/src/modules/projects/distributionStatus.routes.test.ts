@@ -85,6 +85,8 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     consumePendingApproval: vi.fn(() => false), recordExecutionGateBlock: vi.fn(() => true), preApproveExecution: vi.fn(() => true),
     countChildren: vi.fn(() => 0), countChildrenInGeneration: vi.fn(() => 0), clearTmuxWindowIfMatches: vi.fn(() => true),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn(() => true),
   } as unknown as ProjectsRouteOptions['taskRepo'];
   const originationService = new TaskOriginationService(taskRepo, { record: vi.fn() } as unknown as AuditLogService);

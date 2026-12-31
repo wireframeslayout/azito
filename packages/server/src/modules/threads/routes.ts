@@ -40,7 +40,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
     if (!(err instanceof ThreadError)) throw err;
     const status = err.code === 'thread_not_found' || err.code === 'session_not_found' || err.code === 'project_not_found' || err.code === 'parent_not_found'
       ? 404
-      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' || err.code === 'conversations_left' || err.code === 'steps_still_running' || err.code === 'project_closing' ? 409
+      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' || err.code === 'conversations_left' || err.code === 'steps_still_running' || err.code === 'project_closing' || err.code === 'thread_closing' ? 409
         : err.code === 'conversations_require_operator' ? 403 : 400;
     return reply.status(status).send({ error: err.message, code: err.code });
   }

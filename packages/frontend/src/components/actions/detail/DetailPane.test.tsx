@@ -528,6 +528,25 @@ describe('each source', () => {
     expect(post!.answer).toEqual({ action: 'deny' });
   });
 
+  it('a sub-thread of a batch: what each choice would take with it is read before one is chosen', async () => {
+    const choices = [
+      { id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } },
+      { id: 'skip_dependents', label: 'skip', labelKey: 'skip_dependents' as const, recommended: false, answer: { action: 'skip_dependents' } },
+    ];
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, dependents: [{ threadId: 3, title: 'Waits for it' }],
+      retry: { continues: true, uncommittedFiles: 2, takenPath: null },
+    };
+    const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('child_stopped');
+      expect(detail()).toHaveTextContent('#3 Waits for it');
+      expect(detail()).toHaveTextContent('with 2 files not committed');
+      expect(sendable()).toBe(false);
+      await choose('Skip what waits for it too');
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
+  });
+
   it('a step: an evaluation is approved with an answer where a partner gave none', async () => {
     const post = await answering(sourced(1, 'run_step'), step({ choices: ['pass', 'fail'] }), async () => {
       expect(detail()).toHaveTextContent('It is done');

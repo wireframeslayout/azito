@@ -5,6 +5,7 @@ import type { WaitingItem } from '../actionTypes';
 import { actionKind } from './kinds/action';
 import { executionApprovalKind } from './kinds/executionApproval';
 import { runDecisionKind } from './kinds/runDecision';
+import { runItemKind } from './kinds/runItem';
 import { runStepKind } from './kinds/runStep';
 import { sessionRequestKind } from './kinds/sessionRequest';
 import { wikiProposalKind } from './kinds/wikiProposal';
@@ -18,6 +19,7 @@ const KINDS: Record<WaitingItem['source'], AnyDetailKind> = {
   run_decision: runDecisionKind,
   execution_approval: executionApprovalKind,
   run_step: runStepKind,
+  run_item: runItemKind,
 };
 
 /** Null: a source of a newer hub, which this screen cannot answer. */

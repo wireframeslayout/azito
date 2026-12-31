@@ -28,7 +28,7 @@ export interface StepRow {
 
 export type StepAction =
   /** Ask the partners of a step. `causes` are the failed rows that sent the run back to it. */
-  | { type: 'start'; stepId: string; attempt: number; profiles: string[]; causes: number[] }
+  | { type: 'start'; stepId: string; attempt: number; profiles: Array<string | null>; causes: number[] }
   /** Record a step nothing can carry out, to wait for a person. */
   | { type: 'hold'; stepId: string; attempt: number; reason: string; causes: number[] }
   /** A failed row has no retry left: a person decides. */

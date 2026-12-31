@@ -12,6 +12,7 @@ import { denyPendingApproval } from './execution/ExecutionApprovalDecision';
 import { appendLogAndEmit } from './execution/AppendLog';
 import type { TaskCleanupService } from './TaskCleanupService';
 import type { RunRef } from '../runs/Run';
+import { assertNotOwnedByBatch } from '../runs/runEngine';
 
 export interface TaskThreadRunCloserDeps {
   taskRepo: ITaskRepository;
@@ -30,7 +31,13 @@ export interface TaskThreadRunCloserDeps {
 export class TaskThreadRunCloser implements ThreadRunCloser {
   constructor(private readonly deps: TaskThreadRunCloserDeps) {}
 
-  assertCloseable(threadId: number): void {
+  holdsBatch(threadId: number): boolean {
+    return this.deps.taskRepo.holdsBatch(threadId);
+  }
+
+  assertCloseable(threadId: number, stoppingBatch?: number): void {
+    const owner = this.deps.taskRepo.batchOwner(threadId);
+    assertNotOwnedByBatch(threadId, owner === stoppingBatch ? null : owner);
     const task = this.projectTask(this.deps.taskRepo.findThreadTask(threadId));
     if (task) this.deps.taskCleanupService.assertWindowCloseable(task);
   }

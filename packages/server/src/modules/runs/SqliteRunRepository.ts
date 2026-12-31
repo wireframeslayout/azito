@@ -164,6 +164,27 @@ export class SqliteRunRepository {
     };
   }
 
+  /**
+   * The thread whose batch is carrying this one out, or null. The run asked for with `requestId` is the batch's own and
+   * is not held back.
+   */
+  batchOwner(taskId: number, requestId: string | null = null): number | null {
+    const row = this.db.prepare(`
+      SELECT r.task_id AS id FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      WHERE i.thread_id = ? AND i.ended_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM run_item_attempts a WHERE a.item_id = i.id AND a.start_request_id = ? AND a.ended_at IS NULL)
+    `).get(taskId, requestId) as { id: number } | undefined;
+    return row?.id ?? null;
+  }
+
+  /** Whether a batch of this thread still holds sub-threads. */
+  holdsBatch(taskId: number): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      WHERE r.task_id = ? AND i.ended_at IS NULL LIMIT 1
+    `).get(taskId) !== undefined;
+  }
+
   /** Which execution system a run of the task belongs to; null when the task has no such run. */
   engineOf(run: RunRef): RunEngine | null {
     const row = this.db.prepare('SELECT engine FROM runs WHERE id = ? AND task_id = ?').get(run.runId, run.taskId) as { engine: RunEngine } | undefined;

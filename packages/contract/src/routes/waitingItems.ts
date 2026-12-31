@@ -36,6 +36,24 @@ const runStepDetailSchema = z.object({
   previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
 });
 
+const runItemDetailSchema = z.object({
+  reason: z.string(),
+  parentThreadId: z.number(),
+  threadId: z.number(),
+  /** 0 where no run was asked for yet. */
+  attempt: z.number(),
+  /** The sub-threads that wait for this one, directly or through others: what `skip_dependents` skips too. */
+  dependents: z.array(z.object({ threadId: z.number(), title: z.string() })),
+  retry: z.object({
+    /** A new attempt goes on in the worktree of the one before. */
+    continues: z.boolean(),
+    /** The files there that are not committed; null for a new worktree, or where they cannot be read. */
+    uncommittedFiles: z.number().nullable(),
+    /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */
+    takenPath: z.string().nullable(),
+  }),
+});
+
 const detailSchema = z.union([
   z.object({ item: itemOf('action'), detail: actionSchema }),
   z.object({
@@ -66,6 +84,7 @@ const detailSchema = z.union([
     ]),
   }),
   z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
+  z.object({ item: itemOf('run_item'), detail: runItemDetailSchema }),
 ]);
 
 export const waitingItemRouteContract = {

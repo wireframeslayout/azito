@@ -205,6 +205,8 @@ function makeTaskRepo(task: Task) {
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn(() => true),
     currentRun: vi.fn(() => ({ taskId: task.id, runId: 1 })),
     continueRun,
