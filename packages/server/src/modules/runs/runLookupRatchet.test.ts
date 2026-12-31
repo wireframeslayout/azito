@@ -19,7 +19,7 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'modules/runs/SqliteRunRepository.ts': [1, 'the one place that says what the newest and the last started run are'],
   'modules/tasks/SqliteTaskRepository.ts': [5, 'the task view shows the newest run; the delegating methods'],
   'modules/tasks/Task.ts': [4, 'the interface'],
-  'modules/threads/SqliteThreadViewRepository.ts': [2, 'the thread view shows the newest run and its status, as the task view does; reads only'],
+  'modules/threads/SqliteThreadViewRepository.ts': [1, 'the thread view shows the newest run and its status, as the task view does; reads only'],
   'shared/db/currentRun.ts': [1, 'the one place that says it in SQL'],
   // A request from a person about the task as it is shown to them: asked once, at its entry.
   'modules/tasks/routes.ts': [2, 'PUT and retry write what is shown'],

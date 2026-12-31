@@ -62,3 +62,5 @@
 .thread-progress { margin: 0; padding: 0 var(--space-4) var(--space-2); color: var(--text-dim); font-size: var(--font-sm); }
 .thread-project-state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-sm); }
 .thread-archived-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--bg-card); color: var(--text-dim); font-size: var(--font-sm); }
+.thread-kept { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.thread-kept p { margin: 0 0 var(--space-1); }

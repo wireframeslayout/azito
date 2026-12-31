@@ -31,6 +31,7 @@ const DESTINATION_OF_KIND: Record<TabKindName, Destination | null> = {
   'new-chat': null,
   references: null,
   activity: null,
+  workflow: null,
   files: null,
   terminal: null,
   browser: null,

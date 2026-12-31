@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskPanel from './TaskPanel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { selectTaskTerminal } from './TaskPanel';
+import { apiWithStatus } from '../../api/client';
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(), closeGroup: vi.fn(async () => {}),
@@ -84,6 +85,20 @@ beforeEach(() => {
 });
 
 describe('task detail', () => {
+  it('shows why a delete kept the worktree and where it is, and deletes anyway only where its place cannot be checked', async () => {
+    const worktree = { path: '/repo/.worktrees/g2-1', reason: 'not registered', code: 'server_missing', detail: 'other' };
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 409, body: { error: 'kept', code: 'worktree_unverifiable', worktree } });
+    await panel();
+    await click(screen.getByTitle('common:navigation.moreActions'));
+    await click(screen.getByRole('menuitem', { name: 'common:actions.delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'workspace:workflow.kept.notDeleted' });
+    expect(within(dialog).getByText('/repo/.worktrees/g2-1')).toBeInTheDocument();
+    vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
+    await click(within(dialog).getByRole('button', { name: 'workspace:workflow.kept.deleteAnyway' }));
+    expect(vi.mocked(apiWithStatus).mock.calls.map(([path]) => path)).toEqual(['/tasks/1', '/tasks/1?forgetWorktree=true']);
+    expect(screen.queryByRole('dialog', { name: 'workspace:workflow.kept.notDeleted' })).toBeNull();
+  });
+
   it('P0842: 外部由来の内容を平文と実行の中身で見せ、拒否と承認を送る', async () => {
     status = 'pending_approval';
     await panel();

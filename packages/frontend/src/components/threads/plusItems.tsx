@@ -5,6 +5,7 @@ import { randomUuid } from '../../lib/uuid';
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import type { IconName } from '../ui/Icon';
 import type { ThreadDetail } from './threadTypes';
+import WorkflowStartDialog from './workflow/WorkflowStartDialog';
 
 export interface PlusContext {
   thread: ThreadDetail;
@@ -61,6 +62,7 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     icon: 'kanban',
     run: ({ thread, open, place }) => open('diff', { threadId: thread.id }, null, place),
   },
+  { key: 'workflow', labelKey: 'workflow.start.title', icon: 'play', Picker: WorkflowStartDialog },
   { key: 'terminal', labelKey: 'thread.terminal', icon: 'terminal', Picker: NewTerminal },
   { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

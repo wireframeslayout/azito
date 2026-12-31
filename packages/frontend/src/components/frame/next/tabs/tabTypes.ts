@@ -64,6 +64,8 @@ export interface TabData {
   references: { threadId: number };
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
+  /** A workflow run of a thread, inside its own tabs only; without `runId`, the newest. */
+  workflow: { threadId: number; runId?: number };
   /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */
   files: FilesData & {
     /** Made when opened: the tab stays the same tab whatever is chosen in it. */

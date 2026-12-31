@@ -68,7 +68,7 @@ function archiveService(): ThreadArchiveService {
 }
 const archive = (threadId: number) => archiveService().archive(threadId, OPERATOR_PRINCIPAL, { endConversations: true });
 
-async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolean = () => false): Promise<{ statusCode: number; code?: string }> {
+async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolean = () => false): Promise<{ statusCode: number; code?: string; worktree?: unknown }> {
   const app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
   await app.register(tasksRoutes, {
@@ -89,7 +89,8 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method: 'DELETE', url: `/api/tasks/${taskId}${query}` });
   await app.close();
-  return { statusCode: answer.statusCode, code: answer.json().code };
+  const { code, worktree } = answer.json();
+  return { statusCode: answer.statusCode, code, worktree };
 }
 
 /** The hub's Unit execution, as far as it goes before anything of a Unit is needed. */
@@ -132,7 +133,7 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
     const kept = await archive(threadId);
 
     expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('untracked');
-    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds changes that are not committed' }]);
+    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds changes that are not committed', code: 'uncommitted_changes', detail: null }]);
     await archiveService().unarchive(threadId);
     git(fixture.project, 'config', '--unset', 'status.showUntrackedFiles');
     const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
@@ -155,7 +156,7 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
     git(worktree, 'checkout', '--detach');
     git(worktree, 'commit', '--allow-empty', '-m', 'on no branch');
 
-    expect(await archive(threadId)).toEqual([{ threadId, path: worktree, reason: 'it is not on a branch' }]);
+    expect(await archive(threadId)).toEqual([{ threadId, path: worktree, reason: 'it is not on a branch', code: 'not_on_branch', detail: null }]);
     expect(fs.existsSync(worktree)).toBe(true);
   });
 
@@ -176,7 +177,10 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
     const { threadId, worktree, branch } = await stopped();
     fs.writeFileSync(path.join(worktree, 'new.txt'), 'x');
 
-    expect(await deleteTask(threadId)).toEqual({ statusCode: 409, code: 'worktree_has_changes' });
+    expect(await deleteTask(threadId)).toEqual({
+      statusCode: 409, code: 'worktree_has_changes',
+      worktree: { path: worktree, reason: 'it holds changes that are not committed', code: 'uncommitted_changes', detail: null },
+    });
     expect(fs.existsSync(path.join(worktree, 'new.txt'))).toBe(true);
     expect(threadOf(threadId)).not.toBeNull();
 
@@ -373,7 +377,7 @@ describe('ignored and unseen files', { timeout: 180_000 }, () => {
     const kept = await archive(threadId);
 
     expect(fs.readFileSync(path.join(worktree, '.env'), 'utf8')).toBe('KEY=1');
-    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds ignored files that would be lost (.env)' }]);
+    expect(kept).toEqual([{ threadId, path: worktree, reason: 'it holds ignored files that would be lost (.env)', code: 'ignored_files', detail: '.env' }]);
     expect((await deleteTask(threadId)).code).toBe('worktree_has_changes');
   });
 
@@ -504,7 +508,9 @@ describe('a server whose registration is removed', { timeout: 180_000 }, () => {
     const forget = harness.serverRepo.findByName.bind(harness.serverRepo);
     vi.spyOn(harness.serverRepo, 'findByName').mockImplementation((name) => (name === 'local' ? null : forget(name)));
 
-    expect(await deleteTask(threadId)).toEqual({ statusCode: 409, code: 'worktree_unverifiable' });
+    expect(await deleteTask(threadId)).toMatchObject({
+      statusCode: 409, code: 'worktree_unverifiable', worktree: { path: worktree, code: 'server_missing', detail: 'local' },
+    });
     expect((await deleteTask(threadId, '?forgetWorktree=true')).statusCode).toBe(200);
     expect(fs.existsSync(worktree)).toBe(true);
   });

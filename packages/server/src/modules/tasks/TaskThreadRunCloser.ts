@@ -2,7 +2,7 @@ import type { Principal } from '../../shared/auth/Principal';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import type { IProjectRepository } from '../projects/Project';
 import type { IWindowRepository } from '../windows/Window';
-import type { ThreadRunCloser } from '../threads/ThreadArchiveService';
+import type { KeptPath, ThreadRunCloser } from '../threads/ThreadArchiveService';
 import { ThreadError } from '../threads/Thread';
 import type { IExecutionLogRepository } from './ExecutionLog';
 import type { ITaskRepository, Task, ThreadTask } from './Task';
@@ -12,9 +12,6 @@ import { denyPendingApproval } from './execution/ExecutionApprovalDecision';
 import { appendLogAndEmit } from './execution/AppendLog';
 import type { TaskCleanupService } from './TaskCleanupService';
 import type { RunRef } from '../runs/Run';
-
-/** A worktree left where it is, as the answer of an archive lists it. */
-type KeptThreadPath = { path: string; reason: string };
 
 export interface TaskThreadRunCloserDeps {
   taskRepo: ITaskRepository;
@@ -42,7 +39,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return this.deps.stopStepRuns(threadId);
   }
 
-  async close(threadId: number, principal: Principal): Promise<KeptThreadPath | void> {
+  async close(threadId: number, principal: Principal): Promise<KeptPath | void> {
     const row = this.deps.taskRepo.findThreadTask(threadId);
     if (!row) return;
     const task = this.projectTask(row);
@@ -55,7 +52,7 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     if (task.status !== ('pending_approval' as Task['status'])) return this.closeTask(task, threadId);
     const run = this.deps.taskRepo.currentRun(threadId);
     const unitId = await this.denyPendingApproval(task, threadId, principal);
-    let kept: KeptThreadPath | void;
+    let kept: KeptPath | void;
     try {
       kept = await this.closeTask(task, threadId);
     } catch (err) {
@@ -106,13 +103,15 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return unitId;
   }
 
-  private async closeTask(task: Task, threadId: number): Promise<KeptThreadPath | void> {
+  private async closeTask(task: Task, threadId: number): Promise<KeptPath | void> {
     const { executeTaskUseCase, taskCleanupService, windowRepo, taskRepo } = this.deps;
     executeTaskUseCase.stopByTaskId(threadId);
     await taskCleanupService.closeWindow(task, this.deps.log);
     const { kept } = await taskCleanupService.cleanup(task, this.deps.log);
     for (const win of windowRepo.findByTask(threadId)) windowRepo.remove(win.id);
     taskRepo.updateRun(taskRepo.currentRun(threadId), { status: 'archived' });
-    return kept ? { path: kept.path, reason: kept.reason } : undefined;
+    if (!kept) return undefined;
+    const { unverifiable: _unverifiable, ...left } = kept;
+    return left;
   }
 }

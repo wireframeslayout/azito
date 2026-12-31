@@ -8,6 +8,7 @@ import { assertSafeBranch, assertNotOptionLike, assertGitPathArg } from './asser
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { bringToBase, leftoverBranch } from './leftoverBranch';
+import { keptFor, type KeptReason } from './keptReason';
 import { nestedWork } from './nestedWork';
 import { waitUntilFree } from './waitUntilFree';
 import { combinedOutput, runGit } from './runGit';
@@ -219,7 +220,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     await runGit(this.transport, dir, ['worktree', 'prune']);
   }
 
-  async removeIfClean(workingDir: string, worktreePath: string): Promise<string | null> {
+  async removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertGitPathArg(platform, worktreePath, 'worktreePath');
@@ -228,13 +229,15 @@ export class RemoteWorktreeService implements IWorktreeService {
     assertGitPathArg(platform, target, 'resolved path');
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
-    if (head.exitCode !== 0) return 'it is not on a branch';
+    if (head.exitCode !== 0) return keptFor('not_on_branch', 'it is not on a branch');
     const lost = await this.whatRemovalWouldLose(dir, target);
     if (lost !== null) return lost;
-    if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return 'a process still has it open';
+    if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return keptFor('in_use', 'a process still has it open');
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
     const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
-    return removed.exitCode === 0 ? null : `git would not remove it: ${combinedOutput(removed).trim()}`;
+    if (removed.exitCode === 0) return null;
+    const said = combinedOutput(removed).trim();
+    return keptFor('git_refused', `git would not remove it: ${said}`, said);
   }
 
   /**
@@ -242,21 +245,32 @@ export class RemoteWorktreeService implements IWorktreeService {
    * removes ignored files with the rest. An ignored folder as a whole (`node_modules/`, `dist/`) is taken to be what can be
    * made again; an ignored file of its own (`.env`) is not.
    */
-  private async whatRemovalWouldLose(dir: string, target: string): Promise<string | null> {
+  private async whatRemovalWouldLose(dir: string, target: string): Promise<KeptReason | null> {
     const status = await runGit(this.transport, target, ['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching']);
-    if (status.exitCode !== 0) return `its changes could not be read: ${combinedOutput(status).trim()}`;
+    if (status.exitCode !== 0) {
+      const said = combinedOutput(status).trim();
+      return keptFor('changes_unreadable', `its changes could not be read: ${said}`, said);
+    }
     const entries = status.stdout.split('\0').filter((entry) => entry !== '');
-    if (entries.some((entry) => !entry.startsWith('!! '))) return 'it holds changes that are not committed';
+    if (entries.some((entry) => !entry.startsWith('!! '))) return keptFor('uncommitted_changes', 'it holds changes that are not committed');
     const ignored = entries.find((entry) => !entry.endsWith('/'));
-    if (ignored !== undefined) return `it holds ignored files that would be lost (${ignored.slice('!! '.length)})`;
+    if (ignored !== undefined) {
+      const file = ignored.slice('!! '.length);
+      return keptFor('ignored_files', `it holds ignored files that would be lost (${file})`, file);
+    }
     const folders = entries.map((entry) => entry.slice('!! '.length));
     const nested = await nestedWork(this.transport.files(), { worktrees: await this.list(dir), target, ignored: folders });
     if (nested !== null) return nested;
     // A file marked `assume-unchanged` (a lower case tag) or `skip-worktree` (`S`) is not looked at by `status`.
     const index = await runGit(this.transport, target, ['ls-files', '-v', '-z']);
-    if (index.exitCode !== 0) return `its index could not be read: ${combinedOutput(index).trim()}`;
+    if (index.exitCode !== 0) {
+      const said = combinedOutput(index).trim();
+      return keptFor('index_unreadable', `its index could not be read: ${said}`, said);
+    }
     const unseen = index.stdout.split('\0').find((entry) => /^([a-z]|S) /.test(entry));
-    return unseen === undefined ? null : `changes of a file git was told not to look at cannot be seen (${unseen.slice(2)})`;
+    if (unseen === undefined) return null;
+    const file = unseen.slice(2);
+    return keptFor('unseen_changes', `changes of a file git was told not to look at cannot be seen (${file})`, file);
   }
 
   async getBranch(worktreePath: string): Promise<string | null> {

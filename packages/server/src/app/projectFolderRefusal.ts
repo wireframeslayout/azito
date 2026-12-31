@@ -14,7 +14,8 @@ export function projectFolderRefusal(
       return null;
     } catch (err) {
       if (!(err instanceof SessionError)) throw err;
-      return { code: err.code, message: err.message };
+      const { path } = err.details;
+      return { code: err.code, message: err.message, ...(typeof path === 'string' && { detail: path }) };
     }
   };
 }

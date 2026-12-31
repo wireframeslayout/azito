@@ -37,6 +37,7 @@ import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { SqliteRunStepRepository } from '../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
@@ -1261,7 +1262,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     timing: DEFAULT_STEP_TIMING,
     changed: (run, moved) => {
       waitingItemsWatcher?.touch();
-      if (moved) announceRun(run.taskId, moved);
+      announceRun(run.taskId, moved);
     },
   });
   const messageDispatcherInstance = new MessageDispatcher({
@@ -1359,6 +1360,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     tasks: repos.taskRepo,
     runs: repos.runRepo,
     store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
     runner: stepExecution.runner,
     gate: appServices.threadGate,
     resourceGuard,

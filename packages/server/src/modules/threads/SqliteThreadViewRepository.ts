@@ -1,3 +1,4 @@
+import type { RunEngine } from '../runs/Run';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { TaskStatus } from '@azito/contract';
 import { currentRunSql } from '../../shared/db/currentRun';
@@ -16,7 +17,7 @@ export interface ThreadViewRow {
   lastActivityAt: string;
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
-  run: { id: number; status: TaskStatus } | null;
+  run: { id: number; status: TaskStatus; engine: RunEngine } | null;
 }
 
 export interface ThreadConversationRow {
@@ -53,6 +54,7 @@ interface ThreadDbRow {
   open_todos: number;
   run_id: number | null;
   run_status: TaskStatus | null;
+  run_engine: RunEngine | null;
 }
 
 interface ConversationDbRow {
@@ -79,14 +81,14 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     lastActivityAt: row.last_activity_at,
     openSubthreads: row.open_subthreads,
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
-    run: row.run_id === null || row.run_status === null ? null : { id: row.run_id, status: row.run_status },
+    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine },
   };
 }
 
-const RUN_STATUS = `(SELECT r.status FROM runs r WHERE r.id = ${currentRunSql('t.id')})`;
-
 const openActionCount = (kind: ActionKind) =>
   `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
+
+const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
 
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
@@ -95,9 +97,10 @@ const THREAD_SELECT = `
     (SELECT COUNT(*) FROM tasks child WHERE child.parent_id = t.id AND child.archived_at IS NULL) AS open_subthreads,
     ${openActionCount('confirm')} AS open_confirms,
     ${openActionCount('todo')} AS open_todos,
-    ${currentRunSql('t.id')} AS run_id,
-    ${RUN_STATUS} AS run_status
-  FROM tasks t`;
+    run.id AS run_id,
+    run.status AS run_status,
+    run.engine AS run_engine
+  FROM tasks t ${CURRENT_RUN_JOIN}`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}

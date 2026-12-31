@@ -59,6 +59,7 @@ const ROUTES = {
   note: 'GET /api/threads/:id/note',
   changes: 'GET /api/threads/:id/changes',
   activity: 'GET /api/threads/:id/activity',
+  runs: 'GET /api/tasks/:id/runs',
 } as const;
 type Name = keyof typeof ROUTES;
 const ok = (body: unknown): Answer => ({ status: 200, body });
@@ -68,6 +69,7 @@ const EMPTY: Record<Name, Answer> = {
   note: ok({ body: '', version: 0, updatedBy: null, updatedAt: null }),
   changes: ok({ places: [], omitted: 0 }),
   activity: ok({ events: [], next: null }),
+  runs: ok([]),
 };
 let answers: Record<Name, Answer | Promise<Answer>>;
 const nameOf = (route: string) => (Object.keys(ROUTES) as Name[]).find((name) => ROUTES[name] === route)!;
@@ -116,6 +118,16 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('the activity panel', () => {
+  it('lists the workflow runs, not the Unit ones, and opens the pressed one in its tab', async () => {
+    const run = (id: number, engine: string) => ({ id, number: id, engine, startedAt: '2026-12-31 00:00:00' });
+    answers.runs = ok([run(1, 'legacy'), run(2, 'steps'), run(3, 'steps')]);
+    await mount();
+    const rows = within(section('Workflow')).getAllByRole('button', { name: /^#/ });
+    expect(rows.map((row) => row.textContent!.split(' ')[0])).toEqual(['#3', '#2']);
+    await act(async () => { fireEvent.click(rows[1]); });
+    expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 2 });
+  });
+
   it('says what is said of each empty section', async () => {
     await mount();
     expect(section('Made')).toHaveTextContent('None');

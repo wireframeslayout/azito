@@ -20,7 +20,7 @@ import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import { recoverRuns } from '../steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
-  announced, asked, attach, begin, codes, execution, executing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
+  announced, asked, attach, begin, codes, execution, executing, failAnnouncing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
   rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill, removeWorktree,
 } from '../../../app/testing/workflowStartHarness';
 import workflowRunRoutes from './workflowRunRoutes';
@@ -233,6 +233,104 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(harness.sessions.service.detail(plan.sessionId!).session.archivedAt).not.toBeNull();
   });
 
+  it('gives a fingerprint only when the request and the workspace are both there and there is no problem', async () => {
+    const threadId = newThread();
+    const { request: _request, ...noRequest } = asked();
+    const { workspace: _workspace, ...noWorkspace } = asked();
+    const { request: _r, workspace: _w, ...neither } = asked();
+    for (const [body, expected] of [
+      [noRequest, ['request_required']], [noWorkspace, ['workspace_required']], [neither, ['workspace_required', 'request_required']],
+    ] as const) {
+      const preview = await starter.preview(threadId, body);
+      expect(preview.fingerprint).toBeNull();
+      expect(codes(preview)).toEqual(expected);
+      expect(preview.steps).toHaveLength(3);
+      expect(preview.previousWorktree).toBeNull();
+    }
+    expect((await starter.preview(threadId, asked())).fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect((await starter.preview(threadId, asked({ baseBranch: 'no-such-branch' }))).fingerprint).toBeNull();
+  });
+
+  it('says where each step stands, without the extra arguments of a profile or the repository', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    const plan = await handedOver(run.id, 'plan');
+    const atWork = starter.progress(threadId, run.id);
+    expect(atWork).toMatchObject({ runId: run.id, active: true, stopping: false, held: false, request: asked().request });
+    expect(atWork.steps.map((step) => [step.id, step.status, step.attempt, step.waitingItem])).toEqual([
+      ['plan', 'running', 1, null], ['implement', 'pending', 0, null], ['review', 'pending', 0, null],
+    ]);
+    expect(atWork.steps[0].partners[0]).toMatchObject({ rowId: plan.id, sessionId: plan.sessionId, state: 'running' });
+
+    report(plan);
+    release('plan');
+    await until(() => rowOf(run.id, 'plan')!.state === 'confirm', 'the plan to wait');
+    expect(starter.progress(threadId, run.id).steps[0]).toMatchObject({ status: 'confirm', waitingItem: { source: 'run_step', id: String(plan.id) } });
+
+    await starter.stop(threadId, run.id);
+    const stopped = starter.progress(threadId, run.id);
+    expect(stopped).toMatchObject({ active: false, unstopped: false });
+    expect(stopped.steps.map((step) => [step.status, step.waitingItem])).toEqual([['stopped', null], ['not_run', null], ['not_run', null]]);
+    const next = await starter.preview(threadId, asked({ workspace: 'continue' }));
+    expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local' });
+    expect(() => starter.progress(newThread(), run.id)).toThrowError(expect.objectContaining({ code: 'run_not_found' }));
+  });
+
+  it('withdraws a start it has not had, and refuses it when it comes after', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked());
+    const body = { ...asked(), fingerprint: preview.fingerprint!, requestId: randomUUID() };
+    await expect(starter.withdraw(threadId, body.requestId)).resolves.toEqual({ run: null });
+    await expect(starter.withdraw(threadId, body.requestId)).resolves.toEqual({ run: null });
+    await expect(starter.start(threadId, body)).rejects.toMatchObject({ status: 409, code: 'start_withdrawn' });
+    expect(runCount(threadId)).toBe(0);
+    await expect(starter.start(threadId, { ...body, requestId: randomUUID() })).resolves.toMatchObject({ engine: 'steps' });
+  });
+
+  it('answers a withdrawal made while the start is under way with the run, once it is there', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked());
+    const requestId = randomUUID();
+    const starting = starter.start(threadId, { ...asked(), fingerprint: preview.fingerprint!, requestId });
+    const withdrawn = starter.withdraw(threadId, requestId);
+    const run = await starting;
+    await expect(withdrawn).resolves.toMatchObject({ run: { id: run.id } });
+    await expect(starter.withdraw(threadId, requestId)).resolves.toMatchObject({ run: { id: run.id } });
+    expect(runCount(threadId)).toBe(1);
+  });
+
+  it('says nothing of the run of another thread to a withdrawal', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked());
+    const body = { ...asked(), fingerprint: preview.fingerprint!, requestId: randomUUID() };
+    const run = await starter.start(threadId, body);
+    await expect(starter.withdraw(newThread(), body.requestId)).resolves.toEqual({ run: null });
+    // Nor does it touch the start of the thread it is of.
+    await expect(starter.start(threadId, body)).resolves.toMatchObject({ id: run.id });
+  });
+
+  it('keeps what a stop came to where the screens cannot be told', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+    failAnnouncing();
+    await expect(starter.stop(threadId, run.id)).resolves.toBeUndefined();
+  });
+
+  it('tells the screens when a stop is over, also one that was not seen through', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+    const failing = vi.spyOn(execution.runner, 'stopAndSettle').mockResolvedValue(['step "plan" (W-1): still at work']);
+    announced.length = 0;
+    await expect(starter.stop(threadId, run.id)).rejects.toMatchObject({ code: 'steps_still_running' });
+    expect(announced).toContainEqual([threadId, null]);
+    failing.mockRestore();
+    announced.length = 0;
+    await starter.stop(threadId, run.id);
+    expect(announced).toContainEqual([threadId, null]);
+  });
+
   it('answers over HTTP to the operator only, and says nothing of another thread\'s run or a Unit run', async () => {
     const threadId = newThread();
     let principal: unknown = OPERATOR_PRINCIPAL;
@@ -251,8 +349,12 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
       principal = refused;
       expect((await post(`/api/threads/${threadId}/workflow-runs/${runId}/stop`)).statusCode).toBe(403);
       expect((await post(`/api/threads/${threadId}/workflow-runs/preview`, asked())).statusCode).toBe(403);
+      expect((await app.inject(`/api/threads/${threadId}/workflow-runs/${runId}`)).statusCode).toBe(403);
+      expect((await post(`/api/threads/${threadId}/workflow-runs/withdraw`, { requestId: randomUUID() })).statusCode).toBe(403);
     }
     principal = OPERATOR_PRINCIPAL;
+    expect((await app.inject(`/api/threads/${threadId}/workflow-runs/${runId}`)).json()).toMatchObject({ runId, active: true });
+    expect((await post(`/api/threads/${threadId}/workflow-runs/withdraw`, { requestId: randomUUID() })).json()).toEqual({ run: null });
     expect((await post(`/api/threads/${threadId}/workflow-runs/${runId}/stop`)).json()).toEqual({ ok: true });
     const legacy = newThread();
     const unitRun = runs.start(legacy, { unitId: null, serverName: 'local' });

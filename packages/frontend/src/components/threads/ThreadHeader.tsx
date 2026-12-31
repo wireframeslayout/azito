@@ -66,7 +66,7 @@ export default function ThreadHeader({ thread, shown, archive, onChanged, activi
       <HeaderItem name="activity"><ActivityButton key={thread.id} host={activity} isVisible={isVisible} /></HeaderItem>
       <HeaderItem name="menu">
         <div ref={menuRef} className="thread-header-item">
-          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} />
+          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} open={activity.open} />
         </div>
       </HeaderItem>
     </header>

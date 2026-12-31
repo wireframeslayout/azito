@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema } from '../common';
+import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { createSessionBodySchema, sessionRefusalSchema, sessionResourceErrorSchema, sessionSchema } from './agentSessions';
 import { taskStatusSchema } from './tasks';
@@ -30,7 +31,7 @@ export const threadSchema = z.object({
   openSubthreads: z.number().int().nonnegative(),
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
-  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema }).nullable(),
+  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']) }).nullable(),
 });
 
 const conversationListItemSchema = z.object({
@@ -119,7 +120,7 @@ export const threadRouteContract = {
     body: archiveThreadBodySchema,
     response: threadDetailSchema.extend({
       /** Worktrees of workflow runs that were not removed, so that nothing in them is lost. */
-      keptWorktrees: z.array(z.object({ threadId: z.number().int().positive(), path: z.string(), reason: z.string() })).optional(),
+      keptWorktrees: z.array(keptWorktreeSchema.extend({ threadId: z.number().int().positive() })).optional(),
     }),
     errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ conversations: z.array(activeConversationSchema).optional() }) },
     validateInput: true,

@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
+import type { KeptWorktreeView } from '@azito/contract';
+import Modal from '../Modal';
+import KeptWorktreeText from './KeptWorktreeText';
 import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
@@ -721,7 +724,7 @@ export default function TaskPanel({
       }
       const failure = taskMutationFailure(status, body);
       if (!failure) return 'done';
-      if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable') return failure;
+      if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable' || failure.kind === 'worktree_kept') return failure;
       reportTaskMutationFailure(failure);
       return failure.kind === 'conversations_left' ? failure : 'failed';
     } catch (e) {
@@ -731,19 +734,24 @@ export default function TaskPanel({
     }
   }, [reportTaskMutationFailure, showToast, t]);
 
-  const handleDelete = useCallback(async () => {
-    const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
-    if (!ok) return;
-    let result = await requestTaskMutation(`/tasks/${taskId}`, 'DELETE');
-    if (typeof result === 'object' && result.kind === 'worktree_unverifiable') {
-      const forget = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteForgetWorktree', { reason: result.message }), danger: true });
-      if (!forget) return;
-      result = await requestTaskMutation(`/tasks/${taskId}?forgetWorktree=true`, 'DELETE');
+  /** Why the last delete left the task: its worktree, and whether it may be deleted all the same. */
+  const [keptWorktree, setKeptWorktree] = useState<{ taskId: number; worktree: KeptWorktreeView; forgettable: boolean } | null>(null);
+
+  const deleteTask = useCallback(async (path: string) => {
+    const result = await requestTaskMutation(path, 'DELETE');
+    if (typeof result === 'object' && (result.kind === 'worktree_kept' || result.kind === 'worktree_unverifiable')) {
+      setKeptWorktree({ taskId, worktree: result.worktree, forgettable: result.kind === 'worktree_unverifiable' });
+      return;
     }
     if (result !== 'done') return;
     if (onDelete) onDelete(taskId);
     onRefresh();
-  }, [taskId, onDelete, onRefresh, confirm, requestTaskMutation]);
+  }, [taskId, onDelete, onRefresh, requestTaskMutation]);
+
+  const handleDelete = useCallback(async () => {
+    const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
+    if (ok) await deleteTask(`/tasks/${taskId}`);
+  }, [taskId, confirm, deleteTask, t]);
 
   const handleArchive = useCallback(async () => {
     const ok = await confirm({ title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true });
@@ -2047,6 +2055,21 @@ export default function TaskPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {keptWorktree?.taskId === taskId && (
+        <Modal
+          title={t('workspace:workflow.kept.notDeleted')}
+          open
+          onClose={() => setKeptWorktree(null)}
+          actions={keptWorktree.forgettable && (
+            <Button variant="danger" onClick={() => { setKeptWorktree(null); void deleteTask(`/tasks/${taskId}?forgetWorktree=true`); }}>
+              {t('workspace:workflow.kept.deleteAnyway')}
+            </Button>
+          )}
+        >
+          <KeptWorktreeText worktree={keptWorktree.worktree} />
+        </Modal>
       )}
 
       <ResourceWarningDialog

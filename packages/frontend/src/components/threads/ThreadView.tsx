@@ -59,16 +59,23 @@ function OpenTaskButton({ thread }: { thread: ThreadDetail }) {
   const { t } = useTranslation('workspace');
   const { onOpenTask } = useWorkspaceTargets();
   const { id, projectId, run } = thread;
-  if (projectId === null || !run || !onOpenTask) return null;
+  if (projectId === null || !run || run.engine === 'steps' || !onOpenTask) return null;
   return <Button size="sm" onClick={() => onOpenTask(id, projectId)}>{t('frame.openElsewhere.open')}</Button>;
 }
 
-function NoConversation({ thread }: { thread: ThreadDetail }) {
+function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun: () => void }) {
   const { t } = useTranslation('workspace');
   if (thread.conversationList.length > 0) {
     return <EmptyState title={t('thread.noActive')} description={t('thread.noActiveHint')} />;
   }
-  return <EmptyState title={t('thread.noConversations')} action={<OpenTaskButton thread={thread} />} />;
+  return (
+    <EmptyState
+      title={t('thread.noConversations')}
+      action={thread.run?.engine === 'steps'
+        ? <Button size="sm" onClick={onOpenRun}>{t('workflow.run.open')}</Button>
+        : <OpenTaskButton thread={thread} />}
+    />
+  );
 }
 
 function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
@@ -175,7 +182,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           hasRow={conversationRow}
           headerSlot={headerSlot}
         />
-        {selected === null && !compose.front && <NoConversation thread={data} />}
+        {selected === null && !compose.front && <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
           <div ref={compose.ref} className="thread-layer thread-compose">
