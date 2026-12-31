@@ -81,6 +81,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const submitButton = useRef<HTMLSpanElement>(null);
   const stepList = useRef<HTMLDivElement>(null);
   const externalHead = useRef<HTMLParagraphElement>(null);
+  const changeNotice = useRef<HTMLDivElement>(null);
   const ids = { workflow: useId(), request: useId(), profile: useId(), server: useId(), base: useId(), work: useId() };
   const shown = useRef(true);
   const close = () => {
@@ -110,9 +111,11 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const { change, refused, seen } = useChangedPreview(body, preview, current);
   const changed = change !== null;
   const listed = preview !== null;
+  // The first step that is marked, or what says what happened where none is.
+  const toChange = () => (stepList.current?.querySelector<HTMLElement>('[data-marked]') ?? changeNotice.current)?.focus();
   // The person is taken to what has changed.
   useEffect(() => {
-    if (changed && listed) stepList.current?.focus();
+    if (changed && listed) toChange();
   }, [changed, listed]);
 
   const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
@@ -148,8 +151,14 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     setBaseBranch(sent.baseBranch ?? '');
     setWorkBranch(sent.workBranch ?? '');
     setMode(sent.workspace);
-    setRequest(sent.request);
-    saveDraft(draftKey, sent.request);
+    // What has been written since it was sent stays.
+    const written = loadDraft(draftKey);
+    if (written === '' || written.trim() === sent.request) {
+      setRequest(sent.request);
+      saveDraft(draftKey, sent.request);
+    } else {
+      setRequest(written);
+    }
   };
   const submit = () => {
     if (!body || !startable || start.sending || start.pending) return;
@@ -183,7 +192,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
   const submitByKey = () => {
     if (current && unread) externalHead.current!.focus();
-    else if (current && changed) stepList.current!.focus();
+    else if (current && changed) toChange();
     else if (!startable) return;
     else if (isSeen(submitButton.current!)) submit();
     else stepList.current?.focus();
@@ -313,7 +322,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         )}
         {body && !preview && !error && <LoadingState />}
         {preview && (
-          <div ref={stepList} tabIndex={-1} className="workflow-preview" aria-busy={!current || undefined}>
+          <div ref={stepList} tabIndex={-1} role="group" aria-label={t('workflow.start.previewLabel')} className="workflow-preview" aria-busy={!current || undefined}>
             {general.length > 0 && (
               <Notice tone="danger" role="alert">
                 <ul className="workflow-problems">
@@ -348,15 +357,17 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           </div>
         )}
         {change && (
-          <Notice
-            tone="warning"
-            role="alert"
-            sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
-              : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
-            action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
-          >
-            {t('workflow.start.changed')}
-          </Notice>
+          <div ref={changeNotice} tabIndex={-1} className="workflow-said">
+            <Notice
+              tone="warning"
+              role="alert"
+              sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
+                : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
+              action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
+            >
+              {t('workflow.start.changed')}
+            </Notice>
+          </div>
         )}
       </fieldset>
     </Modal>

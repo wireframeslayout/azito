@@ -140,7 +140,11 @@ it('does not start changed content with a second press, and marks what changed',
   expect(submit()).toBeDisabled();
   expect(screen.getByText('Changed')).toBeInTheDocument();
   expect(screen.getByText('Added')).toBeInTheDocument();
-  expect(document.activeElement).toHaveTextContent('Ship it');
+  // The first of what is marked, not the whole list.
+  expect(document.activeElement).toHaveTextContent('Plan it again');
+  expect(document.activeElement).not.toHaveTextContent('Ship it');
+  expect(document.activeElement).toHaveAccessibleName(/Plan it again/);
+  expect(screen.getByRole('group', { name: 'What would run' })).toContainElement(document.activeElement as HTMLElement);
   await tap('I have seen it');
   expect(submit()).toBeEnabled();
 });
@@ -156,6 +160,8 @@ it('asks for the same look when a notice changes what is on screen, not when the
   await wait();
   expect(submit()).toBeDisabled();
   expect(screen.getByText(/Steps that are gone: Plan it/)).toBeInTheDocument();
+  // Nothing is marked: the keyboard goes to what says what happened.
+  expect(document.activeElement).toHaveTextContent('Steps that are gone: Plan it');
 });
 
 it('takes the person to the head of the outside text, from the button and from the keyboard', async () => {
@@ -209,8 +215,6 @@ async function reopenUnanswered() {
   await press();
   await wait(START_TIMEOUT_MS);
   cleanup();
-  // What another screen typed meanwhile.
-  localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
   await mount();
 }
 const tap = async (name: string) => {
@@ -234,6 +238,14 @@ it('opens the run instead of giving up on a start that did begin', async () => {
   withdraw = async () => ({ status: 200, body: { run: { id: 7 } } });
   await tap('Cancel and go back');
   expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 7 }, null, 'here');
+});
+
+it('leaves what was written since when a pending start is given up', async () => {
+  await reopenUnanswered();
+  localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
+  await tap('Cancel and go back');
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request B');
+  expect(localStorage.getItem('azito.transcript.draft.workflow-612')).toBe('Request B');
 });
 
 it('does not take a run someone else started for its own', async () => {
@@ -278,6 +290,40 @@ it('says that it is sending, not that there is no answer, while another tab of t
   expect(screen.getByRole('alert')).toHaveTextContent('The start has had no answer');
 });
 
+it('drops the late answer of an earlier send while the same start is sent again, and keeps what was written since', async () => {
+  const answers: Array<(value: { status: number; body: unknown }) => void> = [];
+  start = () => new Promise((resolve) => { answers.push(resolve); });
+  await mount();
+  await write('Request A');
+  await press();
+  await wait(START_TIMEOUT_MS);
+  cleanup();
+  await mount();
+  await tap('Send this again');
+  // The answer of the first send arrives while the second is out.
+  await act(async () => { answers[0]({ status: 201, body: { run: { id: 9 } } }); });
+  await wait();
+  expect(open).not.toHaveBeenCalled();
+  expect(localStorage.getItem('azito.transcript.newRequest.workflow-612')).not.toBeNull();
+  // Another tab of the browser writes something else meanwhile.
+  localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
+  await act(async () => { answers[1]({ status: 409, body: { error: 'busy', code: 'run_active' } }); });
+  await wait();
+  expect(localStorage.getItem('azito.transcript.draft.workflow-612')).toBe('Request B');
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request B');
+});
+
+it('stops saying that it is sending although the clock was set back', async () => {
+  localStorage.setItem('azito.transcript.newRequest.workflow-612', JSON.stringify({
+    id: '11111111-1111-1111-1111-111111111111',
+    target: JSON.stringify({ body: { workflow: 'flow', defaultProfile: 'std', request: 'Request A', workspace: 'new' }, sentAt: Date.now() + 3_600_000 }),
+  }));
+  await mount();
+  expect(screen.getByRole('alert')).toHaveTextContent('Sending');
+  await wait(START_TIMEOUT_MS);
+  expect(screen.getByRole('alert')).toHaveTextContent('The start has had no answer');
+});
+
 it('shows the steps of what was sent when sending it again is refused', async () => {
   const other = [{ id: 'x', label: 'Another step', kind: 'agent', after: [], skill: 's', profiles: [], writes: false, confirm: false, conversation: 'new' }];
   await reopenUnanswered();
@@ -287,8 +333,22 @@ it('shows the steps of what was sent when sending it again is refused', async ()
   await wait();
   expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
   expect(screen.getByRole('combobox', { name: 'Workflow' })).toHaveValue('flow');
-  expect(screen.getByText('Plan it')).toBeInTheDocument();
+  // What the refusal came with is of what is now in the fields.
+  expect(screen.getByText('Another step')).toBeInTheDocument();
   expect(screen.getByText(/What would run has changed/)).toBeInTheDocument();
+});
+
+it('does not take the preview of what was sent for another request that is kept', async () => {
+  const other = [{ id: 'x', label: 'Another step', kind: 'agent', after: [], skill: 's', profiles: [], writes: false, confirm: false, conversation: 'new' }];
+  await reopenUnanswered();
+  localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
+  start = async () => ({ status: 409, body: { error: 'changed', code: 'workflow_changed', preview: preview({ request: 'Request A', workspace: 'new' }, { steps: other }) } });
+  await tap('Send this again');
+  await wait(TYPING_PAUSE_MS);
+  await wait();
+  expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request B');
+  expect(screen.queryByText('Another step')).toBeNull();
+  expect(screen.getByText('Plan it')).toBeInTheDocument();
 });
 
 it('does not start text written by someone outside until it is said to have been read', async () => {

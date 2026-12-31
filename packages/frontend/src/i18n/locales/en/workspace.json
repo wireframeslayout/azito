@@ -1380,7 +1380,8 @@
       "mark": {
         "changed": "Changed",
         "added": "Added"
-      }
+      },
+      "previewLabel": "What would run"
     },
     "run": {
       "tab": "Workflow",

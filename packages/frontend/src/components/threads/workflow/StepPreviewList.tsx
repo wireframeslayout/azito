@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { WorkflowRunPreview } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { Chip, VisibleText } from '../../ui';
@@ -41,6 +42,7 @@ export default function StepPreviewList({ steps, problems, marks }: {
 }) {
   const { t } = useTranslation('workspace');
   const labelOf = (id: string) => steps.find((step) => step.id === id)!.label;
+  const listId = useId();
   return (
     <ol className="workflow-levels" aria-label={t('workflow.start.steps')}>
       {byLevel(steps).map(({ level, relation, steps: grouped }) => (
@@ -48,8 +50,13 @@ export default function StepPreviewList({ steps, problems, marks }: {
           {grouped.length > 1 && <p className="workflow-level-label">{t(`workflow.level.${relation}`)}</p>}
           <ul className={grouped.length > 1 ? 'workflow-steps is-beside' : 'workflow-steps'}>
             {grouped.map((step) => (
-              <li key={step.id} className="workflow-step">
-                <div className="workflow-step-head">
+              <li
+                key={step.id}
+                className="workflow-step"
+                // Where the person is taken to when this step is not as it was shown.
+                {...(marks?.has(step.id) && { 'data-marked': true, tabIndex: -1, 'aria-labelledby': `${listId}${step.id}` })}
+              >
+                <div id={`${listId}${step.id}`} className="workflow-step-head">
                   <span className="workflow-step-name"><VisibleText text={step.label} /></span>
                   {marks?.has(step.id) && <Chip tone="red">{t(`workflow.start.mark.${marks.get(step.id)!}`)}</Chip>}
                   {step.kind === 'evaluate' && <Chip tone="purple">{t('workflow.evaluate')}</Chip>}

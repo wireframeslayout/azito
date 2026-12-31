@@ -1380,7 +1380,8 @@
       "mark": {
         "changed": "変わった",
         "added": "増えた"
-      }
+      },
+      "previewLabel": "動く内容"
     },
     "run": {
       "tab": "ワークフロー",

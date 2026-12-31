@@ -120,3 +120,13 @@ test('withdraws a start that had no answer, and goes back to what was written', 
   await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toBeEditable();
   await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toHaveValue('返事の無い依頼');
 });
+
+test('leads to the execution profile settings where there is no profile', async ({ page }) => {
+  threadId = (await post<{ id: number }>('/threads', { title: '実行設定の無い仕事', projectId: hub.projectId })).id;
+  await page.route(/\/api\/execution-profiles$/, (route) => route.fulfill({ json: [] }));
+  await openThread(page);
+  await openDialog(page);
+  await dialog(page).getByRole('button', { name: '設定を開く' }).tap();
+  await expect(page).toHaveURL(/\/settings\/execution-profiles$/);
+  await expect(page.getByText('ワークフローのステップを、どの AI・モデル・深さ・許可で動かすかを、名前を付けて管理します。')).toBeVisible();
+});

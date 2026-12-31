@@ -18,7 +18,7 @@ export type StartBody = Omit<WorkflowRunStart, 'requestId'>;
 /** A start that was sent and is not known to have been answered, kept in the browser. */
 export interface PendingStart {
   body: StartBody;
-  /** When it was last sent; 0 once no answer is waited for. */
+  /** When it was last sent, which also tells one send of it from another; 0 once no answer is waited for. */
   sentAt: number;
   requestId: string;
 }
@@ -111,13 +111,19 @@ export function useWorkflowStart(threadId: number): WorkflowStart {
     return () => { shown.current = false; };
   }, []);
   const sentAt = pending?.sentAt;
-  // Said to be without an answer once the wait is over, also when no tab is left that would say so.
+  const requestId = pending?.requestId;
+  // Said to be without an answer once the wait is over, also when no tab is left that would say so. Written down, not
+  // only worked out from the clock: a clock that was set back would have it wait for as long as it went back.
   useEffect(() => {
-    const left = sentAt === undefined ? 0 : sentAt + START_TIMEOUT_MS - Date.now();
-    if (left <= 0) return;
-    const timer = setTimeout(tell, left);
+    if (!sentAt) return;
+    const left = Math.min(sentAt + START_TIMEOUT_MS - Date.now(), START_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      const now = readPending(key);
+      if (now && now.requestId === requestId && now.sentAt === sentAt) keepPending(key, { ...now, sentAt: 0 });
+      tell();
+    }, Math.max(left, 0));
     return () => clearTimeout(timer);
-  }, [sentAt]);
+  }, [key, requestId, sentAt]);
 
   const clearSentDraft = (body: StartBody) => {
     // Only what was sent is cleared: what has been written since stays.
@@ -126,7 +132,9 @@ export function useWorkflowStart(threadId: number): WorkflowStart {
 
   /** What follows from an answer, or from none. */
   const settle = (sent: PendingStart, outcome: StartOutcome): StartOutcome => {
-    if (loadNewRequest(key)?.id === sent.requestId) {
+    const now = readPending(key);
+    // Not what a later send of the same start has written: its own answer is on the way.
+    if (now?.requestId === sent.requestId && (now.sentAt === sent.sentAt || now.sentAt === 0)) {
       if (outcome.kind === 'unanswered') keepPending(key, { ...sent, sentAt: 0 });
       else saveNewRequest(key, null);
     }
@@ -153,8 +161,9 @@ export function useWorkflowStart(threadId: number): WorkflowStart {
     sending.delete(threadId);
     if (answered) return settle(sent, answered);
     void request.then((late) => {
-      // Not once it was answered or withdrawn by another send.
-      if (late.kind !== 'unanswered' && loadNewRequest(key)?.id === sent.requestId) onLate(settle(sent, late));
+      // Only while nobody waits for this start: not once it was answered, withdrawn or sent again.
+      const now = readPending(key);
+      if (late.kind !== 'unanswered' && now?.requestId === sent.requestId && now.sentAt === 0) onLate(settle(sent, late));
     });
     return settle(sent, { kind: 'unanswered' });
   };
