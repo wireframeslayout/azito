@@ -52,7 +52,11 @@ export default function ReviewDetails({ view }: { view: AutomationPreviewView })
               note={skill.files.length > 0 && <span className="automation-meta"> {t('review.files', { count: skill.files.length, names: skill.files.map((file) => file.path).join(', ') })}</span>}
               text={skill.body} />
           ))}
-          {contents.modules.map((module) => <TextFold key={module.name} title={t('review.module', { name: module.name })} text={module.body} />)}
+          {contents.modules.map((module, index) => (
+            <TextFold key={module.name} title={t('review.module', { name: module.name })} text={module.body}
+              // Said where the word first stands.
+              note={index === 0 && <span className="automation-meta"> {t('review.moduleIs')}</span>} />
+          ))}
           {contents.projectInstructions !== null && contents.projectInstructions !== '' && (
             <TextFold title={t('review.instructions')} text={contents.projectInstructions} />
           )}

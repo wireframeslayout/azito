@@ -22,7 +22,10 @@ function ChangeItem({ change }: { change: Change }) {
   return (
     <li>
       <details className="automation-fold" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary><VisibleText text={title} /> <span className="automation-meta">{t(`review.change.${mark}`)}</span></summary>
+        <summary>
+          <VisibleText text={title} />{' '}
+          <span className="automation-meta">{change.kind === 'module' && `${t('review.moduleIs')} `}{t(`review.change.${mark}`)}</span>
+        </summary>
         {open && (diff ? <LineDiff lines={diff} label={title} pageSize={PAGE_LINES} /> : <TooLarge text={change.after} label={title} />)}
       </details>
     </li>

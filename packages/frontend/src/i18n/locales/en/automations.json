@@ -38,7 +38,7 @@
       "item": "Author {{number}}",
       "remove": "Remove author {{number}}",
       "none": "Left empty, every issue waits for your approval.",
-      "stolen": "If their key is stolen, what is written with it runs as it is.",
+      "stolen": "If their account is taken over, what is written from it runs as it is.",
       "stillAsked": "A chosen author's issue still needs approval when someone else edited it, it was moved, or its history cannot be read.",
       "gitlabMoves": "On GitLab, an issue moved here can go unnoticed."
     },
@@ -270,7 +270,8 @@
     "wholeRequest": "The whole request",
     "problemSteps": "Steps: {{steps}}",
     "tooLarge": "The difference is too large: only the text as it is now is shown.",
-    "more": "Show more ({{count}} lines left)"
+    "more": "Show more ({{count}} lines left)",
+    "moduleIs": "(rules that are put into a skill)"
   },
   "code": {
     "workflow_not_standalone": "Only other workflows use this one",

@@ -37,7 +37,12 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
           </div>
         ))}
       </dl>
-      {automation.target.kind === 'fixed' && <RequestHead request={automation.target.request} />}
+      {automation.target.kind === 'fixed' && (
+        <section>
+          <h3 className="automation-subtitle">{t('form.request')}</h3>
+          <RequestHead request={automation.target.request} />
+        </section>
+      )}
       {authors.length > 0 && unasked.length > 0 && (
         <Notice tone="warning">
           <VisibleText text={t('review.unaskedAuthors', { authors: authorNames })} />
