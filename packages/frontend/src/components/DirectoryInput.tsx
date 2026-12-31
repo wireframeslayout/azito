@@ -127,7 +127,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
 
     return (
       <div
-        className={idx === highlightIdx ? 'raised-surface' : undefined}
+        className={idx === highlightIdx ? 'directory-suggestion raised-surface' : 'directory-suggestion'}
         key={item}
         onMouseDown={(e) => { e.preventDefault(); selectItem(item); }}
         onMouseEnter={() => setHighlightIdx(idx)}

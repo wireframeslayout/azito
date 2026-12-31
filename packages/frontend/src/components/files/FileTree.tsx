@@ -109,7 +109,7 @@ function DefaultFileTree({
           })}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(node, e); }}
           {...longPressHandlers((x, y) => onLongPress(node, x, y))}
-          className={`row-hover${isSelected ? ' row-selected' : ''}${upload ? uploadRowClass(upload, pathApi, rootPath, node.path, isDir) : ''}`}
+          className={`file-tree-row row-hover${isSelected ? ' row-selected' : ''}${upload ? uploadRowClass(upload, pathApi, rootPath, node.path, isDir) : ''}`}
           data-drop-folder={isDir ? node.path : parent}
           data-drop-closed={isDir && !node.expanded}
           style={{
@@ -124,7 +124,6 @@ function DefaultFileTree({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             borderRadius: 'var(--radius-sm)',
-            minHeight: 26,
             WebkitUserSelect: 'none',
             userSelect: 'none',
           }}

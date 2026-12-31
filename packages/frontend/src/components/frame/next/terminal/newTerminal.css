@@ -1,0 +1,5 @@
+/* The dialog of "+" → Terminal on a phone: the whole of it, its own buttons too, which are not inside the fields. */
+@media (max-width: 768px) {
+  .overlay-panel:has(.new-terminal) :is(button, select, input, .directory-suggestion) { min-height: var(--touch-target); }
+  .overlay-panel:has(.new-terminal) button { min-width: var(--touch-target); }
+}

@@ -65,3 +65,35 @@ li.md-task-item > .md-task-box, li.md-task-item > p > .md-task-box { margin-left
 @media (pointer: coarse) { .md-copy-button { min-height: var(--touch-target); } }
 .action-detail-todo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }
 .action-detail-todo p { flex: 1; min-width: 12em; margin: 0; color: var(--text-dim); font-size: var(--font-xs); }
+
+/* A phone is pressed with a finger: the list and the detail, each control at its own size, so that none lies over another. */
+@media (max-width: 768px) {
+  .actions-tab :is(.btn, .segmented-toggle-btn, .choice-button, .action-group-head button, .action-row-read, .action-quote-link, [role="radio"], [role="checkbox"]) {
+    min-width: var(--touch-target); min-height: var(--touch-target);
+  }
+  .actions-tab .btn { justify-content: center; }
+  .actions-tab :is(.action-row-read, .action-quote-link) { display: flex; align-items: center; }
+  .action-row-read > .action-row-title { flex: 1; min-width: 0; }
+  /* With the keyboard up there is little room: the title stays, what is said about it does not. */
+  [data-keyboard-open] .action-detail-head .action-meta-line { display: none; }
+}
+/* A phone on its side, or with the keyboard up, has no room for three parts one above the other: all of it scrolls, and
+   the send button stays at the bottom. The two blocks are the same, for a query and an attribute cannot be joined. */
+@media (max-width: 768px) and (max-height: 480px) {
+  .action-detail { overflow-y: auto; }
+  .action-detail > *, .action-detail-guard > * { flex-shrink: 0; }
+  .action-detail-scroll { flex: none; overflow: visible; }
+  .action-detail-foot, .action-detail-controls { display: contents; }
+  .action-detail-controls > * { margin: var(--space-2) var(--space-4) 0; }
+  .action-detail-send { position: sticky; bottom: 0; margin-top: auto; background: var(--bg-elevated); }
+}
+@media (max-width: 768px) {
+  [data-keyboard-open] .action-detail { overflow-y: auto; }
+  [data-keyboard-open] .action-detail > *, [data-keyboard-open] .action-detail-guard > * { flex-shrink: 0; }
+  [data-keyboard-open] .action-detail-scroll { flex: none; overflow: visible; }
+  [data-keyboard-open] :is(.action-detail-foot, .action-detail-controls) { display: contents; }
+  [data-keyboard-open] .action-detail-controls > * { margin: var(--space-2) var(--space-4) 0; }
+  [data-keyboard-open] .action-detail-send { position: sticky; bottom: 0; margin-top: auto; background: var(--bg-elevated); }
+  /* What is scrolled to is not to lie under the button. */
+  [data-keyboard-open] .action-detail textarea { scroll-margin-bottom: calc(var(--touch-target) + var(--space-6)); }
+}

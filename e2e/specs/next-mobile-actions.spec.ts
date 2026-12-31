@@ -1,0 +1,287 @@
+// The actions on a phone: a list and one item at a time, what "back" does at each step, and controls a finger can press.
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { startChatHub, type ChatHub } from '../fixtures/chatHub';
+
+test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
+
+const PHONE = { width: 390, height: 780 };
+
+let hub: ChatHub;
+test.beforeAll(async () => {
+  hub = await startChatHub();
+  fs.mkdirSync(path.join(hub.projectDir, 'src'));
+  fs.writeFileSync(path.join(hub.projectDir, 'README.md'), 'sample\n');
+});
+test.afterAll(async () => { await hub.stop(); });
+
+const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
+
+/** A thread with confirmations of its own, and nothing else waiting from an earlier test. */
+async function threadWithActions(title: string, names: string[]): Promise<number> {
+  const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
+  for (const name of names) {
+    await post(`/threads/${id}/actions`, {
+      requestId: randomUUID(), kind: 'confirm', title: name, irreversible: false,
+      options: [{ id: 'a', label: '進める' }, { id: 'b', label: 'やめる' }], recommended: 'a',
+      detail: '## 計画\n\n```ts\nconst sorted = items.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));\n```',
+      evidence: [{ type: 'quote', source: '見本の本文', text: Array.from({ length: 12 }, (_, n) => `見本の根拠の ${n + 1} 行目`).join('\n\n') }],
+    });
+  }
+  return id;
+}
+
+async function phone(browser: Browser, threadId: number): Promise<Page> {
+  const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
+  const page = await context.newPage();
+  await page.addInitScript(([token, id]) => {
+    sessionStorage.setItem('azito_ui_token', token!);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+    if (localStorage.getItem('azito.frame.next.tabs')) return;
+    const tab = { id: `thread:${id}`, kind: 'thread', title: null, openerId: null, data: { threadId: Number(id) } };
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs: [tab], activeId: tab.id }));
+  }, [hub.harness.uiToken, String(threadId)]);
+  await page.goto(hub.harness.baseUrl);
+  return page;
+}
+
+const bottom = (page: Page, name: string) => page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name: new RegExp(`^${name}`) });
+const listRow = (page: Page, name: string) => page.locator('.action-row-title', { hasText: name });
+const detail = (page: Page) => page.getByRole('region', { name: '詳細' });
+const list = (page: Page) => page.getByRole('heading', { level: 2, name: /^アクション/ });
+const threadShown = (page: Page) => page.getByRole('heading', { level: 2, name: /^#\d/ });
+const back = (page: Page) => page.evaluate(() => history.back());
+
+async function expectList(page: Page): Promise<void> {
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toHaveCount(0);
+}
+async function expectDetail(page: Page, name: string): Promise<void> {
+  await expect(detail(page).getByRole('heading', { level: 3, name })).toBeVisible();
+  await expect(list(page)).toBeHidden();
+}
+
+test('goes from the list to an item, answers, takes it back, answers, goes on, and back one screen at a time', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const thread = await threadWithActions('通しの仕事', ['通し 1', '通し 2']);
+  const page = await phone(browser, thread);
+  await expect(threadShown(page)).toBeVisible();
+  await bottom(page, 'アクション').tap();
+  await expectList(page);
+
+  await listRow(page, '通し 1').tap();
+  await expectDetail(page, '通し 1');
+  await back(page);
+  await expectList(page);
+  await back(page);
+  await expect(threadShown(page)).toBeVisible();
+  await page.evaluate(() => history.forward());
+  await expectList(page);
+  await page.evaluate(() => history.forward());
+  await expectDetail(page, '通し 1');
+  await detail(page).getByRole('button', { name: /一覧に戻る/ }).tap();
+  await expectList(page);
+
+  await listRow(page, '通し 1').tap();
+  await detail(page).getByRole('radio', { name: /進める/ }).tap();
+  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await expect(detail(page).getByText(/送信します（あと \d+ 秒）/)).toBeVisible();
+  // A button that took another's place takes no press right away: that would be the second of a double one.
+  await page.waitForTimeout(600);
+  await detail(page).getByRole('button', { name: '取り消す' }).tap();
+  await expect(detail(page).getByRole('radio', { name: /進める/ })).toBeChecked();
+  await page.waitForTimeout(600);
+  await detail(page).getByRole('button', { name: '送る' }).tap();
+
+  await expect(detail(page).getByText('済みました')).toBeVisible({ timeout: 20_000 });
+  await detail(page).getByRole('button', { name: '次の項目へ' }).tap();
+  await expectDetail(page, '通し 2');
+  await back(page);
+  await expectList(page);
+  await back(page);
+  await expect(threadShown(page)).toBeVisible();
+  await page.context().close();
+});
+
+test('keeps the item over a reload, a turn of the phone and the menu; says one was answered elsewhere', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const thread = await threadWithActions('またぎの仕事', ['またぎ 1', 'またぎ 2']);
+  const page = await phone(browser, thread);
+  await bottom(page, 'アクション').tap();
+  await listRow(page, 'またぎ 1').tap();
+  await expectDetail(page, 'またぎ 1');
+  await detail(page).getByRole('textbox').fill('書きかけ');
+
+  await page.reload();
+  await expectDetail(page, 'またぎ 1');
+  await expect(detail(page).getByRole('textbox')).toHaveValue('書きかけ');
+  await back(page);
+  await expectList(page);
+
+  // Wide, both stand side by side; narrow again, the item is still the one shown.
+  await listRow(page, 'またぎ 1').tap();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(detail(page).getByRole('textbox')).toHaveValue('書きかけ');
+  await page.setViewportSize(PHONE);
+  await expectDetail(page, 'またぎ 1');
+  await back(page);
+  await expectList(page);
+
+  // The menu's own place, pressed again: the list, as "back" does, with nothing added to the history.
+  await listRow(page, 'またぎ 1').tap();
+  await expectDetail(page, 'またぎ 1');
+  await bottom(page, 'アクション').tap();
+  await expectList(page);
+  await back(page);
+  await expect(threadShown(page)).toBeVisible();
+  await bottom(page, 'アクション').tap();
+  await expectList(page);
+
+  await listRow(page, 'またぎ 1').tap();
+  await expectDetail(page, 'またぎ 1');
+  const waiting = await hub.harness.api<{ items: { source: string; itemId: string; rev: string; title: string }[] }>('/waiting-items');
+  const item = waiting.items.find((candidate) => candidate.title === 'またぎ 1')!;
+  await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
+  await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeVisible({ timeout: 20_000 });
+  await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeVisible({ timeout: 20_000 });
+  await back(page);
+  await expectList(page);
+
+  // Left open, then gone: a reload shows the list, and no other item.
+  await listRow(page, 'またぎ 2').tap();
+  await expectDetail(page, 'またぎ 2');
+  const other = (await hub.harness.api<typeof waiting>('/waiting-items')).items.find((candidate) => candidate.title === 'またぎ 2')!;
+  await page.goto('about:blank');
+  await post('/held-answers', { id: randomUUID(), source: other.source, itemId: other.itemId, rev: other.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
+  await expect.poll(async () => (await hub.harness.api<typeof waiting>('/waiting-items')).items.some((candidate) => candidate.title === 'またぎ 2'), { timeout: 20_000 }).toBe(false);
+  await page.goBack();
+  await expectList(page);
+  await page.context().close();
+});
+
+test('opens the row that was pressed although one arrives above it before the finger is lifted', async ({ browser }) => {
+  const thread = await threadWithActions('押す仕事', ['押す 1', '押す 2']);
+  const page = await phone(browser, thread);
+  await bottom(page, 'アクション').tap();
+  const target = listRow(page, '押す 2');
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 40, y: box.y + box.height / 2 }] });
+  await threadWithActions('割り込む仕事', ['割り込み']);
+  await page.waitForTimeout(2_500);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expectDetail(page, '押す 2');
+  await page.context().close();
+});
+
+/** What can be pressed under `root` and is smaller than a finger needs, or lies over another. */
+const tooSmall = (root: Locator) => root.evaluate((element) => {
+  const pressable = 'button, input, select, textarea, a[href], [role="button"], [role="tab"], [role="radio"], [role="checkbox"]';
+  const seen = [...element.querySelectorAll<HTMLElement>(pressable)].flatMap((node) => {
+    // A link among words is not a target of its own, and a box is pressed by its label too.
+    if (node.closest('[inert]') || node.matches('.md-content a')) return [];
+    const box = (node.matches('input[type="checkbox"]') ? node.closest('label') ?? node : node).getBoundingClientRect();
+    if (box.width === 0 || getComputedStyle(node).visibility === 'hidden') return [];
+    return [{ node, box, name: `${node.tagName.toLowerCase()}.${node.className} "${(node.getAttribute('aria-label') ?? node.textContent ?? '').trim().slice(0, 30)}"` }];
+  });
+  // Only the part that is on screen can lie over something: what is scrolled out from under a bar is not pressed there.
+  const shown = (node: HTMLElement, box: DOMRect) => {
+    let { left, right, top, bottom } = box;
+    for (let at = node.parentElement; at; at = at.parentElement) {
+      if (getComputedStyle(at).overflowY === 'visible') continue;
+      const clip = at.getBoundingClientRect();
+      left = Math.max(left, clip.left); right = Math.min(right, clip.right); top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom);
+    }
+    return { left, right, top, bottom };
+  };
+  const small = seen.filter(({ box }) => box.width < 43.5 || box.height < 43.5).map(({ name, box }) => `small ${Math.round(box.width)}x${Math.round(box.height)} ${name}`);
+  const onScreen = seen.map((one) => ({ ...one, box: shown(one.node, one.box) }));
+  const over = onScreen.flatMap((one, at) => onScreen.slice(at + 1)
+    .filter((two) => !one.node.contains(two.node) && !two.node.contains(one.node)
+      && Math.min(one.box.right, two.box.right) - Math.max(one.box.left, two.box.left) > 1
+      && Math.min(one.box.bottom, two.box.bottom) - Math.max(one.box.top, two.box.top) > 1)
+    .map((two) => `overlap ${one.name} / ${two.name}`));
+  return [...small, ...over];
+});
+const noSideways = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+test('has controls a finger can press in the actions, the files and the new terminal', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const thread = await threadWithActions('大きさの仕事', ['大きさ 1']);
+  await post(`/threads/${thread}/actions`, {
+    requestId: randomUUID(), kind: 'todo', title: '大きさの ToDo', irreversible: false,
+    detail: '1. 見本を開く\n\n```sh\necho sample\n```', evidence: [{ type: 'reason', text: '見本の理由' }],
+  });
+  const page = await phone(browser, thread);
+  await bottom(page, 'アクション').tap();
+  await expectList(page);
+  const tab = page.locator('.actions-tab').filter({ visible: true });
+  expect(await tooSmall(tab)).toEqual([]);
+  await noSideways(page);
+  await listRow(page, '大きさ 1').tap();
+  await expectDetail(page, '大きさ 1');
+  await expect(detail(page).getByRole('button', { name: '全文を表示' })).toBeVisible();
+  expect(await tooSmall(detail(page))).toEqual([]);
+  await noSideways(page);
+  await back(page);
+  await page.getByRole('tab', { name: /^ToDo/ }).tap();
+  await listRow(page, '大きさの ToDo').tap();
+  await expectDetail(page, '大きさの ToDo');
+  expect(await tooSmall(detail(page))).toEqual([]);
+
+  await bottom(page, 'スレッド').tap();
+  await page.getByRole('treeitem', { name: /大きさの仕事/ }).tap();
+  const plus = page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).first();
+  const sheet = page.getByRole('dialog', { name: 'タブを追加' });
+  await plus.tap();
+  await sheet.getByRole('button', { name: 'ファイル', exact: true }).tap();
+  const files = page.locator('.files-tab').filter({ visible: true });
+  await expect(files.getByRole('button', { name: /README\.md/ })).toBeVisible();
+  expect(await tooSmall(files.locator('.files-head'))).toEqual([]);
+  expect(await tooSmall(files.locator('.files-list'))).toEqual([]);
+  await files.getByRole('button', { name: 'ファイルを検索' }).tap();
+  await files.getByRole('textbox').first().fill('sample');
+  await expect(files.getByRole('button', { name: /README\.md/ }).first()).toBeVisible();
+  expect(await tooSmall(files.locator('.files-list'))).toEqual([]);
+  await noSideways(page);
+
+  await plus.tap();
+  await sheet.getByRole('button', { name: 'ターミナル', exact: true }).tap();
+  const dialog = page.getByRole('dialog', { name: /ターミナル/ });
+  await expect(dialog.getByRole('button', { name: '作成して追加' })).toBeEnabled();
+  expect(await tooSmall(dialog)).toEqual([]);
+  await page.context().close();
+});
+
+test('opens the request a step waits with from the step, and goes back to the list and then to the workflow', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { execFileSync } = await import('node:child_process');
+  const git = (...args: string[]) => execFileSync('git', ['-C', hub.projectDir, ...args]);
+  git('init', '-b', 'main');
+  git('-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', 'commit', '--allow-empty', '-m', 'first');
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  await post('/execution-profiles', { name: 'asks', label: '確認する', harness: 'claude', model: null, effort: null, permissionMode: 'default', extraArgs: [] });
+  const { id } = await post<{ id: number }>('/threads', { title: '許可を求める仕事', projectId: hub.projectId });
+  const page = await phone(browser, id);
+  await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
+  await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
+  // The scripted `claude` asks to run the command named after `permit:`.
+  await dialog.getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');
+  await dialog.getByRole('button', { name: '始める', exact: true }).tap();
+  await page.getByRole('button', { name: '確認の項目を開く' }).tap({ timeout: 90_000 });
+
+  await expect(detail(page).getByRole('radio', { name: '1 回だけ' })).toBeVisible();
+  expect(await tooSmall(detail(page))).toEqual([]);
+  await noSideways(page);
+  await back(page);
+  await expectList(page);
+  await back(page);
+  await expect(page.getByRole('button', { name: '確認の項目を開く' })).toBeVisible();
+  await page.context().close();
+});

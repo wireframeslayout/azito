@@ -1639,6 +1639,10 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 /* ---- Upload into the file tree ---- */
 .file-add-btn { border: none; color: var(--text-dim); cursor: pointer; padding: 2px 6px; }
+.file-tree-row { min-height: 26px; }
+.file-search-box { position: relative; display: flex; flex: 1; align-items: center; }
+.file-search-box > input { padding: 5px 72px 5px 8px; }
+.file-search-toggles { position: absolute; right: var(--space-1); display: flex; align-items: center; gap: 2px; }
 .row-hover.is-drop-target, .row-hover.is-drop-target:hover { background: var(--accent-a15); outline: 1px solid var(--accent); outline-offset: -1px; }
 .row-hover.is-drop-inside, .row-hover.is-uploaded { background: var(--selected-bg); }
 .file-tree-area.is-drop-target { background: var(--selected-bg); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
