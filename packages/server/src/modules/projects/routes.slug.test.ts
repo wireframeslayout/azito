@@ -39,6 +39,17 @@ describe('the slug of a new project', () => {
     expect(slugs()).toEqual(['1', '1-2']);
   });
 
+  it('answers 409 name_taken for a name another project has, on create and on change', async () => {
+    const two = await Promise.all([post({ name: '同じ' }), post({ name: '同じ' })]);
+    expect(two.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+    expect(two.find((answer) => answer.statusCode === 409)!.json().code).toBe('name_taken');
+    expect((await post({ name: '同じ', slug: 'other' })).json().code).toBe('name_taken');
+
+    const id = (await post({ name: 'two' })).json().id as number;
+    const changed = await app.inject({ method: 'PUT', url: `/api/projects/${id}`, payload: { name: '同じ' } });
+    expect([changed.statusCode, changed.json().code]).toEqual([409, 'name_taken']);
+  });
+
   it('answers 409 slug_taken for a slug the person named, on create and on change', async () => {
     await post({ name: 'one', slug: 'mine' });
     const again = await post({ name: 'two', slug: 'mine' });

@@ -80,6 +80,7 @@ export function useProjectSettings(
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [takenSlug, setTakenSlug] = useState<string | null>(null);
+  const [takenName, setTakenName] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [projectRepoUrl, setProjectRepoUrl] = useState('');
   const [defaultBranch, setDefaultBranch] = useState('main');
@@ -273,7 +274,9 @@ export function useProjectSettings(
       } });
       const failure = await failureOf(request);
       // Said at the field, not in a toast that goes away.
-      if (failure && (await request).code === 'slug_taken') return setTakenSlug(slug);
+      const code = failure ? (await request).code : undefined;
+      if (code === 'slug_taken') return setTakenSlug(slug);
+      if (code === 'name_taken') return setTakenName(name);
       if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       notifyProjectsChanged();
       refresh();
@@ -404,7 +407,7 @@ export function useProjectSettings(
   return {
     project, servers, refresh, section, setSection, saving,
     // General
-    name, setName, slug, setSlug, slugTaken: takenSlug !== null && slug === takenSlug, description, setDescription, projectRepoUrl, setProjectRepoUrl,
+    name, setName, slug, setSlug, slugTaken: takenSlug !== null && slug === takenSlug, nameTaken: takenName !== null && name === takenName, description, setDescription, projectRepoUrl, setProjectRepoUrl,
     defaultBranch, setDefaultBranch, sidekickPrompt, setSidekickPrompt,
     icon, setIcon, color, setColor, handleSave,
     defaultUnitId, setDefaultUnitId, units,
@@ -587,6 +590,7 @@ function GeneralSection({ settings: s }: { settings: ReturnType<typeof useProjec
         slug={s.slug} setSlug={s.setSlug}
         slugManuallyEdited
         slugTaken={s.slugTaken}
+        nameTaken={s.nameTaken}
         description={s.description} setDescription={s.setDescription}
         icon={s.icon} setIcon={s.setIcon}
         color={s.color} setColor={s.setColor}

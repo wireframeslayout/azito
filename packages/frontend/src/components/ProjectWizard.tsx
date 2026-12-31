@@ -73,6 +73,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
   const [slug, setSlug] = useState('');
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [takenSlug, setTakenSlug] = useState<string | null>(null);
+  const [takenName, setTakenName] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [icon, setIcon] = useState('');
   const [color, setColor] = useState('');
@@ -435,8 +436,9 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
             };
           const { status, body } = await callApiWithStatus('POST /api/projects', { body: project });
           // Said at the field, on the step that has it.
-          if (status === 409 && 'code' in body && body.code === 'slug_taken') {
-            setTakenSlug(slug);
+          if (status === 409 && 'code' in body && (body.code === 'slug_taken' || body.code === 'name_taken')) {
+            if (body.code === 'slug_taken') setTakenSlug(slug);
+            else setTakenName(name);
             setCurrentStep('project');
           }
           if (status < 200 || status >= 300 || !('id' in body) || typeof body.id !== 'number') {
@@ -725,6 +727,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
               name={name} setName={(v) => { setName(v); if (!slugManuallyEdited) setSlug(generateSlug(v)); }}
               slug={slug} setSlug={setSlug} slugManuallyEdited={slugManuallyEdited} setSlugManuallyEdited={setSlugManuallyEdited}
               slugOptional slugTaken={takenSlug !== null && slug === takenSlug}
+              nameTaken={takenName !== null && name === takenName}
               description={description} setDescription={setDescription}
               icon={icon} setIcon={setIcon} color={color} setColor={setColor}
               sidekickPrompt={sidekickPrompt} setSidekickPrompt={setSidekickPrompt}

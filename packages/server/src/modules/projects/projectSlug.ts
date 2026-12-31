@@ -3,10 +3,13 @@ export function slugOfName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'project';
 }
 
-export function isSlugTaken(err: unknown): boolean {
+function isTaken(err: unknown, column: 'name' | 'slug'): boolean {
   const { code, message } = err as { code?: string; message?: string };
-  return code === 'SQLITE_CONSTRAINT_UNIQUE' && message?.includes('projects.slug') === true;
+  return code === 'SQLITE_CONSTRAINT_UNIQUE' && message?.includes(`projects.${column}`) === true;
 }
+
+export const isSlugTaken = (err: unknown): boolean => isTaken(err, 'slug');
+export const isNameTaken = (err: unknown): boolean => isTaken(err, 'name');
 
 /**
  * Makes a project whose slug nobody named: the one of its name, else the first numbered one that is free. Each is tried by

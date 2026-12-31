@@ -34,7 +34,7 @@ import { normalizeRemoteUrl, repositoryIdentityChanged } from '@azito/shared';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
-import { createWithFreeSlug, isSlugTaken } from './projectSlug';
+import { createWithFreeSlug, isNameTaken, isSlugTaken } from './projectSlug';
 import type { ProjectClosing, ProjectClosingOptions } from './ProjectClosing';
 import type { Window } from '../windows/Window';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';
@@ -139,6 +139,7 @@ function projectFieldsRefusal({ default_branch, icon, color }: { default_branch?
   return reason ? `Invalid default_branch: ${reason}` : null;
 }
 
+const nameTaken = (name: string) => ({ error: `Another project is named ${name}`, code: 'name_taken' });
 const slugTaken = (slug: string) => ({ error: `Another project uses the slug ${slug}`, code: 'slug_taken' });
 
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
@@ -174,6 +175,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       return { ok: true as const, id };
     } catch (err: unknown) {
       if (isSlugTaken(err)) return reply.status(409).send(slugTaken(given!));
+      if (isNameTaken(err)) return reply.status(409).send(nameTaken(name));
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
@@ -230,6 +232,7 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         return { ok: true as const };
       } catch (err: unknown) {
         if (isSlugTaken(err)) return reply.status(409).send(slugTaken(slug!.trim()));
+        if (isNameTaken(err)) return reply.status(409).send(nameTaken(name!));
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
