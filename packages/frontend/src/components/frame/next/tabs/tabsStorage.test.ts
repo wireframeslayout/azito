@@ -20,6 +20,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   conversations: { threadId: 612 },
   'thread-archive': {},
   activity: { threadId: 612 },
+  'automation-fires': { threadId: 612 },
   workflow: { threadId: 612, runId: 4 },
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },

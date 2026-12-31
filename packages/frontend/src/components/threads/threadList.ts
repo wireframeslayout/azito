@@ -81,6 +81,15 @@ export function visibleThreads(nodes: ThreadNode[], limit: number, keep: (node: 
   return nodes.filter((node, index) => index < limit || keep(node));
 }
 
+/** A subthread of a fire that is over is not listed: its automation's list of fires leads to it. `keep`: what it has for the person all the same. */
+export function withoutDoneFires(nodes: ThreadNode[], keep: (node: ThreadNode) => boolean): ThreadNode[] {
+  const listed = (node: ThreadNode) => node.thread.automationFire !== 'done' || keep(node);
+  return nodes.filter(listed).map((node) => ({ ...node, children: node.children.filter(listed) }));
+}
+
+/** The group of the automations' rows at the top level, apart from that of the other threads (`top`). */
+export const AUTOMATIONS = 'automations';
+
 /**
  * Every row there could be, open or not. `placed`: the rows already on screen while they are held; no other comes in, so
  * that none moves. A thread keeps the rows of its conversations once it has them.
@@ -96,13 +105,17 @@ export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | nul
     group(`subthreads:${id}`, node.children.map(threadRow));
     node.children.forEach(add);
   };
-  group('top', nodes.map(threadRow));
+  group('top', nodes.filter((node) => !node.thread.automation).map(threadRow));
+  group(AUTOMATIONS, nodes.filter((node) => node.thread.automation).map(threadRow));
   nodes.forEach(add);
   return groups;
 }
 
-/** The rows of the tree from top to bottom, as they are drawn. `after`: the items the list adds below them at the top level. */
-export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, after: number): ThreadRowModel[] {
+/**
+ * The rows of the tree from top to bottom, as they are drawn: the threads, then the automations. `between`: the items the
+ * list adds between the two at the top level.
+ */
+export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, between: number): ThreadRowModel[] {
   const rowsOf = new Map(groups.map((group) => [group.id, group.rows]));
   const rows: ThreadRowModel[] = [];
   const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, { level, posinset, setsize }: RowPosition) => {
@@ -117,6 +130,9 @@ export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, after:
     subthreads.forEach((row, index) => add(row, node, below(chats.length + index)));
   };
   const top = rowsOf.get('top') ?? [];
-  top.forEach((row, index) => add(row, null, { level: 1, posinset: index + 1, setsize: top.length + after }));
+  const automations = rowsOf.get(AUTOMATIONS) ?? [];
+  const setsize = top.length + between + automations.length;
+  top.forEach((row, index) => add(row, null, { level: 1, posinset: index + 1, setsize }));
+  automations.forEach((row, index) => add(row, null, { level: 1, posinset: top.length + between + index + 1, setsize }));
   return rows;
 }

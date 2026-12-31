@@ -42,3 +42,11 @@
   .thread-row, .thread-more { min-height: var(--touch-target); }
   .thread-row-more { width: var(--touch-target); }
 }
+.thread-group-heading { padding: var(--space-3) var(--space-2) var(--space-1) var(--space-6); color: var(--text-dim); font-size: var(--font-xs); font-weight: 600; }
+/* How an automation stands is not cut off: it wraps. */
+.thread-row-detail:has(> .thread-automation) { white-space: normal; }
+.thread-automation { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
+.thread-automation-state { display: inline-flex; align-items: center; gap: var(--space-1); }
+.thread-automation-state.is-on { color: var(--text); }
+.thread-automation-state.is-paused, .thread-automation .is-failed { color: var(--danger); }
+.thread-automation .is-urgent { color: var(--warning); }

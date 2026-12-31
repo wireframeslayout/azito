@@ -86446,6 +86446,53 @@
                             "repository"
                           ]
                         },
+                        "issueRepository": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "owner": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "repoName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "tokenSummary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "provider",
+                                "url",
+                                "owner",
+                                "repoName",
+                                "tokenSummary"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "contents": {
                           "anyOf": [
                             {
@@ -86859,6 +86906,7 @@
                         "workflow",
                         "steps",
                         "target",
+                        "issueRepository",
                         "contents",
                         "problems",
                         "number",
@@ -87425,6 +87473,53 @@
                         "repository"
                       ]
                     },
+                    "issueRepository": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "owner": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "repoName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "tokenSummary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "provider",
+                            "url",
+                            "owner",
+                            "repoName",
+                            "tokenSummary"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "contents": {
                       "anyOf": [
                         {
@@ -87838,6 +87933,7 @@
                     "workflow",
                     "steps",
                     "target",
+                    "issueRepository",
                     "contents",
                     "problems",
                     "number",

@@ -8,7 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
-import LastRun from '../automations/LastRun';
+import FireList from '../automations/fires/FireList';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
@@ -188,7 +188,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           headerSlot={headerSlot}
         />
         {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
-          ? <LastRun automationId={automation.automation.id} threadId={threadId} isVisible={isVisible} />
+          ? <FireList automation={automation.automation} isVisible={chatVisible} open={tabs.open} />
           : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
@@ -235,7 +235,12 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
-      <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
+      <AutomationBar
+        state={automation}
+        open={open}
+        onDeleted={() => root.current?.focus()}
+        onShowFires={hasConversations ? () => tabs.open('automation-fires', { threadId }) : undefined}
+      />
       {error && (
         <div className="thread-notice">
           {gone

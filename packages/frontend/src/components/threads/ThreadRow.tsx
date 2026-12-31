@@ -8,7 +8,7 @@ interface ThreadRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   setsize: number;
   title: string;
   /** The line under the title; `''` keeps its place, undefined draws one line. */
-  detail?: string;
+  detail?: ReactNode;
   /** What follows the title on its line (a conversation's number). */
   meta?: ReactNode;
   /** Undefined: nothing to open, and no control for it. */

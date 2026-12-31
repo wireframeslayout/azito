@@ -12,6 +12,7 @@ import { useChatSessions } from '../../hooks/useChatSessions';
 import { useThreads } from '../../hooks/useThreads';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
+import AutomationRowDetail from './AutomationRowDetail';
 import { isGlobalPagePath } from '../../paths';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { useOpenThreads } from '../frame/next/sidebar/useSidebarLayout';
@@ -20,7 +21,7 @@ import { CompactState } from '../ui/EmptyState';
 import ThreadListLoading from './ThreadListLoading';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
-import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
+import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, withoutDoneFires, type ThreadNode, type ThreadRowModel } from './threadList';
 import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadSignals';
 import { useThreadRowMenu, type RowTarget } from './useThreadRowMenu';
 import { useTreeKeys } from './useTreeKeys';
@@ -106,7 +107,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     return projectId === undefined ? all : all.filter((node) => node.thread.projectId === projectId);
   }, [threads, chats, projectId]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
-  const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
+  const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
+    || node.chats.some((chat) => chat.id === viewed.sessionId)
+    || node.children.some(isViewed);
+  const listed = withoutDoneFires(tree, (node) => mustShow(totalSignals(node, sources)) || isViewed(node));
+  const totals = new Map(listed.map((node) => [node.thread.id, totalSignals(node, sources)]));
   /** Another one whenever there is something new to show. */
   const changed = useMemo(() => ({ tree, sources }), [tree, sources]);
   // An open menu holds the list too, and is not a list left alone.
@@ -116,14 +121,14 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   // Asking for more, and a list left alone, lay it out anew; nothing else does while it is held.
   const view = `${limit}:${rests}`;
   const placed = (still || usingKeys || menu.isOpen) && drawn.current.view === view && drawn.current.keys.size > 0 ? drawn.current.keys : null;
-  const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
-    || node.chats.some((chat) => chat.id === viewed.sessionId)
-    || node.children.some(isViewed);
-  const shown = visibleThreads(tree, limit, (node) => mustShow(totals.get(node.thread.id)!)
+  // Automations are all drawn: they are few, and are not what "more" is of.
+  const threadsListed = listed.filter((node) => !node.thread.automation);
+  const threadsShown = visibleThreads(threadsListed, limit, (node) => mustShow(totals.get(node.thread.id)!)
     || isViewed(node)
     || placed?.has(threadKey(node.thread.id)) === true);
+  const shown = [...threadsShown, ...listed.filter((node) => node.thread.automation)];
   const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
-  const more = placed ? drawn.current.more : tree.length - shown.length;
+  const more = placed ? drawn.current.more : threadsListed.length - threadsShown.length;
   const rows = threadRows(groups, open, more > 0 ? 1 : 0);
   rowsRef.current = rows;
   const staleShown = placed ? drawn.current.stale : stale;
@@ -132,8 +137,12 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const selectedKey = selectedKeyOf(rows, viewed);
   const drawnThreads = new Set(rows.flatMap((row) => (row.kind === 'thread' && !row.gone ? [row.node.thread.id] : [])));
   const isDrawn = (threadId: number) => drawnThreads.has(threadId);
-  /** The place of the "more" row: the last of the top level. */
-  const moreAt = rows.filter((row) => row.level === 1).length + 1;
+  /** Where the automations begin: after the threads, and after "more" of them. */
+  const automationsAt = rows.findIndex((row) => row.kind === 'thread' && row.level === 1 && !!row.node.thread.automation);
+  const threadRowsDrawn = automationsAt < 0 ? rows : rows.slice(0, automationsAt);
+  const automationRows = automationsAt < 0 ? [] : rows.slice(automationsAt);
+  const moreAt = threadRowsDrawn.filter((row) => row.level === 1).length + 1;
+  const topCount = rows.filter((row) => row.level === 1).length + (more > 0 ? 1 : 0);
 
   const titleOf = ({ thread }: ThreadNode) => thread.title || `#${thread.id}`;
   const projectOf = (projectId: number | null) =>
@@ -182,10 +191,14 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     else sayGone();
   });
 
+  const keyRow = (row: ThreadRowModel) => ({
+    key: row.key, level: row.level, gone: row.gone, expanded: row.kind === 'thread' && row.expandable ? row.expanded : undefined,
+  });
   const keys = useTreeKeys({
     rows: [
-      ...rows.map((row) => ({ key: row.key, level: row.level, gone: row.gone, expanded: row.kind === 'thread' && row.expandable ? row.expanded : undefined })),
+      ...threadRowsDrawn.map(keyRow),
       ...(more > 0 ? [{ key: MORE_KEY, level: 1 }] : []),
+      ...automationRows.map(keyRow),
     ],
     selectedKey,
     onToggle: toggle,
@@ -202,6 +215,59 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     if (document.activeElement !== document.body) return;
     if (!keys.focusNear(left.index)) fallbackFocus?.()?.focus();
   });
+
+  const drawRow = (row: ThreadRowModel) => {
+    const common = {
+      ...keys.itemProps(row.key),
+      ...(row.gone ? {} : menu.rowProps(targetOf(row))),
+      onMenu: row.gone ? undefined : (anchor: HTMLElement) => showMenu(row.key, anchor),
+      menuPress: row.gone ? undefined : pressValue('menu', `menu/${row.key}`),
+      level: row.level,
+      posinset: row.posinset,
+      setsize: row.setsize,
+      selected: row.key === selectedKey,
+      gone: row.gone,
+      onClick: () => activate(row.key),
+      'data-press': pressValue(row.gone ? 'gone' : 'row', `open/${row.key}`),
+    };
+    if (row.kind === 'chat') {
+      const signals = chatSignals(row.chat, sources);
+      return (
+        <ThreadRow
+          key={row.key}
+          {...common}
+          title={row.chat.title ?? t('chat:untitled', { number: row.chat.number })}
+          meta={(
+            <span className="thread-row-meta">
+              {formatWindowId(row.chat.number)}
+              {row.chat.owner === 'cli' && <span className="thread-row-cli">CLI</span>}
+            </span>
+          )}
+          working={!row.gone && pickMark(signals) === 'working'}
+          mark={!row.gone && <ThreadMark signals={signals} />}
+        />
+      );
+    }
+    const { node, parent, expandable, expanded, gone } = row;
+    const signals = rowSignals(node, sources, isDrawn);
+    // The list of one project does not repeat its name on each row.
+    const showsProject = node.thread.projectId !== (parent ? parent.thread.projectId : projectId);
+    return (
+      <ThreadRow
+        key={row.key}
+        {...common}
+        title={titleOf(node)}
+        detail={node.thread.automation
+          ? <AutomationRowDetail project={showsProject ? projectOf(node.thread.projectId) : null} automation={node.thread.automation} />
+          : showsProject ? projectOf(node.thread.projectId) : undefined}
+        expanded={expandable ? expanded : undefined}
+        onToggle={expandable && !gone ? () => toggle(row.key) : undefined}
+        togglePress={expandable && !gone ? pressValue('toggle', `toggle/${row.key}`) : undefined}
+        working={!gone && pickMark(signals) === 'working'}
+        mark={!gone && <ThreadMark signals={signals} />}
+      />
+    );
+  };
 
   if (!loaded) {
     if (error === null) return <ThreadListLoading />;
@@ -250,63 +316,14 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
               stir();
             }}
           >
-            {rows.map((row) => {
-              const common = {
-                ...keys.itemProps(row.key),
-                ...(row.gone ? {} : menu.rowProps(targetOf(row))),
-                onMenu: row.gone ? undefined : (anchor: HTMLElement) => showMenu(row.key, anchor),
-                menuPress: row.gone ? undefined : pressValue('menu', `menu/${row.key}`),
-                level: row.level,
-                posinset: row.posinset,
-                setsize: row.setsize,
-                selected: row.key === selectedKey,
-                gone: row.gone,
-                onClick: () => activate(row.key),
-                'data-press': pressValue(row.gone ? 'gone' : 'row', `open/${row.key}`),
-              };
-              if (row.kind === 'chat') {
-                const signals = chatSignals(row.chat, sources);
-                return (
-                  <ThreadRow
-                    key={row.key}
-                    {...common}
-                    title={row.chat.title ?? t('chat:untitled', { number: row.chat.number })}
-                    meta={(
-                      <span className="thread-row-meta">
-                        {formatWindowId(row.chat.number)}
-                        {row.chat.owner === 'cli' && <span className="thread-row-cli">CLI</span>}
-                      </span>
-                    )}
-                    working={!row.gone && pickMark(signals) === 'working'}
-                    mark={!row.gone && <ThreadMark signals={signals} />}
-                  />
-                );
-              }
-              const { node, parent, expandable, expanded, gone } = row;
-              const signals = rowSignals(node, sources, isDrawn);
-              // The list of one project does not repeat its name on each row.
-              const showsProject = node.thread.projectId !== (parent ? parent.thread.projectId : projectId);
-              return (
-                <ThreadRow
-                  key={row.key}
-                  {...common}
-                  title={titleOf(node)}
-                  detail={showsProject ? projectOf(node.thread.projectId) : undefined}
-                  expanded={expandable ? expanded : undefined}
-                  onToggle={expandable && !gone ? () => toggle(row.key) : undefined}
-                  togglePress={expandable && !gone ? pressValue('toggle', `toggle/${row.key}`) : undefined}
-                  working={!gone && pickMark(signals) === 'working'}
-                  mark={!gone && <ThreadMark signals={signals} />}
-                />
-              );
-            })}
+            {threadRowsDrawn.map(drawRow)}
             {more > 0 && (
               <div
                 {...keys.itemProps(MORE_KEY)}
                 role="treeitem"
                 aria-level={1}
                 aria-posinset={moreAt}
-                aria-setsize={moreAt}
+                aria-setsize={topCount}
                 className="thread-more row-hover"
                 data-press={pressValue('more', 'more/')}
                 onClick={() => activate(MORE_KEY)}
@@ -315,6 +332,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
                 <ThreadMark signals={undrawnWaiting(tree, sources, isDrawn)} />
               </div>
             )}
+            {automationRows.length > 0 && (
+              // Said on each row too, for those who do not see the heading.
+              <div role="presentation" aria-hidden="true" className="thread-group-heading">{t('frame.next.threads.automations')}</div>
+            )}
+            {automationRows.map(drawRow)}
           </div>
         )}
       </div>

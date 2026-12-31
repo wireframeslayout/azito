@@ -239,7 +239,7 @@ export const automationFireSchema = z.object({
   rerunOf: z.number().nullable(),
 });
 
-const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, contents: true, problems: true }).extend({
+const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, issueRepository: true, contents: true, problems: true }).extend({
   /** The number the fire would get. */
   number: z.number(),
   /** Of the run, with its title and request. Null while there are problems. */

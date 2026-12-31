@@ -5,7 +5,7 @@ import RequestHead from './RequestHead';
 import { whatText, whenText } from './summary';
 
 /** When it runs, on what, with which workflow and permissions, and whether it acts outside: the whole in a few lines. */
-export default function ReviewSummary({ view }: { view: AutomationPreviewView }) {
+export default function ReviewSummary({ view, when }: { view: AutomationPreviewView; /** Said in place of the schedule. */ when?: string }) {
   const { t } = useTranslation('automations');
   const { automation, workflow, contents } = view;
   const profiles = contents?.profiles ?? [];
@@ -16,7 +16,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
   const asking = view.steps.filter((step) => step.confirm).map((step) => step.label);
   const authorNames = authors.map((author) => author.login).join(t('form.separator'));
   const items: [string, string][] = [
-    [t('review.head.when'), whenText(t, automation)],
+    [t('review.head.when'), when ?? whenText(t, automation)],
     [t('review.head.what'), whatText(t, view)],
     [t('review.head.workflow'), workflow?.label ?? automation.workflow],
     // Unknown, not none, where the contents could not be read.

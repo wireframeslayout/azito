@@ -151,7 +151,9 @@
     "turningOff": "Turning off…",
     "unsure": "Cannot tell whether it is off",
     "unsureNotice": "No answer came. Turn it off again.",
-    "nextOwn": "your time: {{time}}"
+    "nextOwn": "your time: {{time}}",
+    "try": "Try once now",
+    "fires": "Runs"
   },
   "running": {
     "title": "Runs at work: {{count}}",
@@ -295,29 +297,27 @@
     "thread_archived": "The thread is archived. Restore it first",
     "rev_conflict": "It was changed elsewhere",
     "automation_not_found": "This automation is gone",
-    "automation_busy": "Something else is being done with it. Wait a moment",
+    "automation_busy": "As many runs as it takes at once are at work. Try after one ends",
     "hub_stopping": "The hub is stopping. Try again once it is up",
     "steps_still_running": "A run is not yet seen to have stopped",
     "too_many_issues": "Too many open issues. Narrow the labels",
     "issues_unreadable": "The issues could not be read. Try again",
     "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules",
     "turned_off_meanwhile": "It was turned off on another screen. It is not on",
-    "invalid_automation": "Some fields need a change"
-  },
-  "lastRun": {
-    "line": "Last run #{{number}}: {{state}}",
-    "open": "Open",
-    "state": {
-      "waiting_approval": "waiting for approval",
-      "reserved": "waiting to start",
-      "started": "running",
-      "ended": "done",
-      "stopped": "stopped",
-      "skipped": "skipped",
-      "failed": "failed",
-      "cancelled": "cancelled"
-    },
-    "unread": "The last run could not be read"
+    "invalid_automation": "Some fields need a change",
+    "issue_has_open_fire": "A run of this issue has not ended, so it cannot be tried",
+    "issue_not_found": "That issue cannot be read. Check the number",
+    "not_an_issue": "That number is a pull request",
+    "issue_unreadable": "The issue could not be read. Try again",
+    "input_too_large": "The issue is too long to pass on",
+    "repository_moved": "The issue or the repository has moved",
+    "repository_changed": "Another repository is read now, so this run cannot be run again",
+    "workflow_changed": "What would run changed. Check it again",
+    "id_reused": "This request was used for another run. Open this again",
+    "fire_not_found": "That run is gone",
+    "fire_not_ended": "That run has not ended",
+    "fire_has_no_issue": "That run is not of an issue",
+    "target_not_issues": "This automation no longer works on issues"
   },
   "field": {
     "id": "ID",
@@ -391,5 +391,116 @@
     "verify": {
       "push": "push and PR"
     }
+  },
+  "fires": {
+    "label": "Runs",
+    "empty": "No runs yet",
+    "unread": "The runs could not be read",
+    "stale": "The latest state could not be read",
+    "more": "Load older runs",
+    "detail": "Details",
+    "changed": "The state changed. Press again",
+    "skipped": "Skipped {{count}} runs",
+    "skippedAtLeast": "Skipped {{count}} runs or more",
+    "author": "By {{author}}",
+    "unattended": "No approval: written by {{author}}",
+    "stopping": "Stopping…",
+    "thread": {
+      "archived": "The subthread is archived",
+      "gone": "The subthread was deleted"
+    },
+    "trigger": {
+      "schedule": "Schedule",
+      "issue": "Issue",
+      "trial": "Tried",
+      "rerun": "Run again",
+      "rerunOf": "Again of #{{number}}"
+    },
+    "result": {
+      "done": "Done",
+      "running": "Running",
+      "waiting_approval": "Needs approval",
+      "queued": "Queued",
+      "skipped": "Skipped",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "cancelled": "Cancelled"
+    },
+    "operation": {
+      "cancel": "Cancel run",
+      "stop": "Stop",
+      "rerun": "Run again"
+    },
+    "confirm": {
+      "cancelTitle": "Cancel #{{number}}?",
+      "cancelMessage": "This run will not start.",
+      "stopTitle": "Stop #{{number}}?",
+      "stopMessage": "The work under way is stopped. What it made so far stays."
+    },
+    "reason": {
+      "edited_by_other": "Someone other than the author edited it",
+      "moved": "The issue was moved here",
+      "written_by_app": "It may have been written through an app",
+      "imported": "It may have been imported",
+      "history_unreadable": "The edit history cannot be read",
+      "history_unknown": "Who wrote it cannot be told",
+      "text_differs": "The text does not match the edit history",
+      "body_changed": "The text changed",
+      "approval_required": "It no longer starts without approval",
+      "insufficient_resources": "Waiting for room on the server",
+      "busy": "As many runs as it takes were at work",
+      "trial_running": "Waiting for a try to end",
+      "issue_unreadable": "Waiting until the issue can be read",
+      "hub_was_stopped": "The hub was stopped",
+      "superseded": "The next time had come",
+      "waiting_for_person": "An earlier run was waiting for you",
+      "input_too_large": "The issue is too long",
+      "settings_changed": "The settings or contents changed",
+      "declined": "Declined",
+      "no_target": "There was no issue to work on",
+      "cancelled_by_user": "Cancelled by a person",
+      "automation_off": "The automation was turned off",
+      "thread_archived": "The thread was archived",
+      "issue_closed": "The issue was closed",
+      "label_removed": "A label was removed",
+      "issue_gone": "The issue is gone",
+      "repository_moved": "The issue or the repository moved",
+      "check_failed": "It could not be checked before starting",
+      "start_failed": "The run could not be started",
+      "resources_timeout": "There was no room on the server",
+      "run_gone": "The record of the run is gone",
+      "stopped_by_user": "Stopped by a person",
+      "stopped_by_hub": "Stopped by the hub",
+      "unknown": "Reason: {{code}}"
+    }
+  },
+  "trial": {
+    "title": "Try once now: {{name}}",
+    "rerunTitle": "Run #{{number}} again: {{name}}",
+    "when": "Once, now (works while off)",
+    "outside": "A try really pushes, opens pull requests and acts outside.",
+    "start": "Try",
+    "rerun": "Run again",
+    "sendAgain": "Send again",
+    "unanswered": "No answer. Sending again does not run it twice.",
+    "started": "Started #{{number}}.",
+    "open": "Open the run",
+    "close": "Close",
+    "fromList": "Choose an open issue",
+    "choose": "Choose an issue",
+    "readingList": "Reading…",
+    "noList": "No open issues listed",
+    "listFailed": "The issues could not be listed. You can give a number.",
+    "number": "Issue number",
+    "readIssue": "Read",
+    "note": {
+      "closed": "This issue is closed.",
+      "label_missing": "It does not have the target labels."
+    },
+    "laterTaken": "A tried issue is still taken later as usual.",
+    "rerunAsks": "You check the whole text first, whoever wrote it.",
+    "textChanged": "The issue text changed. Read the whole of it again.",
+    "changed": "What would run changed. Check it again.",
+    "goToFire": "Go to run #{{number}}"
   }
 }

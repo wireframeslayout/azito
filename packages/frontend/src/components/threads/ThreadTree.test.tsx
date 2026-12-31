@@ -386,3 +386,32 @@ it('lists the threads of one project, or of none, without repeating its name, an
   await act(async () => { fireEvent.click(list('one').getByRole('treeitem').querySelector('.thread-row-toggle')!); });
   expect(list('all').getByRole('treeitem', { name: /thread 1/ })).toHaveAttribute('aria-expanded', 'true');
 });
+
+const anAutomation = (over: object = {}) => ({
+  enabled: true, pausedReason: null, nextRunAt: null, timeZone: null, waitingApproval: 0, lastFailure: null, ...over,
+});
+
+it('lists automations apart, says in words how each stands, and leaves out the runs that are over', async () => {
+  mocks.list = listed([
+    aThread(1),
+    aThread(5, { title: 'nightly', automation: anAutomation({ waitingApproval: 2, lastFailure: 'failed' }) }),
+    aThread(6, { title: 'halted', automation: anAutomation({ enabled: false, pausedReason: 'failures' }) }),
+    aThread(7, { parentId: 5, title: 'run over', automationFire: 'done' }),
+    aThread(8, { parentId: 5, title: 'run at work', automationFire: 'active' }),
+    aThread(9, { parentId: 5, title: 'run over with a question', automationFire: 'done', openActions: { confirm: 1, todo: 0 } }),
+  ]);
+  const view = await mount();
+  // What moved last stands first: a run counts for its automation.
+  expect(names()).toEqual(['thread 1', 'nightly', 'halted']);
+  expect(view.container.querySelector('.thread-group-heading')).toHaveTextContent('Automations');
+  expect(item('nightly')).toHaveTextContent('On');
+  expect(item('nightly')).toHaveTextContent('2 to approve');
+  expect(item('nightly')).toHaveTextContent('Last run failed');
+  expect(item('halted')).toHaveTextContent('Turned itself off');
+  expect(item('nightly')).toHaveAttribute('aria-posinset', '2');
+  expect(item('nightly')).toHaveAttribute('aria-setsize', '3');
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(names()).toContain('run at work');
+  expect(names()).toContain('run over with a question');
+  expect(names()).not.toContain('run over');
+});

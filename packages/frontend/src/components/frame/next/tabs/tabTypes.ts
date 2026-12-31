@@ -64,6 +64,8 @@ export interface TabData {
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** The fires of a thread's automation, inside its own tabs only. */
+  'automation-fires': { threadId: number };
   /** The conversations of a thread, inside its own tabs only. */
   conversations: { threadId: number };
   /** The form for another conversation of a thread, inside its own tabs only. */
