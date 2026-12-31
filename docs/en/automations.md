@@ -1,0 +1,53 @@
+# Automations
+
+An automation is a workflow, what it works on and what starts it. One time it runs is a "fire", and each fire gets a subthread. There is no screen for it yet (the API is `/api/automations`, operator only).
+
+## Approval of issues
+
+Other people can write the title and the body of an issue, so a fire starts only after a person has read all of it and approved.
+
+### Authors who need no approval
+
+Issues of the authors in `target.allowedAuthors` start without approval. The list is empty at first, and while it is, every issue needs approval.
+
+- To add one, send `{ "login": "name" }`. The hub looks up the user's number and keeps the service, the host, the number and the kind (user / bot). Those are what is compared; the name is only shown. A renamed author is still taken, and someone who takes the freed name is not.
+- Send an author already chosen back as it was returned. The name is not looked up again. After changing the repository's service or host, choose again by name.
+- Changing the list means turning the automation on again.
+- Fires started without approval wait their turn beyond the number that runs at once (30 at most per automation; the rest are taken later, oldest first).
+- The fire list shows `unattendedAuthor`, and the audit log keeps `automation.fire_started_unattended` (never the text).
+
+An issue of an allowed author still needs approval in these cases. The reason is the fire's `reason` and is shown with the approval.
+
+| `reason` | When |
+|---|---|
+| `edited_by_other` | Someone other than the author edited the title or the body (on GitLab: anyone edited either at all) |
+| `moved` | The issue was moved here or made of a draft |
+| `written_by_app` | A person is allowed, and it was written through an app |
+| `imported` | It was imported, or made from an email (service desk) |
+| `history_unreadable` | The record of edits cannot be read (no key, GraphQL not allowed, rate limit and so on) |
+| `history_unknown` | The record cannot tell (the answer was cut short, a kind of record that is not known and so on) |
+| `text_differs` | The words answered with the record are not the words that were read |
+| `body_changed` | The text had changed when read again just before the start (whoever the author is) |
+| `approval_required` | Just before the start the issue no longer matched the list |
+
+**Who added the label is not looked at.** A label does not say who may start a run: an issue of an author who is not listed needs approval even if a maintainer labelled it, and a listed author's issue needs none. A public repository still cannot be watched without a label, whoever is allowed.
+
+If an allowed author's account is taken over, what it writes runs as it is.
+
+### Reading the record of edits
+
+The record is read only for issues of allowed authors. It needs GraphQL and therefore a key (the project repository's, or else the one of `gh` / `glab`). On GitHub Enterprise `<host>/api/graphql` is read.
+
+### Limits
+
+- **On GitLab a moved issue can go unnoticed.** GitLab does not give the note of a move to a key that cannot read the project it came from. Even then the text is what the allowed author wrote and nobody has edited since. The check before turning on (`issues.unattended.movesPartlyHidden` of `POST /api/automations/:id/preview`) is `true` there.
+
+## Trying an issue and running one again
+
+Send `{ "issue": number }` or `{ "rerunOf": fireId }` to `POST /api/automations/:id/trial/preview` to get the whole current title and body with a fingerprint. Calling `POST /api/automations/:id/trial` with the same subject and fingerprint is the approval.
+
+- A closed issue or one without the label can be tried (the answer says so in `notes`). A pull request's number is refused.
+- It is refused while a fire of the same issue has not ended. While an issue is being tried, its own fire waits.
+- A tried fire is not counted as a failure and is not cancelled when the automation is turned off.
+- A tried issue is not marked as dealt with: the watch takes it later.
+- Ended fires (`ended` / `skipped` / `failed` / `cancelled`) can be run again. Whoever the author is, the whole text is read and approved, and a new fire and subthread are made. The earlier subthread stays. The issue is then dealt with.
