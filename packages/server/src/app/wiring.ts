@@ -19,6 +19,7 @@ import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-a
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
 import { runItemSource } from '../modules/held-answers/sources/runItemSource';
+import { automationFireSource } from '../modules/held-answers/sources/automationFireSource';
 import { WaitingBatchItems } from '../modules/workflows/batch/waitingBatchItems';
 import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
@@ -39,7 +40,11 @@ import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { AutomationFireApproval } from '../modules/automations/AutomationFireApproval';
 import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
+import { AutomationIssueWatch } from '../modules/automations/issues/AutomationIssueWatch';
+import { IssueBaseline } from '../modules/automations/issues/enableBaseline';
+import { SqliteAutomationIssueRepository } from '../modules/automations/issues/SqliteAutomationIssueRepository';
 import { AutomationFireThreads } from '../modules/automations/AutomationFireThreads';
 import { AutomationOutcomes } from '../modules/automations/AutomationOutcomes';
 import { AutomationPreview } from '../modules/automations/AutomationPreview';
@@ -436,6 +441,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   automationTrial: AutomationTrial;
   automationFires: AutomationFireRunner;
   automationSchedule: AutomationSchedule;
+  automationIssueWatch: AutomationIssueWatch;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -1424,7 +1430,12 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const automationRepo = new SqliteAutomationRepository(db);
   const automationFireRepo = new SqliteAutomationFireRepository(db);
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const automationIssueRepo = new SqliteAutomationIssueRepository(db);
+  const issueBaseline = new IssueBaseline({
+    reader: infra.gitProvider, projectRepo: repos.projectRepo, issues: automationIssueRepo, warn: (message) => console.warn(message),
+  });
   const automationPreview = new AutomationPreview({
+    baseline: issueBaseline,
     ...runSources,
     repo: automationRepo,
     threads: repos.threadRepo,
@@ -1450,6 +1461,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       preview: automationPreview,
       fires: automationFireRepo,
       store: new SqliteStepsRunStore(db),
+      recheck: { reader: infra.gitProvider, projectRepo: repos.projectRepo, warn: (message) => console.warn(message) },
+      issues: automationIssueRepo,
       isBlocked: () => confirmationGate.blockedReason() !== null,
       now: Date.now,
     },
@@ -1475,7 +1488,24 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
     preview: automationPreview,
+    issues: automationIssueRepo,
+    baseline: issueBaseline,
     now: Date.now,
+  });
+  const automationIssueWatch = new AutomationIssueWatch({
+    automations: automationRepo,
+    issues: automationIssueRepo,
+    fires: automationFireRepo,
+    reader: infra.gitProvider,
+    projectRepo: repos.projectRepo,
+    threads: repos.threadRepo,
+    threadArchive: threadArchiveService,
+    runner: fireRunner,
+    check: { fires: automationFireRepo, store: new SqliteStepsRunStore(db) },
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    notificationBus: infra.notificationBus,
+    clock: systemClock,
+    warn: (message) => console.warn(message),
   });
   const automationSchedule = new AutomationSchedule({
     automations: automationRepo,
@@ -1518,6 +1548,16 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     }),
     run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
     run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: stepExecution.batch }),
+    automation_fire: automationFireSource({
+      fires: automationFireRepo,
+      automations: automationRepo,
+      approval: new AutomationFireApproval({
+        fires: automationFireRepo, automations: automationRepo, threads: repos.threadRepo, threadArchive: threadArchiveService,
+        runner: fireRunner, auditLog: repos.auditLogService, notificationBus: infra.notificationBus,
+      }),
+      preview: automationPreview,
+      warn: (message) => console.warn(message),
+    }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
@@ -1608,6 +1648,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     automationTrial,
     automationFires: fireRunner,
     automationSchedule,
+    automationIssueWatch,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

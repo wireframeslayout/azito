@@ -731,6 +731,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -745,7 +774,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     }
@@ -8823,6 +8853,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -8837,7 +8896,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     }
@@ -15887,6 +15947,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -15901,7 +15990,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     },
@@ -18306,7 +18396,8 @@
                           "run_decision",
                           "execution_approval",
                           "run_step",
-                          "run_item"
+                          "run_item",
+                          "automation_fire"
                         ]
                       },
                       "itemId": {
@@ -19070,6 +19161,55 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "automation_fire"
+                      },
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "start",
+                              "decline"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -19096,7 +19236,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -19187,7 +19328,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -19393,7 +19535,8 @@
                             "run_decision",
                             "execution_approval",
                             "run_step",
-                            "run_item"
+                            "run_item",
+                            "automation_fire"
                           ]
                         },
                         "itemId": {
@@ -19472,7 +19615,9 @@
                                   "skip_dependents",
                                   "skip_unlink",
                                   "stop_batch",
-                                  "remerge"
+                                  "remerge",
+                                  "start",
+                                  "decline"
                                 ]
                               },
                               "recommended": {
@@ -66052,7 +66197,8 @@
                               "run_decision",
                               "execution_approval",
                               "run_step",
-                              "run_item"
+                              "run_item",
+                              "automation_fire"
                             ]
                           },
                           "itemId": {
@@ -66131,7 +66277,9 @@
                                     "skip_dependents",
                                     "skip_unlink",
                                     "stop_batch",
-                                    "remerge"
+                                    "remerge",
+                                    "start",
+                                    "decline"
                                   ]
                                 },
                                 "recommended": {
@@ -66278,7 +66426,8 @@
                               "run_decision",
                               "execution_approval",
                               "run_step",
-                              "run_item"
+                              "run_item",
+                              "automation_fire"
                             ]
                           },
                           "itemId": {
@@ -66359,7 +66508,8 @@
                           "run_decision",
                           "execution_approval",
                           "run_step",
-                          "run_item"
+                          "run_item",
+                          "automation_fire"
                         ]
                       }
                     },
@@ -66470,7 +66620,8 @@
                 "run_decision",
                 "execution_approval",
                 "run_step",
-                "run_item"
+                "run_item",
+                "automation_fire"
               ]
             }
           },
@@ -66576,7 +66727,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67064,7 +67217,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67459,7 +67614,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67930,7 +68087,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -68233,7 +68392,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -68731,7 +68892,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -69085,7 +69248,9 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
-                                      "remerge"
+                                      "remerge",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -69353,6 +69518,314 @@
                             "dependents",
                             "merge",
                             "retry"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "automation_fire"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "titleKey": {
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan",
+                                "execution"
+                              ]
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch",
+                                      "remerge",
+                                      "start",
+                                      "decline"
+                                    ]
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "commentable",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "automationId": {
+                              "type": "number"
+                            },
+                            "automationName": {
+                              "type": "string"
+                            },
+                            "workflow": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "label"
+                              ]
+                            },
+                            "issue": {
+                              "type": "object",
+                              "properties": {
+                                "repository": {
+                                  "type": "string"
+                                },
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "repository",
+                                "number",
+                                "title",
+                                "author",
+                                "url"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "bodyChanged": {
+                              "type": "boolean"
+                            },
+                            "settings": {
+                              "type": "string",
+                              "enum": [
+                                "same",
+                                "changed",
+                                "unknown"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "automationId",
+                            "automationName",
+                            "workflow",
+                            "issue",
+                            "text",
+                            "bodyChanged",
+                            "settings"
                           ]
                         }
                       },
@@ -78765,7 +79238,7 @@
     },
     "/api/automations/{id}/enable": {
       "post": {
-        "summary": "Turn on what was shown. 409 `settings_changed` carries what would run now; only a schedule with a fixed request is offered.",
+        "summary": "Turn on what was shown. 409 `settings_changed` carries what would run now. Over issues, those open now are left out unless `includeExisting` is true.",
         "parameters": [
           {
             "name": "id",
@@ -78787,6 +79260,9 @@
                   "fingerprint": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "includeExisting": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -80167,6 +80643,32 @@
                             }
                           ]
                         },
+                        "issues": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "matching": {
+                                  "type": "number"
+                                },
+                                "unhandled": {
+                                  "type": "number"
+                                },
+                                "overLimit": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "matching",
+                                "unhandled",
+                                "overLimit"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "approved": {
                           "anyOf": [
                             {
@@ -81047,6 +81549,35 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -81061,7 +81592,8 @@
                         "runId",
                         "cancelRequested",
                         "createdAt",
-                        "endedAt"
+                        "endedAt",
+                        "issue"
                       ]
                     }
                   },
@@ -82317,6 +82849,32 @@
                         }
                       ]
                     },
+                    "issues": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "matching": {
+                              "type": "number"
+                            },
+                            "unhandled": {
+                              "type": "number"
+                            },
+                            "overLimit": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "matching",
+                            "unhandled",
+                            "overLimit"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "approved": {
                       "anyOf": [
                         {
@@ -83450,6 +84008,35 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -83464,7 +84051,8 @@
                         "runId",
                         "cancelRequested",
                         "createdAt",
-                        "endedAt"
+                        "endedAt",
+                        "issue"
                       ]
                     }
                   },
@@ -86421,7 +87009,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -86662,7 +87251,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -126859,6 +127449,77 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "automation:approval_waiting"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "automationId": {
+                    "type": "number"
+                  },
+                  "threadId": {
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  },
+                  "numbers": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "required": [
+                  "automationId",
+                  "threadId",
+                  "projectId",
+                  "numbers"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "automation:issues_unreadable"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "automationId": {
+                    "type": "number"
+                  },
+                  "threadId": {
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "automationId",
+                  "threadId",
+                  "projectId"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "thread-references:updated"
               },
               "payload": {
@@ -127524,7 +128185,8 @@
                       "run_decision",
                       "execution_approval",
                       "run_step",
-                      "run_item"
+                      "run_item",
+                      "automation_fire"
                     ]
                   },
                   "itemId": {

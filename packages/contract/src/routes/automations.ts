@@ -155,6 +155,11 @@ export const automationPreviewSchema = z.object({
   issueRepository: repositorySchema.nullable(),
   /** Null when not all of what a run is made of could be read. */
   contents: contentsSchema.nullable(),
+  /**
+   * Of an automation over issues, from `POST /api/automations/:id/preview` alone: the open issues that bear the labels, and
+   * those of them nothing was made of, which turning on with `includeExisting` takes. Null when they cannot be read.
+   */
+  issues: z.object({ matching: z.number(), unhandled: z.number(), overLimit: z.boolean() }).nullable().optional(),
   /** What was shown when it was last turned on; kept when the hub turned it off, to be compared with. */
   approved: approvedSchema.nullable(),
   problems: z.array(z.object({
@@ -193,6 +198,8 @@ export const automationFireSchema = z.object({
   cancelRequested: z.boolean(),
   createdAt: z.string(),
   endedAt: z.string().nullable(),
+  /** Of a fire of an issue. */
+  issue: z.object({ number: z.number(), title: z.string(), author: z.string().nullable() }).nullable(),
 });
 
 const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, contents: true, problems: true }).extend({
@@ -300,9 +307,10 @@ export const automationRouteContract = {
     validateInput: true,
   },
   'POST /api/automations/:id/enable': {
-    summary: 'Turn on what was shown. 409 `settings_changed` carries what would run now; only a schedule with a fixed request is offered.',
+    summary: 'Turn on what was shown. 409 `settings_changed` carries what would run now. Over issues, those open now are left '
+      + 'out unless `includeExisting` is true.',
     params,
-    body: z.object({ fingerprint: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+    body: z.object({ fingerprint: z.string().regex(/^[0-9a-f]{64}$/), includeExisting: z.boolean().optional() }).strict(),
     response: automationSchema,
     errors: { ...errors, 409: errorSchema.extend({ current: automationPreviewSchema.optional() }) },
     validateInput: true,

@@ -60,7 +60,7 @@ beforeEach(async () => {
   clock = new FakeClock();
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
-    sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source },
+    sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source, automation_fire: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
   app = Fastify();

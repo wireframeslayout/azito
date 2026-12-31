@@ -707,7 +707,9 @@
       "skipDependents": "頼っているものも一緒にとばす",
       "skipUnlink": "頼りを外して始める",
       "stopBatch": "まとめ全体を止める",
-      "remerge": "もう一度取り込む"
+      "remerge": "もう一度取り込む",
+      "start": "始める",
+      "decline": "見送る"
     },
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -788,7 +790,8 @@
       "execution_approval": "実行の承認",
       "run_decision": "実行の計画と質問",
       "run_step": "ワークフローの確認と質問",
-      "run_item": "まとめて進めるの確認"
+      "run_item": "まとめて進めるの確認",
+      "automation_fire": "オートメーションのイシュー"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",
@@ -896,6 +899,15 @@
         "parentFolder": "親: {{path}}（枝 {{branch}}）",
         "subFolder": "サブスレッド: {{path}}（枝 {{branch}}）",
         "headMoved": "親の先頭が {{known}} から {{seen}} に動いています。もう一度取り込むと、この先頭を受け入れます"
+      },
+      "issue": {
+        "text": "エージェントに渡す文（全文）",
+        "author": "作者: {{author}}",
+        "bodyChanged": "本文が変わりました。新しい文を確かめてください。",
+        "settings": {
+          "changed": "入れたときから、動かす設定が変わっています。始めると、オートメーションは切れます。",
+          "unknown": "入れたときから設定が変わっていないかを、確かめられませんでした。"
+        }
       },
       "step": {
         "attempt": "{{attempt}} 回目",

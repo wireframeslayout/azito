@@ -19,7 +19,12 @@ export class AutomationFireThreads {
 
   async make(fire: AutomationFire, automation: Automation): Promise<number> {
     const id = await this.deps.threadArchive.underParent(automation.threadId, () => {
-      const child = this.deps.threads.create({ title: fire.input.title, projectId: automation.projectId, parentId: automation.threadId });
+      const { title, issue } = fire.input;
+      const child = this.deps.threads.create({
+        title, projectId: automation.projectId, parentId: automation.threadId,
+        // An issue's title is someone else's words. Its body stays with the fire: a device that may only read sees threads.
+        ...(issue && { outside: true }),
+      });
       if (!this.deps.fires.setChildThread(fire.id, child.id)) throw new Error(`Fire ${fire.id} is no longer to be started`);
       return child.id;
     });
@@ -30,7 +35,11 @@ export class AutomationFireThreads {
   /** A thread made for a run that was never made is put away, unless someone has used it since. */
   async putAwayUnused(fire: AutomationFire): Promise<void> {
     const childThreadId = this.deps.fires.find(fire.id)?.childThreadId ?? null;
-    if (childThreadId === null) return;
+    if (childThreadId !== null) await this.putAway(childThreadId, fire);
+  }
+
+  /** `fire` as it was when the thread was made for it: what the thread holds is compared with it. */
+  async putAway(childThreadId: number, fire: AutomationFire): Promise<void> {
     try {
       const putAway = await this.deps.threadArchive.archiveIfUntouched(
         childThreadId, () => this.deps.fires.isUntouched(childThreadId, fire.input.title),

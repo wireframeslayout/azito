@@ -707,7 +707,9 @@
       "skipDependents": "Skip what waits for it too",
       "skipUnlink": "Start what waits for it anyway",
       "stopBatch": "Stop the whole batch",
-      "remerge": "Merge again"
+      "remerge": "Merge again",
+      "start": "Start",
+      "decline": "Pass over"
     },
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -788,7 +790,8 @@
       "execution_approval": "execution approvals",
       "run_decision": "plans and questions of runs",
       "run_step": "confirmations and questions of workflows",
-      "run_item": "confirmations of batches"
+      "run_item": "confirmations of batches",
+      "automation_fire": "issues of automations"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",
@@ -896,6 +899,15 @@
         "parentFolder": "Parent: {{path}} (branch {{branch}})",
         "subFolder": "Sub-thread: {{path}} (branch {{branch}})",
         "headMoved": "The parent's head moved from {{known}} to {{seen}}. Merging again accepts this head"
+      },
+      "issue": {
+        "text": "What the agent is given (all of it)",
+        "author": "By {{author}}",
+        "bodyChanged": "The issue text has changed. Read the new text.",
+        "settings": {
+          "changed": "What would run has changed since the automation was turned on. Starting turns the automation off.",
+          "unknown": "It could not be checked whether the settings are still the ones that were turned on."
+        }
       },
       "step": {
         "attempt": "Attempt {{attempt}}",
