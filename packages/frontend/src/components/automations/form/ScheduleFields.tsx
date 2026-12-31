@@ -59,7 +59,7 @@ export default function ScheduleFields({ draft, onChange }: ScheduleFieldsProps)
       </div>
       <FormField label={t('form.timeZone')} htmlFor={zoneId}>
         <FormSelect id={zoneId} value={draft.timeZone} onChange={(event) => onChange({ timeZone: event.target.value })}>
-          {(zones.includes(draft.timeZone) ? zones : [draft.timeZone, ...zones]).map((zone) => <option key={zone} value={zone}>{zone}</option>)}
+          {[...new Set([draft.timeZone, 'UTC', ...zones])].map((zone) => <option key={zone} value={zone}>{zone}</option>)}
         </FormSelect>
       </FormField>
       <div className="automation-next" role="status">

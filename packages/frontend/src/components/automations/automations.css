@@ -50,7 +50,8 @@
   .automation-bar { padding-inline: var(--space-3); }
   .automation-check, .automation-fold summary { min-height: var(--touch-target); }
   .automation-tab .btn, .automation-bar .btn, .overlay-panel:has(.automation-review) .btn { min-height: var(--touch-target); }
-  .automation-tab button, .automation-tab select, .automation-tab input[type="time"] { min-height: var(--touch-target); }
+  .automation-tab button, .automation-tab select, .automation-tab textarea,
+  .automation-tab input:not([type="checkbox"]):not([type="radio"]) { min-height: var(--touch-target); }
   .automation-tab .icon-btn { min-width: var(--touch-target); }
 }
 @media (max-width: 420px) { .automation-summary > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
