@@ -58,7 +58,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   }, [pending]);
 
   useEffect(() => {
-    if (pending?.later) void pending.later.then((message) => setArrived({ of: pending, message }));
+    if (!pending?.later) return undefined;
+    let closed = false;
+    // An answer for a dialog that is gone must not take the place of what the one on screen was told.
+    void pending.later.then((message) => { if (!closed) setArrived({ of: pending, message }); });
+    return () => { closed = true; };
   }, [pending]);
 
   // The closed dialog gives the focus back after it has gone. The next one opens after that, or the focus would be taken
