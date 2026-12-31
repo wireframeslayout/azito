@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn(), override: vi.fn(
 vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: vi.fn() }));
 vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../hooks/useAgentDefinitions', () => ({
-  useAgentDefinitions: () => ({ agents: [{ type: 'claude', label: 'Claude Code', launchable: true, launchCommand: 'claude', models: [] }], loading: false, error: null }),
+  useAgentDefinitions: (context?: string) => ({
+    agents: [{ type: 'claude', label: 'Claude Code', launchable: true, launchCommand: 'claude', models: context === 'subagent' ? [{ id: 'opus', label: 'Opus' }] : [] }],
+    loading: false,
+    error: null,
+  }),
 }));
 vi.mock('../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ store: { customThemes: {}, projectOverrides: {} }, setProjectOverride: mocks.override }) }));
 vi.mock('react-i18next', async (importOriginal) => {
@@ -105,7 +109,6 @@ describe('open-pane form', () => {
 });
 
 it('P1115: サブエージェントのオン/オフ・エージェント・モデルを指定でき、Claude 以外が Claude を使うと注意を出す', async () => {
-  mocks.api.mockResolvedValue([{ type: 'claude', label: 'Claude Code', models: [{ id: 'opus', label: 'Opus' }] }]);
   const change = vi.fn();
   const card = (value: Parameters<typeof SubagentConfigCard>[0]['value'], workerType = 'codex') =>
     <SubagentConfigCard title="t" description="d" value={value} onChange={change} workerType={workerType} />;

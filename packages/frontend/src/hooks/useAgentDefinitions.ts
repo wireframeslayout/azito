@@ -1,3 +1,4 @@
+import { errorMessageOf } from '../lib/apiResult';
 import { useApi } from './useApi';
 
 export interface AgentModelOption {
@@ -25,7 +26,11 @@ export function useAgentDefinitions(context: 'worker' | 'subagent' = 'worker'): 
   agents: AgentDefinition[];
   loading: boolean;
   error: string | null;
+  refresh: () => void;
 } {
-  const { data, loading, error } = useApi<AgentDefinition[]>(`/agents?context=${context}`);
-  return { agents: data ?? [], loading, error };
+  const { data, loading, error, refresh } = useApi<unknown>(`/agents?context=${context}`);
+  // `api()` returns the body of a failed request as it is: anything but the list is a failure.
+  const agents = Array.isArray(data) ? data as AgentDefinition[] : null;
+  const refused = data !== null && agents === null ? errorMessageOf(data) ?? 'Invalid response' : null;
+  return { agents: agents ?? [], loading, error: error ?? refused, refresh };
 }
