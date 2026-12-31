@@ -88,6 +88,8 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
 const openActionCount = (kind: ActionKind) =>
   `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
 
+const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
+
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
@@ -98,7 +100,7 @@ const THREAD_SELECT = `
     run.id AS run_id,
     run.status AS run_status,
     run.engine AS run_engine
-  FROM tasks t LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
+  FROM tasks t ${CURRENT_RUN_JOIN}`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}
