@@ -81,17 +81,17 @@ exports[`project routes > answer as recorded 1`] = `
   "POST /api/projects/1/servers/none/clone-local {} -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
   "GET /api/projects/1/remote-issues?repo_id=1&state=all&page=2&per_page=5&fresh=1  -> 200 application/json; charset=utf-8
-{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}],"page":1,"hasMore":false}",
+{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a","id":9},"createdAt":"c","updatedAt":"u","htmlUrl":"h","viaApp":false,"fromElsewhere":false,"isPullRequest":false}],"page":1,"hasMore":false}",
   "GET /api/projects/1/remote-issues  -> 400 application/json; charset=utf-8
 {"error":"repo_id required"}",
   "GET /api/projects/1/remote-issues?repo_id=2  -> 400 application/json; charset=utf-8
 {"error":"Repository with owner/repo_name required"}",
   "GET /api/projects/1/remote-issues/search?repo_id=1&q=bug  -> 200 application/json; charset=utf-8
-{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}]}",
+{"issues":[{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a","id":9},"createdAt":"c","updatedAt":"u","htmlUrl":"h","viaApp":false,"fromElsewhere":false,"isPullRequest":false}]}",
   "GET /api/projects/1/remote-issues/search?repo_id=1  -> 400 application/json; charset=utf-8
 {"error":"q (search query) required"}",
   "GET /api/projects/1/remote-issues/5?repo_id=1  -> 200 application/json; charset=utf-8
-{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a"},"createdAt":"c","updatedAt":"u","htmlUrl":"h"}",
+{"number":5,"title":"Bug","body":"text","state":"open","labels":[{"name":"bug","color":"f00"}],"user":{"login":"u","avatarUrl":"a","id":9},"createdAt":"c","updatedAt":"u","htmlUrl":"h","viaApp":false,"fromElsewhere":false,"isPullRequest":false}",
   "GET /api/projects/1/remote-issues/9?repo_id=1  -> 502 application/json; charset=utf-8
 {"error":"gone"}",
   "GET /api/projects/1/remote-issues/x?repo_id=1  -> 400 application/json; charset=utf-8

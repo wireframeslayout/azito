@@ -15,6 +15,7 @@ function Content({ detail }: DetailProps<Detail, FireDraft>) {
   return (
     <>
       {detail.bodyChanged && <Notice tone="warning">{t('actions.detail.issue.bodyChanged')}</Notice>}
+      {detail.reason && !detail.bodyChanged && <Notice tone="warning">{t(`actions.detail.issue.why.${detail.reason}`)}</Notice>}
       {detail.settings !== 'same' && <Notice tone="warning">{t(`actions.detail.issue.settings.${detail.settings}`)}</Notice>}
       <p className="action-meta-line">
         <VisibleText oneLine

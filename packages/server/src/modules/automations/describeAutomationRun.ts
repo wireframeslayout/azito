@@ -21,8 +21,8 @@ export interface RunText {
 /** What a run of the automation would be, on a new subthread which holds nothing of its own yet, and why it could not start. */
 export async function describeAutomationRun(
   automation: Automation, { title, request, inputTrust }: RunText, deps: DescribeAutomationRunDeps,
-): Promise<{ described: DescribedRun; problems: StartProblem[] }> {
-  const settingsProblems = await checkSettings(automation.projectId, automation, deps);
+): Promise<{ described: DescribedRun; problems: StartProblem[]; retryAfterMs: number | null }> {
+  const ofCheck = await checkSettings(automation.projectId, automation, deps);
   const described = await describeRun({
     id: automation.threadId,
     projectId: automation.projectId,
@@ -43,11 +43,12 @@ export async function describeAutomationRun(
     baseBranch: automation.baseBranch ?? undefined,
     request,
   }, deps);
-  const ofSettings = settingsProblems.map((found) => problem(found.code, found.message, found.field));
+  const ofSettings = ofCheck.problems.map((found) => problem(found.code, found.message, found.field));
   const ofRun = [...described.placeProblems, ...described.contentProblems];
   const thread = deps.threads.find(automation.threadId);
   return {
     described,
+    retryAfterMs: ofCheck.retryAfterMs,
     problems: [
       ...(thread?.archivedAt ? [problem('thread_archived', 'The thread is archived: restore it first')] : []),
       // What both found is said once.

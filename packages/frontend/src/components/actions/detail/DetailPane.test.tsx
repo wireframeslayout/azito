@@ -575,7 +575,7 @@ describe('each source', () => {
     const issue = {
       automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
       issue: { repository: 'o/r', number: 7, title: 'Broken', author: 'someone', url: 'https://example.test/o/r/issues/7' },
-      text: '#7 Broken\n\n<b>not markup</b> zero\u200bwidth', bodyChanged: true, settings: 'changed',
+      text: '#7 Broken\n\n<b>not markup</b> zero\u200bwidth', bodyChanged: true, reason: 'body_changed', settings: 'changed',
     };
     const post = await answering(sourced(1, 'automation_fire', { choices }), issue, async () => {
       expect(detail()).toHaveTextContent('<b>not markup</b>');
@@ -586,6 +586,19 @@ describe('each source', () => {
       await choose('Start');
     });
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'start' } });
+  });
+
+  it('an issue of an allowed author says why it is asked about all the same', async () => {
+    const choices = [{ id: 'start', label: 'Start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } }];
+    const issue = {
+      automationId: 3, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+      issue: { repository: 'o/r', number: 7, title: 'Broken', author: 'someone', url: null },
+      text: '#7 Broken', bodyChanged: false, reason: 'history_unreadable', settings: 'same',
+    };
+    await answering(sourced(1, 'automation_fire', { choices }), issue, async () => {
+      expect(detail()).toHaveTextContent('The record of edits cannot be read');
+      await choose('Start');
+    });
   });
 
   it('a step: an evaluation is approved with an answer where a partner gave none', async () => {
