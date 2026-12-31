@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AnnotatedDiffLine } from '@azito/shared';
 import { foldDiff, splitUnusual, type DiffBlock } from '../settings/wiki/diffModel';
@@ -34,23 +34,25 @@ function Line({ line }: { line: AnnotatedDiffLine }) {
   );
 }
 
-/** Lines drawn a part at a time, where there is a limit: a very long run would stop the screen. */
-function Lines({ lines, pageSize }: { lines: AnnotatedDiffLine[]; pageSize?: number }) {
-  const [shown, setShown] = useState(pageSize ?? lines.length);
+/**
+ * The head of a list, the rest on asking. What is counted is how often it was asked, so that the numbers hold when the list
+ * changes under it.
+ */
+function Paged<T>({ items, pageSize, countOf, render }: {
+  items: T[]; pageSize: number; countOf: (rest: T[]) => number; render: (item: T, index: number) => ReactNode;
+}) {
+  const { t } = useTranslation('wiki');
+  const [pages, setPages] = useState(1);
+  const shown = pages * pageSize;
   return (
     <>
-      {lines.slice(0, shown).map((line, i) => <Line key={i} line={line} />)}
-      {shown < lines.length && <More rest={lines.length - shown} onMore={() => setShown(shown + pageSize!)} />}
+      {items.slice(0, shown).map(render)}
+      {shown < items.length && (
+        <li>
+          <button type="button" className="wiki-diff-gap" onClick={() => setPages(pages + 1)}>{t('diff.more', { count: countOf(items.slice(shown)) })}</button>
+        </li>
+      )}
     </>
-  );
-}
-
-function More({ rest, onMore }: { rest: number; onMore: () => void }) {
-  const { t } = useTranslation('wiki');
-  return (
-    <li>
-      <button type="button" className="wiki-diff-gap" onClick={onMore}>{t('diff.more', { count: rest })}</button>
-    </li>
   );
 }
 
@@ -64,20 +66,23 @@ function Block({ block, pageSize }: { block: DiffBlock; pageSize?: number }) {
       </li>
     );
   }
-  return <Lines lines={block.lines} pageSize={pageSize} />;
+  const line = (item: AnnotatedDiffLine, i: number) => <Line key={i} line={item} />;
+  if (pageSize === undefined) return <>{block.lines.map(line)}</>;
+  return <Paged items={block.lines} pageSize={pageSize} countOf={(rest) => rest.length} render={line} />;
 }
 
 /**
  * A difference line by line, long unchanged runs folded. Added and removed lines are told by sign, tint and text.
- * `pageSize`: how many blocks and lines of a block are drawn at first, the rest on asking.
+ * `pageSize`: where given, how many blocks and lines of a block are drawn at first; without it all of it is.
  */
 export default function LineDiff({ lines, label, pageSize }: { lines: AnnotatedDiffLine[]; label: string; pageSize?: number }) {
   const blocks = foldDiff(lines);
-  const [shown, setShown] = useState(pageSize ?? blocks.length);
+  const block = (item: DiffBlock, i: number) => <Block key={i} block={item} pageSize={pageSize} />;
   return (
     <ol className="wiki-diff" aria-label={label} tabIndex={0}>
-      {blocks.slice(0, shown).map((block, i) => <Block key={i} block={block} pageSize={pageSize} />)}
-      {shown < blocks.length && <More rest={blocks.slice(shown).reduce((sum, block) => sum + block.lines.length, 0)} onMore={() => setShown(shown + pageSize!)} />}
+      {pageSize === undefined
+        ? blocks.map(block)
+        : <Paged items={blocks} pageSize={pageSize} countOf={(rest) => rest.reduce((sum, item) => sum + item.lines.length, 0)} render={block} />}
     </ol>
   );
 }
