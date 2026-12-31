@@ -52497,6 +52497,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "conversationId": {
                       "anyOf": [
                         {
@@ -52528,6 +52531,7 @@
                     "parent",
                     "subthreads",
                     "conversationList",
+                    "hasAutomation",
                     "conversationId"
                   ]
                 }
@@ -53814,6 +53818,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -53833,7 +53840,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -54448,6 +54456,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -54467,7 +54478,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -113144,6 +113156,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "keptWorktrees": {
                       "type": "array",
                       "items": {
@@ -113212,7 +113227,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -115191,6 +115207,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -115210,7 +115229,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -115897,6 +115917,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -115916,7 +115939,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }

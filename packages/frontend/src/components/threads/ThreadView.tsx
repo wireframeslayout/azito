@@ -90,10 +90,8 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const shown = useShownConversation(detail, sessionId, onSelectSession);
   const { data, error, refresh } = detail;
   const readOnly = useIsReadOnly();
-  const automation = useThreadAutomation(threadId, isVisible);
-  // Not known yet is not "none": the form for a first conversation waits for the answer. A failed read says nothing of one.
-  const hasAutomation = automation.error ? false : automation.automation === undefined ? undefined : automation.automation !== null;
-  const compose = useThreadCompose(data, sessionId, readOnly, hasAutomation);
+  const automation = useThreadAutomation(threadId, data?.hasAutomation === true, isVisible);
+  const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   const made = useConversationMade(isVisible);

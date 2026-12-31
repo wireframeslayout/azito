@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn((_id: number, _text: string) => true),
 }));
 
-vi.mock('../automations/useThreadAutomation', () => ({ useThreadAutomation: () => ({ automation: null, error: null }) }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
@@ -54,7 +53,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null, parent: null, subthreads: [],
-  openActions: { confirm: 2, todo: 1 }, conversationList: [chat(1), chat(2)], ...more,
+  openActions: { confirm: 2, todo: 1 }, conversationList: [chat(1), chat(2)], hasAutomation: false, ...more,
 }) as unknown as ThreadDetail;
 const atWork = (number: number): ActiveConversation => ({ number, title: `Talk ${number}`, running: ['responding'] });
 const refused = (conversations: ActiveConversation[]) => ({ status: 409, body: { error: 'at work', code: 'conversations_active', conversations } });

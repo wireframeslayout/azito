@@ -30,7 +30,7 @@ const calls = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(
 const open = vi.fn();
 
 function Host({ isVisible = true }: { isVisible?: boolean }) {
-  const state = useThreadAutomation(7, isVisible);
+  const state = useThreadAutomation(7, true, isVisible);
   return <HotkeyProvider><AutomationBar state={state} open={open} onDeleted={() => {}} /></HotkeyProvider>;
 }
 

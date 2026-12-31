@@ -21,10 +21,14 @@ export interface ThreadAutomation {
   set: (automation: AutomationView) => void;
 }
 
-/** The automation of a thread, read again when the hub says it changed and when its next time has passed. */
-export function useThreadAutomation(threadId: number, isVisible: boolean): ThreadAutomation {
-  const loaded = useLoaded<{ automations: AutomationView[] }>(String(threadId),
-    () => callApiWithStatus('GET /api/automations', { query: { threadId: String(threadId) } }));
+/**
+ * The automation of a thread, read again when the hub says it changed and when its next time has passed. Nothing is asked
+ * about a thread that has none (`has`, as the thread itself says).
+ */
+export function useThreadAutomation(threadId: number, has: boolean, isVisible: boolean): ThreadAutomation {
+  const loaded = useLoaded<{ automations: AutomationView[] }>(`${threadId}:${has}`, async () => (has
+    ? callApiWithStatus('GET /api/automations', { query: { threadId: String(threadId) } })
+    : { status: 200, body: { automations: [] } }));
   const { data, dataSeq, refresh } = loaded;
   const [said, setSaid] = useState<{ seq: number; automation: AutomationView } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
