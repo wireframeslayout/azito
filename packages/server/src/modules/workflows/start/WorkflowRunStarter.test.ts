@@ -161,7 +161,6 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
 
   it('stops a run, keeps its worktree, and goes on in it or says why it cannot', async () => {
     const threadId = newThread();
-    harness.db.prepare('UPDATE tasks SET skip_pr = 1 WHERE id = ?').run(threadId);
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue' })))).toEqual(['no_previous_worktree']);
     const first = await begin(threadId);
     const plan = await handedOver(first.id, 'plan');
@@ -254,6 +253,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
 
   it('says where each step stands, without the extra arguments of a profile or the repository', async () => {
     const threadId = newThread();
+    harness.db.prepare('UPDATE tasks SET skip_pr = 1 WHERE id = ?').run(threadId);
     const run = await begin(threadId);
     const plan = await handedOver(run.id, 'plan');
     const atWork = starter.progress(threadId, run.id);
