@@ -23,6 +23,8 @@ export type ApprovedView = Pick<AutomationPreviewView, 'workflow' | 'steps' | 't
 export interface AutomationLook {
   described: DescribedRun;
   problems: StartProblem[];
+  /** How long the provider asked to be left alone while it was looked at. */
+  retryAfterMs: number | null;
   issueRepository: RepositoryIdentity | null;
   /** Of the settings. Null while there are problems. */
   fingerprint: string | null;
@@ -64,7 +66,7 @@ export class AutomationPreview {
 
   /** `title` and `request` are what differs from run to run: the fingerprint of the settings does not hold them. */
   async look(automation: Automation, { title, request }: { title: string; request: string }): Promise<AutomationLook> {
-    const { described, problems } = await describeAutomationRun(automation, {
+    const { described, problems, retryAfterMs } = await describeAutomationRun(automation, {
       title,
       request,
       // What an issue says is always someone else's.
@@ -75,7 +77,7 @@ export class AutomationPreview {
     const fingerprint = problems.length === 0 && described.snapshot
       ? hashAutomationSettings(described.snapshot, { trigger, target, maxParallel, issueRepository })
       : null;
-    return { described, problems, issueRepository, fingerprint };
+    return { described, problems, retryAfterMs, issueRepository, fingerprint };
   }
 
   private issueRepository({ projectId, target }: Automation): RepositoryIdentity | null {

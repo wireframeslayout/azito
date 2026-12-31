@@ -2,17 +2,19 @@ import type {
   AutomationCreate, AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView,
 } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
+import type { GitProviderService } from '../git/providers/GitProviderService';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import type { ThreadGate } from '../threads/ThreadGate';
 import {
   auditAutomation, AutomationError, automationNotFound, automationView,
-  type Automation, type AutomationAudit, type AutomationSettings,
+  type Automation, type AutomationAudit, type FieldProblem,
 } from './Automation';
 import { fireView, type AutomationFire } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
 import type { ApprovedView, AutomationPreview } from './AutomationPreview';
 import { checkSettings, type CheckedSettings, type SettingsCheckDeps } from './checkSettings';
+import { resolveAuthors } from './issues/allowedAuthors';
 import type { IssueBaseline } from './issues/enableBaseline';
 import { baselineTargetOf } from './issues/issueInput';
 import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
@@ -22,6 +24,7 @@ import { recordDueTime } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
+  gitProvider: Pick<GitProviderService, 'isPublicRepository' | 'getUserByLogin'>;
   repo: SqliteAutomationRepository;
   fires: Pick<SqliteAutomationFireRepository,
     'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped' | 'unstartedDue' | 'cancelUnstartedDue' | 'adoptWaiting'>;
@@ -48,17 +51,15 @@ function normalizedTrigger(trigger: AutomationTrigger): AutomationTrigger {
   return { ...trigger, days: Array.isArray(days) ? unique(days) : days, times: unique(trigger.times) };
 }
 
-function normalizedTarget(target: AutomationTarget): AutomationTarget {
+type TargetBody = AutomationCreate['target'];
+
+function normalizedTarget(target: TargetBody): TargetBody {
   if (target.kind === 'fixed') return { kind: 'fixed', request: target.request.trim() };
-  return {
-    ...target,
-    labels: unique(target.labels.map((label) => label.trim())),
-    allowedAuthors: unique(target.allowedAuthors.map((author) => author.trim())),
-  };
+  return { ...target, labels: unique(target.labels.map((label) => label.trim())) };
 }
 
-/** The request as it is kept: the contract has checked it and changed nothing. */
-function normalized(body: AutomationCreate | AutomationUpdate): CheckedSettings & Pick<AutomationSettings, 'name' | 'defaultProfile' | 'serverName'> {
+/** The request as it is kept, but the authors to look up: the contract has checked it and changed nothing. */
+function normalized(body: AutomationCreate | AutomationUpdate) {
   return {
     name: body.name.trim(),
     workflow: body.workflow,
@@ -97,7 +98,8 @@ export class AutomationService {
     if (!this.deps.projectRepo.findById(projectId)) throw new AutomationError(404, 'project_not_found', `Project ${projectId} does not exist`);
     const checked = normalized(body);
     await this.assertSettings(projectId, checked);
-    const settings = { ...checked, maxParallel: body.maxParallel ?? this.defaultMaxParallel(checked.workflow, projectId) };
+    const target = await this.withAuthors(checked.target, null);
+    const settings = { ...checked, target, maxParallel: body.maxParallel ?? this.defaultMaxParallel(checked.workflow, projectId) };
     const automation = this.deps.repo.transaction(() => {
       this.deps.gate.assertProjectOpen(projectId);
       const threadId = body.threadId === undefined
@@ -120,12 +122,13 @@ export class AutomationService {
     let calledOff: AutomationFire[];
     try {
       await this.assertSettings(current.projectId, checked);
+      const target = await this.withAuthors(checked.target, current);
       [automation, calledOff] = await this.deps.runner.locked(id, async () => this.deps.repo.transaction(() => {
         // A fire with no run is of the settings being replaced: it does not stay until the next look at it.
         const unstarted = this.deps.fires.unstartedDue(id);
         this.deps.fires.cancelUnstartedDue(id, 'settings_changed');
         // Looked at again where it is written: another screen may have saved while the settings were checked.
-        if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
+        if (!this.deps.repo.update(id, body.rev, { ...checked, target, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
         return [this.require(id), unstarted] as const;
       }));
     } finally {
@@ -270,9 +273,6 @@ export class AutomationService {
   private async readBaseline(automation: Automation, includeExisting: boolean): Promise<string[]> {
     const { target } = automation;
     if (target.kind !== 'issues') return [];
-    if (target.allowedAuthors.length > 0) {
-      throw new AutomationError(409, 'authors_not_available', 'This version asks a person about every issue: leave the list of authors empty');
-    }
     // One that is on for the same target goes on: what it has not taken yet is not left out by being approved again.
     const goesOn = automation.enabled && this.deps.issues.baselineTarget(automation.id) === baselineTargetOf(target);
     return includeExisting || goesOn ? [] : this.deps.baseline.keys({ ...automation, target });
@@ -310,8 +310,23 @@ export class AutomationService {
   }
 
   private async assertSettings(projectId: number, settings: CheckedSettings): Promise<void> {
-    const fields = await checkSettings(projectId, settings, this.deps);
-    if (fields.length > 0) throw new AutomationError(400, 'invalid_automation', fields.map((found) => `${found.field}: ${found.message}`).join('; '), { fields });
+    const { problems } = await checkSettings(projectId, settings, this.deps);
+    if (problems.length > 0) throw this.invalid(problems);
+  }
+
+  private invalid(fields: FieldProblem[]): AutomationError {
+    return new AutomationError(400, 'invalid_automation', fields.map((found) => `${found.field}: ${found.message}`).join('; '), { fields });
+  }
+
+  /** The target with its authors told by number. Called once the settings have been checked, outside any lock. */
+  private async withAuthors(target: TargetBody, current: Automation | null): Promise<AutomationTarget> {
+    if (target.kind === 'fixed') return target;
+    if (target.allowedAuthors.length === 0) return { ...target, allowedAuthors: [] };
+    const repository = this.deps.projectRepo.findRepositoryById(target.repositoryId)!;
+    const kept = current?.target.kind === 'issues' ? current.target.allowedAuthors : [];
+    const { authors, problems } = await resolveAuthors(repository, target.allowedAuthors, kept, this.deps.gitProvider);
+    if (problems.length > 0) throw this.invalid(problems);
+    return { ...target, allowedAuthors: authors };
   }
 
   private defaultMaxParallel(workflow: string, projectId: number): number {

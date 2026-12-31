@@ -87,6 +87,7 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     store,
     rows: new SqliteRunStepRepository(db),
     announce: (threadId, status) => { world.announced.push([threadId, status]); },
+    auditLog,
     notificationBus,
     now: () => world.now,
     warn,

@@ -6,13 +6,13 @@ import { hasAllLabels, issueInput, issueWords, repositoryName, type IssuesTarget
 import { READ_REQUEST_MS, readFailure, type IssueReader } from './readOpenIssues';
 
 export interface RecheckDeps {
-  reader: Pick<IssueReader, 'getIssue' | 'isPublicRepository'>;
+  reader: Pick<IssueReader, 'getIssue' | 'isPublicRepository' | 'getIssueProvenance'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
   warn(message: string): void;
 }
 
 export type Recheck =
-  | { type: 'same' }
+  | { type: 'same'; issue: RemoteIssue; repository: ProjectRepositoryWithToken }
   | { type: 'changed'; input: FireInput }
   | { type: 'too_large' }
   | { type: 'gone'; reason: 'issue_closed' | 'label_removed' | 'issue_gone' | 'repository_moved' }
@@ -70,7 +70,7 @@ export async function recheckIssue(kept: FireIssue, target: IssuesTarget, fetche
   if (issue.state !== 'open') return { type: 'gone', reason: 'issue_closed' };
   if (!hasAllLabels(repository.provider, target.labels, issue)) return { type: 'gone', reason: 'label_removed' };
   const words = issueWords(issue);
-  if (words.title === kept.title && words.body === kept.body) return { type: 'same' };
+  if (words.title === kept.title && words.body === kept.body) return { type: 'same', issue, repository };
   const { input, tooLarge } = issueInput(repository, issue, fetchedAt);
   return tooLarge ? { type: 'too_large' } : { type: 'changed', input };
 }

@@ -14,7 +14,7 @@ import { WorkflowRunError, type WorkflowRunStarter } from '../workflows/start/Wo
 import type { SqliteRunStepRepository } from '../workflows/steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
 import type { AutomationFire, FireInput } from './AutomationFire';
-import type { Automation } from './Automation';
+import type { Automation, AutomationAudit } from './Automation';
 import type { AutomationFireThreads } from './AutomationFireThreads';
 import type { AutomationOutcomes, FireResult } from './AutomationOutcomes';
 import { checkDueFire, refusalNow, type DueCheckDeps, type DueVerdict } from './checkDueFire';
@@ -23,7 +23,7 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 /** How often the fires not ended are looked at again. */
 const LOOK_EVERY_MS = 60_000;
-/** How long a fire waits for room on its server. */
+/** How long a fire of a time, or one tried, waits for room on its server. */
 const ROOM_WAIT_MS = 10 * 60_000;
 
 export interface AutomationFireRunnerDeps {
@@ -39,6 +39,7 @@ export interface AutomationFireRunnerDeps {
   store: Pick<SqliteStepsRunStore, 'isActive' | 'status'>;
   rows: Pick<SqliteRunStepRepository, 'list' | 'stopPending'>;
   announce: AnnounceRun;
+  auditLog: AutomationAudit;
   notificationBus: Pick<NotificationBus, 'emit'>;
   now(): number;
   warn(message: string): void;
@@ -144,7 +145,7 @@ export class AutomationFireRunner {
         await this.startReserved(fire);
         return null;
       }
-      this.deps.fires.setStarted(fire.id, run.runId);
+      this.markStarted(fire, run.runId);
       fire = this.deps.fires.find(fireId)!;
     }
     const run = fire.state === 'started' ? this.runOf(fire) : null;
@@ -231,7 +232,7 @@ export class AutomationFireRunner {
       ? await checkDueFire(fire, this, this.deps.check)
       : refusalNow(fire.id, this, this.deps.check);
     if (this.closed) return;
-    if (verdict?.type === 'ask_again') return this.askAgain(fire, automation, verdict.input);
+    if (verdict?.type === 'ask_again') return this.askAgain(fire, automation, verdict.input, verdict.reason);
     if (verdict && !this.apply(fire, verdict)) {
       if (verdict.type !== 'wait') await this.afterNoRun(fire);
       return;
@@ -243,11 +244,28 @@ export class AutomationFireRunner {
       const run = await this.deps.starter.startFromSnapshot(childThreadId, {
         snapshot, projectId: automation.projectId, fingerprint, serverName: snapshot.target.server.name!, requestId: fire.startRequestId,
       }, () => this.lastLook(fire.id));
-      if (!this.deps.fires.setStarted(fire.id, run.id)) return this.stopUnwanted(fire.id, { taskId: childThreadId, runId: run.id });
+      if (!this.markStarted(fire, run.id)) return this.stopUnwanted(fire.id, { taskId: childThreadId, runId: run.id });
       this.changed(automation.id);
       this.settle(fire.id);
     } catch (err) {
       await this.startRefused(fire.id, err);
+    }
+  }
+
+  /** False when the fire was no longer to be started. One started without approval is put on record. */
+  private markStarted(fire: AutomationFire, runId: number): boolean {
+    if (!this.deps.fires.setStarted(fire.id, runId)) return false;
+    if (fire.unattendedAuthorId !== null) this.recordUnattended(fire, runId);
+    return true;
+  }
+
+  /** Who wrote the issue and its number: never its text. A failed write does not undo the start. */
+  private recordUnattended({ id, automationId, unattendedAuthorId, input }: AutomationFire, runId: number): void {
+    const detail = { automationId, fireId: id, runId, issue: input.issue!.number, authorId: unattendedAuthorId, author: input.author };
+    try {
+      this.deps.auditLog.record({ actorClass: 'runtime', actorId: null, event: 'automation.fire_started_unattended', detail });
+    } catch (err) {
+      this.deps.warn(`[automations] the start of fire ${id} without approval was not recorded: ${messageOf(err)}`);
     }
   }
 
@@ -281,9 +299,9 @@ export class AutomationFireRunner {
     return false;
   }
 
-  /** The copy is replaced by what the issue says now, and a person is asked about that. */
-  private async askAgain(fire: AutomationFire, automation: Automation, input: FireInput): Promise<void> {
-    if (!this.deps.fires.askAgain(fire.id, input)) return;
+  /** A person is asked about `input`: what the issue says now, or the copy that was about to start without one. */
+  private async askAgain(fire: AutomationFire, automation: Automation, input: FireInput, reason: string): Promise<void> {
+    if (!this.deps.fires.askAgain(fire.id, input, reason)) return;
     const { id, threadId, projectId } = automation;
     this.changed(id);
     this.deps.notificationBus.emit({
@@ -323,7 +341,7 @@ export class AutomationFireRunner {
     }
     const run = this.runOf(fire);
     if (run && this.deps.store.isActive(run)) {
-      this.deps.fires.setStarted(fire.id, run.runId);
+      this.markStarted(fire, run.runId);
       return this.changed(fire.automationId);
     }
     const code = err instanceof WorkflowRunError || err instanceof ThreadError ? err.code : 'unexpected_error';
@@ -334,7 +352,8 @@ export class AutomationFireRunner {
       return;
     } else if (err instanceof ResourceExhaustedError) {
       const since = fire.waitingSince === null ? this.deps.now() : Date.parse(fire.waitingSince);
-      if (this.deps.now() - since < ROOM_WAIT_MS) {
+      // A fire of an issue waits its turn: given up, its issue would be taken again, to fail again.
+      if ((fire.kind === 'due' && fire.input.issue) || this.deps.now() - since < ROOM_WAIT_MS) {
         this.deps.fires.setWaiting(fire.id, 'insufficient_resources', err.message, new Date(since).toISOString());
         return this.changed(fire.automationId);
       }

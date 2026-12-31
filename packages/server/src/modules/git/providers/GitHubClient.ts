@@ -3,8 +3,9 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
 } from './types';
+import { readGitHubProvenance } from './githubProvenance';
 import { GitProviderHttpError } from './types';
 import { retryAfterMs, watchInit } from './watchRead';
 
@@ -124,7 +125,11 @@ export class GitHubClient implements IGitProviderClient {
       user: {
         login: raw.user?.login || '',
         avatarUrl: raw.user?.avatar_url || '',
+        id: typeof raw.user?.id === 'number' ? raw.user.id : null,
       },
+      viaApp: raw.performed_via_github_app !== null,
+      fromElsewhere: false,
+      isPullRequest: !!raw.pull_request,
       createdAt: raw.created_at,
       updatedAt: raw.updated_at,
       htmlUrl: raw.html_url,
@@ -194,6 +199,26 @@ export class GitHubClient implements IGitProviderClient {
 
     this.setCache(cacheKey, issue);
     return issue;
+  }
+
+  async getUserByLogin(ref: RepoRef, login: string, opts: WatchReadOptions = {}): Promise<RemoteUser | null> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    let raw: any;
+    try {
+      raw = await this.request<any>(baseUrl, `/users/${encodeURIComponent(login)}`, this.resolveToken(ref.token, host), watchInit(opts));
+    } catch (err) {
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
+      throw err;
+    }
+    const kind = raw.type === 'User' ? 'user' : raw.type === 'Bot' ? 'bot' : null;
+    return kind && typeof raw.id === 'number' && typeof raw.login === 'string' ? { id: raw.id, login: raw.login, kind } : null;
+  }
+
+  async getIssueProvenance(ref: RepoRef, issueNumber: number, opts: WatchReadOptions = {}): Promise<IssueProvenance> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    // github.com's API has a host of its own; an instance's is under `/api`, beside `/api/v3`.
+    const url = `${baseUrl.replace(/\/v3$/, '')}/graphql`;
+    return readGitHubProvenance(url, this.resolveToken(ref.token, host), ref, issueNumber, opts);
   }
 
   async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {

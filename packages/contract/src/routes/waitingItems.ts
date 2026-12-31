@@ -75,6 +75,8 @@ const automationFireDetailSchema = z.object({
   text: z.string(),
   /** The issue read differently when it was about to be started. */
   bodyChanged: z.boolean(),
+  /** Why an issue of an allowed author is asked about, or why one is asked about again. A code; null otherwise. */
+  reason: z.string().nullable(),
   /** Whether what would run is still what was approved when the automation was turned on. */
   settings: z.enum(['same', 'changed', 'unknown']),
 });

@@ -1,4 +1,5 @@
 import type { GitProviderService } from '../git/providers/GitProviderService';
+import { GitProviderHttpError } from '../git/providers/types';
 import type { IProjectRepository } from '../projects/Project';
 import { branchProblems } from '../workflows/start/resolveRunTarget';
 import type { Workflow } from '../workflows/Workflow';
@@ -13,7 +14,16 @@ export interface SettingsCheckDeps {
   gitProvider: Pick<GitProviderService, 'isPublicRepository'>;
 }
 
-export type CheckedSettings = Pick<AutomationSettings, 'workflow' | 'baseBranch' | 'trigger' | 'target'>;
+export type CheckedSettings = Pick<AutomationSettings, 'workflow' | 'baseBranch' | 'trigger'> & {
+  /** Who is allowed has no part in whether the rest can be. */
+  target: { kind: 'fixed' } | { kind: 'issues'; repositoryId: number; labels: string[] };
+};
+
+export interface CheckedProblems {
+  problems: FieldProblem[];
+  /** How long the provider asked to be left alone, where it did while asked about the repository. */
+  retryAfterMs: number | null;
+}
 
 const field = (name: string, code: string, message: string): FieldProblem => ({ field: name, code, message });
 
@@ -52,23 +62,25 @@ function workflowProblems(workflow: Workflow, { trigger, target }: CheckedSettin
   return problems;
 }
 
-async function issueTargetProblems(projectId: number, { target }: CheckedSettings, deps: SettingsCheckDeps): Promise<FieldProblem[]> {
-  if (target.kind !== 'issues') return [];
+async function issueTargetProblems(projectId: number, { target }: CheckedSettings, deps: SettingsCheckDeps): Promise<CheckedProblems> {
+  const said = (problems: FieldProblem[], retryAfterMs: number | null = null): CheckedProblems => ({ problems, retryAfterMs });
+  if (target.kind !== 'issues') return said([]);
   const registered = deps.projectRepo.findById(projectId)?.repositories.some((repo) => repo.id === target.repositoryId);
   const repository = registered ? deps.projectRepo.findRepositoryById(target.repositoryId) : null;
-  if (!repository) return [field('target.repositoryId', 'repository_not_found', 'The repository is not one of the project')];
-  if (target.labels.length > 0) return labelProblems(repository.provider, target.labels);
+  if (!repository) return said([field('target.repositoryId', 'repository_not_found', 'The repository is not one of the project')]);
+  if (target.labels.length > 0) return said(labelProblems(repository.provider, target.labels));
   let isPublic: boolean;
   try {
     // Also asked in the automation's lock: an answer that never comes must not hold it.
     isPublic = await deps.gitProvider.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
   } catch (err) {
     console.warn(`[automations] whether repository ${repository.id} is public cannot be read (${readFailure(err)})`);
-    return [field('target.labels', 'repository_unreadable', 'Whether the repository is public cannot be read: name a label, or try again')];
+    return said(
+      [field('target.labels', 'repository_unreadable', 'Whether the repository is public cannot be read: name a label, or try again')],
+      err instanceof GitProviderHttpError ? err.retryAfterMs : null,
+    );
   }
-  return isPublic
-    ? [field('target.labels', 'public_repository_needs_label', 'Name a label: the repository is public')]
-    : [];
+  return said(isPublic ? [field('target.labels', 'public_repository_needs_label', 'Name a label: the repository is public')] : []);
 }
 
 /**
@@ -76,7 +88,7 @@ async function issueTargetProblems(projectId: number, { target }: CheckedSetting
  * one made public later has to be looked at again just before a run (C5-4). C5-4 also matches the labels of each issue it
  * reads against these on the hub, and does not leave it to the provider's filter.
  */
-export async function checkSettings(projectId: number, settings: CheckedSettings, deps: SettingsCheckDeps): Promise<FieldProblem[]> {
+export async function checkSettings(projectId: number, settings: CheckedSettings, deps: SettingsCheckDeps): Promise<CheckedProblems> {
   const problems: FieldProblem[] = [];
   if (settings.trigger.kind === 'schedule' && !isTimeZone(settings.trigger.timeZone)) {
     problems.push(field('trigger.timeZone', 'unknown_time_zone', `Unknown time zone: ${settings.trigger.timeZone}`));
@@ -87,6 +99,6 @@ export async function checkSettings(projectId: number, settings: CheckedSettings
   if (lookup.kind === 'found') problems.push(...workflowProblems(lookup.loaded.workflow, settings));
   else if (lookup.kind === 'broken') problems.push(field('workflow', 'workflow_broken', `Workflow "${settings.workflow}" is broken: ${lookup.problem.reason}`));
   else problems.push(field('workflow', 'workflow_not_found', `Workflow "${settings.workflow}" was not found`));
-  problems.push(...await issueTargetProblems(projectId, settings, deps));
-  return problems;
+  const ofIssues = await issueTargetProblems(projectId, settings, deps);
+  return { problems: [...problems, ...ofIssues.problems], retryAfterMs: ofIssues.retryAfterMs };
 }
