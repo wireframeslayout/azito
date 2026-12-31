@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ApiError, AutomationUpdate, AutomationView } from '@azito/contract';
 import { callApiWithStatus } from '../../../api/contractClient';
 import type { AutomationDraft } from './draft';
-import { bodyOf } from './draft';
+import { bodyOf, isSavedAs } from './draft';
 
 interface Refusal extends ApiError {
   code?: string;
@@ -15,6 +15,9 @@ export type SaveState =
   | { kind: 'refused'; message: string; code?: string; fields: readonly NonNullable<Refusal['fields']>[number][] }
   /** Saved on another screen meanwhile: nothing of it is overwritten. */
   | { kind: 'conflict'; current: AutomationView }
+  /** No answer to an update, which what is there shows did not arrive; or that cannot be read either. */
+  | { kind: 'unsaved' }
+  | { kind: 'unread' }
   /** No answer to a create: those of the same name that were not there before may be it. */
   | { kind: 'unknown'; candidates: AutomationView[] | null };
 
@@ -54,17 +57,35 @@ export function useSaveAutomation(projectId: number, automationId: number | unde
     setState({ kind: 'unknown', candidates: after && after.filter((automation) => !known.has(automation.id) && automation.name === draft.name.trim()) });
   };
 
+  /** No answer to an update: what is there now says whether it arrived. */
+  const lookAfter = async (id: number, draft: AutomationDraft): Promise<void> => {
+    try {
+      const answer = await callApiWithStatus('GET /api/automations/:id', { params: { id: String(id) } });
+      if (answer.status === 200) {
+        const current = answer.body as AutomationView;
+        if (current.rev > draft.rev!) return isSavedAs(current, draft) ? onSaved(current, draft) : setState({ kind: 'conflict', current });
+        return setState({ kind: 'unsaved' });
+      }
+    } catch {
+      // Neither came: nothing can be told.
+    }
+    setState({ kind: 'unread' });
+  };
+
   const update = async (id: number, draft: AutomationDraft): Promise<void> => {
     try {
       const answer = await callApiWithStatus('PUT /api/automations/:id', {
         params: { id: String(id) }, body: { ...bodyOf(draft), maxParallel: draft.maxParallel!, rev: draft.rev! } as AutomationUpdate,
       });
       if (answer.status === 200) return onSaved(answer.body as AutomationView, draft);
-      const body = answer.body as Refusal;
-      setState(body.code === 'rev_conflict' && body.automation ? { kind: 'conflict', current: body.automation } : refusedBy(body));
-    } catch (err) {
-      setState({ kind: 'refused', message: err instanceof Error ? err.message : String(err), fields: [] });
+      if (answer.status < 500) {
+        const body = answer.body as Refusal;
+        return setState(body.code === 'rev_conflict' && body.automation ? { kind: 'conflict', current: body.automation } : refusedBy(body));
+      }
+    } catch {
+      // Whether it was saved cannot be told: looked for below.
     }
+    await lookAfter(id, draft);
   };
 
   const save = (draft: AutomationDraft) => {

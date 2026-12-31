@@ -119,7 +119,9 @@
     "create": "Create",
     "save": "Save",
     "saved": "Saved. It is off.",
-    "changedAfterSave": "You changed things after saving. Carry on, and save again."
+    "changedAfterSave": "You changed things after saving. Carry on, and save again.",
+    "unsaved": "No answer came and it is not saved. Save again.",
+    "unread": "No answer came and what is there cannot be read. Save again later."
   },
   "bar": {
     "label": "Automation",

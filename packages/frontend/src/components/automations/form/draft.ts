@@ -117,6 +117,25 @@ export function isSameText(a: AutomationDraft, b: AutomationDraft): boolean {
   return text(a) === text(b);
 }
 
+const sorted = <T,>(values: readonly T[]): T[] => [...new Set(values)].sort();
+
+/** What a draft asks to be saved, written one way whatever order it was picked in. Call it with nothing missing. */
+function asked(draft: AutomationDraft): string {
+  const { trigger, target, ...rest } = bodyOf(draft);
+  return JSON.stringify({
+    ...rest,
+    trigger: trigger.kind === 'schedule'
+      ? [trigger.kind, Array.isArray(trigger.days) ? sorted(trigger.days) : trigger.days, sorted(trigger.times), trigger.timeZone]
+      : [trigger.kind],
+    target: target.kind === 'fixed'
+      ? [target.kind, target.request]
+      : [target.kind, target.repositoryId, sorted(target.labels.map((label) => label.trim())), sorted(target.allowedAuthors.map((author) => author.login))],
+  });
+}
+
+/** Whether what is saved is what the draft asked for. */
+export const isSavedAs = (saved: AutomationView, draft: AutomationDraft): boolean => asked(draftOf(saved)) === asked(draft);
+
 const keyOf = (scope: string): string => `${AUTOMATION_DRAFT_PREFIX}${scope}`;
 
 export const draftScope = (automationId: number | undefined, projectId: number): string => (

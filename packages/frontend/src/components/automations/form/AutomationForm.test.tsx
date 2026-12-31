@@ -192,3 +192,22 @@ it('says a refused field in the person\'s own language, whatever the hub wrote',
   expect(screen.getByText('There is no user "alice" who can be chosen')).toBeTruthy();
   expect(screen.queryByText('raw')).toBeNull();
 });
+
+it('takes a save whose answer was lost as saved when what is there is what was sent', async () => {
+  answers['PUT /api/automations/:id'] = () => { throw new Error('Failed to fetch'); };
+  answers['GET /api/automations/:id'] = () => ({ status: 200, body: automation({ rev: 2, name: 'Sent' }) });
+  await show(automation());
+  type('Name', 'Sent');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(props.onSaved).toHaveBeenCalledWith(expect.objectContaining({ rev: 2 }));
+});
+
+it('says a save whose answer was lost did not arrive, without the wording of the browser', async () => {
+  answers['PUT /api/automations/:id'] = () => { throw new Error('Failed to fetch'); };
+  answers['GET /api/automations/:id'] = () => ({ status: 200, body: automation() });
+  await show(automation());
+  type('Name', 'Sent');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(screen.getByText('No answer came and it is not saved. Save again.')).toBeTruthy();
+  expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+});

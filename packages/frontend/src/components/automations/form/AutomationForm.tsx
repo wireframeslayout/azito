@@ -207,6 +207,7 @@ export default function AutomationForm(props: AutomationFormProps) {
           <VisibleText text={state.fields.length > 0 ? t('form.refused') : refusalText(t as unknown as TFunction<'automations'>, state.code, state.message)} />
         </Notice>
       )}
+      {(state.kind === 'unsaved' || state.kind === 'unread') && <Notice tone="warning" role="alert">{t(`form.${state.kind}`)}</Notice>}
       {state.kind === 'unknown' && (
         <Notice tone="warning" role="alert">
           <p>{t(state.candidates === null ? 'form.unknown.unread' : state.candidates.length > 0 ? 'form.unknown.found' : 'form.unknown.notFound')}</p>
