@@ -24,7 +24,7 @@ beforeEach(() => {
   assertCloseable = vi.fn((_threadId: number): void => {});
   close = vi.fn(async (_threadId: number, _principal: Principal): Promise<void> => {});
   reopen = vi.fn((_threadId: number): void => {});
-  closer = { assertCloseable, stopSteps: vi.fn(async () => []), close, reopen };
+  closer = { holdsBatch: () => false, assertCloseable, stopSteps: vi.fn(async () => []), close, reopen };
   gate = new ThreadGate(repo, new KeyedMutex());
   service = new ThreadArchiveService(repo, closer, NO_CONVERSATIONS, gate);
 });

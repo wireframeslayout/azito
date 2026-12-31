@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { choiceLabelKeySchema, titleKeySchema } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 
-export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step' | 'run_item';
 
 /** An answer that can be given from a list, as it is sent. */
 export interface AnswerChoice {

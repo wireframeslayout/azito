@@ -5,7 +5,7 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
-import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertLegacyContinuation, assertLegacyStart, assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
 import { assertUnitMayWork } from '../../runs/stepsWork';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
@@ -987,6 +987,7 @@ export class ExecuteTaskUseCase {
 
   /** Nothing is awaited for a task without workflow runs. */
   private assertStepsLetWork(taskId: number): Promise<void> | undefined {
+    assertNotOwnedByBatch(taskId, this.taskRepo.batchOwner(taskId));
     const hold = this.taskRepo.stepsHold(taskId);
     return hold ? assertUnitMayWork(taskId, hold, { serverRepo: this.serverRepo, transportFactory: this.transportFactory }) : undefined;
   }

@@ -5,6 +5,7 @@ import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
+import type { StepPartner } from '../KindStepRuntime';
 import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
@@ -37,7 +38,7 @@ function assertSupported(step: StepStart): void {
 }
 
 /** Carries the steps out as headless Claude Code conversations. */
-export class SessionStepRuntime implements StepRuntime {
+export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeChanges' | 'treeNow'> {
   private store: SqliteStepsRunStore;
   /** Kept here too: a row may be gone with its task while its conversation still works. */
   private sessions = new Map<number, number>();

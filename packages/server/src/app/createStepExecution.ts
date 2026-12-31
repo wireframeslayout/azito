@@ -18,6 +18,15 @@ import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
 import { KindStepRuntime } from '../modules/workflows/steps/KindStepRuntime';
 import { unavailableStepPartner } from '../modules/workflows/steps/unavailableStepPartner';
+import type { BatchAnswers } from '../modules/held-answers/sources/runItemSource';
+import type { ThreadGate } from '../modules/threads/ThreadGate';
+import { BatchCoordinator, type BatchTiming } from '../modules/workflows/batch/BatchCoordinator';
+import { batchPartner } from '../modules/workflows/batch/batchPartner';
+import { createBatchWorkspace } from '../modules/workflows/batch/batchWorkspace';
+import { decideItem } from '../modules/workflows/batch/decideItem';
+import type { MergePort } from '../modules/workflows/batch/MergePort';
+import { WaitingBatchItems } from '../modules/workflows/batch/waitingBatchItems';
+import type { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
 import { stepConversations } from './stepConversations';
 
 export interface StepExecutionTiming {
@@ -35,6 +44,16 @@ export interface StepExecutionTiming {
 
 export const DEFAULT_STEP_TIMING: StepExecutionTiming = { quietMs: 5_000, scheduleMs: 24 * 60 * 60_000, retryMs: 30_000, haltMs: 10_000, stopMs: 60_000 };
 
+/** What carrying out a batch of sub-threads needs beyond the steps. */
+export interface BatchExecutionDeps {
+  /** How a sub-thread's work is taken into the parent's branch. There is none yet, so the hub is put together without. */
+  merge: MergePort;
+  gate: ThreadGate;
+  /** Made after this, from the runner made here. */
+  starter: () => Pick<WorkflowRunStarter, 'startFromSnapshot'>;
+  timing: BatchTiming;
+}
+
 export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   db: SqliteDatabase;
   taskRepo: ITaskRepository;
@@ -44,10 +63,13 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
   /** Told when what waits for a person may be different, and of a run's status when it moved. */
   changed: (run: RunRef, moved: TaskStatus | null) => void;
+  batch?: BatchExecutionDeps;
 }
 
 export interface StepExecution {
   runner: StepRunner;
+  /** What answers about a batch's items; null where no batch is carried out. */
+  batch: BatchAnswers | null;
   /** Takes up what a restart of the hub left. Called once the conversations have been picked up. */
   recover(): Promise<void>;
   /** The hub stops: what is waited for is let go of, and nothing more is written. */
@@ -88,19 +110,42 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
       withdrawQuestion: (rowId: number, questionId: string): Promise<void> => runner.withdrawQuestion(rowId, questionId),
     },
   });
+  const workspace = new StepWorkspace(deps);
   const conversation: SessionStepRuntime = new SessionStepRuntime({
-    db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
+    db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace, stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
+  const coordinator: BatchCoordinator | null = deps.batch ? new BatchCoordinator({
+    db,
+    gate: deps.batch.gate,
+    workspace: createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory, deps.worktreeServiceFactory),
+    merge: deps.batch.merge,
+    runner: () => runner,
+    starter: deps.batch.starter,
+    changed: (run) => deps.changed(run, null),
+    warn,
+    timing: deps.batch.timing,
+  }) : null;
   const runtime = new KindStepRuntime({
-    db, partners: { agent: conversation, evaluate: conversation, threads: unavailableStepPartner }, worktree: conversation,
+    db,
+    partners: { agent: conversation, evaluate: conversation, threads: coordinator ? batchPartner(coordinator) : unavailableStepPartner },
+    worktree: conversation,
   });
-  const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
+  const runner: StepRunner = new StepRunner(db, runtime, (run, moved) => {
+    deps.changed(run, moved);
+    coordinator?.runChanged(run);
+  });
+  const waiting = new WaitingBatchItems(db);
   const store = new SqliteStepsRunStore(db);
   return {
     runner,
+    batch: coordinator && {
+      decide: (itemId, input) => decideItem({ waiting, coordinator, runner }, itemId, input),
+      retryPlace: (item) => coordinator.retryPlace(item),
+    },
     recover: () => recoverRuns(runner, store.recoverable(), warn),
     close: () => {
+      coordinator?.close();
       runner.close();
       watcher.close();
       sender.close();

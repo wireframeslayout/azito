@@ -21,7 +21,7 @@ import {
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
-const NO_RUNS: ThreadRunCloser = { assertCloseable: () => {}, stopSteps: async () => [], close: async () => {}, reopen: () => {} };
+const NO_RUNS: ThreadRunCloser = { holdsBatch: () => false, assertCloseable: () => {}, stopSteps: async () => [], close: async () => {}, reopen: () => {} };
 
 let fixture: Fixture;
 let terminal: FakeTerminal;

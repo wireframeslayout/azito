@@ -6,8 +6,13 @@ import type { ThreadGate } from './ThreadGate';
 
 /** What archiving a thread needs from its run: the task side of it, which this module does not import. */
 export interface ThreadRunCloser {
-  /** Throws when a run of the thread cannot have its window closed here and now; changes nothing. */
-  assertCloseable(threadId: number): void;
+  /** Whether a batch of the thread still holds sub-threads, which has to be stopped before anything waits in the lock. */
+  holdsBatch(threadId: number): boolean;
+  /**
+   * Throws when a run of the thread cannot have its window closed here and now, or its thread is a batch's (other than
+   * `stoppingBatch`, the one about to be stopped); changes nothing.
+   */
+  assertCloseable(threadId: number, stoppingBatch?: number): void;
   /**
    * Stops a workflow run of the thread. Asked before its conversations are closed: a step that saw its conversation end
    * would start the next one.
@@ -108,7 +113,19 @@ export class ThreadArchiveService {
   async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
     this.archiving.set(id, (this.archiving.get(id) ?? 0) + 1);
     try {
-      return await this.putAway(id, principal, options);
+      return await this.gate.withBatchStopped(id, {
+        holdsBatch: () => this.runs.holdsBatch(id),
+        check: () => {
+          const thread = this.threads.find(id);
+          if (!thread) return;
+          this.assertMayStop(thread, principal, options);
+          this.runs.assertCloseable(id);
+          // Looked at now: a stopped batch is not brought back when the archive is refused afterwards.
+          for (const child of this.threads.list({ parentId: id, archived: false })) this.runs.assertCloseable(child.id, id);
+        },
+        stop: () => this.runs.stopSteps(id),
+        work: () => this.archiveLocked(id, principal, options),
+      });
     } finally {
       const left = this.archiving.get(id)! - 1;
       if (left === 0) this.archiving.delete(id);
@@ -116,24 +133,20 @@ export class ThreadArchiveService {
     }
   }
 
-  private async putAway(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
+  private async archiveLocked(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
     const kept: KeptThreadWorktree[] = [];
-    await this.gate.withThreadLock(id, async () => {
-      const thread = this.threads.find(id);
-      if (!thread) return;
-      this.assertMayStop(thread, principal, options);
-      if (thread.archivedAt !== null) {
-        // What was left active under an archived thread is tidied up when it is archived again.
-        if (thread.parentId === null) {
-          await this.archiveRemainingChildren(thread.id, principal, options, kept);
-          await this.closeArchivedChildren(thread.id, options);
-        }
-        await this.closeLeftovers(thread.id, thread.id, options);
-        return;
+    const thread = this.threads.find(id);
+    if (!thread) return kept;
+    this.assertMayStop(thread, principal, options);
+    if (thread.archivedAt !== null) {
+      // What was left active under an archived thread is tidied up when it is archived again.
+      if (thread.parentId === null) {
+        await this.archiveRemainingChildren(thread.id, principal, options, kept);
+        await this.closeArchivedChildren(thread.id, options);
       }
-      if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
-      else await this.archiveChild(thread, principal, options, kept);
-    });
+      await this.closeLeftovers(thread.id, thread.id, options);
+    } else if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
+    else await this.archiveChild(thread, principal, options, kept);
     return kept;
   }
 
@@ -142,7 +155,11 @@ export class ThreadArchiveService {
    * transaction, so what a person writes meanwhile is never put away. Such a thread has nothing to stop or clean up.
    */
   async archiveIfUntouched(id: number, isUntouched: () => boolean): Promise<boolean> {
-    return this.gate.withThreadLock(id, () => this.threads.transaction(() => isUntouched() && this.threads.markArchived(id, false)));
+    return this.gate.withThreadLock(id, () => {
+      // A batch that has taken it in is about to work in it.
+      this.runs.assertCloseable(id);
+      return this.threads.transaction(() => isUntouched() && this.threads.markArchived(id, false));
+    });
   }
 
   async unarchive(id: number): Promise<void> {

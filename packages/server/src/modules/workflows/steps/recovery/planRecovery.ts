@@ -3,7 +3,7 @@ import type { WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { recordedRequest, startOfRow } from '../applyDecision';
 import type { StepQuestion } from '../SqliteStepsRunStore';
 import type { StepRow } from '../StepRow';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryRow, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryRow, PartnerStart } from '../StepRuntime';
 
 export interface RecoveryInput {
   run: RunRef;
@@ -20,7 +20,7 @@ export interface RecoveryInput {
 }
 
 export interface RecoveryPlan {
-  restarts: StepStart[];
+  restarts: PartnerStart[];
   resumes: Array<{ rowId: number; restored: RestoredStep }>;
   giveUps: Array<{ rowId: number; reason: string }>;
   stops: number[];
