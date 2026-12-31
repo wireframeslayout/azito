@@ -122,12 +122,12 @@ export class RemoteWorktreeService implements IWorktreeService {
     this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', ...(track ? [] : ['--no-track']), '-b', branch, worktreePath, ref]));
   }
 
-  /** What was just made is recorded as on the branch only if it is. Git refuses to remove it once it holds changes. */
+  /** What was just made is recorded as on the branch only if it is; elsewhere it is removed only when nothing would be lost. */
   private async assertOnBranch(dir: string, worktreePath: string, branch: string): Promise<void> {
     const head = await runGit(this.transport, worktreePath, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode === 0 && head.stdout.trim() === `refs/heads/${branch}`) return;
-    const removed = await runGit(this.transport, dir, ['worktree', 'remove', worktreePath]);
-    const left = removed.exitCode === 0 ? '' : `. It was left at ${worktreePath}: ${combinedOutput(removed).trim()}`;
+    const kept = await this.removeIfClean(dir, worktreePath);
+    const left = kept === null ? '' : `. It was left at ${worktreePath}: ${kept.reason}`;
     throw new Error(`The new worktree is not on branch ${branch}${left}`);
   }
 

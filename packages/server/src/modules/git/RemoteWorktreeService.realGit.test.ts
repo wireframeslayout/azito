@@ -320,3 +320,42 @@ describe('a branch named by someone, with a real git', () => {
     expect(git(made.path, 'rev-parse', 'HEAD')).toBe(git(clone, 'rev-parse', 'refs/remotes/origin/only-origin'));
   });
 });
+
+describe('a new worktree that is not on the branch asked for, with a real git', () => {
+  /** A repository whose `post-checkout` hook leaves every new worktree elsewhere, with something in it. */
+  function hooked(name: string, hook: string): string {
+    const dir = join(root, name);
+    initRepo(dir);
+    git(dir, 'branch', 'other');
+    writeFileSync(join(dir, '.git', 'info', 'exclude'), 'secret.env\n');
+    writeFileSync(join(dir, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n${hook}\n`, { mode: 0o755 });
+    return dir;
+  }
+
+  it('keeps one that holds ignored files, and says where it is', async () => {
+    const dir = hooked('off-branch-ignored', 'git symbolic-ref HEAD refs/heads/other\necho key > secret.env');
+    const path = join(dir, '.worktrees', 'g2-120');
+
+    await expect(svc.create(dir, 120, 'slug', 'main', undefined, NONE)).rejects.toThrow(`left at ${path}`);
+
+    expect(readFileSync(join(path, 'secret.env'), 'utf8').trim()).toBe('key');
+  });
+
+  it('keeps one that holds a commit of no branch', async () => {
+    const dir = hooked('off-branch-detached',
+      'git update-ref --no-deref HEAD HEAD\ngit -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m kept');
+    const path = join(dir, '.worktrees', 'g2-121');
+
+    await expect(svc.create(dir, 121, 'slug', 'main', undefined, NONE)).rejects.toThrow(`left at ${path}`);
+
+    expect(git(path, 'log', '-1', '--format=%s')).toBe('kept');
+  });
+
+  it('removes one that holds nothing', async () => {
+    const dir = hooked('off-branch-clean', 'git symbolic-ref HEAD refs/heads/other');
+
+    await expect(svc.create(dir, 122, 'slug', 'main', undefined, NONE)).rejects.toThrow('is not on branch');
+
+    expect(existsSync(join(dir, '.worktrees', 'g2-122'))).toBe(false);
+  });
+});
