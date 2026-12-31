@@ -47,6 +47,11 @@ const missing = (props: Record<string, unknown> = {}, window: object = {}) => {
 
 beforeEach(() => { mocks.api.mockReset(); mocks.api.mockResolvedValue({}); mocks.xterm.props = {}; mocks.xterm.mounts = 0; localStorage.clear(); });
 
+it('uses the registered window type to keep the supervised loading state on the server windows page', () => {
+  view({ project: null, registeredWindow: win({ windowType: 'agent' }) });
+  expect(mocks.xterm.props.supervised).toBe(true);
+});
+
 it('P0049: ウィンドウの場所が分かるまで「接続中…」を出し、分かるまで接続しない', () => {
   render(<ToastProvider><TerminalContainer serverName="unknown" target="main:1" /></ToastProvider>);
   // The toast's own live region is a status too, so the message is asked for and its role checked.

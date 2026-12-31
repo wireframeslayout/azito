@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -101,6 +101,120 @@ describe('a working tree that was removed and left its folder', () => {
 });
 
 describe('the files git does not track yet', () => {
+  it('leaves a task worktree under a nested working folder out of diff, counts and tree state', async () => {
+    const repo = makeRepo();
+    const workingFolder = join(repo, 'project');
+    mkdirSync(workingFolder);
+    const worktree = join(workingFolder, '.worktrees', 'g2-712');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/712', worktree);
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(diff).toMatchObject({ files: [], truncated: false });
+    await expect(service.countChanges(server, repo)).resolves.toBe(0);
+    expect(Object.keys((await service.getTreeState(server, repo)).files)).toContain('project/.worktrees/g2-712');
+  });
+
+  it('keeps user files beside a registered task worktree in the diff, count, and tree listing', async () => {
+    const repo = makeRepo();
+    const worktrees = join(repo, '.worktrees');
+    const registered = join(worktrees, 'g2-714');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/714', registered);
+    write(worktrees, 'note.txt', 'a user file beside the worktree\n');
+    mkdirSync(join(worktrees, 'sub'));
+    write(join(worktrees, 'sub'), 'user.txt', 'a user file below sub\n');
+    mkdirSync(join(worktrees, 'g2-999'));
+    write(join(worktrees, 'g2-999'), 'lookalike.txt', 'not a registered task worktree\n');
+    write(registered, 'private-to-worktree.txt', 'belongs to the registered worktree\n');
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toEqual([
+      'A .worktrees/g2-999/lookalike.txt ?',
+      'A .worktrees/note.txt ?',
+      'A .worktrees/sub/user.txt ?',
+    ]);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+    const state = (await service.getTreeState(server, repo)).files;
+    expect(Object.keys(state)).toEqual(expect.arrayContaining([
+      '.worktrees/g2-714',
+      '.worktrees/g2-999/lookalike.txt',
+      '.worktrees/note.txt',
+      '.worktrees/sub/user.txt',
+    ]));
+    expect(Object.keys(state)).toContain('.worktrees/g2-714/private-to-worktree.txt');
+  }, 30_000);
+
+  it('keeps leftover files visible when a registered task worktree is prunable', async () => {
+    const repo = makeRepo();
+    const worktrees = join(repo, '.worktrees');
+    const registered = join(worktrees, 'g2-715');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/715', registered);
+    unlinkSync(join(registered, '.git'));
+    write(registered, 'leftover.txt', 'left behind after the worktree metadata disappeared\n');
+
+    const entries = listed(await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }));
+    expect(entries).toEqual([
+      'A .worktrees/g2-715/a.txt ?',
+      'A .worktrees/g2-715/gone.txt ?',
+      'A .worktrees/g2-715/leftover.txt ?',
+    ]);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+  }, 30_000);
+
+  it('keeps user files beside a task worktree under the requested nested working folder', async () => {
+    const repo = makeRepo();
+    const workingFolder = join(repo, 'project');
+    mkdirSync(workingFolder);
+    const worktrees = join(workingFolder, '.worktrees');
+    const registered = join(worktrees, 'g2-123');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/123', registered);
+    write(worktrees, 'note.txt', 'user file beside the task worktree\n');
+
+    expect(listed(await service.getDiff(server, workingFolder, '', undefined, { scope: 'uncommitted' })))
+      .toEqual(['A project/.worktrees/note.txt ?']);
+    await expect(service.countChanges(server, workingFolder)).resolves.toBe(1);
+    await expect(service.getStat(server, workingFolder, null, { worktree: false })).resolves.toMatchObject({
+      problem: null, branch: 'work', files: 1, additions: 0, deletions: 0, untracked: 1,
+    });
+  }, 30_000);
+
+  it('keeps changes visible when the requested repository is itself a task worktree', async () => {
+    const repo = makeRepo();
+    const worktree = join(repo, '.worktrees', 'g2-713');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/713', worktree);
+    write(worktree, 'changed.txt', 'change inside the requested worktree\n');
+
+    const diff = await service.getDiff(server, worktree, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toContain('A changed.txt ?');
+    await expect(service.countChanges(server, worktree)).resolves.toBe(1);
+    expect(Object.keys((await service.getTreeState(server, worktree)).files)).toEqual(['changed.txt']);
+  });
+
+  it('shows a nested repository folder as one untracked entry without a truncation notice', async () => {
+    const repo = makeRepo();
+    const nested = join(repo, 'vendor', 'independent');
+    mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q', '-b', 'main');
+    write(nested, 'one.txt', 'one\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'nested');
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toEqual(['A vendor/independent/ ?']);
+    expect(diff.truncated).toBe(false);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+  });
+
+  it('still shows a tracked file named .worktrees', async () => {
+    const repo = makeRepo();
+    write(repo, '.worktrees', 'tracked\n');
+    git(repo, 'add', '.worktrees');
+    git(repo, 'commit', '-q', '-m', 'track worktrees name');
+    write(repo, '.worktrees', 'changed\n');
+
+    expect(listed(await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }))).toEqual(['M .worktrees']);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+  });
+
   it('are in the diff against a base when asked, beside a removal of the same path', async () => {
     const repo = makeRepo();
     write(repo, 'new.txt', 'n\n');

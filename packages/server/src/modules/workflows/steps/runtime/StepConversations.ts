@@ -53,6 +53,8 @@ export interface StepConversations {
   stop(sessionId: number): Promise<void>;
   /** Ends the process of a conversation that does nothing, so that it lets go of its folder. */
   release(sessionId: number): Promise<void>;
+  /** Step completion has extra guards: a schedule or open request means the conversation must stay attached. */
+  releaseAfterStep(sessionId: number): Promise<void>;
   /** Stops one message's turn and nothing else: does nothing when that turn is over, whatever runs or waits after it. */
   stopMessage(sessionId: number, commandId: string): Promise<void>;
   onChanged(listener: (sessionId: number) => void): () => void;

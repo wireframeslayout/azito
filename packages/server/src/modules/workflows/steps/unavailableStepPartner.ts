@@ -13,6 +13,7 @@ export const unavailableStepPartner: BatchStepPartner = {
   resume: refuse,
   cancel: () => Promise.resolve(),
   release: () => Promise.resolve(),
+  releaseAfterStep: () => Promise.resolve(),
   decideRecovery: ({ row }) => (row.state === 'running' ? { type: 'give_up', reason: BATCH_NOT_AVAILABLE } : { type: 'none' }),
   isBusy: () => false,
 };

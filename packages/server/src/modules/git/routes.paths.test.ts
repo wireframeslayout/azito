@@ -31,7 +31,7 @@ async function build(profile: HostProfile | null, entries: WorktreeEntry[] = [],
 }
 
 const linux: HostProfile = { platform: 'linux', arch: 'x64' };
-const entry = (path: string, isMain = false): WorktreeEntry => ({ path, branch: 'b', head: 'abc', isMain, locked: false });
+const entry = (path: string, isMain = false): WorktreeEntry => ({ path, branch: 'b', head: 'abc', isMain, locked: false, prunable: false });
 
 describe('git read routes: the path argument', () => {
   let app: FastifyInstance | undefined;

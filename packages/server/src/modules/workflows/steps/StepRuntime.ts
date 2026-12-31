@@ -136,6 +136,8 @@ export interface StepRuntime {
   cancel(stepRowId: number): Promise<void>;
   /** Ends what the row's partner keeps running while it does nothing, so that the worktree can be removed. */
   release(stepRowId: number): Promise<void>;
+  /** Ends a completed row's idle partner only when no conversation work must stay attached. */
+  releaseAfterStep(stepRowId: number): Promise<void>;
   /** What a restart of the hub does about a row. Writes nothing. */
   decideRecovery(found: StepRecoveryRow): StepRecoveryDecision;
   /** Whether the row's partner is still at its work. */

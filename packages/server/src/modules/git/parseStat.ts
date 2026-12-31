@@ -9,6 +9,8 @@ export interface NumstatTotals {
 export interface StatusSummary {
   /** Untracked files. A name ending in `/` is a nested repository or worktree, not a file. */
   untracked: number;
+  /** Untracked directory entries, which callers can distinguish as nested repositories or worktrees. */
+  untrackedDirectories: string[];
   /** The paths of the tracked files that differ from HEAD, both names of a rename or copy. */
   changed: Set<string>;
 }
@@ -40,20 +42,24 @@ export function parseNumstat(output: string): NumstatTotals {
 }
 
 /** `git status --porcelain -z -uall`: `XY <path>\0`, a rename or copy entry followed by its old path. */
-export function parseStatus(output: string): StatusSummary {
+export function parseStatus(output: string, ignoreUntracked: (path: string) => boolean = () => false): StatusSummary {
   const tokens = output.split('\0');
   const changed = new Set<string>();
   let untracked = 0;
+  const untrackedDirectories: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] === '') continue;
     const state = tokens[i].slice(0, 2);
     const path = tokens[i].slice(3);
     if (state === '??') {
-      if (!path.endsWith('/')) untracked++;
+      if (!ignoreUntracked(path)) {
+        if (path.endsWith('/')) untrackedDirectories.push(path);
+        else untracked++;
+      }
       continue;
     }
     changed.add(path);
     if (/[RC]/.test(state)) changed.add(tokens[++i]);
   }
-  return { untracked, changed };
+  return { untracked, untrackedDirectories, changed };
 }

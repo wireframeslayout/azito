@@ -11,7 +11,7 @@ import {
   type StepRuntime, type StepStart,
 } from './StepRuntime';
 
-type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'resume' | 'decideRecovery' | 'isBusy'>;
+type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'releaseAfterStep' | 'resume' | 'decideRecovery' | 'isBusy'>;
 
 /** What carries out the rows of the kinds of step that are conversations. */
 export interface StepPartner extends RowPartner {
@@ -69,6 +69,10 @@ export class KindStepRuntime implements StepRuntime {
 
   async release(stepRowId: number): Promise<void> {
     return this.ofRow(stepRowId).release(stepRowId);
+  }
+
+  async releaseAfterStep(stepRowId: number): Promise<void> {
+    return this.ofRow(stepRowId).releaseAfterStep(stepRowId);
   }
 
   async resume(stepRowId: number, restored: RestoredStep): Promise<void> {

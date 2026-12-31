@@ -135,11 +135,16 @@ export class SqliteRunRepository {
   }
 
   /** The newest run of the task whose worktree was made. */
-  lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null } | null {
+  lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null; skipPr: boolean | null } | null {
     const row = this.db.prepare(
-      `SELECT worktree_path AS path, worktree_branch AS branch, server_name AS serverName FROM runs WHERE id = ${lastWorktreeRunSql('?')}`,
-    ).get(taskId) as { path: string; branch: string; serverName: string | null } | undefined;
-    return row ?? null;
+      `SELECT r.worktree_path AS path, r.worktree_branch AS branch, r.server_name AS serverName,
+        CASE WHEN json_valid(s.content) THEN
+            CASE json_extract(s.content, '$.target.task.skipPr') WHEN 1 THEN 1 WHEN 0 THEN 0 ELSE NULL END
+          ELSE NULL END AS skipPr
+       FROM runs r LEFT JOIN run_snapshots s ON s.id = r.approved_snapshot_id AND s.kind = 'execution'
+       WHERE r.id = ${lastWorktreeRunSql('?')}`,
+    ).get(taskId) as { path: string; branch: string; serverName: string | null; skipPr: number | null } | undefined;
+    return row ? { ...row, skipPr: row.skipPr === null ? null : row.skipPr === 1 } : null;
   }
 
   /** Null for a task without workflow runs. */

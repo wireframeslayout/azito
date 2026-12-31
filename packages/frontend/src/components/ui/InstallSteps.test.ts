@@ -13,4 +13,24 @@ describe('InstallSteps', () => {
     const html = renderToStaticMarkup(createElement(InstallSteps, { steps, renderMessage: (step) => `Details: ${step.message}` }));
     expect(html).toContain('Details: refused');
   });
+
+  it('keeps step names on one line and wraps a long path inside the row', () => {
+    const html = renderToStaticMarkup(createElement(InstallSteps, { steps: [{
+      step: 'Extract', status: 'error', message: 'C:\\Users\\runner\\very-long-folder\\archive.zip',
+    }] }));
+    expect(html).toContain('white-space:nowrap');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).toContain('min-width:0');
+  });
+
+  it('renders completed, failed and rollback steps with their own states', () => {
+    const html = renderToStaticMarkup(createElement(InstallSteps, { steps: [
+      { step: 'switch', status: 'ok', message: 'v0.15.0 selected' },
+      { step: 'health check', status: 'error', message: 'server did not respond' },
+      { step: 'rollback', status: 'ok', message: 'restored v0.14.0' },
+    ] }));
+    expect(html).toContain('var(--success)');
+    expect(html).toContain('var(--danger)');
+    expect(html).toContain('restored v0.14.0');
+  });
 });
