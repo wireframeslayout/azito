@@ -39,7 +39,7 @@ export interface FireInput {
  * One time an automation runs. The state of its run is not copied here: a fire holds the way to the start, and what the
  * run came to once it has ended.
  */
-export interface AutomationFire extends Omit<AutomationFireView, 'issue' | 'unattendedAuthor'> {
+export interface AutomationFire extends Omit<AutomationFireView, 'issue' | 'unattendedAuthor' | 'trigger'> {
   automationId: number;
   /** Counts what a person has been asked to approve: the same fire asked again has a higher one. */
   rev: number;
@@ -64,9 +64,15 @@ export const hashFireInput = ({ title, request, author }: FireInput): string => 
   createHash('sha256').update(canonicalJson({ title, request, author })).digest('hex')
 );
 
+/** A fire of a time holds the time it was of; one the watch made of an issue holds none. */
+function triggerOf({ kind, rerunOf, dueAt }: AutomationFire): AutomationFireView['trigger'] {
+  if (kind === 'trial') return rerunOf === null ? 'trial' : 'rerun';
+  return dueAt === null ? 'issue' : 'schedule';
+}
+
 export function fireView(fire: AutomationFire): AutomationFireView {
-  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, rerunOf, input } = fire;
+  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, childThread, runId, cancelRequested, createdAt, endedAt, rerunOf, input } = fire;
   const issue = input.issue ? { number: input.issue.number, title: input.issue.title, author: input.author } : null;
   const unattendedAuthor = fire.unattendedAuthorId === null ? null : input.author;
-  return { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, issue, unattendedAuthor, rerunOf };
+  return { id, number, kind, trigger: triggerOf(fire), state, outcome, reason, reasonDetail, childThreadId, childThread, runId, cancelRequested, createdAt, endedAt, issue, unattendedAuthor, rerunOf };
 }

@@ -32,6 +32,20 @@ export const threadSchema = z.object({
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
   run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean() }).nullable(),
+  /** Of a thread that has an automation. */
+  automation: z.object({
+    enabled: z.boolean(),
+    /** Why the hub turned it off by itself; null when it did not. */
+    pausedReason: z.string().nullable(),
+    nextRunAt: z.string().nullable(),
+    /** The zone of its schedule; null for one no time starts. */
+    timeZone: z.string().nullable(),
+    waitingApproval: z.number().int().nonnegative(),
+    /** How the fire that ended last came out, where it did not come out well. */
+    lastFailure: z.enum(['failed', 'stopped']).nullable(),
+  }).nullable(),
+  /** Of a subthread made for a fire: whether the fire is still to be done with. */
+  automationFire: z.enum(['active', 'done']).nullable(),
 });
 
 const conversationListItemSchema = z.object({

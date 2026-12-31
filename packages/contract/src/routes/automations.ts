@@ -216,6 +216,8 @@ export const automationFireSchema = z.object({
   /** Counted within the automation; the subthread of the fire is `<name> #<number>`. */
   number: z.number(),
   kind: z.enum(['due', 'trial']),
+  /** What made it: a scheduled time, an issue the watch found, a person who tried, or one who had a fire run again. */
+  trigger: z.enum(['schedule', 'issue', 'trial', 'rerun']),
   state: z.enum(['waiting_approval', 'reserved', 'started', 'ended', 'skipped', 'failed', 'cancelled']),
   /** How an ended fire's run came out. */
   outcome: z.enum(['completed', 'stopped']).nullable(),
@@ -223,6 +225,8 @@ export const automationFireSchema = z.object({
   reason: z.string().nullable(),
   reasonDetail: z.string().nullable(),
   childThreadId: z.number().nullable(),
+  /** What became of that subthread; null when none was made. */
+  childThread: z.enum(['open', 'archived', 'gone']).nullable(),
   runId: z.number().nullable(),
   cancelRequested: z.boolean(),
   createdAt: z.string(),
@@ -337,7 +341,8 @@ export const automationRouteContract = {
     params,
     body: z.object(trialSubject).strict(),
     response: trialPreviewSchema,
-    errors,
+    // With `issue_has_open_fire`: the fire that has not ended.
+    errors: { ...errors, 409: errorSchema.extend({ fire: automationFireSchema.optional() }) },
     validateInput: true,
   },
   'POST /api/automations/:id/trial': {
@@ -346,7 +351,7 @@ export const automationRouteContract = {
     body: trialStartSchema,
     status: 201,
     response: z.object({ fire: automationFireSchema }),
-    errors: { ...errors, 409: errorSchema.extend({ preview: trialPreviewSchema.optional() }) },
+    errors: { ...errors, 409: errorSchema.extend({ preview: trialPreviewSchema.optional(), fire: automationFireSchema.optional() }) },
     validateInput: true,
   },
   'GET /api/automations/:id/fires': {

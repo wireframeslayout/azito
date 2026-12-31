@@ -19,6 +19,15 @@ export interface ThreadViewRow {
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
   run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean } | null;
+  automation: {
+    enabled: boolean;
+    pausedReason: string | null;
+    nextRunAt: string | null;
+    timeZone: string | null;
+    waitingApproval: number;
+    lastFailure: 'failed' | 'stopped' | null;
+  } | null;
+  automationFire: 'active' | 'done' | null;
 }
 
 export interface ThreadConversationRow {
@@ -57,6 +66,14 @@ interface ThreadDbRow {
   run_status: TaskStatus | null;
   run_engine: RunEngine | null;
   run_stopped_by_person: number;
+  automation_id: number | null;
+  automation_enabled: number | null;
+  automation_paused_reason: string | null;
+  automation_next_at: string | null;
+  automation_time_zone: string | null;
+  automation_waiting: number;
+  automation_last_failure: 'failed' | 'stopped' | null;
+  fire_state: string | null;
 }
 
 interface ConversationDbRow {
@@ -67,6 +84,20 @@ interface ConversationDbRow {
   project_id: number;
   archived_at: string | null;
   updated_at: string;
+}
+
+const ACTIVE_FIRE: ReadonlySet<string> = new Set(['waiting_approval', 'reserved', 'started']);
+
+function automationOf(row: ThreadDbRow): ThreadViewRow['automation'] {
+  if (row.automation_id === null) return null;
+  return {
+    enabled: row.automation_enabled === 1,
+    pausedReason: row.automation_paused_reason,
+    nextRunAt: row.automation_next_at,
+    timeZone: row.automation_time_zone,
+    waitingApproval: row.automation_waiting,
+    lastFailure: row.automation_last_failure,
+  };
 }
 
 function threadView(row: ThreadDbRow): ThreadViewRow {
@@ -84,6 +115,8 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     openSubthreads: row.open_subthreads,
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
     run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
+    automation: automationOf(row),
+    automationFire: row.fire_state === null ? null : ACTIVE_FIRE.has(row.fire_state) ? 'active' : 'done',
   };
 }
 
@@ -91,6 +124,11 @@ const openActionCount = (kind: ActionKind) =>
   `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
 
 const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
+
+/** Skipped and cancelled fires say nothing of how a run came out. */
+const LAST_FAILURE = `(SELECT CASE WHEN f.state = 'failed' THEN 'failed' WHEN f.outcome = 'stopped' THEN 'stopped' END
+    FROM automation_fires f WHERE f.automation_id = auto.id AND f.state IN ('ended', 'failed')
+    ORDER BY f.ended_at DESC, f.id DESC LIMIT 1)`;
 
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
@@ -102,8 +140,18 @@ const THREAD_SELECT = `
     run.id AS run_id,
     run.status AS run_status,
     run.engine AS run_engine,
-    ${runStoppedByPersonSql('run')} AS run_stopped_by_person
-  FROM tasks t ${CURRENT_RUN_JOIN}`;
+    ${runStoppedByPersonSql('run')} AS run_stopped_by_person,
+    auto.id AS automation_id,
+    auto.enabled AS automation_enabled,
+    auto.paused_reason AS automation_paused_reason,
+    CASE WHEN auto.enabled = 1 THEN auto.next_at END AS automation_next_at,
+    json_extract(auto.trigger_json, '$.timeZone') AS automation_time_zone,
+    (SELECT COUNT(*) FROM automation_fires f WHERE f.automation_id = auto.id AND f.state = 'waiting_approval') AS automation_waiting,
+    ${LAST_FAILURE} AS automation_last_failure,
+    fire.state AS fire_state
+  FROM tasks t ${CURRENT_RUN_JOIN}
+  LEFT JOIN automations auto ON auto.thread_id = t.id
+  LEFT JOIN automation_fires fire ON fire.child_thread_id = t.id`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}

@@ -679,6 +679,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -721,6 +730,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -787,11 +811,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -8999,6 +9025,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -9041,6 +9076,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -9107,11 +9157,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -16243,6 +16295,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -16285,6 +16346,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -16351,11 +16427,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -51773,6 +51851,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -51789,7 +51941,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -52232,6 +52386,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -52419,6 +52647,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -52435,7 +52737,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -52528,6 +52832,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -53554,6 +53860,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -53741,6 +54121,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -53757,7 +54211,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -53838,6 +54294,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -54192,6 +54650,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -54379,6 +54911,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -54395,7 +55001,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -54476,6 +55084,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -82519,6 +83129,15 @@
                             "trial"
                           ]
                         },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
                         "state": {
                           "type": "string",
                           "enum": [
@@ -82561,6 +83180,21 @@
                           "type": [
                             "number",
                             "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "runId": {
@@ -82627,11 +83261,13 @@
                         "id",
                         "number",
                         "kind",
+                        "trigger",
                         "state",
                         "outcome",
                         "reason",
                         "reasonDetail",
                         "childThreadId",
+                        "childThread",
                         "runId",
                         "cancelRequested",
                         "createdAt",
@@ -85110,6 +85746,15 @@
                             "trial"
                           ]
                         },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
                         "state": {
                           "type": "string",
                           "enum": [
@@ -85152,6 +85797,21 @@
                           "type": [
                             "number",
                             "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "runId": {
@@ -85218,11 +85878,13 @@
                         "id",
                         "number",
                         "kind",
+                        "trigger",
                         "state",
                         "outcome",
                         "reason",
                         "reasonDetail",
                         "childThreadId",
+                        "childThread",
                         "runId",
                         "cancelRequested",
                         "createdAt",
@@ -86202,6 +86864,170 @@
                         "number",
                         "fingerprint",
                         "issue"
+                      ]
+                    },
+                    "fire": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "number": {
+                          "type": "number"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "due",
+                            "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting_approval",
+                            "reserved",
+                            "started",
+                            "ended",
+                            "skipped",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "completed",
+                                "stopped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "childThreadId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "runId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "cancelRequested": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "number",
+                        "kind",
+                        "trigger",
+                        "state",
+                        "outcome",
+                        "reason",
+                        "reasonDetail",
+                        "childThreadId",
+                        "childThread",
+                        "runId",
+                        "cancelRequested",
+                        "createdAt",
+                        "endedAt",
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
                       ]
                     }
                   },
@@ -87258,6 +88084,170 @@
                           "message"
                         ]
                       }
+                    },
+                    "fire": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "number": {
+                          "type": "number"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "due",
+                            "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting_approval",
+                            "reserved",
+                            "started",
+                            "ended",
+                            "skipped",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "completed",
+                                "stopped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "childThreadId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "runId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "cancelRequested": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "number",
+                        "kind",
+                        "trigger",
+                        "state",
+                        "outcome",
+                        "reason",
+                        "reasonDetail",
+                        "childThreadId",
+                        "childThread",
+                        "runId",
+                        "cancelRequested",
+                        "createdAt",
+                        "endedAt",
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
+                      ]
                     }
                   },
                   "required": [
@@ -113070,6 +114060,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -113257,6 +114321,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -113273,7 +114411,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -113404,6 +114544,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -115122,6 +116264,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -115309,6 +116525,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -115325,7 +116615,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -115406,6 +116698,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -115832,6 +117126,80 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "automationFire": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "done"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -116019,6 +117387,80 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "automationFire": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -116035,7 +117477,9 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "automation",
+                          "automationFire"
                         ]
                       }
                     },
@@ -116116,6 +117560,8 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "automation",
+                    "automationFire",
                     "parent",
                     "subthreads",
                     "conversationList",

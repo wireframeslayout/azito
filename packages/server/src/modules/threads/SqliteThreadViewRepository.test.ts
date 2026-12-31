@@ -55,6 +55,35 @@ describe('SqliteThreadViewRepository', () => {
     expect([reads.detail(plain.id)!.hasAutomation, reads.detail(automated.id)!.hasAutomation]).toEqual([false, true]);
   });
 
+  it('says how an automation stands, and which subthreads are of a fire', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    const [done, waiting, plain] = ['done', 'waiting', 'by hand'].map((title) => threads.create({ title, projectId: 1, parentId: owner.id }).id);
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel, enabled, next_at)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{"kind":"schedule","timeZone":"Asia/Tokyo"}', '{}', 1, 1, '2027-01-02T00:00:00.000Z')
+    `).run(owner.id);
+    const fire = db.prepare(`
+      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, outcome, child_thread_id, ended_at)
+      VALUES (7, ?, 'due', 1, ?, ?, ?, ?)
+    `);
+    fire.run(1, 'failed', null, done, '2027-01-01 00:00:00');
+    fire.run(2, 'waiting_approval', null, waiting, null);
+    fire.run(3, 'skipped', null, null, '2027-01-01 02:00:00');
+
+    expect(views.find(owner.id)).toMatchObject({
+      automationFire: null,
+      automation: { enabled: true, pausedReason: null, nextRunAt: '2027-01-02T00:00:00.000Z', timeZone: 'Asia/Tokyo', waitingApproval: 1, lastFailure: 'failed' },
+    });
+    expect([done, waiting, plain].map((id) => views.find(id)!.automationFire)).toEqual(['done', 'active', null]);
+    expect(views.find(done)!.automation).toBeNull();
+
+    // The next run that ends well takes the word back; one that was stopped says so.
+    fire.run(4, 'ended', 'completed', null, '2027-01-01 03:00:00');
+    expect(views.find(owner.id)!.automation!.lastFailure).toBeNull();
+    fire.run(5, 'ended', 'stopped', null, '2027-01-01 04:00:00');
+    expect(views.find(owner.id)!.automation!.lastFailure).toBe('stopped');
+  });
+
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
     const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
     expect(views.conversations(taskIds)).toEqual([]);
