@@ -129,6 +129,7 @@ import * as m130 from './migrations/130_cli_record_conversation';
 import * as m131 from './migrations/131_workflow_start_request';
 import * as m132 from './migrations/132_run_step_stop_pending';
 import * as m133 from './migrations/133_automations';
+import * as m135 from './migrations/135_automation_fire_runs';
 
 // ─── Migration runner ───
 
@@ -139,7 +140,7 @@ interface Migration {
 }
 
 // 084-088 are numbers the v0.13.0 RC (development branch) already applied with other meanings: a DB that ran an RC skips them as applied. The next migration here uses 089.
-const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089, m090, m091, m092, m093, m094, m095, m096, m098, m099, m100, m101, m102, m103, m104, m105, m106, m107, m108, m109, m110, m111, m112, m113, m114, m115, m116, m117, m118, m119, m120, m121, m122, m123, m124, m125, m126, m127, m128, m129, m130, m131, m132, m133];
+const migrations: Migration[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016, m017, m018, m019, m020, m021, m022, m023, m024, m025, m026, m027, m028, m029, m030, m031, m032, m033, m034, m035, m036, m037, m038, m039, m040, m041, m042, m043, m044, m045, m046, m047, m048, m049, m050, m051, m052, m053, m054, m055, m056, m057, m058, m059, m060, m061, m062, m063, m064, m065, m066, m067, m068, m069, m070, m071, m072, m073, m074, m075, m076, m077, m078, m079, m080, m081, m082, m083, m089, m090, m091, m092, m093, m094, m095, m096, m098, m099, m100, m101, m102, m103, m104, m105, m106, m107, m108, m109, m110, m111, m112, m113, m114, m115, m116, m117, m118, m119, m120, m121, m122, m123, m124, m125, m126, m127, m128, m129, m130, m131, m132, m133, m135];
 
 // Migrations that rebuild a table referenced by other tables' FOREIGN KEY constraints (via
 // RENAME + CREATE + copy + DROP) need `foreign_keys` off and `legacy_alter_table` on for the

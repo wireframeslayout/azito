@@ -98,23 +98,30 @@ export class ThreadArchiveService {
 
   /** Resolves with the worktrees it left where they are. */
   async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
-    const kept: KeptThreadWorktree[] = [];
+    return this.gate.withThreadLock(id, () => this.archiveLocked(id, principal, options));
+  }
+
+  /** Archives a thread only while `isUntouched` holds, looked at in the thread's lock; nothing at work is ended for it. */
+  async archiveIfUntouched(id: number, principal: Principal, isUntouched: () => boolean): Promise<void> {
     await this.gate.withThreadLock(id, async () => {
-      const thread = this.threads.find(id);
-      if (!thread) return;
-      this.assertMayStop(thread, principal, options);
-      if (thread.archivedAt !== null) {
-        // What was left active under an archived thread is tidied up when it is archived again.
-        if (thread.parentId === null) {
-          await this.archiveRemainingChildren(thread.id, principal, options, kept);
-          await this.closeArchivedChildren(thread.id, options);
-        }
-        await this.closeLeftovers(thread.id, thread.id, options);
-        return;
-      }
-      if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
-      else await this.archiveChild(thread, principal, options, kept);
+      if (isUntouched()) await this.archiveLocked(id, principal, { endConversations: false });
     });
+  }
+
+  private async archiveLocked(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
+    const kept: KeptThreadWorktree[] = [];
+    const thread = this.threads.find(id);
+    if (!thread) return kept;
+    this.assertMayStop(thread, principal, options);
+    if (thread.archivedAt !== null) {
+      // What was left active under an archived thread is tidied up when it is archived again.
+      if (thread.parentId === null) {
+        await this.archiveRemainingChildren(thread.id, principal, options, kept);
+        await this.closeArchivedChildren(thread.id, options);
+      }
+      await this.closeLeftovers(thread.id, thread.id, options);
+    } else if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
+    else await this.archiveChild(thread, principal, options, kept);
     return kept;
   }
 

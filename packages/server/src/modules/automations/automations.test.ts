@@ -20,9 +20,11 @@ import { describeRun } from '../workflows/start/describeRun';
 import { WorkflowLoader } from '../workflows/WorkflowLoader';
 import { AutomationPreview } from './AutomationPreview';
 import { AutomationService } from './AutomationService';
+import { AutomationTrial } from './AutomationTrial';
 import automationRoutes from './routes';
 import { hashAutomationSettings } from './settingsFingerprint';
 import { SqliteAutomationRepository } from './SqliteAutomationRepository';
+import { fireParts, newWorld } from './testing/fireParts';
 
 const AUTO = `
 name = "auto"
@@ -81,15 +83,17 @@ beforeEach(async () => {
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
+  const { fires, runner } = fireParts(newWorld());
   const service = new AutomationService({
-    repo, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    repo, fires, runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
   });
   app = Fastify();
   app.addHook('onRequest', async (request) => {
     const header = request.headers['x-principal'];
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
-  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources) });
+  const trial = new AutomationTrial({ ...sources, fires, runner, gate, now: () => 0 });
+  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources), trial });
 });
 
 afterEach(async () => {
@@ -329,6 +333,8 @@ describe('automations', { timeout: 120_000 }, () => {
       ['GET', '/api/automations'], ['POST', '/api/automations'], ['GET', `/api/automations/${automation.id}`],
       ['PUT', `/api/automations/${automation.id}`], ['DELETE', `/api/automations/${automation.id}`],
       ['POST', `/api/automations/${automation.id}/preview`], ['POST', `/api/automations/${automation.id}/enable`],
+      ['POST', `/api/automations/${automation.id}/trial/preview`], ['POST', `/api/automations/${automation.id}/trial`],
+      ['GET', `/api/automations/${automation.id}/fires`], ['POST', `/api/automations/${automation.id}/fires/1/cancel`],
     ] as const;
     for (const principal of [{ class: 'client', id: 1, scope: 'read' }, { class: 'task', id: 1 }, { class: 'session', id: 1 }]) {
       for (const [method, url] of routes) {

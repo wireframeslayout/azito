@@ -12,6 +12,7 @@ const withCommand: StartsWork = (body) => body.command !== undefined;
 export const EXECUTION_ROUTES: Readonly<Record<string, StartsWork>> = {
   'POST /api/units/:id/execute': always,
   'POST /api/threads/:id/workflow-runs': always,
+  'POST /api/automations/:id/trial': always,
   'POST /api/units/:id/follow-up': always,
   'POST /api/units/:id/approve-plan': always,
   'POST /api/tasks/:id/approve-execution': always,

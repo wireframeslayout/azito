@@ -775,7 +775,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     referenceRepo: wiring.threadReferenceRepo,
   });
   await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
-  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview });
+  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview, trial: wiring.automationTrial });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -800,7 +800,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
-    // Before the conversations: what stopping them makes fail is not written on a step.
+    // Before the conversations: what stopping them makes fail is not written on a step, nor on a fire.
+    wiring.automationFires.close();
     wiring.stepExecution.close();
     wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();
