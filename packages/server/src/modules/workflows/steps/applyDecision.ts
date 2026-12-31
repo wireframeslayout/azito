@@ -4,7 +4,7 @@ import type { NewStepRow, SqliteRunStepRepository } from './SqliteRunStepReposit
 import { lanesOf, stepKindOf } from './stepKinds';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
-import type { PreviousResult, StepStart } from './StepRuntime';
+import type { PartnerStart, PreviousResult } from './StepRuntime';
 
 /** What a person wrote when sending a step back, for the attempt that follows. */
 export interface SendBack {
@@ -14,7 +14,7 @@ export interface SendBack {
 
 export interface AppliedDecision {
   /** Recorded as running; to be asked once, after the transaction. */
-  starts: StepStart[];
+  starts: PartnerStart[];
   finished: boolean;
 }
 
@@ -70,7 +70,7 @@ export function startOfRow(
   rows: StepRow[],
   row: StepRow,
   { comment, causes }: { comment: string | null; causes: number[] },
-): StepStart {
+): PartnerStart {
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
@@ -88,7 +88,7 @@ function startsFor(
   snapshot: WorkflowRunSnapshot,
   asked: Array<{ action: AskAction; rowIds: number[] }>,
   sendBack: SendBack | undefined,
-): StepStart[] {
+): PartnerStart[] {
   const rows = repository.list(run.runId);
   return asked.flatMap(({ action, rowIds }) => {
     if (action.type !== 'start') return [];

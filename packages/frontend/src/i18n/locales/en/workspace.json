@@ -694,7 +694,12 @@
     "choice": {
       "apply": "Apply",
       "reject": "Reject",
-      "done": "Done"
+      "done": "Done",
+      "retry": "Try again",
+      "skip": "Skip and go on",
+      "skipDependents": "Skip what waits for it too",
+      "skipUnlink": "Start what waits for it anyway",
+      "stopBatch": "Stop the whole batch"
     },
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -774,7 +779,8 @@
       "wiki_proposal": "wiki proposals",
       "execution_approval": "execution approvals",
       "run_decision": "plans and questions of runs",
-      "run_step": "confirmations and questions of workflows"
+      "run_step": "confirmations and questions of workflows",
+      "run_item": "confirmations of batches"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",
@@ -868,6 +874,16 @@
         "reject": "Reject",
         "approveComment": "Note (optional)",
         "reviseComment": "What to change"
+      },
+      "item": {
+        "reason": "Reason",
+        "dependents": "Sub-threads that wait for this one",
+        "retry": "Folder of a new attempt",
+        "takenFolder": "A folder is left at {{path}}: a new attempt cannot start while it is there",
+        "newWorktree": "A new worktree",
+        "uncommitted_one": "Goes on in the worktree of the last attempt, with {{count}} file not committed",
+        "uncommitted_other": "Goes on in the worktree of the last attempt, with {{count}} files not committed",
+        "uncommittedUnknown": "Goes on in the worktree of the last attempt. The files not committed could not be read"
       },
       "step": {
         "attempt": "Attempt {{attempt}}",
@@ -1582,6 +1598,7 @@
       "also_caused_by": "There are other causes too.",
       "in_terminal": "The conversation is in use in a terminal.",
       "no_question": "There is no question to answer.",
+      "waiting_to_stop": "Waiting for sub-threads to stop:",
       "waiting_for_place": "Waiting for a place for a conversation."
     },
     "threads": "Sub-threads",

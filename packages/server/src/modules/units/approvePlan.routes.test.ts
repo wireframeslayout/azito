@@ -152,6 +152,8 @@ function makeOpts(task: Task, unit: Unit, opts: { gateAllows: boolean }): { opts
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
       stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     logRepo,

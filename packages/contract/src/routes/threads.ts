@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema, batchOwnerShape } from '../common';
 import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { createSessionBodySchema, sessionRefusalSchema, sessionResourceErrorSchema, sessionSchema } from './agentSessions';
@@ -122,7 +122,7 @@ export const threadRouteContract = {
       /** Worktrees of workflow runs that were not removed, so that nothing in them is lost. */
       keptWorktrees: z.array(keptWorktreeSchema.extend({ threadId: z.number().int().positive() })).optional(),
     }),
-    errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ conversations: z.array(activeConversationSchema).optional() }) },
+    errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ ...batchOwnerShape, conversations: z.array(activeConversationSchema).optional() }) },
     validateInput: true,
   },
   'POST /api/threads/:id/unarchive': {

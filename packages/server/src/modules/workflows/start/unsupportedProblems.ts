@@ -1,6 +1,7 @@
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { unsupportedStep } from '../steps/runtime/unsupportedStep';
-import { BATCH_NOT_AVAILABLE, stepKindOf, unavailableReason } from '../steps/stepKinds';
+import { BATCH_NOT_AVAILABLE, stepKindOf, UNKNOWN_STEP_KIND } from '../steps/stepKinds';
+import { isBatchStart } from '../steps/StepRuntime';
 import { problem, type StartProblem } from './problems';
 
 /** Why the step, of a kind this hub cannot carry out, is not started. */
@@ -23,17 +24,19 @@ export function unsupportedProblems(snapshot: WorkflowRunSnapshot, taskId: numbe
   for (const steps of lists) {
     for (const step of steps) {
       const kind = stepKindOf(step);
-      if (!kind) {
-        const code = unavailableReason(step);
+      // A batch is read and shown, and not started yet.
+      if (!kind || step.kind === 'threads') {
+        const code = kind ? BATCH_NOT_AVAILABLE : UNKNOWN_STEP_KIND;
         if (known.some((each) => each.code === code && each.stepId === step.id)) continue;
         found.set(`${step.id}\0${code}`, unavailableProblem(step.id, code));
         continue;
       }
       kind.partners(step).forEach((profile, lane) => {
-        const unsupported = unsupportedStep(kind.buildStart({
+        const start = kind.buildStart({
           snapshot: { ...snapshot, steps }, step, taskId, row: { id: 0, runId: 0, attempt: 1, lane, profile },
           comment: null, previous: [], retry: [],
-        }));
+        });
+        const unsupported = isBatchStart(start) ? null : unsupportedStep(start);
         if (!unsupported || (serverRefused && unsupported.code === 'server_unsupported')) return;
         found.set(`${step.id}\0${unsupported.message}`, problem(unsupported.code, unsupported.message, unsupported.detail, step.id));
       });

@@ -13,6 +13,8 @@ import { SessionRequests } from '../sessions/requests/SessionRequests';
 import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { runItemSource } from '../held-answers/sources/runItemSource';
+import { WaitingBatchItems } from '../workflows/batch/waitingBatchItems';
 import { runStepSource } from '../held-answers/sources/runStepSource';
 import { step } from '../workflows/steps/testing/snapshotSteps';
 import { makeStepsRun } from '../workflows/steps/testing/stepRunFixture';
@@ -67,6 +69,7 @@ describe('reading the list', () => {
           waiting: new WaitingSteps(db, warn),
           runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
         }),
+        run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: null }),
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
     });

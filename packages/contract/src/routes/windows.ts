@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, okSchema } from '../common';
+import { apiErrorSchema, okSchema, batchOwnerShape } from '../common';
 import type { RouteDefinition } from '../route';
 import { resourceCheckSchema, windowSchema } from './shapes';
 
@@ -22,6 +22,7 @@ const refused = apiErrorSchema.extend({
 });
 /** What is in the way of starting: `insufficient_resources` carries the measurement, `session_already_running` the window; `parent_archived` / `thread_archived` when the thread was archived. */
 const busy = apiErrorSchema.extend({
+  ...batchOwnerShape,
   resources: z.unknown().optional(), windowId: z.number().optional(), sessionId: z.string().optional(), taskId: z.number().optional(),
   /** With `conversation_held`: who has the conversation (`chat` or `cli`). */
   holder: z.string().optional(),
