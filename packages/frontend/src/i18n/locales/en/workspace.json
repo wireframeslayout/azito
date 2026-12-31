@@ -864,6 +864,7 @@
       "rereading": "Reading again",
       "irreversible": "This cannot be undone",
       "send": "Send",
+      "goToAnswer": "Go to the answer: {{answer}}",
       "written": "What you had written (you can copy it)",
       "unknownSource": "This screen cannot show this kind",
       "unreadableQuestions": "The questions cannot be read. Answer in your own words",

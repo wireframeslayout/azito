@@ -16,16 +16,18 @@ interface ChoiceButtonsProps {
   renderLabel?: (label: string) => React.ReactNode;
   /** `data-press` of an option: for a caller that checks a click against what was pressed. */
   pressValue?: (id: string) => string;
+  /** Marks the first option that answers the current missing part. */
+  answerMissing?: boolean;
 }
 
 /**
  * One of a few answers, or none yet: pressing the chosen one takes the choice away. Unlike `SegmentedToggle`, which switches views
  * and always has one selected.
  */
-export function ChoiceButtons({ options, value, onChange, ariaLabel, recommendedLabel, disabled = false, renderLabel, pressValue }: ChoiceButtonsProps) {
+export function ChoiceButtons({ options, value, onChange, ariaLabel, recommendedLabel, disabled = false, renderLabel, pressValue, answerMissing = false }: ChoiceButtonsProps) {
   return (
     <div role="group" aria-label={ariaLabel} className="choice-buttons">
-      {options.map((option) => {
+      {options.map((option, index) => {
         const pressed = option.id === value;
         return (
           <button
@@ -34,6 +36,7 @@ export function ChoiceButtons({ options, value, onChange, ariaLabel, recommended
             className="choice-button"
             aria-pressed={pressed}
             data-press={pressValue?.(option.id)}
+            data-answer-missing={answerMissing && index === 0 ? '' : undefined}
             disabled={disabled}
             title={option.label}
             onClick={() => onChange(pressed ? null : option.id)}
