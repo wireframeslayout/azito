@@ -4,11 +4,12 @@ import {
   WORKFLOW_VERIFY_KINDS,
   type AgentWorkflowStep,
   type EvaluateWorkflowStep,
+  type ThreadsWorkflowStep,
   type WorkflowConversation,
   type WorkflowStep,
 } from './Workflow';
 import type { StepRuleForm, StepRuleInput } from './stepRules';
-import type { SnapshotAgentStep, SnapshotEvaluateStep, SnapshotStep } from './snapshot/RunSnapshotContent';
+import type { SnapshotAgentStep, SnapshotEvaluateStep, SnapshotStep, SnapshotThreadsStep } from './snapshot/RunSnapshotContent';
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const QUESTION_MAX_CHARS = 1000;
@@ -189,7 +190,35 @@ const evaluateRule: StepKindRule<EvaluateWorkflowStep, SnapshotEvaluateStep> = {
   },
 };
 
-export const STEP_KIND_RULES = { agent: agentRule, evaluate: evaluateRule } as const;
+/** The step has no partner of its own: the runs of `workflow` are asked instead. */
+const threadsRule: StepKindRule<ThreadsWorkflowStep, SnapshotThreadsStep> = {
+  tomlFields: {
+    workflow: z.string().regex(NAME_PATTERN),
+    writes: z.literal(true).optional(),
+  },
+  requiredToml: ['workflow'],
+  snapshotFields: {
+    workflow: z.string().min(1),
+    writes: z.literal(true),
+    profiles: z.array(z.string()).length(0),
+  },
+  normalizeToml(step, index, all) {
+    return { ...commonFields(step, index, all), kind: 'threads', workflow: step.workflow as string, writes: true };
+  },
+  toSnapshot(step) {
+    return { ...commonSnapshot(step), kind: 'threads', workflow: step.workflow, writes: true, profiles: [] };
+  },
+  skillName: () => null,
+  ownText: () => null,
+  snapshotProfiles: () => [],
+  profileNames: () => [],
+  conversation: () => 'new',
+  ruleInput(step, form) {
+    return { ...commonRuleInput(step, form), writes: true, conversation: 'new', runsThreads: true };
+  },
+};
+
+export const STEP_KIND_RULES = { agent: agentRule, evaluate: evaluateRule, threads: threadsRule } as const;
 
 export type WorkflowStepKind = keyof typeof STEP_KIND_RULES;
 

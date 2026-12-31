@@ -36,7 +36,13 @@ export interface SnapshotEvaluateStep extends SnapshotStepBase {
   choices: string[];
 }
 
-export type SnapshotStep = SnapshotAgentStep | SnapshotEvaluateStep;
+export interface SnapshotThreadsStep extends SnapshotStepBase {
+  kind: 'threads';
+  workflow: string;
+  writes: true;
+}
+
+export type SnapshotStep = SnapshotAgentStep | SnapshotEvaluateStep | SnapshotThreadsStep;
 
 export interface SnapshotProfile {
   harness: ExecutionHarness;
@@ -114,20 +120,56 @@ export interface RunTarget {
   };
 }
 
+export interface SnapshotWorkflowInfo {
+  name: string;
+  layer: WorkflowLayer;
+  /** Raw TOML sha256 kept as a record; comments alone can change it, so it is not part of the fingerprint. */
+  version: string;
+  label: string;
+}
+
+/** A workflow another one runs. Its profiles, skills and modules are with those of the snapshot that holds it. */
+export interface SnapshotWorkflowCopy {
+  workflow: SnapshotWorkflowInfo;
+  steps: SnapshotStep[];
+}
+
+/** One sub-thread to be carried out. */
+export interface SnapshotBatchItem {
+  threadId: number;
+  title: string;
+  /** What its run is to do. */
+  request: string;
+  /** The sub-threads that have to be done first. */
+  after: number[];
+  inputTrust: 'trusted' | 'untrusted';
+  selfReviewMaxAttempts: number | null;
+  /** What someone outside wrote on the sub-thread: there exactly when it is `untrusted`. */
+  external?: { title: string; description: string };
+}
+
+export interface SnapshotBatch {
+  maxParallel: number;
+  /** A sub-thread's run never opens a PR of its own. */
+  skipPr: true;
+  /** In the order they are started in, as far as `after` allows. */
+  items: SnapshotBatchItem[];
+  /** The workflow each item is run with. */
+  child: SnapshotWorkflowCopy;
+  /** Run once for an item whose merge conflicts. */
+  fix: SnapshotWorkflowCopy;
+}
+
 export interface WorkflowRunSnapshot {
   format: typeof RUN_SNAPSHOT_FORMAT;
-  workflow: {
-    name: string;
-    layer: WorkflowLayer;
-    /** Raw TOML sha256 kept as a record; comments alone can change it, so it is not part of the fingerprint. */
-    version: string;
-    label: string;
-  };
+  workflow: SnapshotWorkflowInfo;
   steps: SnapshotStep[];
   profiles: Record<string, SnapshotProfile>;
   skills: Record<string, SnapshotSkill>;
   modules: Record<string, string>;
   target: RunTarget;
+  /** There exactly when a step is of kind `threads`. */
+  batch?: SnapshotBatch;
 }
 
 const MODULE_REFERENCE = /\{\{module\.(\w+)\}\}/g;

@@ -11,6 +11,7 @@ import type { TaskPaneEnvironmentService } from './execution/TaskPaneEnvironment
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { mapAppError } from '../../app/mapAppError';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
 
 /**
  * Wires `destroyPrimaryTaskWindow` (kill → reread-gated revoke → cleanup,
@@ -234,6 +235,7 @@ function makeOpts(
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
 }
 

@@ -5,6 +5,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { childWorkflowProblem } from './batchRules';
 import type { Workflow, WorkflowLayer } from './Workflow';
 import { parseWorkflowToml } from './workflowSchema';
 
@@ -236,6 +237,40 @@ function compareProblems(a: WorkflowProblem, b: WorkflowProblem): number {
   return LAYER_ORDER.indexOf(a.layer) - LAYER_ORDER.indexOf(b.layer);
 }
 
+/**
+ * The definition that decides the name, as its own file reads: the first layer that either cannot be read (it may
+ * override the name) or has the name.
+ */
+function lookupIn(scans: ScannedLayer[], name: string): WorkflowLookup {
+  for (let index = 0; index < scans.length; index++) {
+    const scan = scans[index];
+    if (!scan.readable) {
+      return { kind: 'broken', problem: { name, layer: scan.layer, reason: scan.reason } };
+    }
+    const file = scan.files.get(name);
+    if (file === undefined) continue;
+    if (!file.ok) {
+      return { kind: 'broken', problem: { name, layer: scan.layer, reason: file.reason } };
+    }
+    return { kind: 'found', loaded: loadedOf(scan, name, file, scans, index), raw: file.raw };
+  }
+  return { kind: 'not_found' };
+}
+
+/** Why the workflow a `threads` step names cannot be used, as a problem of the one that names it; or null. */
+function childProblem(scans: ScannedLayer[], { workflow, layer }: LoadedWorkflow): WorkflowProblem | null {
+  const step = workflow.steps.find((candidate) => candidate.kind === 'threads');
+  if (step === undefined) return null;
+  const child = lookupIn(scans, step.workflow);
+  let why: string | null;
+  if (child.kind === 'not_found') why = 'was not found';
+  else if (child.kind === 'broken') why = `is broken: ${child.problem.reason}`;
+  else why = childWorkflowProblem(child.loaded.workflow);
+  return why === null ? null : {
+    name: workflow.name, layer, reason: `${workflow.name}.toml: step "${step.id}" uses workflow "${step.workflow}", which ${why}`,
+  };
+}
+
 export class WorkflowLoader {
   constructor(private readonly dirs: WorkflowDirs) {}
 
@@ -253,34 +288,25 @@ export class WorkflowLoader {
     for (const scan of scans) if (scan.readable) for (const name of scan.files.keys()) names.add(name);
 
     const workflows: LoadedWorkflow[] = [];
+    const unusable: WorkflowProblem[] = [];
     for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
-      // The first layer that either cannot be read (it may override the name) or has the name decides it.
-      const index = scans.findIndex((scan) => !scan.readable || scan.files.has(name));
-      const scan = scans[index];
-      if (!scan.readable) continue;
-      const file = scan.files.get(name)!;
       // A broken file of the winning layer is already in `problems`; the name stays out (no fallback to a lower layer).
-      if (file.ok) workflows.push(loadedOf(scan, name, file, scans, index));
+      const found = lookupIn(scans, name);
+      if (found.kind !== 'found') continue;
+      const problem = childProblem(scans, found.loaded);
+      if (problem) unusable.push(problem);
+      else workflows.push(found.loaded);
     }
 
-    const problems = scans.flatMap((scan) => scan.problems).sort(compareProblems);
+    const problems = [...scans.flatMap((scan) => scan.problems), ...unusable].sort(compareProblems);
     return { workflows, problems };
   }
 
   get(name: string, projectId?: number): WorkflowLookup {
     const scans = this.scanAll(projectId);
-    for (let index = 0; index < scans.length; index++) {
-      const scan = scans[index];
-      if (!scan.readable) {
-        return { kind: 'broken', problem: { name, layer: scan.layer, reason: scan.reason } };
-      }
-      const file = scan.files.get(name);
-      if (file === undefined) continue;
-      if (!file.ok) {
-        return { kind: 'broken', problem: { name, layer: scan.layer, reason: file.reason } };
-      }
-      return { kind: 'found', loaded: loadedOf(scan, name, file, scans, index), raw: file.raw };
-    }
-    return { kind: 'not_found' };
+    const found = lookupIn(scans, name);
+    if (found.kind !== 'found') return found;
+    const problem = childProblem(scans, found.loaded);
+    return problem ? { kind: 'broken', problem } : found;
   }
 }

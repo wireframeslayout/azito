@@ -21,6 +21,11 @@ export interface KindStepRuntimeDeps {
 export class KindStepRuntime implements StepRuntime {
   private rows: SqliteRunStepRepository;
   private store: SqliteStepsRunStore;
+  /**
+   * The kind of each step, by run. A run's snapshot is never rewritten, so reading and checking it once is enough; what
+   * cannot be read is not kept and is looked at again.
+   */
+  private kinds = new Map<number, ReadonlyMap<string, WorkflowStepKind>>();
 
   constructor(private deps: KindStepRuntimeDeps) {
     this.rows = new SqliteRunStepRepository(deps.db);
@@ -69,9 +74,19 @@ export class KindStepRuntime implements StepRuntime {
   }
 
   private ofStep(run: RunRef, stepId: string): StepPartner {
-    const step = this.store.snapshot(run)?.steps.find((candidate) => candidate.id === stepId);
-    const kind = step ? kindNameOf(step) : null;
-    return kind === null ? this.ofUnknown() : this.deps.partners[kind];
+    const kind = (this.kinds.get(run.runId) ?? this.readKinds(run))?.get(stepId);
+    return kind === undefined ? this.ofUnknown() : this.deps.partners[kind];
+  }
+
+  private readKinds(run: RunRef): ReadonlyMap<string, WorkflowStepKind> | undefined {
+    const snapshot = this.store.snapshot(run);
+    if (!snapshot) return undefined;
+    const kinds = new Map(snapshot.steps.flatMap((step) => {
+      const kind = kindNameOf(step);
+      return kind === null ? [] : [[step.id, kind] as const];
+    }));
+    this.kinds.set(run.runId, kinds);
+    return kinds;
   }
 
   /**

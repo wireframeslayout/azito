@@ -34,6 +34,7 @@ import {
   asked, attach, begin, codes, execution, fixture, gate, git, handedOver, harness, newThread, release, report, rowOf, rows, runs, setUp, starter,
   tearDown, threads, whileResourcesAreMeasured, worktreeOf, removeWorktree,
 } from '../../../app/testing/workflowStartHarness';
+import { noAutomation } from '../../../app/testing/noAutomation';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -85,6 +86,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     executeTaskUseCase: { stopByTaskId },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
+    deleteThread: noAutomation,
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method: 'DELETE', url: `/api/tasks/${taskId}${query}` });

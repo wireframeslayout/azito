@@ -17,7 +17,7 @@ export function up(db: Database.Database): void {
     CREATE TRIGGER automation_fires_cancelled_with_thread AFTER UPDATE OF archived_at ON tasks
     WHEN NEW.archived_at IS NOT NULL
     BEGIN
-      UPDATE automation_fires SET state = 'cancelled', cancel_requested = 1, reason = 'thread_archived', ended_at = datetime('now')
+      UPDATE automation_fires SET state = 'cancelled', cancel_requested = 1, reason = 'thread_archived', reason_detail = NULL, ended_at = datetime('now')
       WHERE state = 'reserved'
         AND (child_thread_id = NEW.id OR automation_id IN (SELECT id FROM automations WHERE thread_id = NEW.id))
         AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.start_request_id = automation_fires.start_request_id);

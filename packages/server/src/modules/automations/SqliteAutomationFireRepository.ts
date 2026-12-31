@@ -45,6 +45,37 @@ function toFire(row: FireRow): AutomationFire {
   };
 }
 
+/**
+ * The tables of a thread `t` whose rows say that it was used, and which of the rows. A test holds every table that names
+ * a thread to be here or in `NOT_TRACES_OF_USE`.
+ */
+export const TRACES_OF_USE: Readonly<Record<string, string>> = {
+  runs: 'task_id = t.id',
+  sessions: 'task_id = t.id',
+  thread_notes: 'thread_id = t.id',
+  actions: 'thread_id = t.id',
+  // What the hub adds by itself comes from a run; anything else was added by a person or a conversation.
+  thread_references: "thread_id = t.id AND created_by_kind != 'system'",
+  windows: 'task_id = t.id',
+};
+
+/** The other tables that name a thread, and why they are not looked at. */
+export const NOT_TRACES_OF_USE: Readonly<Record<string, string>> = {
+  tasks: 'a subthread cannot have subthreads of its own',
+  automations: 'an automation cannot be on a subthread',
+  automation_fires: 'the record of the fire the thread was made for',
+  thread_note_versions: 'there only with a note',
+  run_items: 'made only for the subthreads a `threads` step makes a run of',
+  agent_turns: 'written only by a run',
+  execution_log: 'written only by a run or its window',
+  run_discarded_writes: 'written only by a run',
+  task_tokens: 'made only for a run or a window',
+  supervisor_launches: 'made only for a window',
+  browser_groups: 'made only by an agent of a run or a window',
+  conversation_messages: 'its `thread_id` is a chain of messages between conversations, not a row of `tasks`',
+  windows_merge_backup_068: 'a copy a migration set aside, written by nothing since',
+};
+
 /** A fire to be tried once, with everything it starts from. */
 export interface NewTrialFire {
   automationId: number;
@@ -143,9 +174,16 @@ export class SqliteAutomationFireRepository {
       WHERE id = ? AND state = 'reserved'`).run(reason, detail, since, id);
   }
 
-  setStarted(id: number, runId: number): void {
-    this.db.prepare(`UPDATE automation_fires SET state = 'started', run_id = ?, reason = NULL, reason_detail = NULL, waiting_since = NULL
-      WHERE id = ? AND state = 'reserved'`).run(runId, id);
+  /** False when the fire was no longer to be started. */
+  setStarted(id: number, runId: number): boolean {
+    return this.db.prepare(`UPDATE automation_fires SET state = 'started', run_id = ?, reason = NULL, reason_detail = NULL, waiting_since = NULL
+      WHERE id = ? AND state = 'reserved'`).run(runId, id).changes > 0;
+  }
+
+  /** Keeps what was made for a fire that was already over. */
+  recordUnwantedRun(id: number, runId: number): void {
+    this.db.prepare("UPDATE automation_fires SET run_id = ?, reason_detail = 'A run was made after the fire was over, and was stopped' WHERE id = ?")
+      .run(runId, id);
   }
 
   setEnded(id: number, outcome: NonNullable<AutomationFire['outcome']>, reason: string | null): void {
@@ -169,11 +207,13 @@ export class SqliteAutomationFireRepository {
     this.db.prepare("UPDATE automation_fires SET cancel_requested = 1 WHERE id = ? AND state IN ('reserved', 'started')").run(id);
   }
 
-  /** Whether nothing was made in the thread of a fire: no run, no conversation, no note. */
-  isUntouched(threadId: number): boolean {
-    return this.db.prepare(`SELECT 1 FROM tasks t WHERE t.id = ? AND t.archived_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM runs WHERE task_id = t.id)
-      AND NOT EXISTS (SELECT 1 FROM sessions WHERE task_id = t.id)
-      AND NOT EXISTS (SELECT 1 FROM thread_notes WHERE thread_id = t.id)`).get(threadId) !== undefined;
+  /**
+   * Whether a thread is still as its fire made it: not put away, its title and description not written, and nothing of
+   * `TRACES_OF_USE` in it.
+   */
+  isUntouched(threadId: number, title: string): boolean {
+    const traces = Object.entries(TRACES_OF_USE).map(([table, of]) => `AND NOT EXISTS (SELECT 1 FROM ${table} WHERE ${of})`).join(' ');
+    return this.db.prepare(`SELECT 1 FROM tasks t WHERE t.id = ? AND t.archived_at IS NULL AND t.title = ?
+      AND COALESCE(t.description, '') = '' ${traces}`).get(threadId, title) !== undefined;
   }
 }

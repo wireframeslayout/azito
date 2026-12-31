@@ -6,6 +6,7 @@ import { ThreadConversations } from '../threads/ThreadConversations';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 import tasksRoutes, { type TasksRouteOptions } from './routes';
+import { noAutomation } from '../../app/testing/noAutomation';
 
 let db: SqliteDatabase;
 let repo: SqliteTaskRepository;
@@ -144,6 +145,7 @@ describe('threads in the task lists', () => {
       stopStepRuns: async () => [],
       threadGate: { withThreadLock: async (_id: number, work: () => unknown) => work() },
       threadConversations: new ThreadConversations(db),
+      deleteThread: noAutomation,
     } as unknown as TasksRouteOptions);
 
     const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${ids.visibleChild}` });

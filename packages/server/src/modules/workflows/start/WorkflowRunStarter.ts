@@ -12,6 +12,7 @@ import { ThreadError, type Thread } from '../../threads/Thread';
 import type { ThreadGate } from '../../threads/ThreadGate';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { BATCH_NOT_AVAILABLE } from '../steps/stepKinds';
 import { runProgressView } from '../steps/runProgressView';
 import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
@@ -21,8 +22,10 @@ import { describeRun } from './describeRun';
 import { targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
 import { problem, type StartProblem } from './problems';
+import { resolveBatch } from './resolveBatch';
 import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import type { SnapshotSourceDeps } from './snapshotSources';
+import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 
@@ -53,15 +56,18 @@ interface Built {
   startable: { snapshot: WorkflowRunSnapshot; serverName: string } | null;
 }
 
-/** Problems of the thread itself, which a start answers as such and not as a changed preview. */
-const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409]]);
+/** Problems of the thread or of the workflow itself, which a start answers as such and not as a changed preview. */
+const OWN_PROBLEMS: ReadonlyMap<string, number> = new Map([
+  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409],
+  [BATCH_NOT_AVAILABLE, 409], ['workflow_not_standalone', 409],
+]);
 
 function refuse({ code, message }: StartProblem): never {
-  throw new WorkflowRunError(THREAD_PROBLEMS.get(code) ?? 409, code, message);
+  throw new WorkflowRunError(OWN_PROBLEMS.get(code) ?? 409, code, message);
 }
 
-function refuseThreadProblems(problems: WorkflowRunPreview['problems']): void {
-  const found = problems.find(({ code }) => THREAD_PROBLEMS.has(code));
+function refuseOwnProblems(problems: WorkflowRunPreview['problems']): void {
+  const found = problems.find(({ code }) => OWN_PROBLEMS.has(code));
   if (found) refuse(found);
 }
 
@@ -82,34 +88,37 @@ export class WorkflowRunStarter {
     const hash = requestHash({ threadId, fingerprint, ...request });
     return this.once(threadId, requestId, hash, async () => {
       const { preview, startable } = await this.build(this.require(threadId), request);
-      refuseThreadProblems(preview.problems);
+      refuseOwnProblems(preview.problems);
       if (!startable || preview.fingerprint !== fingerprint) {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', preview);
       }
 
       const { snapshot, serverName } = startable;
       await this.assertResources(this.deps.serverRepo.findByName(serverName)!);
+      const basis = startBasis(threadId, serverName, this.deps);
       // Looked at again: the worktree to go on in may have moved while the resources were measured.
       const now = await this.build(this.require(threadId), request);
       if (now.preview.fingerprint !== fingerprint) {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
       }
-      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash);
+      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash, basis);
     });
   }
 
   /**
    * Starts a run from a snapshot made before. No definition is read and the snapshot is not made again; what may have
    * changed since (the thread, the server, the folder, the worktree) is looked at. Takes the thread family's lock: a
-   * caller that holds it already waits for ever.
+   * caller that holds it already waits for ever. `beforeCreate` is asked in the lock, with nothing waited for between
+   * its answer and the writing of the run: with a problem, no run is made.
    */
-  async startFromSnapshot(threadId: number, prepared: PreparedRun): Promise<RunSummary> {
+  async startFromSnapshot(threadId: number, prepared: PreparedRun, beforeCreate?: () => StartProblem | null): Promise<RunSummary> {
     const { fingerprint, serverName, requestId } = prepared;
     const read = readPrepared(prepared);
     if ('problem' in read) refuse(read.problem);
     const { snapshot } = read;
     const hash = requestHash({ threadId, fingerprint, serverName });
     return this.once(threadId, requestId, hash, async () => {
+      const basis = startBasis(threadId, serverName, this.deps);
       const server = this.deps.serverRepo.findByName(serverName);
       const refused = serverProblem(serverName, server);
       if (refused) refuse(refused);
@@ -117,9 +126,9 @@ export class WorkflowRunStarter {
       const { thread, task } = this.require(threadId);
       const [found] = threadProblems(thread, this.deps);
       if (found) refuse(found);
-      const [changed] = await preparedProblems(task, snapshot, this.deps);
+      const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
-      return this.launch(threadId, { ...prepared, snapshot }, hash);
+      return this.launch(threadId, { ...prepared, snapshot }, hash, basis, beforeCreate);
     });
   }
 
@@ -145,11 +154,25 @@ export class WorkflowRunStarter {
     if (!resources.ok) throw new ResourceExhaustedError(server.name, resources);
   }
 
-  /** Writes the run down and sets it going. Called inside `once`, after everything has been looked at. */
-  private async launch(threadId: number, { snapshot, fingerprint, serverName, requestId }: PreparedRun, hash: string): Promise<RunSummary> {
+  /**
+   * Writes the run down and sets it going. Called inside `once`, after everything has been looked at, with what that
+   * rested on (`startBasis`).
+   */
+  private async launch(
+    threadId: number, { snapshot, fingerprint, serverName, requestId }: Omit<PreparedRun, 'projectId'>, hash: string, basis: string,
+    beforeCreate?: () => StartProblem | null,
+  ): Promise<RunSummary> {
+    // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
+    const refusal = await this.deps.folderRefusal(this.require(threadId).thread.projectId!, serverName);
+    if (refusal) refuse({ stepId: null, ...refusal });
+    if (startBasis(threadId, serverName, this.deps) !== basis) {
+      refuse(problem('settings_changed', 'The settings the run was checked against have changed'));
+    }
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
     const { continues, branches } = snapshot.target;
+    const calledOff = beforeCreate?.();
+    if (calledOff) refuse(calledOff);
     const run = this.deps.runs.startSteps(threadId, {
       serverName,
       baseBranch: branches.base!,
@@ -246,7 +269,11 @@ export class WorkflowRunStarter {
   }
 
   private async build({ thread, task }: { thread: Thread; task: ThreadTask }, request: WorkflowRunRequest): Promise<Built> {
-    const described = await describeRun(task, request, this.deps);
+    const { items, maxParallel } = request;
+    const askedItems = items === undefined && maxParallel === undefined
+      ? undefined
+      : (serverName: string | null) => resolveBatch(thread, items ?? [], serverName, this.deps);
+    const described = await describeRun(task, request, this.deps, askedItems);
     const { target, snapshot } = described;
     const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
@@ -263,6 +290,7 @@ export class WorkflowRunStarter {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
         workflow: described.workflow,
         steps: described.steps,
+        ...(described.batch && { batch: described.batch }),
         target: targetView(target, described.uncommittedFiles),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,

@@ -43,6 +43,14 @@ describe('migration 135', () => {
     expect(states(opened)).toEqual(['cancelled', 'reserved', 'cancelled']);
   });
 
+  it('leaves nothing of why a fire was waiting on one it cancels', () => {
+    const opened = withFires();
+    opened.prepare("UPDATE automation_fires SET reason = 'insufficient_resources', reason_detail = 'no room' WHERE id = ?").run(1);
+    putAway(opened, 2);
+    expect(opened.prepare('SELECT reason, reason_detail AS detail FROM automation_fires WHERE id = 1').get())
+      .toEqual({ reason: 'thread_archived', detail: null });
+  });
+
   it('allows one fire for a start request and one number in an automation', () => {
     const opened = withFires();
     const insert = (number: number, request: string) => () => opened.prepare(`INSERT INTO automation_fires

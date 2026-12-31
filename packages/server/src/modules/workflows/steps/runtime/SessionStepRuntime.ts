@@ -187,7 +187,7 @@ export class SessionStepRuntime implements StepRuntime {
 
   /** A run has one conversation: it is gone on with also after going back gave another answer and so another route. */
   private previousSession(step: StepStart, run: RunRef): number | null {
-    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.kind !== 'evaluate' && s.conversation === 'run').map((s) => s.id);
+    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => (s.kind === undefined || s.kind === 'agent') && s.conversation === 'run').map((s) => s.id);
     return this.deps.rows.previousSession(run, sameConversation, step.stepRowId);
   }
 }

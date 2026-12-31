@@ -84,7 +84,17 @@ const evaluate: StepKind<SnapshotEvaluateStep> = {
   },
 };
 
-const STEP_KINDS: Record<WorkflowStepKind, StepKind> = { agent, evaluate };
+/** A kind this build reads and shows, and cannot carry out yet. */
+interface UnavailableStepKind {
+  unavailable: string;
+}
+
+/** Why a run with a `threads` step is not started, and what a row of one is held with. */
+export const BATCH_NOT_AVAILABLE = 'batch_not_available';
+
+const STEP_KINDS: Record<WorkflowStepKind, StepKind | UnavailableStepKind> = {
+  agent, evaluate, threads: { unavailable: BATCH_NOT_AVAILABLE },
+};
 
 /** The kind a step of a snapshot names; null for one this build does not know. */
 export function kindNameOf(step: SnapshotStep): WorkflowStepKind | null {
@@ -92,10 +102,18 @@ export function kindNameOf(step: SnapshotStep): WorkflowStepKind | null {
   return isWorkflowStepKind(name) ? name : null;
 }
 
-/** Null for a kind this build does not know. */
+/** Null for a kind this build cannot carry out. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
   const name = kindNameOf(step);
-  return name === null ? null : STEP_KINDS[name];
+  const kind = name === null ? null : STEP_KINDS[name];
+  return kind === null || 'unavailable' in kind ? null : kind;
+}
+
+/** Why the step cannot be carried out: what a step `stepKindOf` answers null for is held with. */
+export function unavailableReason(step: SnapshotStep): string {
+  const name = kindNameOf(step);
+  const kind = name === null ? null : STEP_KINDS[name];
+  return kind !== null && 'unavailable' in kind ? kind.unavailable : 'unknown_step_kind';
 }
 
 /** Whether the step is to change files. An evaluation never is. */

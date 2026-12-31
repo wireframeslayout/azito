@@ -11,6 +11,8 @@ import { unsupportedProblems } from './unsupportedProblems';
 /** A run that has been checked and is to be made. */
 export interface PreparedRun {
   snapshot: WorkflowRunSnapshot;
+  /** The project the snapshot was made for. A thread of another one is not started from it, even in the same folder. */
+  projectId: number;
   fingerprint: string;
   serverName: string;
   /** The same ID again answers with the run it made. */
@@ -37,7 +39,9 @@ export function readPrepared({ snapshot, fingerprint, serverName }: PreparedRun)
  * Why a run can no longer be made from a snapshot prepared earlier: what a start looks at of the hub and the repository
  * as they are now, on the snapshot's own target. Stops at the first kind of reason found.
  */
-export async function preparedProblems(task: ThreadTask, snapshot: WorkflowRunSnapshot, deps: RunTargetDeps): Promise<StartProblem[]> {
+export async function preparedProblems(
+  task: ThreadTask, { snapshot, projectId: preparedFor }: Pick<PreparedRun, 'snapshot' | 'projectId'>, deps: RunTargetDeps,
+): Promise<StartProblem[]> {
   const { target } = snapshot;
   const { projectId } = task;
   const serverName = target.server.name;
@@ -45,6 +49,7 @@ export async function preparedProblems(task: ThreadTask, snapshot: WorkflowRunSn
   const refused = serverProblem(serverName, server);
   if (refused) return [refused];
   if (projectId === null) return [problem('project_required', 'A workflow needs a thread of a project')];
+  if (projectId !== preparedFor) return [problem('project_mismatch', 'The run was prepared for another project')];
   const policy = inputPolicyProblem(task, serverName, target.task.external, deps.projectServerRepo);
   if (policy) return [policy];
   const unsupported = unsupportedProblems(snapshot, task.id, []);

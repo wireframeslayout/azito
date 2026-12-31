@@ -1152,7 +1152,11 @@
         "beside": "Side by side",
         "oneOf": "One of these",
         "mixed": "The answers decide some of these"
-      }
+      },
+      "threads": "Sub-threads",
+      "runsEach": "Runs “{{workflow}}” for each sub-thread",
+      "usedByOthers": "Used by other workflows",
+      "usedByOthersOnly": "Other workflows use this one; it cannot be started by itself."
     },
     "skills": {
       "builtin": "Built-in",
@@ -1525,13 +1529,15 @@
       "skill_broken": "A skill is broken.",
       "skill_unreadable": "A skill cannot be read.",
       "module_not_found": "A rule a skill refers to was not found.",
-      "too_large": "What the run would use is too large. Make the skills smaller.",
+      "too_large": "What the run would use is too large. Make the requests shorter or the skills smaller.",
       "target_invalid": "The repository registration is not valid. Check the project settings.",
       "run_not_found": "There is no such run.",
       "hub_stopping": "The hub is shutting down, so the run was not stopped. Stop it again after it starts.",
       "id_reused": "This request number was used for something else. Press Start again.",
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
-      "start_withdrawn": "This start was withdrawn. Press Start again."
+      "start_withdrawn": "This start was withdrawn. Press Start again.",
+      "batch_not_available": "This version cannot start a run of several sub-threads yet.",
+      "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself."
     },
     "level": {
       "beside": "Side by side",
@@ -1570,6 +1576,8 @@
       "in_terminal": "The conversation is in use in a terminal.",
       "no_question": "There is no question to answer.",
       "waiting_for_place": "Waiting for a place for a conversation."
-    }
+    },
+    "threads": "Sub-threads",
+    "runsEach": "Runs “{{workflow}}” for each sub-thread"
   }
 }

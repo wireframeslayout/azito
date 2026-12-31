@@ -12,11 +12,8 @@ import type { Workflow, WorkflowLayer, AgentWorkflowStep, WorkflowStep } from '.
 import { STEP_KIND_RULES, type StepKindRule, type WorkflowStepToml } from '../stepKindRules';
 import { parseWorkflowToml } from '../workflowSchema';
 import { WorkflowLoader, type WorkflowLookup } from '../WorkflowLoader';
-import {
-  buildRunSnapshot,
-  type RunSnapshotSources,
-  type SkillLookup,
-} from './buildRunSnapshot';
+import { buildRunSnapshot } from './buildRunSnapshot';
+import type { RunSnapshotSources, SkillLookup } from './snapshotSourceTypes';
 import { hashRunSnapshot, parseRunSnapshot } from './fingerprint';
 import type { RunTarget, SnapshotSkillFile, SnapshotAgentStep, SnapshotStep } from './RunSnapshotContent';
 
@@ -103,6 +100,7 @@ function makeWorkflow(steps: WorkflowStep[], name = 'wf'): Workflow {
   return {
     name,
     label: 'Workflow',
+    standalone: true,
     input: { kind: 'request', label: '', required: false },
     trigger: { allow: ['now'], default: 'now', events: [] },
     target: { many: false },
