@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { automationRuleProblems, type AutomationRuleCode, type AutomationRuleWorkflow } from '@azito/shared';
 import type { AutomationView } from '@azito/contract';
+import { useConfirm } from '../../../hooks/useConfirm';
 import BranchInput from '../../BranchInput';
 import FormField from '../../FormField';
 import { Button, FormInput, FormSelect, LoadingState, Notice, VisibleText } from '../../ui';
@@ -60,6 +61,7 @@ export default function AutomationForm(props: AutomationFormProps) {
   const current = known && (!automation || known.rev > automation.rev) ? known : automation;
   const { workflows, profiles, rows, servers } = useStartChoices(projectId);
   const project = useProjectDetail(projectId);
+  const confirm = useConfirm();
   // Notices and times come in above the buttons: a tap is for what was pressed.
   const pressed = usePressedTarget();
   const { state, saving, save, reset } = useSaveAutomation(projectId, current?.id, (saved, sent) => {
@@ -109,6 +111,12 @@ export default function AutomationForm(props: AutomationFormProps) {
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); project.refresh(); };
   /** The draft was written over settings that are not the current ones. */
   const stale = state.kind === 'conflict' ? state.current : current && draft.rev !== current.rev ? current : null;
+  const cancel = async () => {
+    // Only a change of what is there is something to lose: a new one keeps its draft.
+    if (current && !isSameText(latest.current, draftOf(current))
+      && !await confirm({ title: t('form.discardTitle'), message: t('form.discardMessage'), confirmLabel: t('form.discard'), danger: true })) return;
+    props.onCancel();
+  };
   const loadCurrent = () => {
     clearAutomationDraft(scope);
     setKnown(stale);
@@ -226,7 +234,7 @@ export default function AutomationForm(props: AutomationFormProps) {
           {missing.length > 0 ? t('form.stillMissing', { fields: missing.map((field) => t(`form.fieldName.${field}`)).join(t('form.separator')) }) : ''}
         </p>
         <div className="automation-buttons">
-          <Button type="button" onClick={props.onCancel}>{t('form.cancel')}</Button>
+          <Button type="button" onClick={() => void cancel()}>{t('form.cancel')}</Button>
           <Button type="submit" variant="primary" loading={saving} disabled={blocked}>{t(current ? 'form.save' : 'form.create')}</Button>
         </div>
       </div>

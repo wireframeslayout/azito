@@ -121,7 +121,11 @@
     "saved": "Saved. It is off.",
     "changedAfterSave": "You changed things after saving. Carry on, and save again.",
     "unsaved": "No answer came and it is not saved. Save again.",
-    "unread": "No answer came and what is there cannot be read. Save again later."
+    "unread": "No answer came and what is there cannot be read. Save again later.",
+    "labelsAll": "Only issues that bear all of these labels are taken.",
+    "discardTitle": "Throw away what you wrote?",
+    "discardMessage": "Your changes will not be saved.",
+    "discard": "Discard"
   },
   "bar": {
     "label": "Automation",

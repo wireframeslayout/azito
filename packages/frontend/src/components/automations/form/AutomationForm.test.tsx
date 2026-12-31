@@ -11,6 +11,8 @@ vi.mock('../../../api/contractClient', () => ({
   callApiWithStatus: vi.fn(), callApiWithStatusAt: vi.fn(), callApiAt: vi.fn(async () => ({ branches: [] })),
   contractPathAt: (_key: string, path: string) => path,
 }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => confirm }));
 vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 'local', type: 'local' }] }) }));
 
 const workflow = (name: string, allow: string[]) => ({
@@ -210,4 +212,34 @@ it('says a save whose answer was lost did not arrive, without the wording of the
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
   expect(screen.getByText('No answer came and it is not saved. Save again.')).toBeTruthy();
   expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+});
+
+it('asks before what was changed is thrown away, and only then', async () => {
+  confirm.mockResolvedValue(false);
+  await show(automation());
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+  expect(confirm).not.toHaveBeenCalled();
+  expect(props.onCancel).toHaveBeenCalledTimes(1);
+  type('Name', 'Changed');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+  expect(confirm).toHaveBeenCalled();
+  expect(props.onCancel).toHaveBeenCalledTimes(1);
+});
+
+it('narrows the label suggestions by what is typed, and drops it when one is taken', async () => {
+  await show();
+  await fill();
+  fireEvent.click(screen.getByRole('radio', { name: 'Issues of a repository' }));
+  choose('Repository', '5');
+  await settle();
+  const field = screen.getByRole('textbox', { name: 'Labels input' }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: 'zzz' } });
+  expect(screen.queryByRole('button', { name: '+ ready' })).toBeNull();
+  fireEvent.change(field, { target: { value: 'rea' } });
+  const suggestion = screen.getByRole('button', { name: '+ ready' });
+  expect(fireEvent.mouseDown(suggestion)).toBe(false);
+  fireEvent.blur(field, { relatedTarget: suggestion });
+  fireEvent.click(suggestion);
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).not.toContain('rea×');
+  expect(field.value).toBe('');
 });
