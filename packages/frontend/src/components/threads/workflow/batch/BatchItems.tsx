@@ -9,7 +9,7 @@ import { blockersOf, countItems, groupItems, type BatchCounts, type BatchItem } 
 import './batch.css';
 
 /** More finished sub-threads than this are folded away. */
-export const DONE_SHOWN = 5;
+const DONE_SHOWN = 5;
 
 const COUNTS: ReadonlyArray<keyof BatchCounts> = ['confirm', 'running', 'waiting', 'done', 'skipped'];
 
