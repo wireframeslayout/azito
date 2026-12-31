@@ -66,6 +66,13 @@ export interface ActionState {
   left: Record<string, Draft>;
   saveFailed: boolean;
   announcement: Announcement | null;
+  /**
+   * An item another screen asked the list of a thread to open, kept until it is listed or a read made for it (`read`) has
+   * not found it. Not saved.
+   */
+  openRequest: { key: string; threadId: number; read: number } | null;
+  /** The number of the read `list` came from. */
+  listSeq: number;
 }
 
 interface Override {
@@ -106,7 +113,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
     list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
-    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null,
+    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null, listSeq: 0,
   };
   /** The reads of each detail are numbered, so that an older answer does not take the place of a newer one. */
   const detailReads: Record<string, { asked: number; taken: number }> = {};
@@ -303,6 +310,11 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
     setDraft,
     announce,
+    requestOpen: (item: { source: string; id: string }, threadId: number) => {
+      // The list may not know of it yet.
+      update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, read: reread() } });
+    },
+    takeOpenRequest: () => update({ openRequest: null }),
 
     editDraft,
     editSent,
@@ -370,7 +382,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       const came = returned.length;
       // What came back because the content changed has to be opened again, whether or not its `rev` tells the change.
       const opened = returned.filter(([, answer]) => answer.reasonCode === 'changed').reduce((kept, [key]) => without(kept, key), state.opened);
-      update({ list, error, held, opened, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
+      // The list and the number of its read together: one is never seen without the other.
+      update({ list, listSeq: dataSeq, error, held, opened, notes: withoutUndoneFailures(withoutOldNotes(state.notes, state.held, held), list, held) });
       if (came > 0) announce('returned', came);
       reconcile(list, held);
     },

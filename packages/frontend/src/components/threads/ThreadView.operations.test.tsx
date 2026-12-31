@@ -129,6 +129,23 @@ it('asks before archiving, also when nothing is at work, with what is left', asy
   expect(sent('POST /api/threads/:id/archive')).toEqual([{ params: { id: '612' }, body: {} }]);
 });
 
+it('names the workflow run and its conversation that archiving would stop', async () => {
+  current = thread({ run: { id: 9, status: 'running', engine: 'steps' } });
+  answers['GET /api/threads/:id/workflow-runs/:runId'] = [{
+    status: 200,
+    body: {
+      number: 2, workflowLabel: 'Flow', active: true, unstopped: false, stopping: false,
+      steps: [{ label: 'Plan it', partners: [{ state: 'running', sessionNumber: 6 }] }],
+    },
+  }];
+  mocks.confirm = false;
+  await mount();
+  await choose('Archive');
+  expect(mocks.confirms[0].message).toContain('#612 Flow (Run #2)');
+  expect(mocks.confirms[0].message).toContain('W-6 — workflow step “Plan it”');
+  expect(mocks.confirms[0].message).not.toContain('Conversations at work: none');
+});
+
 it('archives nothing when the person says no', async () => {
   mocks.confirm = false;
   await mount();
@@ -206,7 +223,7 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Bar } = await import('./ThreadArchivedBar');
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
-  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
+  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} open={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
     <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));

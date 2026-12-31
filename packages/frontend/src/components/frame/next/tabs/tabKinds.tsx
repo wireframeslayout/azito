@@ -7,6 +7,7 @@ import ChatTab from '../../../chat/ChatTab';
 import { fileIconFor } from '../../../files/fileIconFor';
 import FileTabContent from '../../../files/FileTabContent';
 import ReadScopeGate from '../../../ReadScopeGate';
+import WorkflowRunTab from '../../../threads/workflow/WorkflowRunTab';
 import ThreadArchive from '../../../threads/ThreadArchive';
 import StorageFilePreview from '../../../StorageFilePreview';
 import ActivityTab from '../../../threads/activity/ActivityTab';
@@ -130,6 +131,15 @@ function ReferencesBody({ isVisible, setDirty }: TabBodyProps<TabData['reference
   );
 }
 
+function WorkflowBody({ data, isVisible, setData }: TabBodyProps<TabData['workflow']>) {
+  return (
+    <ReadScopeGate>
+      <WorkflowRunTab runId={data.runId} isVisible={isVisible} onSelectRun={(runId) => setData({ threadId: data.threadId, runId })} />
+    </ReadScopeGate>
+  );
+}
+
+const workflowId = (data: TabData['workflow']): string => `workflow:${data.threadId}`;
 const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
 const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
 const conversationsId = (data: TabData['conversations']): string => `conversations:${data.threadId}`;
@@ -439,6 +449,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     title: (_data, _savedTitle, { t }) => t('workspace:threadActivity.title'),
     icon: () => ({ name: 'history' }),
     Body: ActivityBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
+  workflow: {
+    parse: shape<TabData['workflow']>({ threadId: count, runId: optional(count) }),
+    idOf: workflowId,
+    watchedId: workflowId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('workspace:workflow.run.tab'),
+    icon: () => ({ name: 'play' }),
+    Body: WorkflowBody,
     closeConfirm: () => null,
     closable: true,
     level: 'thread',

@@ -26,7 +26,7 @@ export default function ThreadHeader({ thread, shown, archive, onChanged, activi
       </h2>
       {thread.archivedAt !== null && <Badge>{t('thread.archived')}</Badge>}
       <ActivityButton key={thread.id} host={activity} isVisible={isVisible} />
-      <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} />
+      <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} open={activity.open} />
     </header>
   );
 }

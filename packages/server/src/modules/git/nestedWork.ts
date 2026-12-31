@@ -1,6 +1,7 @@
 import { hostPathFor } from '@azito/shared';
 import type { IFileOps } from '../../shared/fs/fileOps';
 import { isHostPathContained } from '../../shared/os/hostPath';
+import { keptFor, type KeptReason } from './keptReason';
 import type { WorktreeEntry } from './parseWorktreePorcelain';
 
 /**
@@ -10,21 +11,21 @@ import type { WorktreeEntry } from './parseWorktreePorcelain';
  */
 export async function nestedWork(
   files: IFileOps, { worktrees, target, ignored }: { worktrees: readonly WorktreeEntry[]; target: string; ignored: readonly string[] },
-): Promise<string | null> {
+): Promise<KeptReason | null> {
   const api = hostPathFor(files.platform);
   for (const { path } of worktrees) {
     if (await files.stat(path) === null) continue;
     // Both as the host spells them: git may print a short name or another case than `target` has.
     const real = await files.realpath(path);
     if (api.samePath(real, target) || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
-    return `another worktree is inside it (${path})`;
+    return keptFor('nested_worktree', `another worktree is inside it (${path})`, path);
   }
   const isRepository = async (folder: string) => await files.stat(api.join(folder, '.git'), { followLinks: false }) !== null;
   for (const name of ignored) {
     const folder = api.join(target, name);
     const inside = (await files.list(folder)).filter((entry) => entry.kind === 'directory').map((entry) => api.join(folder, entry.name));
     for (const candidate of [folder, ...inside]) {
-      if (await isRepository(candidate)) return `another repository is in an ignored folder of it (${candidate})`;
+      if (await isRepository(candidate)) return keptFor('nested_repository', `another repository is in an ignored folder of it (${candidate})`, candidate);
     }
   }
   return null;

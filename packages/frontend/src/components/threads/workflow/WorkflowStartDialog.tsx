@@ -1,0 +1,375 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import type { WorkflowRunRequest } from '@azito/contract';
+import { useConfirm } from '../../../hooks/useConfirm';
+import { useToast } from '../../../hooks/useToast';
+import { paths } from '../../../paths';
+import BranchInput from '../../BranchInput';
+import { trustFolder } from '../../chat/createSession';
+import { sessionErrorText } from '../../chat/sessionErrors';
+import FormField from '../../FormField';
+import { panelDomId } from '../../frame/next/tabs/domIds';
+import { focusWhenUsable } from '../../frame/next/tabs/focusWhenUsable';
+import Modal from '../../Modal';
+import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
+import { Button, FormTextarea, LoadingState, Notice, VisibleText } from '../../ui';
+import { threadTabScope } from '../domIds';
+import type { PlusPickerProps } from '../plusItems';
+import ExternalTextCheck from './ExternalTextCheck';
+import PendingStartView from './PendingStartView';
+import { problemText } from './problemText';
+import StepPreviewList, { ProblemText } from './StepPreviewList';
+import { ProfileField, ServerField, WorkflowField } from './StartFields';
+import { useChangedPreview } from './useChangedPreview';
+import { useStartChoices } from './useStartChoices';
+import { useWorkflowPreview } from './useWorkflowPreview';
+import { useWorkflowStart, type StartBody, type StartOutcome } from './useWorkflowStart';
+import { workflowDraftKey } from './workflowKey';
+import WorkspaceChoice, { type WorkspaceMode } from './WorkspaceChoice';
+import './workflow.css';
+
+/** Said beside the button instead of in the list: they are what is still to be filled in. */
+const TO_BE_CHOSEN: ReadonlySet<string> = new Set(['request_required', 'workspace_required']);
+const REQUEST_MAX = 100_000;
+
+/** The one that was chosen, or the only one there is. */
+const chosenOf = (chosen: string, all: readonly string[]): string => (all.includes(chosen) ? chosen : all.length === 1 ? all[0] : '');
+
+/** Whether all of the element is within the dialog and the window. */
+function isSeen(element: HTMLElement): boolean {
+  const own = element.getBoundingClientRect();
+  const panel = element.closest('.overlay-panel')!.getBoundingClientRect();
+  return own.top >= Math.max(0, panel.top) && own.bottom <= Math.min(window.innerHeight, panel.bottom);
+}
+
+/** Starts a workflow run on a thread: what is shown here is what is run. */
+export default function WorkflowStartDialog(props: PlusPickerProps) {
+  const { t } = useTranslation('workspace');
+  const { thread, onClose } = props;
+  if (thread.projectId === null) {
+    return (
+      <Modal title={t('workflow.start.title')} open onClose={onClose} maxWidth={440}>
+        <Notice tone="info">{t('workflow.problem.project_required')}</Notice>
+      </Modal>
+    );
+  }
+  return <StartDialog {...props} projectId={thread.projectId} />;
+}
+
+function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProps & { projectId: number }) {
+  const { t } = useTranslation(['workspace', 'chat']);
+  const confirm = useConfirm();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  const { workflows, profiles, rows, servers } = useStartChoices(projectId);
+  const start = useWorkflowStart(thread.id);
+  const draftKey = workflowDraftKey(thread.id);
+  const [request, setRequest] = useState(() => loadDraft(draftKey));
+  const [workflow, setWorkflow] = useState('');
+  const [profile, setProfile] = useState('');
+  const [server, setServer] = useState('');
+  const [baseBranch, setBaseBranch] = useState('');
+  const [workBranch, setWorkBranch] = useState('');
+  const [mode, setMode] = useState<WorkspaceMode>();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [hasPrevious, setHasPrevious] = useState<boolean>();
+  /** The outside text the person has said they read, as it was. */
+  const [readExternal, setReadExternal] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [abandoning, setAbandoning] = useState(false);
+  const submitButton = useRef<HTMLSpanElement>(null);
+  const stepList = useRef<HTMLDivElement>(null);
+  const externalHead = useRef<HTMLParagraphElement>(null);
+  const changeNotice = useRef<HTMLDivElement>(null);
+  const ids = { workflow: useId(), request: useId(), profile: useId(), server: useId(), base: useId(), work: useId() };
+  const shown = useRef(true);
+  const close = () => {
+    shown.current = false;
+    onClose();
+  };
+
+  const workflowName = chosenOf(workflow, workflows.data?.workflows.map((entry) => entry.workflow.name) ?? []);
+  const profileName = chosenOf(profile, profiles.data?.map((entry) => entry.name) ?? []);
+  const usable = servers?.filter((entry) => entry.unusable === null) ?? [];
+  const serverName = usable.some((entry) => entry.name === server) ? server : usable[0]?.name ?? '';
+  // Without an earlier worktree there is nothing to choose.
+  const workspace = hasPrevious === false ? 'new' : mode;
+  const text = request.trim();
+  const body: WorkflowRunRequest | null = workflowName === '' || profileName === '' || serverName === '' ? null : {
+    workflow: workflowName,
+    defaultProfile: profileName,
+    serverName,
+    ...(workspace && { workspace }),
+    ...(baseBranch.trim() !== '' && { baseBranch: baseBranch.trim() }),
+    ...(workspace === 'new' && workBranch.trim() !== '' && { workBranch: workBranch.trim() }),
+    ...(text !== '' && { request: text }),
+  };
+  const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
+  if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
+
+  const { change, refused, seen } = useChangedPreview(body, preview, current);
+  const changed = change !== null;
+  const listed = preview !== null;
+  // The first step that is marked, or what says what happened where none is.
+  const toChange = () => (stepList.current?.querySelector<HTMLElement>('[data-marked]') ?? changeNotice.current)?.focus();
+  // The person is taken to what has changed.
+  useEffect(() => {
+    if (changed && listed) toChange();
+  }, [changed, listed]);
+
+  const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
+  // A text that changed has not been read, also should it change back.
+  if (external !== null && readExternal !== null && readExternal !== external) setReadExternal(null);
+  const unread = external !== null && readExternal !== external;
+  const startable = current && !!preview?.fingerprint && !unread && !changed;
+
+  const openRun = (runId: number) => {
+    const focus = shown.current;
+    close();
+    open('workflow', { threadId: thread.id, runId }, null, place);
+    if (focus) focusWhenUsable(() => document.getElementById(panelDomId(threadTabScope(thread.id), `workflow:${thread.id}`)));
+  };
+  const after = (sent: StartBody, outcome: StartOutcome) => {
+    if (outcome.kind === 'started') {
+      openRun(outcome.runId);
+    } else if (outcome.kind === 'changed') {
+      const { fingerprint, ...request } = sent;
+      refused(preview?.fingerprint === fingerprint ? preview : null);
+      replace(request, outcome.preview);
+    } else if (outcome.kind === 'refused') {
+      const { code, error: said } = outcome.refusal;
+      setNotice(problemText(t, code) ?? said);
+      refresh();
+    }
+  };
+  /** Puts what was sent back into the fields, so that what they show is what the answer is about. */
+  const restore = (sent: StartBody) => {
+    setWorkflow(sent.workflow);
+    setProfile(sent.defaultProfile);
+    setServer(sent.serverName ?? '');
+    setBaseBranch(sent.baseBranch ?? '');
+    setWorkBranch(sent.workBranch ?? '');
+    setMode(sent.workspace);
+    // What has been written since it was sent stays.
+    const written = loadDraft(draftKey);
+    if (written === '' || written.trim() === sent.request) {
+      setRequest(sent.request);
+      saveDraft(draftKey, sent.request);
+    } else {
+      setRequest(written);
+    }
+  };
+  const submit = () => {
+    if (!body || !startable || start.sending || start.pending) return;
+    const sent = { ...body, fingerprint: preview.fingerprint } as StartBody;
+    setNotice(null);
+    setSubmitting(true);
+    void start.send(sent, (late) => after(sent, late)).then((outcome) => {
+      setSubmitting(false);
+      after(sent, outcome);
+    });
+  };
+  const resend = () => {
+    const sent = start.pending!.body;
+    setNotice(null);
+    const answered = (outcome: StartOutcome) => {
+      if (outcome.kind === 'changed' || outcome.kind === 'refused') restore(sent);
+      after(sent, outcome);
+    };
+    void start.resend(answered).then(answered);
+  };
+  const abandon = async () => {
+    const sent = start.pending!.body;
+    setNotice(null);
+    setAbandoning(true);
+    const outcome = await start.abandon();
+    setAbandoning(false);
+    if (outcome.kind === 'started') openRun(outcome.runId);
+    else if (outcome.kind === 'unknown') setNotice(t('workflow.start.abandonFailed', { reason: outcome.reason }));
+    else restore(sent);
+  };
+  // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
+  const submitByKey = () => {
+    if (current && unread) externalHead.current!.focus();
+    else if (current && changed) toChange();
+    else if (!startable) return;
+    else if (isSeen(submitButton.current!)) submit();
+    else stepList.current?.focus();
+  };
+  const lookedAt = () => {
+    seen();
+    // The button that was pressed goes away with the notice.
+    requestAnimationFrame(() => submitButton.current?.querySelector('button')?.focus());
+  };
+
+  const trust = async (path: string) => {
+    const ok = await confirm({ title: t('chat:trust.title'), message: t('chat:trust.message', { path }), confirmLabel: t('chat:trust.confirm') });
+    if (!ok) return;
+    try {
+      const refused = await trustFolder(projectId, serverName, path);
+      if (refused) showToast(sessionErrorText(t as unknown as Parameters<typeof sessionErrorText>[0], refused), { error: true });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), { error: true });
+    }
+    refresh();
+  };
+
+  const general = preview?.problems.filter((problem) => problem.stepId === null && !TO_BE_CHOSEN.has(problem.code)) ?? [];
+  const missing = !body ? 'choose'
+    : preview?.problems.some((problem) => problem.code === 'workspace_required') ? 'workspace'
+      : text === '' ? 'request' : null;
+  const readError = workflows.error ?? profiles.error ?? rows.error;
+  const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
+
+
+  // A send of this dialog keeps the form, which cannot be changed while it goes; any other stands in its place.
+  if (start.pending && !submitting) {
+    const sent = start.pending.body;
+    return (
+      <Modal
+        title={t('workflow.start.title')}
+        open
+        onClose={close}
+        maxWidth={640}
+        hideCancel
+        actions={(
+          <>
+            <Button onClick={() => void abandon()} loading={abandoning} disabled={start.sending}>{t('workflow.start.abandon')}</Button>
+            <Button variant="primary" onClick={resend} loading={start.sending} disabled={abandoning}>{t('workflow.start.resend')}</Button>
+          </>
+        )}
+      >
+        {notice && <Notice tone="warning" role="alert"><VisibleText text={notice} /></Notice>}
+        <PendingStartView
+          pending={start.pending}
+          sending={start.sending}
+          workflowLabel={workflows.data?.workflows.find((entry) => entry.workflow.name === sent.workflow)?.workflow.label ?? sent.workflow}
+          profileLabel={profiles.data?.find((entry) => entry.name === sent.defaultProfile)?.label ?? sent.defaultProfile}
+        />
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title={t('workflow.start.title')}
+      open
+      onClose={close}
+      maxWidth={640}
+      actions={(
+        <span ref={submitButton}>
+          <Button variant="primary" onClick={submit} loading={start.sending} disabled={!startable}>
+            {t(start.sending ? 'workflow.start.sending' : 'workflow.start.submit')}
+          </Button>
+        </span>
+      )}
+    >
+      <fieldset className="workflow-form" disabled={start.sending}>
+        {notice && <Notice tone="warning" role="alert"><VisibleText text={notice} /></Notice>}
+        {readError && (
+          <Notice tone="danger" role="alert" sub={readError.error} action={<Button size="sm" onClick={retry}>{t('workflow.retry')}</Button>}>
+            {t('workflow.loadFailed')}
+          </Notice>
+        )}
+        {(!workflows.data || !profiles.data || !servers) && !readError && <LoadingState />}
+        {workflows.data && <WorkflowField id={ids.workflow} list={workflows.data} value={workflowName} onChange={setWorkflow} />}
+        <FormField label={t('workflow.start.request')} htmlFor={ids.request}>
+          <FormTextarea
+            id={ids.request}
+            rows={5}
+            maxLength={REQUEST_MAX}
+            value={request}
+            onChange={(event) => {
+              setRequest(event.target.value);
+              saveDraft(draftKey, event.target.value);
+            }}
+            onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submitByKey(); }}
+          />
+        </FormField>
+        <div className="workflow-fields">
+          {profiles.data && (
+            <ProfileField id={ids.profile} list={profiles.data} value={profileName} onChange={setProfile}
+              onSettings={() => { close(); navigate(paths.settings('execution-profiles')); }}
+            />
+          )}
+          {servers && <ServerField id={ids.server} servers={servers} value={serverName} onChange={setServer} />}
+          {serverName !== '' && (
+            <FormField label={t('workflow.start.baseBranch')} htmlFor={ids.base}>
+              <BranchInput id={ids.base} value={baseBranch} onChange={setBaseBranch} serverName={serverName} projectId={projectId}
+                placeholder={preview?.target.baseBranch ?? ''} />
+            </FormField>
+          )}
+          {serverName !== '' && workspace === 'new' && (
+            <FormField label={t('workflow.start.workBranch')} htmlFor={ids.work}>
+              <BranchInput id={ids.work} value={workBranch} onChange={setWorkBranch} serverName={serverName} projectId={projectId}
+                placeholder={t('workflow.start.workBranchAuto')} />
+            </FormField>
+          )}
+        </div>
+        {preview?.previousWorktree && (
+          <WorkspaceChoice
+            previous={preview.previousWorktree}
+            uncommittedFiles={current ? preview.target.continues?.uncommittedFiles ?? null : null}
+            value={mode}
+            onChange={setMode}
+          />
+        )}
+        {error && (
+          <Notice tone="danger" role="alert" sub={error.error} action={<Button size="sm" onClick={refresh}>{t('workflow.retry')}</Button>}>
+            {t('workflow.start.previewFailed')}
+          </Notice>
+        )}
+        {body && !preview && !error && <LoadingState />}
+        {preview && (
+          <div ref={stepList} tabIndex={-1} role="group" aria-label={t('workflow.start.previewLabel')} className="workflow-preview" aria-busy={!current || undefined}>
+            {general.length > 0 && (
+              <Notice tone="danger" role="alert">
+                <ul className="workflow-problems">
+                  {general.map((problem, index) => (
+                    <li key={index}>
+                      <ProblemText problem={problem} />
+                      {problem.code === 'trust_required' && problem.detail !== undefined && (
+                        <Button size="sm" onClick={() => void trust(problem.detail!)}>{t('workflow.start.trust')}</Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+            <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
+            {preview.externalText && (
+              <ExternalTextCheck
+                text={preview.externalText}
+                checked={!unread}
+                onChange={(checked) => setReadExternal(checked ? external : null)}
+                headRef={externalHead}
+              />
+            )}
+          </div>
+        )}
+        <p className="workflow-meta" role="status">
+          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking') : unread ? t('workflow.start.externalUnread') : ''}
+        </p>
+        {unread && (
+          <div>
+            <Button size="sm" onClick={() => externalHead.current!.focus()}>{t('workflow.start.toExternal')}</Button>
+          </div>
+        )}
+        {change && (
+          <div ref={changeNotice} tabIndex={-1} className="workflow-said">
+            <Notice
+              tone="warning"
+              role="alert"
+              sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
+                : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
+              action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
+            >
+              {t('workflow.start.changed')}
+            </Notice>
+          </div>
+        )}
+      </fieldset>
+    </Modal>
+  );
+}

@@ -12,7 +12,7 @@ import type { IServerRepository } from '../servers/Server';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { RouteResponse } from '@azito/contract';
+import type { RouteResponse, KeptWorktreeView } from '@azito/contract';
 import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
@@ -713,13 +713,14 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const forgetWorktree = (request.query as { forgetWorktree?: string }).forgetWorktree === 'true';
       const stillAtWork = (left: string[]) => reply.status(409).send({ error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
       // The refusal is a value, not the reply: a reply is awaited away to nothing, and the row would go after it.
-      const remove = async (current: Task): Promise<{ error: string; code: string } | null> => {
+      const remove = async (current: Task): Promise<{ error: string; code: string; worktree?: KeptWorktreeView } | null> => {
         await taskCleanupService.closeWindow(current, request.log);
         const { kept } = await taskCleanupService.cleanup(current, request.log);
         if (kept && !(kept.unverifiable && forgetWorktree)) {
           return {
             error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
             code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',
+            worktree: { path: kept.path, reason: kept.reason, code: kept.code, detail: kept.detail },
           };
         }
         return null;

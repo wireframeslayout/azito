@@ -8,13 +8,13 @@ import type { TaskStatus } from '../../tasks/TaskStatus';
  */
 const NOTIFIED: ReadonlySet<TaskStatus> = new Set(['running', 'review', 'failed']);
 
-export type AnnounceRun = (threadId: number, status: TaskStatus) => void;
+export type AnnounceRun = (threadId: number, status: TaskStatus | null) => void;
 
-/** Tells the screens that a workflow run of a thread has moved. */
+/** Tells the screens that a workflow run of a thread has moved; `status` is null when only its steps have. */
 export function runAnnouncer(bus: NotificationBus, tasks: Pick<ITaskRepository, 'findThreadTask'>): AnnounceRun {
   return (threadId, status) => {
     bus.emit({ type: 'thread:updated', payload: { threadId } });
-    if (!NOTIFIED.has(status)) return;
+    if (status === null || !NOTIFIED.has(status)) return;
     const task = tasks.findThreadTask(threadId);
     bus.emit({ type: 'task:status', payload: { taskId: threadId, status, title: task?.title, projectId: task?.projectId ?? undefined } });
   };

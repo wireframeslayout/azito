@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { expect, vi } from 'vitest';
-import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
+import type { WorkflowRunPreview, WorkflowRunStart } from '@azito/contract';
 import { createStepExecution, type StepExecution } from '../createStepExecution';
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
@@ -26,6 +26,7 @@ import { SqliteThreadRepository } from '../../modules/threads/SqliteThreadReposi
 import { ThreadGate } from '../../modules/threads/ThreadGate';
 import { SqliteStepSessionRepository } from '../../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { StepReports } from '../../modules/workflows/steps/runtime/StepReports';
+import { SqliteRunStepRepository } from '../../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepsRunStore } from '../../modules/workflows/steps/SqliteStepsRunStore';
 import { WorkflowLoader } from '../../modules/workflows/WorkflowLoader';
 import { WorkflowRunStarter } from '../../modules/workflows/start/WorkflowRunStarter';
@@ -39,7 +40,9 @@ export let gate: ThreadGate;
 export let runs: SqliteRunRepository;
 export let threads: SqliteThreadRepository;
 export let profiles: SqliteExecutionProfileRepository;
-export let announced: Array<[number, string]>;
+export let announced: Array<[number, string | null]>;
+let announcingFails = false;
+export const failAnnouncing = (): void => { announcingFails = true; };
 export let executing: Set<number>;
 
 export const git = (cwd: string, ...args: string[]): string => execFileSync(
@@ -105,6 +108,7 @@ export async function setUp(): Promise<void> {
   harness = await startHarness(fixture, {});
   await harness.sessions.service.trust(1, 'local', fixture.project);
   announced = [];
+  announcingFails = false;
   duringResourceCheck = () => undefined;
   executing = new Set();
   attach();
@@ -156,11 +160,15 @@ export function attach(): void {
     tasks,
     runs,
     store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
     runner: execution.runner,
     gate,
     resourceGuard: { check: async () => { await duringResourceCheck(); return { ok: true, skipped: null } as never; } },
     isExecuting: (taskId) => executing.has(taskId),
-    announce: (threadId, status) => announced.push([threadId, status]),
+    announce: (threadId, status) => {
+      if (announcingFails) throw new Error('nobody to tell');
+      announced.push([threadId, status]);
+    },
     projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
     projectServerRepo,
     serverRepo: harness.serverRepo,
@@ -177,12 +185,15 @@ export function attach(): void {
 }
 
 export const newThread = (): number => threads.create({ title: 'Filter the list', projectId: 1 }).id;
-export const asked = (more: Partial<WorkflowRunRequest> = {}): WorkflowRunRequest => (
+/** A start body without what the preview and the sender add. */
+type Asked = Omit<WorkflowRunStart, 'fingerprint' | 'requestId'>;
+
+export const asked = (more: Partial<Asked> = {}): Asked => (
   { workflow: 'flow', defaultProfile: 'std', workspace: 'new', baseBranch: 'main', request: 'Filter by date', ...more }
 );
 export const codes = (preview: WorkflowRunPreview): string[] => preview.problems.map((found) => found.code);
 
-export async function begin(threadId: number, more: Partial<WorkflowRunRequest> = {}, requestId: string = randomUUID()) {
+export async function begin(threadId: number, more: Partial<Asked> = {}, requestId: string = randomUUID()) {
   const preview = await starter.preview(threadId, asked(more));
   expect(preview.problems).toEqual([]);
   return starter.start(threadId, { ...asked(more), fingerprint: preview.fingerprint!, requestId });

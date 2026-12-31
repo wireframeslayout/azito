@@ -1,3 +1,4 @@
+import type { KeptReason } from './keptReason';
 export type { WorktreeEntry } from './parseWorktreePorcelain';
 import type { PlannedPlace } from './plannedWorktree';
 import type { WorktreeEntry } from './parseWorktreePorcelain';
@@ -27,7 +28,7 @@ export interface IWorktreeService {
    * Removes a worktree that holds nothing not committed, and no commit a branch does not; its branch stays. Resolves
    * with why it was left where it is, or null when it is gone.
    */
-  removeIfClean(workingDir: string, worktreePath: string): Promise<string | null>;
+  removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null>;
   /** `recorded` is what the task's record says it already has: the only folder and branch that may be replaced. */
   create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree, rules?: WorktreeRules): Promise<WorktreeInfo>;
   list(workingDir: string): Promise<WorktreeEntry[]>;

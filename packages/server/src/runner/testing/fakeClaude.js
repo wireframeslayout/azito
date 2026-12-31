@@ -275,7 +275,6 @@ function begin(uuid, message) {
     current.timer = setInterval(() => { if (!fs.existsSync(all)) succeed('held'); }, 20);
     return;
   }
-  if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const permit = /permit:(\S+)/.exec(text);
   if (permit) {
     const command = permit[1];
@@ -286,6 +285,8 @@ function begin(uuid, message) {
       { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
     ]);
   }
+  // After the explicit marker: what a step is handed always has the word in it.
+  if (/\bask\b/.test(text)) return request('AskUserQuestion', { questions: QUESTIONS });
   const edit = /edit:(\S+)/.exec(text);
   if (edit) {
     if (allowed.has('acceptEdits')) return succeed(`wrote ${edit[1]}`);

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 export const COLLAPSED_KEY = 'azito.frame.next.activityCollapsed';
 
-export type SectionName = 'artifacts' | 'references' | 'changes' | 'running' | 'history';
+export type SectionName = 'artifacts' | 'references' | 'changes' | 'running' | 'workflow' | 'history';
 
 const listeners = new Set<() => void>();
 
