@@ -12,7 +12,7 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
   repo: SqliteAutomationRepository;
-  threads: Pick<SqliteThreadRepository, 'find' | 'create'>;
+  threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
   auditLog: AutomationAudit;
   notificationBus: Pick<NotificationBus, 'emit'>;
@@ -72,7 +72,7 @@ export class AutomationService {
       this.deps.gate.assertProjectOpen(projectId);
       const threadId = body.threadId === undefined
         ? this.deps.threads.create({ title: settings.name, projectId }).id
-        : this.assertFreeThread(body.threadId, projectId);
+        : this.takeThread(body.threadId, projectId);
       return this.deps.repo.insert(threadId, projectId, settings);
     });
     auditAutomation(this.deps.auditLog, actor, 'automation.created', automation);
@@ -125,7 +125,7 @@ export class AutomationService {
   }
 
   /** A thread the automation can be attached to. A run of it at work does not matter: the automation's runs are subthreads. */
-  private assertFreeThread(threadId: number, projectId: number): number {
+  private takeThread(threadId: number, projectId: number): number {
     const thread = this.deps.threads.find(threadId);
     if (!thread) throw new AutomationError(404, 'thread_not_found', `Thread ${threadId} does not exist`);
     if (thread.parentId !== null) throw new AutomationError(400, 'thread_is_subthread', 'An automation cannot be on a subthread');
@@ -134,6 +134,8 @@ export class AutomationService {
     if (this.deps.repo.list({ threadId }).length > 0) {
       throw new AutomationError(409, 'thread_has_automation', 'The thread already has an automation');
     }
+    // Putting away its last chat must not turn the automation off with it.
+    this.deps.threads.keepWithoutConversations(threadId);
     return threadId;
   }
 }

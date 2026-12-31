@@ -14,6 +14,7 @@ import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { StartLocationPolicy } from '../sessions/StartLocationPolicy';
 import { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
+import { ThreadConversations } from '../threads/ThreadConversations';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { describeRun } from '../workflows/start/describeRun';
 import { WorkflowLoader } from '../workflows/WorkflowLoader';
@@ -157,6 +158,22 @@ describe('automations', { timeout: 120_000 }, () => {
     expect([count(), threadCount()]).toEqual([1, before]);
   });
 
+  it('keeps a chat\'s thread it is attached to when the last chat is put away', async () => {
+    const conversations = new ThreadConversations(harness.db);
+    let chatThread = 0;
+    const chat = conversations.add({ threadId: null, projectId: 1, forStep: false }, (threadId) => {
+      chatThread = threadId;
+      const made = harness.db.prepare(`INSERT INTO sessions (task_id, project_id, server_name, harness, harness_session_id, cwd, permission_mode, number)
+        VALUES (?, 1, 'local', 'claude', 'h', ?, 'default', 1)`).run(threadId, fixture.project);
+      return { id: Number(made.lastInsertRowid) };
+    });
+    await created(fixed({ threadId: chatThread }));
+    conversations.archiveOne(chat.id, () => {
+      harness.db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE id = ?").run(chat.id);
+    });
+    expect(threads.find(chatThread)!.archivedAt).toBeNull();
+  });
+
   it('refuses settings by field, and makes no thread for them', async () => {
     const before = threadCount();
     const shape = async (body: AutomationCreate) => (await post(body)).json().issues.map((issue: { path: string }) => issue.path);
@@ -257,9 +274,11 @@ describe('automations', { timeout: 120_000 }, () => {
     harness.db.prepare("UPDATE tasks SET archived_at = datetime('now') WHERE id = ?").run(automation.threadId);
     expect(codes(await previewOf(automation.id))).toEqual(['thread_archived']);
     harness.db.prepare('UPDATE tasks SET archived_at = NULL').run();
-    fs.rmSync(path.join(fixture.project, '.git'), { recursive: true, force: true });
-    expect((await previewOf(automation.id)).fingerprint).toBeNull();
-    git(fixture.project, 'init', '-b', 'main');
+    // Moved aside, not removed: git's files are read-only on Windows.
+    fs.renameSync(path.join(fixture.project, '.git'), path.join(fixture.root, 'git-away'));
+    const gone = await previewOf(automation.id);
+    expect([codes(gone), gone.fingerprint]).toEqual([['not_a_repository'], null]);
+    fs.renameSync(path.join(fixture.root, 'git-away'), path.join(fixture.project, '.git'));
   });
 
   it('shows the repository whose issues are read, and looks again at whether it is public', async () => {
