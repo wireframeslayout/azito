@@ -116,8 +116,8 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
   const split = useRef<HTMLDivElement>(null);
   const [finished, setFinished] = useState(false);
   // An item the history names is shown only while it is listed here: a number may mean another one by now.
-  const restore = useCallback((key: string) => {
-    const item = list.items.find((candidate) => itemKey(candidate) === key && inThread(candidate, threadId));
+  const restore = useCallback((key: string, kind: string) => {
+    const item = list.items.find((candidate) => itemKey(candidate) === key && candidate.kind === kind && inThread(candidate, threadId));
     if (!item) {
       setFinished(list.unavailable.length === 0 && list.total <= list.items.length);
       return false;
@@ -126,10 +126,10 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
     return true;
   }, [list, threadId]);
   const selection = useDetailSelection(store, split, { list: threadId === undefined ? 'actions' : `actions:${threadId}`, isVisible, restore });
-  // A list that is put away forgets how far down it was: that is kept here.
-  const scrolled = useRef(0);
+  // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
+  const places = useRef(new Map<Element, number>());
   useLayoutEffect(() => {
-    if (!selection.covering) scroll.current!.scrollTop = scrolled.current;
+    if (!selection.covering) places.current.forEach((top, element) => { element.scrollTop = top; });
   }, [selection.covering]);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {
@@ -208,7 +208,9 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
 
   return (
     <div ref={split} className="actions-split" data-wide={(selection.wide && view !== 'closed') || undefined}>
-      <div className="actions-list" hidden={selection.covering}>
+      <div className="actions-list" hidden={selection.covering}
+        onScrollCapture={(event) => { places.current.set(event.target as Element, (event.target as Element).scrollTop); }}
+      >
         <header className="actions-head">
           <h2>{threadId === undefined ? t('actions.title') : t('actions.titleOf', { id: threadId })}</h2>
           <SegmentedToggle
@@ -240,7 +242,6 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
           <div ref={top} className="action-unavailable">{unavailable && <UnavailableNotice sources={unavailable} />}</div>
           <div className="actions-press" {...guard.handlers}>
             <div ref={scroll} className="actions-scroll" {...handlers} onKeyDown={onKeyDown}
-              onScroll={(event) => { scrolled.current = event.currentTarget.scrollTop; }}
               onFocusCapture={(event) => {
                 const row = (event.target as HTMLElement).closest<HTMLElement>('li[data-row]');
                 if (row) selection.follow(row.dataset.row!);

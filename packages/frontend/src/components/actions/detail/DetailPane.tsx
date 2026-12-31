@@ -25,6 +25,7 @@ import KeptText from './KeptText';
 import { kindOf } from './detailKinds';
 import type { DetailProps } from './kindTypes';
 import { sendDetail } from './sendDetail';
+import { useBandClearance } from './useBandClearance';
 import { useConversationRef } from './useConversationRef';
 import { useItemDetail } from './useItemDetail';
 import type { useDetailSelection } from './useDetailSelection';
@@ -100,6 +101,8 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   useEffect(() => (shownKey === null ? undefined : watchItem(shownKey, section.current!)), [shownKey]);
   const send = useRef<HTMLDivElement>(null);
   useToastClearance(send, visible);
+  // The band is there once the item is read, and goes with it.
+  useBandClearance(section, send, read !== null && entry?.closed !== true);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isImeKey(event.nativeEvent) || hasOpenOverlay()) return;

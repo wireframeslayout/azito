@@ -75,29 +75,20 @@ li.md-task-item > .md-task-hit, li.md-task-item > p > .md-task-hit { margin-left
   .actions-tab :is(.action-row-read, .action-quote-link) { display: flex; align-items: center; }
   .action-row-read > .action-row-title { flex: 1; min-width: 0; }
   .actions-tab textarea { min-height: var(--touch-target); }
-  .action-detail label:has(input[type="checkbox"]) { display: flex; align-items: center; min-height: var(--touch-target); }
-  .action-detail label.md-task-hit { display: inline-flex; justify-content: center; min-width: var(--touch-target); vertical-align: middle; }
+  .action-detail label:not(.md-task-hit):has(input[type="checkbox"]) { display: flex; align-items: center; width: fit-content; min-height: var(--touch-target); }
+  .action-detail label.md-task-hit { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); vertical-align: middle; }
+  .action-detail a:not(.md-content a, .action-quote-link) { min-width: var(--touch-target); min-height: var(--touch-target); }
   .action-detail label.md-task-hit > .md-task-box { margin: 0; }
   /* With the keyboard up there is little room: the title stays, what is said about it does not. */
   [data-keyboard-open] .action-detail-head .action-meta-line { display: none; }
 }
-/* A phone on its side, or with the keyboard up, has no room for three parts one above the other: all of it scrolls, and
-   the send button stays at the bottom. The two blocks are the same, for a query and an attribute cannot be joined. */
-@media (max-width: 768px) and (max-height: 480px) {
+/* A phone has no room for three parts one above the other once the title is long, the answers are many, the keyboard is
+   up or it lies on its side: all of it scrolls, and the send button stays at the bottom. */
+@media (max-width: 768px) {
   .action-detail { overflow-y: auto; }
   .action-detail > *, .action-detail-guard > * { flex-shrink: 0; }
   .action-detail-scroll { flex: none; overflow: visible; }
   .action-detail-foot, .action-detail-controls { display: contents; }
   .action-detail-controls > * { margin: var(--space-2) var(--space-4) 0; }
   .action-detail-send { position: sticky; bottom: 0; margin-top: auto; background: var(--bg-elevated); }
-}
-@media (max-width: 768px) {
-  [data-keyboard-open] .action-detail { overflow-y: auto; }
-  [data-keyboard-open] .action-detail > *, [data-keyboard-open] .action-detail-guard > * { flex-shrink: 0; }
-  [data-keyboard-open] .action-detail-scroll { flex: none; overflow: visible; }
-  [data-keyboard-open] :is(.action-detail-foot, .action-detail-controls) { display: contents; }
-  [data-keyboard-open] .action-detail-controls > * { margin: var(--space-2) var(--space-4) 0; }
-  [data-keyboard-open] .action-detail-send { position: sticky; bottom: 0; margin-top: auto; background: var(--bg-elevated); }
-  /* What is scrolled to is not to lie under the button. */
-  [data-keyboard-open] .action-detail textarea { scroll-margin-bottom: calc(var(--touch-target) + var(--space-6)); }
 }

@@ -9,7 +9,7 @@ import { activeKey, emptyState, openTab, selectTab, type NewTab } from '../tabs/
 import { TABS_KEY } from '../tabs/tabsStorage';
 import type { TabsState } from '../tabs/tabTypes';
 import { readLayers } from './mobileLayers';
-import { useDetailLayer } from './useDetailLayer';
+import { useDetailLayer, type ShownDetail } from './useDetailLayer';
 
 vi.mock('../../../../hooks/useIsMobile', () => ({ useIsMobile: () => true }));
 
@@ -20,6 +20,9 @@ let change: (update: (state: TabsState) => TabsState) => void;
 let tabs: TabsState;
 let show: (item: string | null) => void;
 let shown: string | null;
+let forget: () => void;
+/** What the items are by now. */
+let kindNow: string;
 /** The items the list has. */
 let listed: string[];
 
@@ -34,12 +37,14 @@ function Screen() {
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), []);
   useEffect(() => publishTabs(TABS_KEY, { state, select }), [state, select]);
   useEffect(() => () => withdrawTabs(TABS_KEY), []);
-  const adopt = useCallback((next: string | null) => {
-    if (next !== null && !listed.includes(next)) return false;
-    setItem(next);
+  const adopt = useCallback((next: ShownDetail | null) => {
+    if (next !== null && (!listed.includes(next.item) || next.kind !== kindNow)) return false;
+    setItem(next?.item ?? null);
     return true;
   }, []);
-  useDetailLayer({ list: 'actions', isVisible: state.tabs.length > 0 && activeKey(state) === LIST, shown: item, adopt });
+  forget = useDetailLayer({
+    list: 'actions', isVisible: state.tabs.length > 0 && activeKey(state) === LIST, shown: item === null ? null : { item, kind: kindNow }, adopt,
+  });
   return null;
 }
 
@@ -61,6 +66,7 @@ async function mount() {
 
 beforeEach(() => {
   listed = ['action:1', 'action:2'];
+  kindNow = 'confirm';
   window.history.replaceState(null, '', '/');
 });
 afterEach(cleanup);
@@ -122,13 +128,26 @@ describe('the item shown over a list, in the history of a narrow screen', () => 
     expect([index(), shown, on()]).toEqual([atList, null, 'list']);
   });
 
-  it('goes back to the list where the entry names what the list does not have', async () => {
+  it.each([['does not have', () => { listed = []; }], ['has as another kind of thing', () => { kindNow = 'todo'; }]])(
+    'goes back to the list where the entry names what the list %s', async (_, change_) => {
+      await mount();
+      await open('list');
+      await run(() => show('action:1'));
+      await back();
+      change_();
+      await run(() => window.history.forward());
+      expect([shown, kept(), on()]).toEqual([null, null, 'list']);
+    });
+
+  it('lets go of an item closed without "back", with the history no longer', async () => {
     await mount();
     await open('list');
     await run(() => show('action:1'));
+    const length = window.history.length;
+    await run(() => { show(null); forget(); });
+    expect([shown, kept(), window.history.length]).toEqual([null, null, length]);
+    // The entry below looks the same now: one "back" passes over it.
     await back();
-    listed = [];
-    await run(() => window.history.forward());
-    expect([shown, kept(), on()]).toEqual([null, null, 'list']);
+    expect(on()).toBe('a');
   });
 });

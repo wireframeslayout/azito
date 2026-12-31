@@ -15,6 +15,8 @@ export interface DetailLayer {
   list: string;
   /** `<source>:<number>`. */
   item: string;
+  /** What it was: the same number may mean another kind of thing by the time it is read again. */
+  kind: string;
 }
 
 export const MENU_SHEET = 'menu';

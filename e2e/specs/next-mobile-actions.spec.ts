@@ -130,6 +130,24 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   await back(page);
   await expectList(page);
 
+  // Closed while wide, by another view or by the detail's own "back": narrowing does not show it again.
+  // Only where the list stands beside the detail can the view be changed with an item chosen.
+  for (const [wide, close] of [
+    [{ width: 1400, height: 800 }, async () => { await page.getByRole('tab', { name: /^ToDo/ }).tap(); await page.getByRole('tab', { name: /^確認/ }).tap(); }],
+    [{ width: 844, height: 390 }, async () => { await detail(page).getByRole('button', { name: /一覧に戻る/ }).tap(); }],
+  ] as const) {
+    await listRow(page, 'またぎ 1').tap();
+    await expectDetail(page, 'またぎ 1');
+    await page.setViewportSize(wide);
+    await close();
+    await page.setViewportSize(PHONE);
+    await expectList(page);
+    await back(page);
+    await expect(threadShown(page)).toBeVisible();
+    await bottom(page, 'アクション').tap();
+    await expectList(page);
+  }
+
   // The menu's own place, pressed again: the list, as "back" does, with nothing added to the history.
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
@@ -288,5 +306,126 @@ test('opens the request a step waits with from the step, and goes back to the li
   await expectList(page);
   await back(page);
   await expect(page.getByRole('button', { name: '確認の項目を開く' })).toBeVisible();
+  await page.context().close();
+});
+
+/** Whether all of it is on screen above the band at the bottom. */
+const aboveBand = (field: Locator, band: Locator) => async () => {
+  const [one, other] = [await field.boundingBox(), await band.boundingBox()];
+  return one !== null && other !== null && one.y >= 0 && one.y + one.height <= other.y + 0.5;
+};
+
+/** Only the visual viewport gets smaller, as with a phone's keyboard. */
+const keyboardUp = (page: Page, height: number) => page.evaluate((seen) => {
+  Object.defineProperty(window.visualViewport!, 'height', { configurable: true, get: () => seen });
+  window.visualViewport!.dispatchEvent(new Event('resize'));
+}, height);
+
+for (const [width, height, seen] of [[390, 780, 420], [320, 568, 284]] as const) {
+  test(`shows the whole field being written in above the send button with the keyboard up, at ${width}x${height}`, async ({ browser }) => {
+    const thread = await threadWithActions(`鍵盤の仕事 ${width}`, [`鍵盤 ${width}`]);
+    const page = await phone(browser, thread);
+    await page.setViewportSize({ width, height });
+    await bottom(page, 'アクション').tap();
+    await listRow(page, `鍵盤 ${width}`).tap();
+    const field = detail(page).getByRole('textbox');
+    const band = detail(page).locator('.action-detail-send');
+    await field.tap();
+    await keyboardUp(page, seen);
+    await expect.poll(aboveBand(field, band)).toBe(true);
+    await page.keyboard.type('a');
+    await expect.poll(aboveBand(field, band)).toBe(true);
+    await page.context().close();
+  });
+}
+
+for (const [width, height] of [[375, 553], [320, 568], [390, 664]] as const) {
+  test(`keeps the send button whole and some of the text to be read on a short phone, at ${width}x${height}`, async ({ browser }) => {
+    const title = `低C ${width}: 設定の画面を開いたときに、保存の前の値が一瞬だけ出る問題を、この版で直すか、次の版に回すかを決めてください`;
+    const { id } = await post<{ id: number }>('/threads', { title: `低い画面 ${width}`, projectId: hub.projectId });
+    await post(`/threads/${id}/actions`, {
+      requestId: randomUUID(), kind: 'confirm', title, irreversible: true,
+      options: ['進める', 'やめる', '後で決める', '別の人に聞く', 'もう一度調べる'].map((label, at) => ({ id: `o${at}`, label })), recommended: 'o0',
+      evidence: [{ type: 'quote', source: '見本の本文', text: Array.from({ length: 12 }, (_, n) => `見本の根拠の ${n + 1} 行目`).join('\n\n') }],
+    });
+    const page = await phone(browser, id);
+    await page.setViewportSize({ width, height });
+    await bottom(page, 'アクション').tap();
+    await listRow(page, `低C ${width}`).tap();
+    const send = detail(page).getByRole('button', { name: '送る' });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    // The whole of its height is its own to press: neither the menu nor anything else lies over an edge of it.
+    expect(await send.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      return box.height >= 43.5 && [box.top + 2, box.bottom - 2].every((y) => button.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })).toBe(true);
+    // Three lines of the text between the top of what scrolls and the band.
+    expect(await detail(page).evaluate((section) => {
+      const text = section.querySelector('.action-detail-scroll')!.getBoundingClientRect();
+      const band = section.querySelector('.action-detail-send')!.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(section).lineHeight);
+      return (Math.min(text.bottom, band.top) - text.top) / line;
+    })).toBeGreaterThanOrEqual(3);
+    await noSideways(page);
+    await page.context().close();
+  });
+}
+
+test('lets the list and its head scroll on a phone on its side, a whole row between the tabs and the send bar', async ({ browser }) => {
+  const thread = await threadWithActions('横向きの仕事', ['横向き 1', '横向き 2']);
+  const page = await phone(browser, thread);
+  await page.setViewportSize({ width: 640, height: 360 });
+  await bottom(page, 'アクション').tap();
+  const target = page.locator('.action-row', { hasText: '横向き 2' });
+  await target.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+  expect(await target.evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    return [box.top + 2, box.bottom - 2].every((y) => row.contains(document.elementFromPoint(box.left + 20, y)));
+  })).toBe(true);
+  // The list is where it was left, after its item.
+  const scrolled = () => page.locator('.actions-list').filter({ visible: true }).evaluate((element) => element.scrollTop);
+  const before = await scrolled();
+  expect(before).toBeGreaterThan(0);
+  await listRow(page, '横向き 2').tap();
+  await expectDetail(page, '横向き 2');
+  await back(page);
+  await expectList(page);
+  expect(await scrolled()).toBe(before);
+  await page.context().close();
+});
+
+test('ticks a box of a to-do beside its words, and not from the empty end of the line', async ({ browser }) => {
+  const { id } = await post<{ id: number }>('/threads', { title: '箱の仕事', projectId: hub.projectId });
+  await post(`/threads/${id}/actions`, {
+    requestId: randomUUID(), kind: 'todo', title: '箱の ToDo', irreversible: false,
+    detail: '- [ ] 見たことを確かめる\n- [ ] 次へ進む\n\n1. [ ] 番号の一つ目\n2. [ ] 番号の二つ目', evidence: [{ type: 'reason', text: '見本の理由' }],
+  });
+  const page = await phone(browser, id);
+  await bottom(page, 'アクション').tap();
+  await page.getByRole('tab', { name: /^ToDo/ }).tap();
+  await listRow(page, '箱の ToDo').tap();
+  const boxes = detail(page).locator('.md-task-box');
+  await expect(boxes).toHaveCount(4);
+  for (const box of await boxes.all()) {
+    // The middle of the box lies within the line its words are on.
+    expect(await box.evaluate((input) => {
+      const walker = document.createTreeWalker(input.closest('li')!, NodeFilter.SHOW_TEXT);
+      let words = walker.nextNode()!;
+      // Its words, not the number of a numbered list.
+      while (!/確かめる|進む|つ目/.test(words.textContent!)) words = walker.nextNode()!;
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const line = range.getClientRects()[0];
+      const own = input.getBoundingClientRect();
+      const middle = own.top + own.height / 2;
+      return middle >= line.top && middle <= line.bottom && own.right <= line.left + 1;
+    })).toBe(true);
+    const line = (await box.boundingBox())!;
+    const scroll = (await detail(page).locator('.action-detail-scroll').boundingBox())!;
+    await page.touchscreen.tap(scroll.x + scroll.width - 40, line.y + line.height / 2);
+    await expect(box).not.toBeChecked();
+  }
+  await boxes.first().tap();
+  await expect(boxes.first()).toBeChecked();
   await page.context().close();
 });

@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { useDetailLayer } from '../../frame/next/mobile/useDetailLayer';
+import { useDetailLayer, type ShownDetail } from '../../frame/next/mobile/useDetailLayer';
 import { useMobileLayers } from '../../frame/next/mobile/useMobileLayers';
 import type { ActionStore } from '../actionStore';
+import { itemKey } from '../actionTypes';
+import { useActionState } from '../useWaitingItems';
 import { readDetail } from './readDetail';
 
 /** From this width of the panel, not of the window, the detail stands beside the list. */
@@ -46,8 +48,8 @@ interface ListOfDetail {
   /** As the history names it: `actions`, or `actions:<thread>`. */
   list: string;
   isVisible: boolean;
-  /** Makes ready to show an item the history names; false where this list does not have it. */
-  restore: (key: string) => boolean;
+  /** Makes ready to show an item the history names; false where this list does not have it as that kind of thing. */
+  restore: (key: string, kind: string) => boolean;
 }
 
 export function useDetailSelection(store: ActionStore, root: RefObject<HTMLElement | null>, { list, isVisible, restore }: ListOfDetail) {
@@ -94,28 +96,37 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
     setRequest(null);
   }, [shown]);
 
-  const back = useCallback(() => {
-    if (wide) focusRow(shown!);
-    // The history has the item: leaving it is one "back", and the list follows from that.
-    else if (narrow && layers.detail?.list === list) layers.closeDetail();
-    else uncover();
-  }, [wide, shown, focusRow, narrow, layers.detail?.list, layers.closeDetail, list, uncover]);
-
-  const adopt = useCallback((key: string | null) => {
-    if (key === null) {
+  const adopt = useCallback((detail: ShownDetail | null) => {
+    if (detail === null) {
       if (over) uncover();
       return true;
     }
+    const { item: key, kind } = detail;
     // Come back to what is still chosen: shown as it was left, not opened anew.
     if (key === shown) {
       setOver(true);
       return true;
     }
-    if (!restore(key)) return false;
+    if (!restore(key, kind)) return false;
     open(key);
     return true;
   }, [over, shown, uncover, restore, open]);
-  useDetailLayer({ list, isVisible, shown: over ? shown : null, adopt });
+  // Not listed yet (asked for from elsewhere) or gone: what was read of it says what it is.
+  const kind = useActionState(store, (state) => (shown === null
+    ? undefined
+    : state.list?.items.find((item) => itemKey(item) === shown)?.kind ?? state.details[shown]?.read?.item.kind));
+  const forget = useDetailLayer({ list, isVisible, shown: over && shown !== null && kind !== undefined ? { item: shown, kind } : null, adopt });
+
+  const back = useCallback(() => {
+    if (wide) focusRow(shown!);
+    // The history has the item: leaving it is one "back", and the list follows from that.
+    else if (narrow && layers.detail?.list === list) layers.closeDetail();
+    else {
+      uncover();
+      forget();
+    }
+  }, [wide, shown, focusRow, narrow, layers.detail?.list, layers.closeDetail, list, uncover, forget]);
+
 
   // Once the list is drawn again.
   useEffect(() => {
@@ -140,6 +151,7 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
       setShown(null);
       setOver(false);
       setRequest(null);
-    }, []),
+      forget();
+    }, [forget]),
   };
 }
