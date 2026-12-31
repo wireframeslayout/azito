@@ -28,7 +28,7 @@ async function server() {
     const mapped = mapAppError(err);
     return mapped ? reply.status(mapped.status).send(mapped.body) : reply.send(err);
   });
-  const closeProject = closeProjectForDeletion({ gate, runner: execution.runner, tasks, threads, executions: { stopByTaskId, startSettled: async () => {} }, ...NOTHING_TO_CLEAR });
+  const closeProject = closeProjectForDeletion({ gate, runner: execution.runner, tasks, threads, executions: { stopByTaskId, startSettled: async () => null }, ...NOTHING_TO_CLEAR });
   await app.register(projectsRoutes, { projectRepo, closeProject } as unknown as ProjectsRouteOptions);
   return { app, remove, delete: () => app.inject({ method: 'DELETE', url: '/api/projects/1' }) };
 }

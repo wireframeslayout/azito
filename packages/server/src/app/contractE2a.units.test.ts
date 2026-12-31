@@ -56,7 +56,7 @@ beforeAll(async () => {
   await app.register(unitsRoutes, {
     unitRepo, logRepo, unitTypeLoader, sidekickLoader: loader,
     taskRepo: { findById: (id: number) => (id === 1 ? { id, status: 'open', projectId: 1 } : null) },
-    executeTaskUseCase: { execute, followUp, stop: () => true, events: {} },
+    executeTaskUseCase: { execute, followUp, stop: () => true, startSettled: async () => null, events: {} },
     projectServerRepo: { findByProject: () => [] }, projectRepo: {}, serverRepo: { findByName: () => null }, muxDriverRegistry: {},
   } as unknown as UnitsRouteOptions);
   unitRepo.create({ name: 'first', unitType: 'devops', systemPrompt: null, selfReviewMaxAttempts: 2, reviewSubagent: null, implementSubagent: null, phaseConfig: null, workerType: null, workerModel: null, workerExtraArgs: null, workerExecutionMode: 'tmux-pipe', workerRuntime: 'tui', sleepAfterPush: false });

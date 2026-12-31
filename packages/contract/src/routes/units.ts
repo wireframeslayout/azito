@@ -100,6 +100,8 @@ export const unitRouteContract = {
     params: id,
     body: z.object({ taskId: z.number().optional() }).optional(),
     response: z.object({ ok: z.literal(true), stopped: z.boolean() }),
+    /** `start_not_stopped`: the task was still starting, and its window was not seen to close. */
+    errors: { 409: apiErrorSchema },
   },
   'POST /api/units/:id/approve-plan': {
     summary: 'Approve or refuse the plan of a task in `phase_review`.',

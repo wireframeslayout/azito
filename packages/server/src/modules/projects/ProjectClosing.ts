@@ -3,7 +3,7 @@ import type { ProjectLeftBehindView, UnendedConversationView } from '@azito/cont
 /** Why a project is not deleted: something of it has not stopped. */
 export interface ProjectDeletionRefusal {
   error: string;
-  code: 'steps_still_running' | 'conversations_still_running' | 'conversations_unreachable';
+  code: 'start_not_stopped' | 'steps_still_running' | 'conversations_still_running' | 'conversations_unreachable';
   conversations: UnendedConversationView[];
 }
 

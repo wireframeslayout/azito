@@ -1885,3 +1885,48 @@ describe('a start that is stopped before its worker is at work', () => {
     });
   });
 });
+
+describe('a stopped start whose window does not close', () => {
+  /** The task deletion as the route does it, over the real execution. */
+  async function deletion(id: number) {
+    const app = Fastify();
+    await app.register(tasksRoutes, {
+      ...world.routeOptions(), executeTaskUseCase: world.executeUseCase,
+      deleteThread: async (_id, _running, _principal, work) => { await work(); return null; },
+      threadConversations: { adoptLoose: () => 0 } as never,
+    });
+    return { send: () => app.inject({ method: 'DELETE', url: `/api/tasks/${id}` }), close: () => app.close() };
+  }
+
+  it('keeps the worktree and the task, and says so to what deletes it, until the window is gone', async () => {
+    const id = world.createTask('t');
+    world.transport.run.mockImplementation(async () => ({ stdout: '', stderr: '', exitCode: 0, code: 0 }));
+    world.taskRepo.update(id, { baseBranch: 'main' });
+    let windowThere = true;
+    Object.assign(world.muxDriver, {
+      kind: 'tmux',
+      closeWindow: vi.fn(async () => ({ stdout: '', stderr: 'the daemon refused', code: 1 })),
+      windowExists: vi.fn(async () => windowThere),
+    });
+    const hold = held(() => ({ path: `/repo/.worktrees/g2-${id}`, branch: `task/g2-${id}-slug` }));
+    world.worktrees.create.mockImplementation(hold.wait);
+    const starting = world.executeUseCase.execute(10, id).then(() => null, (err: unknown) => err);
+    await hold.entered;
+    const request = await deletion(id);
+
+    const answering = request.send();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    hold.release();
+    const refused = await answering;
+    expect(await starting).toMatchObject({ name: 'StartStoppedError' });
+
+    expect([refused.statusCode, refused.json().code]).toEqual([409, 'start_not_stopped']);
+    expect(world.worktrees.removeIfClean).not.toHaveBeenCalled();
+    expect(world.taskRepo.findById(id)).not.toBeNull();
+    expect(world.windowRepo.findByTask(id)).toHaveLength(1);
+    await expect(world.executeUseCase.startSettled(id)).resolves.toContain('not known to have closed');
+    windowThere = false;
+    await expect(world.executeUseCase.startSettled(id)).resolves.toBeNull();
+    await request.close();
+  });
+});

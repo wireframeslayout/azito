@@ -19,7 +19,7 @@ export default function DeletionRefused({ code, reason, conversations, onOpenCha
   return (
     <div className="project-deletion">
       <p>{t(code === 'conversations_unreachable' ? 'settings.danger.refused.unreachableIntro' : 'settings.danger.refused.intro')}</p>
-      {code === 'steps_still_running' && <p><VisibleText text={reason} /></p>}
+      {(code === 'steps_still_running' || code === 'start_not_stopped') && <p><VisibleText text={reason} /></p>}
       <ul>
         {conversations.map((conversation) => (
           <li key={conversation.sessionId}>

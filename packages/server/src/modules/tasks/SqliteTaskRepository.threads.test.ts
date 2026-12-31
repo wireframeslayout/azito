@@ -141,7 +141,7 @@ describe('threads in the task lists', () => {
       projectRepo: { findById: () => null },
       projectServerRepo: { findByProject: () => [] },
       logRepo: { findByTask: () => [] },
-      executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => undefined },
+      executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => null },
       stopStepRuns: async () => [],
       threadGate: { withThreadLock: async (_id: number, work: () => unknown) => work() },
       threadConversations: new ThreadConversations(db),

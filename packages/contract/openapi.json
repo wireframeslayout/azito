@@ -3330,7 +3330,7 @@
     },
     "/api/projects/{id}": {
       "delete": {
-        "summary": "Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.",
+        "summary": "Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `start_not_stopped`, `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.",
         "parameters": [
           {
             "name": "id",
@@ -121082,6 +121082,36 @@
                   "required": [
                     "ok",
                     "stopped"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
                   ]
                 }
               }

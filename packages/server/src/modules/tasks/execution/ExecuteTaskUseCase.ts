@@ -174,6 +174,8 @@ interface AnswerAttempt {
 export class ExecuteTaskUseCase {
   private runningExecutions = new Map<number, RunningExecution[]>();
   private startingExecutions = new Map<number, StartingExecution>();
+  /** The window of a stopped start that was not seen to close: its worker may still be at work. */
+  private unclosedWindows = new Map<number, { server: ServerConfig; ref: MuxRef }>();
 
   private hasRunningExecution(taskId: number): boolean {
     return [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === taskId);
@@ -842,12 +844,12 @@ export class ExecuteTaskUseCase {
     tokenId: number,
     revokeReason: string,
     extraTaskUpdate?: { worktreePath: string | null; worktreeBranch: string | null },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { taskId } = run;
     // The window name is the task's: once a later run has started, the window under it is that run's. Only this one's token goes.
     if (this.taskRepo.isReplaced(run)) {
       this.paneEnvService.revokeGeneration(tokenId, revokeReason);
-      return;
+      return false;
     }
     if (extraTaskUpdate) {
       this.taskRepo.updateStatusIfWindowMatches(run, windowName, 'failed' as TaskStatus, tokenId, extraTaskUpdate);
@@ -856,7 +858,7 @@ export class ExecuteTaskUseCase {
     }
     try {
       const rollbackDriver = this.resolveDriver(server);
-      await rollbackWindowReference(
+      const { success } = await rollbackWindowReference(
         rollbackDriver.closeWindow(server, { kind: rollbackDriver.kind, workspace: muxWorkspace, window: windowName }),
         this.paneEnvService,
         tokenId,
@@ -870,7 +872,11 @@ export class ExecuteTaskUseCase {
         },
         () => {},
       );
-    } catch {}
+      return success;
+    } catch (err) {
+      console.warn(`[ExecuteTask] the window of task ${taskId} was not rolled back: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   /**
@@ -978,6 +984,8 @@ export class ExecuteTaskUseCase {
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
     this.startingExecutions.set(taskId, { unitId, abortController, settled });
+    // This start takes the task's window over, and closes what is left of the one before.
+    this.unclosedWindows.delete(taskId);
     try {
       await this.runExecution(unitId, taskId, attempt, abortController.signal, options);
     } catch (err) {
@@ -997,11 +1005,19 @@ export class ExecuteTaskUseCase {
     if (signal.aborted || !this.taskRepo.findById(taskId)) throw new StartStoppedError(taskId);
   }
 
-  /** Closes the window of a stopped start and removes the worktree it made, unless something is in it. */
+  /**
+   * Closes the window of a stopped start and removes the worktree it made, unless something is in it. A window not seen to
+   * close keeps the worktree: the worker may still be writing in it.
+   */
   private async discardStoppedStart({ started, window, worktree }: ExecutionAttempt, unitId: number): Promise<void> {
     if (!started) return;
     if (window) {
-      await this.rollbackWindowAfterPostCreationFailure(started, window.server, window.muxWorkspace, window.windowName, window.tokenId, 'start_stopped_rollback');
+      const { server, muxWorkspace, windowName, tokenId } = window;
+      if (!await this.rollbackWindowAfterPostCreationFailure(started, server, muxWorkspace, windowName, tokenId, 'start_stopped_rollback')) {
+        this.unclosedWindows.set(started.taskId, { server, ref: { kind: this.resolveDriver(server).kind, workspace: muxWorkspace, window: windowName } });
+        this.appendLog(started, unitId, 'command', { type: 'window_not_closed', window: windowName, worktreePath: worktree?.path ?? null });
+        return;
+      }
     }
     if (!worktree) return;
     try {
@@ -1013,9 +1029,22 @@ export class ExecuteTaskUseCase {
     }
   }
 
-  /** Resolves once no start of the task is under way. */
-  startSettled(taskId: number): Promise<void> {
-    return this.startingExecutions.get(taskId)?.settled ?? Promise.resolve();
+  /**
+   * Once no start of the task is under way: null, or what of a stopped one is not known to have stopped. Asking again looks
+   * again.
+   */
+  async startSettled(taskId: number): Promise<string | null> {
+    await this.startingExecutions.get(taskId)?.settled;
+    const left = this.unclosedWindows.get(taskId);
+    if (!left) return null;
+    const said = `task ${taskId}: its window ${left.ref.window} on ${left.server.name} is not known to have closed`;
+    try {
+      if (await this.resolveDriver(left.server).windowExists(left.server, left.ref)) return said;
+    } catch (err) {
+      return `${said} (${err instanceof Error ? err.message : String(err)})`;
+    }
+    this.unclosedWindows.delete(taskId);
+    return null;
   }
 
   /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */

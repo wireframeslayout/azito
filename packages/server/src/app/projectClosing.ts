@@ -29,6 +29,10 @@ const stepsRefusal = (left: string[], conversations: UnendedConversationView[]):
   error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running', conversations,
 });
 
+const startRefusal = (left: string[]): ProjectDeletionRefusal => ({
+  error: `A stopped start has not ended: ${left.join('; ')}`, code: 'start_not_stopped', conversations: [],
+});
+
 function conversationsRefusal(left: UnendedConversationView[]): ProjectDeletionRefusal {
   return {
     error: `Conversations could not be stopped: ${left.map((c) => `W-${c.number} on ${c.serverName} (${c.detail})`).join('; ')}`,
@@ -86,7 +90,8 @@ export function closeProjectForDeletion(deps: ProjectClosingDeps): (projectId: n
       // Once more, for one that began before the project was closed. A stopped start takes back what it made before the rows
       // that say so are deleted.
       for (const threadId of threadIds) executions.stopByTaskId(threadId);
-      await Promise.all(threadIds.map((threadId) => executions.startSettled(threadId)));
+      const unstopped = (await Promise.all(threadIds.map((threadId) => executions.startSettled(threadId)))).filter((said) => said !== null);
+      if (unstopped.length > 0) return { refused: startRefusal(unstopped), reopen };
       return { ...await stopAndClear(deps, projectId, threadIds, options), reopen };
     } catch (err) {
       reopen();

@@ -86,7 +86,7 @@ export const projectRouteContract = {
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema },
   },
   'DELETE /api/projects/:id': {
-    summary: 'Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.',
+    summary: 'Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `start_not_stopped`, `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.',
     params: id,
     body: z.object({ evenIfUnreachable: z.boolean().optional() }).optional(),
     response: z.object({ ok: z.literal(true), leftBehind: projectLeftBehindSchema.optional() }),

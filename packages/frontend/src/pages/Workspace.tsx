@@ -793,9 +793,10 @@ function WorkspaceInner() {
 
   const stopTask = useCallback(async (unitId: number | null, taskId: number) => {
     if (!unitId) return;
-    await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } });
+    const res = await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } });
+    if (res.error) showToast(res.error);
     refreshWorkspace();
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, showToast]);
 
   const handleAddWindowToProject = useCallback(async (projectId: number, serverName: string, tmuxTarget: string) => {
     await callApiAt('POST /api/projects/:id/windows', `/projects/${projectId}/windows`, { body: { server_name: serverName, tmux_target: tmuxTarget } });

@@ -14,7 +14,7 @@ describe('closing a project with many threads', () => {
       gate: { closeProject: async () => () => {} },
       tasks: { stepsHold: () => null },
       threads: { list: () => threadIds.map((id) => ({ id })) } as unknown as ProjectClosingDeps['threads'],
-      executions: { stopByTaskId: () => false, startSettled: async () => {} },
+      executions: { stopByTaskId: () => false, startSettled: async () => null },
       runner: {
         stopProject: async () => [],
         stopAndLetGo: async () => {

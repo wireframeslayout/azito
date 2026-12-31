@@ -359,10 +359,13 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   registerRoute(
     fastify,
     'POST /api/units/:id/stop',
-    async (request) => {
+    async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const { taskId } = (request.body as { taskId?: number }) || {};
       const stopped = executeTaskUseCase.stop(id, taskId);
+      // A start takes back its window itself: whether it could is told here.
+      const unstopped = stopped && taskId !== undefined ? await executeTaskUseCase.startSettled(taskId) : null;
+      if (unstopped !== null) return reply.status(409).send({ error: unstopped, code: 'start_not_stopped' });
       return { ok: true as const, stopped };
     },
   );

@@ -29,7 +29,7 @@ afterEach(tearDown);
 /** The conversation is the CLI's, in a window a `claude` runs in. */
 function heldByClaude(sessionId: number): void {
   const windowId = new SqliteWindowRepository(harness.db).add({
-    ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:cli', muxRef: null, label: 'cli', isPrimary: false,
+    ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:cli', label: 'cli', isPrimary: false,
     windowType: 'agent', workerType: null, workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false,
   });
   harness.db.prepare("UPDATE sessions SET owner = 'cli', window_id = ? WHERE id = ?").run(windowId, sessionId);
@@ -57,7 +57,7 @@ async function server() {
   });
   const closeProject = closeProjectForDeletion({
     gate, runner: execution.runner, tasks, threads, worktrees, conversations: harness.sessions.putAway,
-    executions: { stopByTaskId: () => false, startSettled: async () => {} },
+    executions: { stopByTaskId: () => false, startSettled: async () => null },
     unitPlaces: (taskId) => remainingUnitPlaces({
       taskRepo: tasks, serverRepo: harness.serverRepo, transportFactory: harness.transportFactory, muxDriverRegistry, windowRepo, projectServerRepo,
     }, taskId),
