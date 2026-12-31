@@ -37,6 +37,9 @@ import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { AutomationPreview } from '../modules/automations/AutomationPreview';
+import { AutomationService } from '../modules/automations/AutomationService';
+import { SqliteAutomationRepository } from '../modules/automations/SqliteAutomationRepository';
 import { SqliteRunStepRepository } from '../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
@@ -418,6 +421,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   sessions: Sessions;
   stepExecution: StepExecution;
   workflowRunStarter: WorkflowRunStarter;
+  automationService: AutomationService;
+  automationPreview: AutomationPreview;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -1355,17 +1360,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     log: { warn: (message) => console.warn(message) },
     stopStepRuns: (taskId) => stepExecution.runner.stopTask(taskId),
   });
-  const workflowRunStarter = new WorkflowRunStarter({
-    threads: repos.threadRepo,
-    tasks: repos.taskRepo,
+  /** What a run of a workflow is made from: a start and an automation's preview read the same. */
+  const runSources = {
     runs: repos.runRepo,
-    store: new SqliteStepsRunStore(db),
-    rows: new SqliteRunStepRepository(db),
-    runner: stepExecution.runner,
-    gate: appServices.threadGate,
-    resourceGuard,
-    isExecuting: (taskId) => executeTaskUseCase.isExecuting(taskId),
-    announce: announceRun,
     projectRepo: repos.projectRepo,
     projectServerRepo: repos.projectServerRepo,
     serverRepo: repos.serverRepo,
@@ -1379,6 +1376,36 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     workflowLoader: infra.workflowLoader,
     profiles: repos.executionProfileRepo,
     sidekickLoader: infra.sidekickPackageLoader,
+  };
+  const workflowRunStarter = new WorkflowRunStarter({
+    ...runSources,
+    threads: repos.threadRepo,
+    tasks: repos.taskRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    runner: stepExecution.runner,
+    gate: appServices.threadGate,
+    resourceGuard,
+    isExecuting: (taskId) => executeTaskUseCase.isExecuting(taskId),
+    announce: announceRun,
+  });
+  const automationRepo = new SqliteAutomationRepository(db);
+  const automationService = new AutomationService({
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gate: appServices.threadGate,
+    projectRepo: repos.projectRepo,
+    workflowLoader: infra.workflowLoader,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
+    notificationBus: infra.notificationBus,
+  });
+  const automationPreview = new AutomationPreview({
+    ...runSources,
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const answerSources = {
@@ -1485,6 +1512,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     sessions,
     stepExecution,
     workflowRunStarter,
+    automationService,
+    automationPreview,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

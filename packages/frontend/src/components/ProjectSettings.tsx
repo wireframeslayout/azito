@@ -21,6 +21,7 @@ import { buildEnvironmentRowChips, needsDistributionSetup, type DistributionPrer
 import { formatRelativeTime } from '../utils/time';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
+import { useConfirmWithAutomations } from '../hooks/useConfirmWithAutomations';
 import RepoDiscoveryDialog from './RepoDiscoveryDialog';
 import { AddEnvironmentModal, EditEnvironmentModal } from './settings/EnvironmentModals';
 import { AddRepositoryModal } from './settings/RepositoryModals';
@@ -133,6 +134,7 @@ export function useProjectSettings(
   const [color, setColor] = useState('');
   const { showToast } = useToast();
   const confirm = useConfirm();
+  const confirmWithAutomations = useConfirmWithAutomations();
   const { t } = useTranslation(['projects', 'common']);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [discoverSuggestion, setDiscoverSuggestion] = useState<{ serverName: string; count: number } | null>(null);
@@ -278,13 +280,16 @@ export function useProjectSettings(
   }, [projectId, name, slug, description, projectRepoUrl, defaultBranch, sidekickPrompt, icon, color, defaultUnitId, refresh, showToast, t]);
 
   const handleDelete = useCallback(async () => {
-    const ok = await confirm({ title: t('settings.danger.deleteConfirm'), message: t('settings.danger.deleteConfirmMessage'), danger: true });
+    const ok = await confirmWithAutomations(
+      { title: t('settings.danger.deleteConfirm'), message: t('settings.danger.deleteConfirmMessage'), danger: true },
+      { effect: 'deleted', projectId: Number(projectId) },
+    );
     if (!ok) return;
     const failure = await failureOf(callApiAt('DELETE /api/projects/:id', `/projects/${projectId}`));
     if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
     notifyProjectsChanged();
     navigate('/', { replace: true });
-  }, [projectId, navigate, confirm, showToast, t]);
+  }, [projectId, navigate, confirmWithAutomations, showToast, t]);
 
   const handleRemoveRepo = useCallback(async (rid: number) => {
     // design-lint rule 1 forbids window.confirm — useConfirm() is the

@@ -8,7 +8,7 @@ import { runSchema } from './runs';
 // has chosen what was shown, which is the run's approval.
 
 const idText = z.string().regex(/^[1-9][0-9]*$/);
-const branch = z.string().min(1).max(200);
+export const branchNameSchema = z.string().min(1).max(200);
 
 const previewBodySchema = z.object({
   workflow: z.string().min(1).max(100),
@@ -20,8 +20,8 @@ const previewBodySchema = z.object({
    */
   workspace: z.enum(['new', 'continue']).optional(),
   serverName: z.string().min(1).max(100).optional(),
-  baseBranch: branch.optional(),
-  workBranch: branch.optional(),
+  baseBranch: branchNameSchema.optional(),
+  workBranch: branchNameSchema.optional(),
   workingDirectory: z.string().min(1).max(4096).optional(),
   skipPr: z.boolean().optional(),
   /** Left out, as `workspace`. */
@@ -35,7 +35,7 @@ const startBodySchema = previewBodySchema.required({ workspace: true, request: t
   requestId: z.string().uuid(),
 }).strict();
 
-const stepViewSchema = z.object({
+export const stepViewSchema = z.object({
   id: z.string(),
   label: z.string(),
   kind: z.enum(['agent', 'evaluate']),
@@ -59,25 +59,27 @@ const stepViewSchema = z.object({
   maxRetries: z.number().optional(),
 });
 
+export const targetViewSchema = z.object({
+  serverName: z.string().nullable(),
+  workingDirectory: z.string().nullable(),
+  baseBranch: z.string().nullable(),
+  targetBranch: z.string().nullable(),
+  /** Null: the branch is named when the run makes its worktree. */
+  workBranch: z.string().nullable(),
+  skipPr: z.boolean(),
+  /** The worktree the run goes on in, with the number of files in it that are not committed. */
+  continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),
+  repository: z.object({
+    provider: z.string(), url: z.string().nullable(), owner: z.string().nullable(), repoName: z.string().nullable(),
+  }).nullable(),
+});
+
 export const workflowRunPreviewSchema = z.object({
   /** Null while there are problems: it cannot be started. */
   fingerprint: z.string().nullable(),
   workflow: z.object({ name: z.string(), label: z.string(), layer: z.enum(['builtin', 'global', 'project']) }).nullable(),
   steps: z.array(stepViewSchema),
-  target: z.object({
-    serverName: z.string().nullable(),
-    workingDirectory: z.string().nullable(),
-    baseBranch: z.string().nullable(),
-    targetBranch: z.string().nullable(),
-    /** Null: the branch is named when the run makes its worktree. */
-    workBranch: z.string().nullable(),
-    skipPr: z.boolean(),
-    /** The worktree the run goes on in, with the number of files in it that are not committed. */
-    continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),
-    repository: z.object({
-      provider: z.string(), url: z.string().nullable(), owner: z.string().nullable(), repoName: z.string().nullable(),
-    }).nullable(),
-  }),
+  target: targetViewSchema,
   /** The worktree an earlier run of the thread left, which `continue` would go on in. */
   previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
   /** Set when someone outside wrote the thread's text: all of it. */

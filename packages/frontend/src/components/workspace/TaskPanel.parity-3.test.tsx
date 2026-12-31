@@ -95,7 +95,10 @@ describe('task detail', () => {
     expect(within(dialog).getByText('/repo/.worktrees/g2-1')).toBeInTheDocument();
     vi.mocked(apiWithStatus).mockResolvedValue({ status: 200, body: { ok: true } });
     await click(within(dialog).getByRole('button', { name: 'workspace:workflow.kept.deleteAnyway' }));
-    expect(vi.mocked(apiWithStatus).mock.calls.map(([path]) => path)).toEqual(['/tasks/1', '/tasks/1?forgetWorktree=true']);
+    expect(vi.mocked(apiWithStatus).mock.calls.map(([path]) => path)).toEqual([
+      // Read for the confirmation before the delete.
+      '/automations?threadId=1', '/tasks/1', '/tasks/1?forgetWorktree=true',
+    ]);
     expect(screen.queryByRole('dialog', { name: 'workspace:workflow.kept.notDeleted' })).toBeNull();
   });
 

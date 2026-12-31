@@ -16,6 +16,7 @@ import { recoverRuns } from '../modules/workflows/steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
+import { KindStepRuntime } from '../modules/workflows/steps/KindStepRuntime';
 import { stepConversations } from './stepConversations';
 
 export interface StepExecutionTiming {
@@ -86,10 +87,11 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
       withdrawQuestion: (rowId: number, questionId: string): Promise<void> => runner.withdrawQuestion(rowId, questionId),
     },
   });
-  const runtime: SessionStepRuntime = new SessionStepRuntime({
+  const conversation: SessionStepRuntime = new SessionStepRuntime({
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
+  const runtime = new KindStepRuntime({ db, partners: { agent: conversation, evaluate: conversation }, worktree: conversation });
   const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
   const store = new SqliteStepsRunStore(db);
   return {

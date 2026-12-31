@@ -1,10 +1,12 @@
 import { hostPathFor } from '@azito/shared';
 import { taskResourceName } from '../../../shared/resourceNames';
+import type { IWorktreeService, WorktreeEntry } from '../../git/IWorktreeService';
 import { leftoverBranch } from '../../git/leftoverBranch';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ServerConfig } from '../../servers/Server';
+import type { IServerTransport } from '../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import { problem, type StartProblem } from './problems';
 
@@ -34,22 +36,51 @@ export interface Workspace {
 
 const refused = (code: string, message: string, detail?: string): Workspace => ({ continues: null, problems: [problem(code, message, detail)] });
 
+export interface RepositoryRequest {
+  workingDir: string;
+  baseBranch: string;
+  /** The branch asked for; null: none. */
+  workBranch: string | null;
+}
+
+/**
+ * Why no run can make a worktree from the folder: it is not a repository, git does not take a branch name, or there is no
+ * base branch. Reads only.
+ */
+export async function checkRepository(
+  transport: IServerTransport, worktrees: Pick<IWorktreeService, 'list'>, { workingDir, baseBranch, workBranch }: RepositoryRequest,
+): Promise<{ problem: StartProblem } | { entries: WorktreeEntry[] }> {
+  const entries = await worktrees.list(workingDir);
+  if (entries.length === 0) return { problem: problem('not_a_repository', `${workingDir} is not a git repository`, workingDir) };
+  // git's own rule for a branch name, on the host that has to take it.
+  for (const branch of [baseBranch, workBranch].filter((name) => name !== null)) {
+    const valid = await runGit(transport, workingDir, ['check-ref-format', '--branch', branch]);
+    if (valid.exitCode !== 0) return { problem: problem('invalid_branch', `${branch} is not a branch name git takes`, branch) };
+  }
+  const base = await runGit(transport, workingDir, ['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`]);
+  if (base.exitCode !== 0) return { problem: problem('no_base_branch', `There is no branch ${baseBranch} to work from`, baseBranch) };
+  return { entries };
+}
+
 /**
  * Whether the worktree the run is to work in can be had, asked before it is started. Reads only: nothing is removed or
- * made again here or later.
+ * made again here or later. Does not reject: a worktree that cannot be looked at is a problem of its own.
  */
 export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Promise<Workspace> {
+  try {
+    return await readWorkspace(request, deps);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return refused('worktree_unavailable', message, message);
+  }
+}
+
+async function readWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Promise<Workspace> {
   const transport = deps.transportFactory.getTransport(request.server);
   const worktrees = deps.worktreeServiceFactory.create(transport);
-  const entries = await worktrees.list(request.workingDir);
-  if (entries.length === 0) return refused('not_a_repository', `${request.workingDir} is not a git repository`, request.workingDir);
-  // git's own rule for a branch name, on the host that has to take it.
-  for (const branch of [request.baseBranch, request.workBranch].filter((name) => name !== null)) {
-    const valid = await runGit(transport, request.workingDir, ['check-ref-format', '--branch', branch]);
-    if (valid.exitCode !== 0) return refused('invalid_branch', `${branch} is not a branch name git takes`, branch);
-  }
-  const base = await runGit(transport, request.workingDir, ['rev-parse', '--verify', '--quiet', `${request.baseBranch}^{commit}`]);
-  if (base.exitCode !== 0) return refused('no_base_branch', `There is no branch ${request.baseBranch} to work from`, request.baseBranch);
+  const repository = await checkRepository(transport, worktrees, request);
+  if ('problem' in repository) return { continues: null, problems: [repository.problem] };
+  const { entries } = repository;
   const files = transport.files();
   const api = hostPathFor(files.platform);
 

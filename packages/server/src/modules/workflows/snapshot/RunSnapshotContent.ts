@@ -83,6 +83,8 @@ export interface RunTarget {
     base: string | null;
     target: string;
     work: string;
+    /** The commit a new work branch starts from, in place of where `base` is when the worktree is made. */
+    baseCommit?: string;
   };
   task: {
     title: string;

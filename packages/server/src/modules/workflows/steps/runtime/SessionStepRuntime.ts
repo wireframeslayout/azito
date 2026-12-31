@@ -4,7 +4,8 @@ import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
-import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
+import { decideStepRecovery } from '../recovery/decideStepRecovery';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
@@ -84,7 +85,15 @@ export class SessionStepRuntime implements StepRuntime {
     return this.deps.guard.treeNow(run, calledOff);
   }
 
-  inspect(stepRowId: number): StepRecoveryFacts {
+  decideRecovery(found: StepRecoveryRow): StepRecoveryDecision {
+    return decideStepRecovery({ ...found, facts: this.inspect(found.row.id) });
+  }
+
+  isBusy(stepRowId: number): boolean {
+    return this.inspect(stepRowId).busy;
+  }
+
+  private inspect(stepRowId: number): StepRecoveryFacts {
     const row = this.deps.rows.get(stepRowId)!;
     const { sessionId, commandId } = row;
     const absence = sessionId === null ? null : this.deps.conversations.absence(sessionId);

@@ -1,5 +1,5 @@
 import type {
-  IGitProviderClient, ListIssuesOptions, ListIssuesResult, RemoteIssue,
+  IGitProviderClient, GetIssueOptions, ListIssuesOptions, ListIssuesResult, RemoteIssue,
   ListPullRequestsOptions, ListPullRequestsResult, RemotePullRequest,
   RepoRef, CreatePullRequestParams, ListAccessibleRepositoriesResult,
 } from './types';
@@ -41,9 +41,14 @@ export class GitProviderService {
     return this.getClient(ref.provider).searchIssues(ref, query);
   }
 
-  async getIssue(repo: ProjectRepository, issueNumber: number): Promise<RemoteIssue> {
+  async getIssue(repo: ProjectRepository, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue> {
     const ref = this.toRepoRef(repo);
-    return this.getClient(ref.provider).getIssue(ref, issueNumber);
+    return this.getClient(ref.provider).getIssue(ref, issueNumber, opts);
+  }
+
+  async isPublicRepository(repo: ProjectRepository): Promise<boolean> {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).isPublicRepository(ref);
   }
 
   async listPullRequests(repo: ProjectRepository, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult> {

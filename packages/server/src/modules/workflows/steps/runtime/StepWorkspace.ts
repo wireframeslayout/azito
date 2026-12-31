@@ -12,6 +12,7 @@ import { createTaskWorktree, recordTaskWorktree, type TaskWorktreeDeps, type Tas
 import { hostPathFor } from '@azito/shared';
 import { assertDirectoryContained } from '../../../git/PathContainment';
 import { normalizeBranchRef } from '../../../git/assertSafeGitArgs';
+import { baseCommitProblem } from '../../../git/baseCommit';
 import { taskResourceName } from '../../../../shared/resourceNames';
 import type { StepStart } from '../StepRuntime';
 import type { StepPlace } from './stepPrompt';
@@ -33,6 +34,10 @@ interface Place {
 /** The name a worktree's branch is given when the task asks for none (as the worktree service names it). */
 const autoBranch = (taskId: number, slug: string): string => `task/${taskResourceName(taskId)}-${slug}`;
 
+export interface RunWorktree extends Place {
+  server: ServerConfig;
+}
+
 export interface PreparedWorkspace extends StepPlace {
   cwd: string;
   server: ServerConfig;
@@ -46,22 +51,28 @@ export class StepWorkspace {
 
   constructor(private deps: StepWorkspaceDeps) {}
 
-  /** Steps that run beside each other ask at once: the worktree is made by the first. */
-  prepare(step: StepStart): Promise<PreparedWorkspace> {
-    return this.locks.withLock(String(step.runId), async () => {
-      const name = step.target.server.name;
+  /**
+   * The run's worktree, made when it is not there yet; no conversation is needed for it. Calls that come at once make one.
+   */
+  ensureWorktree(run: RunRef, target: StepStart['target']): Promise<RunWorktree> {
+    return this.locks.withLock(String(run.runId), async () => {
+      const name = target.server.name;
       const server = name === null ? null : this.deps.serverRepo.findByName(name);
       if (!server) throw new Error(`server_unsupported: server "${name}" is not registered`);
-      const run = { taskId: step.taskId, runId: step.runId };
-      const worktree = await this.worktree(step, run, server);
-      return {
-        server,
-        cwd: worktree.path,
-        branch: worktree.branch,
-        skillDir: await this.writeSkill(step),
-        node: await resolveSidekickNodeOnHost(step.skill, server, this.deps.transportFactory),
-      };
+      return { server, ...await this.worktree(run, target, server) };
     });
+  }
+
+  async prepare(step: StepStart): Promise<PreparedWorkspace> {
+    const { server, path: cwd, branch } = await this.ensureWorktree({ taskId: step.taskId, runId: step.runId }, step.target);
+    // Steps that run beside each other write the same files.
+    return this.locks.withLock(String(step.runId), async () => ({
+      server,
+      cwd,
+      branch,
+      skillDir: await this.writeSkill(step),
+      node: await resolveSidekickNodeOnHost(step.skill, server, this.deps.transportFactory),
+    }));
   }
 
   /**
@@ -91,15 +102,14 @@ export class StepWorkspace {
   }
 
   /** Made once: after that it is only looked for, and never made again over what was there. */
-  private async worktree(step: StepStart, run: RunRef, server: ServerConfig): Promise<Place> {
+  private async worktree(run: RunRef, target: StepStart['target'], server: ServerConfig): Promise<Place> {
     const task = this.deps.taskRepo.findByRun(run);
     if (!task) throw new Error(`Task ${run.taskId} is gone`);
     const transport = this.deps.transportFactory.getTransport(server);
     if (task.worktreePath !== null && task.worktreeBranch !== null) {
-      await this.assertPlace(run, step.target);
+      await this.assertPlace(run, target);
       return { path: task.worktreePath, branch: task.worktreeBranch };
     }
-    const { target } = step;
     const workingDir = target.task.workingDirectory || target.server.workingDirectory;
     if (!workingDir) throw new Error('no_working_directory: the run has no folder to work in');
     if (!target.branches.base) throw new Error('no_base_branch: the run has no branch to work from');
@@ -112,6 +122,7 @@ export class StepWorkspace {
       workingDir,
       allowedRoot: target.server.workingDirectory,
       baseBranch: target.branches.base,
+      baseCommit: target.branches.baseCommit,
       distStatus: null,
       slug: null,
       rules: { keptBranches: this.deps.taskRepo.stepsHold(task.id)?.branches ?? [], exclusive: true },
@@ -167,8 +178,13 @@ export class StepWorkspace {
    * Writes down where the worktree is about to be made and on which branch, so that what a stop of the hub leaves there can
    * be told. Only a free place is taken: what is there already may be someone else's. Null when it is not free.
    */
-  private async claim({ run, server, workingDir, task }: TaskWorktreeRequest): Promise<Place | null> {
+  private async claim({ run, server, workingDir, task, baseCommit }: TaskWorktreeRequest): Promise<Place | null> {
     const transport = this.deps.transportFactory.getTransport(server);
+    if (baseCommit !== undefined) {
+      const named = task.branch ? normalizeBranchRef(task.branch) : null;
+      const refusal = await baseCommitProblem(transport, workingDir, baseCommit, named);
+      if (refusal) throw new Error(`${refusal.code}: ${refusal.message}`);
+    }
     const path = await this.deps.worktreeServiceFactory.create(transport).plannedPath(workingDir, task.id);
     if (await transport.files().stat(path) !== null) return null;
     const branch = task.branch ? normalizeBranchRef(task.branch) : autoBranch(task.id, await generateTaskSlug(this.deps.taskRepo, this.deps.contentExtractor, task));

@@ -41,7 +41,7 @@ export default function ConfirmDialog({
           {confirmLabel ?? t('actions.confirm')}
         </Button>
       }>
-      <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', lineHeight: 1.5, margin: 0, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+      <p aria-live="polite" style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', lineHeight: 1.5, margin: 0, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
         {message}
       </p>
       </ModalContent>

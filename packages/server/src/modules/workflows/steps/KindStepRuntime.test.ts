@@ -1,0 +1,92 @@
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyMigrations } from '../../../shared/db/Database';
+import { KindStepRuntime, type StepPartner } from './KindStepRuntime';
+import { StepRunner } from './StepRunner';
+import { FakeStepRuntime } from './testing/fakeStepRuntime';
+import { evaluate, step } from './testing/snapshotSteps';
+import { makeStepsRun } from './testing/stepRunFixture';
+
+let db: InstanceType<typeof Database>;
+let agent: FakeStepRuntime;
+let judge: FakeStepRuntime;
+let runtime: KindStepRuntime;
+let runner: StepRunner;
+
+const over = (partners: Record<'agent' | 'evaluate', StepPartner>): void => {
+  runtime = new KindStepRuntime({ db, partners, worktree: agent });
+  runner = new StepRunner(db, runtime, () => undefined);
+};
+
+function makeRun(steps: Parameters<typeof makeStepsRun>[2]) {
+  const task = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid);
+  return makeStepsRun(db, task, steps);
+}
+
+const rowIds = () => (db.prepare('SELECT id FROM run_steps ORDER BY id').all() as Array<{ id: number }>).map((row) => row.id);
+const states = () => (db.prepare('SELECT state FROM run_steps ORDER BY id').all() as Array<{ state: string }>).map((row) => row.state);
+const done = { outcome: 'done' as const, summary: 'ok', reason: null, choice: null };
+
+beforeEach(() => {
+  db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  applyMigrations(db, {});
+  db.prepare("INSERT INTO projects (name) VALUES ('p')").run();
+  agent = new FakeStepRuntime();
+  judge = new FakeStepRuntime();
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  db.close();
+  vi.restoreAllMocks();
+});
+
+describe('KindStepRuntime', () => {
+  it('gives both kinds to the one partner their rows name', async () => {
+    over({ agent, evaluate: agent });
+    await runner.begin(makeRun([step('a'), evaluate('q', ['yes', 'no'], ['a'])]));
+    await runner.onEnd(rowIds()[0], done);
+    expect(agent.asked()).toEqual(['a#1.0', 'q#1.0']);
+    await runtime.cancel(rowIds()[1]);
+    expect(agent.cancels).toEqual([rowIds()[1]]);
+  });
+
+  it('chooses the partner by the kind of the row\'s step', async () => {
+    over({ agent, evaluate: judge });
+    await runner.begin(makeRun([step('a'), evaluate('q', ['yes', 'no'], ['a'])]));
+    const [first] = rowIds();
+    await runner.onEnd(first, done);
+    const [, second] = rowIds();
+    await runtime.answer(second, 'q1', 'yes');
+    await runtime.release(second);
+    await runtime.resume(second, { told: null, requestId: null, answer: null });
+    await runtime.cancel(second);
+    judge.facts.set(second, { busy: true });
+    expect(runtime.isBusy(second)).toBe(true);
+    expect([agent.asked(), judge.asked()]).toEqual([['a#1.0'], ['q#1.0']]);
+    expect([judge.answers, judge.cancels, judge.resumes.map(([id]) => id)]).toEqual([[[second, 'q1', 'yes']], [second], [second]]);
+    expect([agent.answers, agent.cancels, agent.resumes]).toEqual([[], [], []]);
+  });
+
+  it('stops the rows of a run whose snapshot cannot be read as a conversation\'s', async () => {
+    over({ agent, evaluate: judge });
+    const run = makeRun([evaluate('q', ['yes', 'no'])]);
+    await runner.begin(run);
+    const [row] = rowIds();
+    // Snapshots are never rewritten: a newer one that cannot be read takes the place of the one the run was made with.
+    db.prepare("INSERT INTO run_snapshots (run_id, kind, content, fingerprint) VALUES (?, 'execution', '{}', 'x')").run(run.runId);
+
+    expect(await runner.stop(run)).toEqual([]);
+    expect(agent.cancels).toEqual([row]);
+    expect(judge.cancels).toEqual([]);
+    expect(states()).toEqual(['cancelled']);
+  });
+
+  it('cleans up after a row that is gone as a conversation\'s', async () => {
+    over({ agent, evaluate: judge });
+    await runtime.cancel(999);
+    await runtime.release(999);
+    expect(agent.cancels).toEqual([999]);
+  });
+});

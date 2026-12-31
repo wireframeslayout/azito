@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirmWithAutomations } from '../../hooks/useConfirmWithAutomations';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useToast } from '../../hooks/useToast';
 import { conversationLines, type ActiveConversation } from '../../lib/taskMutationResult';
@@ -125,6 +126,7 @@ function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSessi
 export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const { t } = useTranslation(['workspace', 'chat', 'tasks']);
   const confirm = useConfirm();
+  const confirmWithAutomations = useConfirmWithAutomations();
   const chats = useChatSessions();
   const { showToast } = useToast();
   const running = useRef(false);
@@ -245,7 +247,10 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     // Archived elsewhere meanwhile: what was wanted is so.
     if (thread.archivedAt !== null) return null;
     const runs = await runsAtWork(thread);
-    const ok = await confirm({ title: t('thread.archive'), message: summaryOf(t, thread, chats, runs), confirmLabel: t('thread.archive') });
+    const ok = await confirmWithAutomations(
+      { title: t('thread.archive'), message: summaryOf(t, thread, chats, runs), confirmLabel: t('thread.archive') },
+      { effect: 'off', threadId: thread.id },
+    );
     if (!ok) return 'declined';
     setBusy('archive');
     return stopAndArchive(thread);

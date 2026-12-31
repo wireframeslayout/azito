@@ -1,6 +1,7 @@
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
-import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
+import { decideStepRecovery } from '../recovery/decideStepRecovery';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
 
 /** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
 export class FakeStepRuntime implements StepRuntime {
@@ -50,6 +51,14 @@ export class FakeStepRuntime implements StepRuntime {
   async treeChanges(_run: RunRef, stepRowId: number, _calledOff: AbortSignal): Promise<string | null> {
     this.compared.push(stepRowId);
     return this.changes(stepRowId);
+  }
+
+  decideRecovery(found: StepRecoveryRow): StepRecoveryDecision {
+    return decideStepRecovery({ ...found, facts: this.inspect(found.row.id) });
+  }
+
+  isBusy(stepRowId: number): boolean {
+    return this.inspect(stepRowId).busy;
   }
 
   inspect(stepRowId: number): StepRecoveryFacts {
