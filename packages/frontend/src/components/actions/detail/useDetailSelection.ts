@@ -127,7 +127,6 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
     }
   }, [wide, shown, focusRow, narrow, layers.detail?.list, layers.closeDetail, list, uncover, forget]);
 
-
   // Once the list is drawn again.
   useEffect(() => {
     if (over || returnTo.current === null) return;
