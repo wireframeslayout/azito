@@ -6,7 +6,7 @@ import type { IProjectRepository } from '../../projects/Project';
 import { resolveInputPolicy, type IProjectServerRepository } from '../../projects/ProjectServer';
 import type { SqliteProjectSecretRepository } from '../../projects/SqliteProjectSecretRepository';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
-import type { IServerRepository } from '../../servers/Server';
+import type { IServerRepository, ServerConfig } from '../../servers/Server';
 import type { ThreadTask } from '../../tasks/Task';
 import { isDistributionRequired, resolveExecutionRepositoryEntry } from '../../tasks/execution/DistributionHelper';
 import { resolveAndDetectBaseBranch, resolveTaskServerName } from '../../tasks/execution/TaskExecutionEnv';
@@ -51,6 +51,42 @@ export function branchProblems(request: Pick<WorkflowRunRequest, 'baseBranch' | 
   });
 }
 
+/** Why a run cannot work on the server, or null. */
+export function serverProblem(serverName: string | null, server: ServerConfig | null): StartProblem | null {
+  if (serverName === null) return problem('server_required', 'Name the server to run on');
+  if (!server) return problem('server_not_found', `Server not found: ${serverName}`, serverName);
+  if (server.isolationIntent) return problem('isolated_server', 'Workflows do not run on an isolated server', serverName);
+  if (server.type !== 'local') return problem('server_unsupported', 'Workflows run on the hub\'s own server only', serverName);
+  return null;
+}
+
+export interface RunFolder {
+  /** The folder asked for or held by the thread; null: the project's own. */
+  workingDirectory: string | null;
+  /** The project's registered folder on the server. */
+  allowedRoot: string | null;
+  /** The folder as it was just asked for, whose spelling is checked too. */
+  asked: string | undefined;
+}
+
+/** Why no run of the project can work in the folder on the server, or null. */
+export async function folderProblem(
+  projectId: number, server: ServerConfig, { workingDirectory, allowedRoot, asked }: RunFolder,
+  deps: Pick<RunTargetDeps, 'folderRefusal' | 'transportFactory'>,
+): Promise<StartProblem | null> {
+  const refusal = await deps.folderRefusal(projectId, server.name);
+  if (refusal) return { stepId: null, ...refusal };
+  if (workingDirectory === null) return null;
+  try {
+    const invalid = asked === undefined ? null : invalidWorkingDirectoryReason(deps.transportFactory.getFileOps(server).platform, asked);
+    if (invalid) throw new Error(invalid);
+    await assertDirectoryContained(deps.transportFactory.getFileOps(server), { target: workingDirectory, allowedRoot: allowedRoot! }, 'The folder');
+  } catch (err) {
+    return problem('outside_project', messageOf(err), workingDirectory);
+  }
+  return null;
+}
+
 /** Why the server does not take the thread's text, or null. `external` is what a run would carry from outside. */
 export function inputPolicyProblem(
   task: Pick<ThreadTask, 'inputTrust' | 'projectId'>, serverName: string | null, external: RunTarget['task']['external'],
@@ -81,30 +117,17 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
   let workspace: Workspace = { continues: null, problems: [] };
 
   if (projectId !== null) {
-    if (serverName === null) problems.push(problem('server_required', 'Name the server to run on'));
-    else if (!server) problems.push(problem('server_not_found', `Server not found: ${serverName}`, serverName));
-    else if (server.isolationIntent) problems.push(problem('isolated_server', 'Workflows do not run on an isolated server', serverName));
-    else if (server.type !== 'local') problems.push(problem('server_unsupported', 'Workflows run on the hub\'s own server only', serverName));
+    const refused = serverProblem(serverName, server);
+    if (refused) problems.push(refused);
 
     const usable = server && !server.isolationIntent && server.type === 'local' ? server : null;
-    let folderOk = false;
-    if (usable) {
-      const refusal = await deps.folderRefusal(projectId, usable.name);
-      if (refusal) problems.push({ stepId: null, ...refusal });
-      else folderOk = true;
-    }
     const allowedRoot = projectServer?.workingDirectory ?? null;
     const workingDir = workingDirectory ?? allowedRoot;
-    if (folderOk && usable && workingDirectory !== null) {
-      try {
-        const invalid = request.workingDirectory === undefined ? null
-          : invalidWorkingDirectoryReason(deps.transportFactory.getFileOps(usable).platform, request.workingDirectory);
-        if (invalid) throw new Error(invalid);
-        await assertDirectoryContained(deps.transportFactory.getFileOps(usable), { target: workingDirectory, allowedRoot: allowedRoot! }, 'The folder');
-      } catch (err) {
-        folderOk = false;
-        problems.push(problem('outside_project', messageOf(err), workingDirectory));
-      }
+    let folderOk = false;
+    if (usable) {
+      const found = await folderProblem(projectId, usable, { workingDirectory, allowedRoot, asked: request.workingDirectory }, deps);
+      if (found) problems.push(found);
+      else folderOk = true;
     }
     const asked = { baseBranch: request.baseBranch ?? task.baseBranch };
     const transport = folderOk && usable ? deps.transportFactory.getTransport(usable) : null;
@@ -112,20 +135,16 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
     if (baseBranch === null && usable) problems.push(problem('no_base_branch', 'There is no branch to work from'));
 
     if (request.workspace !== undefined && folderOk && usable && baseBranch !== null && problems.length === 0) {
-      try {
-        workspace = await checkWorkspace({
-          mode: request.workspace,
-          taskId: task.id,
-          server: usable,
-          workingDir: workingDir!,
-          allowedRoot: allowedRoot!,
-          workBranch: request.workBranch ?? (request.workspace === 'new' ? storedBranch : null),
-          baseBranch,
-          previous: deps.runs.lastWorktree(task.id),
-        }, deps);
-      } catch (err) {
-        workspace = { continues: null, problems: [problem('worktree_unavailable', messageOf(err), messageOf(err))] };
-      }
+      workspace = await checkWorkspace({
+        mode: request.workspace,
+        taskId: task.id,
+        server: usable,
+        workingDir: workingDir!,
+        allowedRoot: allowedRoot!,
+        workBranch: request.workBranch ?? (request.workspace === 'new' ? storedBranch : null),
+        baseBranch,
+        previous: deps.runs.lastWorktree(task.id),
+      }, deps);
     }
   }
 

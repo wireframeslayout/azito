@@ -15,7 +15,7 @@ const target: DeepRequired<WorkflowRunSnapshot['target']> = {
     name: 'local', workingDirectory: '/work', branch: 'main', type: 'local', host: 'h', agentPort: 1, sshHost: 's',
     isolationIntent: false, distributeCode: false, distributionRepositoryId: 1,
   },
-  branches: { base: 'main', target: 'main', work: 'w' },
+  branches: { base: 'main', target: 'main', work: 'w', baseCommit: 'c' },
   task: {
     title: 't', description: 'd', workingDirectory: '/work/sub', skipPr: false, selfReviewMaxAttempts: 1,
     external: { title: 't', description: 'd' },
@@ -83,14 +83,16 @@ describe('hashAutomationSettings', () => {
     const paths = leaves(runFingerprintContent(snapshot)).filter((path) => path[0] !== 'format');
     const unchanged = paths.filter((path) => hashAutomationSettings(changed(snapshot, path), automation) === base);
     expect(unchanged.map((path) => path.join('.')).sort()).toEqual([
-      'target.branches.work', 'target.task.description', 'target.task.external.description', 'target.task.external.title',
+      'target.branches.baseCommit', 'target.branches.work', 'target.task.description', 'target.task.external.description', 'target.task.external.title',
       'target.task.title',
     ]);
-    expect(VARIES_BY_RUN).toEqual(['target.task.title', 'target.task.description', 'target.task.external', 'target.branches.work']);
+    expect(VARIES_BY_RUN).toEqual([
+      'target.task.title', 'target.task.description', 'target.task.external', 'target.branches.work', 'target.branches.baseCommit',
+    ]);
     expect(paths.map((path) => path.join('.')).filter((path) => path.startsWith('target.'))).toEqual([
       'target.server.name', 'target.server.workingDirectory', 'target.server.branch', 'target.server.type', 'target.server.host',
       'target.server.agentPort', 'target.server.sshHost', 'target.server.isolationIntent', 'target.server.distributeCode',
-      'target.server.distributionRepositoryId', 'target.branches.base', 'target.branches.target', 'target.branches.work',
+      'target.server.distributionRepositoryId', 'target.branches.base', 'target.branches.target', 'target.branches.work', 'target.branches.baseCommit',
       'target.task.title', 'target.task.description', 'target.task.workingDirectory', 'target.task.skipPr',
       'target.task.selfReviewMaxAttempts', 'target.task.external.title', 'target.task.external.description',
       'target.continues.path', 'target.continues.branch', 'target.project.sidekickPrompt', 'target.repository.id',

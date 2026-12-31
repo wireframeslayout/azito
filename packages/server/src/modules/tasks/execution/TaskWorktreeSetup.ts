@@ -41,6 +41,8 @@ export interface TaskWorktreeRequest {
   /** The project's configured working directory: the boundary the worktree must stay inside; null when there is none. */
   allowedRoot: string | null;
   baseBranch: string;
+  /** Where a new branch starts when not at `baseBranch`, which stays the name the task is given. */
+  baseCommit?: string;
   distStatus: 'distributed' | 'already_current' | null;
   /** The slug of the branch name, made before this step by a caller that must not wait for the LLM inside a lock; null: made here. */
   slug: string | null;
@@ -82,7 +84,7 @@ export async function createTaskWorktree(
   const { server, task, unitId, workingDir, allowedRoot, baseBranch, distStatus } = request;
   const { taskRepo, transportFactory } = deps;
   const worktrees = deps.worktreeServiceFactory.create(transportFactory.getTransport(server));
-  const worktreeCreateBaseBranch = resolveWorktreeCreateBaseBranch(baseBranch, distStatus);
+  const startPoint = request.baseCommit ?? resolveWorktreeCreateBaseBranch(baseBranch, distStatus);
 
   let wt: WorktreeInfo;
   try {
@@ -90,7 +92,7 @@ export async function createTaskWorktree(
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;
-    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName, { path: task.worktreePath, branch: task.worktreeBranch }, request.rules);
+    wt = await worktrees.create(workingDir, task.id, slug, startPoint, branchName, { path: task.worktreePath, branch: task.worktreeBranch }, request.rules);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     deps.appendLog(request.run, unitId, 'command', { type: 'worktree_failed', message });

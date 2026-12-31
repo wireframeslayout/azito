@@ -13,6 +13,7 @@ import { nestedWork } from './nestedWork';
 import { waitUntilFree } from './waitUntilFree';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
+import { namedBranchRef } from './namedBranchRef';
 
 export class RemoteWorktreeService implements IWorktreeService {
   constructor(private transport: IServerTransport) {}
@@ -68,14 +69,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     if (branchName) {
-      const localCheck = await runGit(this.transport, dir, ['rev-parse', '--verify', branch]);
-      let branchExists = localCheck.exitCode === 0;
-      if (!branchExists) {
-        const remoteCheck = await runGit(this.transport, dir, ['rev-parse', '--verify', `origin/${branch}`]);
-        branchExists = remoteCheck.exitCode === 0;
-      }
-
-      if (branchExists) {
+      if (await namedBranchRef(this.transport, dir, branch) !== null) {
         const addExisting = ['worktree', 'add', worktreePath, branch];
         const result = await runGit(this.transport, dir, addExisting);
         if (result.exitCode !== 0) {

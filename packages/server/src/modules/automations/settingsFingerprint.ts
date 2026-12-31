@@ -8,7 +8,10 @@ import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotConte
  * What differs from one run of an automation to the next, and so is no part of what a person approves. Everything else a
  * run's fingerprint holds is in the settings' fingerprint, also what is added to it later.
  */
-export const VARIES_BY_RUN = ['target.task.title', 'target.task.description', 'target.task.external', 'target.branches.work'] as const;
+export const VARIES_BY_RUN = [
+  'target.task.title', 'target.task.description', 'target.task.external',
+  'target.branches.work', 'target.branches.baseCommit',
+] as const;
 
 export interface AutomationFingerprintSettings {
   trigger: AutomationTrigger;

@@ -116,6 +116,7 @@ const targetSchema = z.object({
     base: z.string().nullable(),
     target: z.string(),
     work: z.string(),
+    baseCommit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
   }).strict(),
   task: z.object({
     title: z.string(),

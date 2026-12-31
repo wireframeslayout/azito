@@ -4,6 +4,7 @@ import type { RunRef, RunSummary } from '../../runs/Run';
 import { RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
+import type { ServerConfig } from '../../servers/Server';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import type { ITaskRepository, ThreadTask } from '../../tasks/Task';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
@@ -18,9 +19,11 @@ import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
 import { describeRun } from './describeRun';
 import { targetView } from './previewView';
-import { conversationsNamed, problem, type StartProblem } from './problems';
-import type { RunTargetDeps } from './resolveRunTarget';
+import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
+import { problem, type StartProblem } from './problems';
+import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import type { SnapshotSourceDeps } from './snapshotSources';
+import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
@@ -53,6 +56,17 @@ interface Built {
 /** Problems of the thread itself, which a start answers as such and not as a changed preview. */
 const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409]]);
 
+function refuse({ code, message }: StartProblem): never {
+  throw new WorkflowRunError(THREAD_PROBLEMS.get(code) ?? 409, code, message);
+}
+
+function refuseThreadProblems(problems: WorkflowRunPreview['problems']): void {
+  const found = problems.find(({ code }) => THREAD_PROBLEMS.has(code));
+  if (found) refuse(found);
+}
+
+const requestHash = (asked: object): string => createHash('sha256').update(canonicalJson(asked)).digest('hex');
+
 /** Starts, stops and reads the workflow runs of threads. */
 export class WorkflowRunStarter {
   private readonly withdrawn = new WithdrawnStarts();
@@ -65,7 +79,52 @@ export class WorkflowRunStarter {
 
   async start(threadId: number, body: WorkflowRunStart): Promise<RunSummary> {
     const { fingerprint, requestId, ...request } = body;
-    const hash = createHash('sha256').update(canonicalJson({ threadId, fingerprint, ...request })).digest('hex');
+    const hash = requestHash({ threadId, fingerprint, ...request });
+    return this.once(threadId, requestId, hash, async () => {
+      const { preview, startable } = await this.build(this.require(threadId), request);
+      refuseThreadProblems(preview.problems);
+      if (!startable || preview.fingerprint !== fingerprint) {
+        throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', preview);
+      }
+
+      const { snapshot, serverName } = startable;
+      await this.assertResources(this.deps.serverRepo.findByName(serverName)!);
+      // Looked at again: the worktree to go on in may have moved while the resources were measured.
+      const now = await this.build(this.require(threadId), request);
+      if (now.preview.fingerprint !== fingerprint) {
+        throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
+      }
+      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash);
+    });
+  }
+
+  /**
+   * Starts a run from a snapshot made before. No definition is read and the snapshot is not made again; what may have
+   * changed since (the thread, the server, the folder, the worktree) is looked at. Takes the thread family's lock: a
+   * caller that holds it already waits for ever.
+   */
+  async startFromSnapshot(threadId: number, prepared: PreparedRun): Promise<RunSummary> {
+    const { fingerprint, serverName, requestId } = prepared;
+    const read = readPrepared(prepared);
+    if ('problem' in read) refuse(read.problem);
+    const { snapshot } = read;
+    const hash = requestHash({ threadId, fingerprint, serverName });
+    return this.once(threadId, requestId, hash, async () => {
+      const server = this.deps.serverRepo.findByName(serverName);
+      const refused = serverProblem(serverName, server);
+      if (refused) refuse(refused);
+      await this.assertResources(server!);
+      const { thread, task } = this.require(threadId);
+      const [found] = threadProblems(thread, this.deps);
+      if (found) refuse(found);
+      const [changed] = await preparedProblems(task, snapshot, this.deps);
+      if (changed) refuse(changed);
+      return this.launch(threadId, { ...prepared, snapshot }, hash);
+    });
+  }
+
+  /** One run for one request ID, however often and by whichever door it is asked. */
+  private once(threadId: number, requestId: string, hash: string, start: () => Promise<RunSummary>): Promise<RunSummary> {
     return this.deps.gate.withActive(threadId, async () => {
       const before = this.deps.runs.findByStartRequest(requestId);
       if (before) {
@@ -77,44 +136,36 @@ export class WorkflowRunStarter {
       if (this.withdrawn.has(threadId, requestId)) {
         throw new WorkflowRunError(409, 'start_withdrawn', 'This start was withdrawn');
       }
-
-      const { preview, startable } = await this.build(this.require(threadId), request);
-      const ofThread = preview.problems.find((found) => THREAD_PROBLEMS.has(found.code));
-      if (ofThread) throw new WorkflowRunError(THREAD_PROBLEMS.get(ofThread.code)!, ofThread.code, ofThread.message);
-      if (!startable || preview.fingerprint !== fingerprint) {
-        throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', preview);
-      }
-
-      const { snapshot, serverName } = startable;
-      const server = this.deps.serverRepo.findByName(serverName)!;
-      const resources = await this.deps.resourceGuard.check(server);
-      if (!resources.ok) throw new ResourceExhaustedError(server.name, resources);
-      // Looked at again: the worktree to go on in may have moved while the resources were measured.
-      const now = await this.build(this.require(threadId), request);
-      if (now.preview.fingerprint !== fingerprint) {
-        throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
-      }
-
-      // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
-      this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
-      const { continues, branches } = snapshot.target;
-      const run = this.deps.runs.startSteps(threadId, {
-        serverName,
-        baseBranch: branches.base!,
-        worktree: continues ?? null,
-        request: { id: requestId, hash },
-        snapshot: { content: JSON.stringify(snapshot), fingerprint },
-      });
-      try {
-        await this.deps.runner.kickoff(run);
-      } catch (err) {
-        // A run with no step asked for must not stay at work.
-        await this.deps.runner.stopAndSettle(run);
-        throw err;
-      }
-      this.deps.announce(threadId, 'running');
-      return this.summary(run);
+      return start();
     });
+  }
+
+  private async assertResources(server: ServerConfig): Promise<void> {
+    const resources = await this.deps.resourceGuard.check(server);
+    if (!resources.ok) throw new ResourceExhaustedError(server.name, resources);
+  }
+
+  /** Writes the run down and sets it going. Called inside `once`, after everything has been looked at. */
+  private async launch(threadId: number, { snapshot, fingerprint, serverName, requestId }: PreparedRun, hash: string): Promise<RunSummary> {
+    // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
+    this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
+    const { continues, branches } = snapshot.target;
+    const run = this.deps.runs.startSteps(threadId, {
+      serverName,
+      baseBranch: branches.base!,
+      worktree: continues ?? null,
+      request: { id: requestId, hash },
+      snapshot: { content: JSON.stringify(snapshot), fingerprint },
+    });
+    try {
+      await this.deps.runner.kickoff(run);
+    } catch (err) {
+      // A run with no step asked for must not stay at work.
+      await this.deps.runner.stopAndSettle(run);
+      throw err;
+    }
+    this.deps.announce(threadId, 'running');
+    return this.summary(run);
   }
 
   /**
@@ -194,27 +245,10 @@ export class WorkflowRunStarter {
     return this.deps.runs.list(run.taskId).find((listed) => listed.id === run.runId)!;
   }
 
-  private threadProblems(thread: Thread): StartProblem[] {
-    const problems: StartProblem[] = [];
-    const parent = thread.parentId === null ? null : this.deps.threads.find(thread.parentId);
-    if (thread.archivedAt !== null || (parent && parent.archivedAt !== null)) {
-      problems.push(problem('thread_archived', 'The thread is archived: restore it first'));
-    }
-    if (thread.projectId === null) problems.push(problem('project_required', 'A workflow needs a thread of a project'));
-    const latest = this.deps.runs.latest(thread.id);
-    if (this.deps.isExecuting(thread.id) || latest?.working === 1 || (latest?.engine === 'steps' && latest.status === 'open')) {
-      problems.push(problem('run_active', 'A run of this thread is at work or waits: stop it or wait for it to end'));
-    }
-    // Also after a restart of the hub: a run that was stopped may still have a partner at work in its folder.
-    const left = this.deps.runner.unstopped(thread.id);
-    if (left.length > 0) problems.push(problem('steps_still_running', `Not known to have stopped: ${left.join('; ')}. Stop that run again`, conversationsNamed(left)));
-    return problems;
-  }
-
   private async build({ thread, task }: { thread: Thread; task: ThreadTask }, request: WorkflowRunRequest): Promise<Built> {
     const described = await describeRun(task, request, this.deps);
     const { target, snapshot } = described;
-    const problems = [...this.threadProblems(thread), ...described.placeProblems];
+    const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));

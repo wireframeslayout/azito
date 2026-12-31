@@ -2,6 +2,7 @@ import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
 import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
+import type { StepRow } from './StepRow';
 
 /** What one partner of an earlier step returned. */
 export interface PreviousResult {
@@ -81,6 +82,24 @@ export interface RestoredStep {
   answer: { questionId: string; text: string } | null;
 }
 
+/** A row as a restart of the hub finds it. */
+export interface StepRecoveryRow {
+  row: StepRow;
+  /** The question of this row the run was told of, or null. */
+  questionId: string | null;
+  snapshotTrusted: boolean;
+}
+
+export type StepRecoveryDecision =
+  | { type: 'none' }
+  /** The row is called off, and its partner may still be at work. */
+  | { type: 'stop' }
+  | { type: 'give_up'; reason: string }
+  /** Nothing was handed to a partner: the row is asked again from the start. */
+  | { type: 'restart' }
+  /** The row goes on with its partner; `send` says its message still has to reach it. */
+  | { type: 'resume'; send: boolean; restored: RestoredStep };
+
 /** Who carries the steps out. */
 export interface StepRuntime {
   /**
@@ -98,7 +117,10 @@ export interface StepRuntime {
   cancel(stepRowId: number): Promise<void>;
   /** Ends what the row's partner keeps running while it does nothing, so that the worktree can be removed. */
   release(stepRowId: number): Promise<void>;
-  inspect(stepRowId: number): StepRecoveryFacts;
+  /** What a restart of the hub does about a row. Writes nothing. */
+  decideRecovery(found: StepRecoveryRow): StepRecoveryDecision;
+  /** Whether the row's partner is still at its work. */
+  isBusy(stepRowId: number): boolean;
   /**
    * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
    * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.

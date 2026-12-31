@@ -64,9 +64,18 @@ export async function checkRepository(
 
 /**
  * Whether the worktree the run is to work in can be had, asked before it is started. Reads only: nothing is removed or
- * made again here or later.
+ * made again here or later. Does not reject: a worktree that cannot be looked at is a problem of its own.
  */
 export async function checkWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Promise<Workspace> {
+  try {
+    return await readWorkspace(request, deps);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return refused('worktree_unavailable', message, message);
+  }
+}
+
+async function readWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Promise<Workspace> {
   const transport = deps.transportFactory.getTransport(request.server);
   const worktrees = deps.worktreeServiceFactory.create(transport);
   const repository = await checkRepository(transport, worktrees, request);
