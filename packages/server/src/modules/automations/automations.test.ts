@@ -352,10 +352,31 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(codes(await previewOf(automation.id))).toEqual(['public_repository_needs_label']);
   });
 
+  it('says the next three times of a schedule across a clock change, and refuses a zone there is not', async () => {
+    const nextRuns = (body: object) => app.inject({ method: 'POST', url: '/api/automations/next-runs', payload: body });
+    const trigger = { kind: 'schedule', days: 'daily', times: ['02:30'], timeZone: 'America/New_York' };
+    const { times } = (await nextRuns(trigger)).json() as { times: string[] };
+    expect(times).toHaveLength(3);
+    expect(times.map((time) => Date.parse(time))).toEqual([...times].map((time) => Date.parse(time)).sort((a, b) => a - b));
+    expect((await nextRuns({ ...trigger, timeZone: 'Asia/Nowhere' })).json()).toMatchObject({ code: 'unknown_time_zone' });
+  });
+
+  it('says whether a repository of the project is public, and nothing when it cannot be read', async () => {
+    const check = (projectId: number, id: number) => app.inject({ method: 'GET', url: `/api/automations/repository-check?projectId=${projectId}&repositoryId=${id}` });
+    expect((await check(1, repositoryId)).json()).toEqual({ public: false });
+    isPublic.mockResolvedValue(true);
+    expect((await check(1, repositoryId)).json()).toEqual({ public: true });
+    isPublic.mockRejectedValue(new Error('GitHub API 404'));
+    expect((await check(1, repositoryId)).json()).toEqual({ public: null });
+    expect((await check(2, repositoryId)).statusCode).toBe(404);
+    expect((await check(1, 999)).json()).toMatchObject({ code: 'repository_not_found' });
+  });
+
   it('is for operators only', async () => {
     const automation = await created();
     const routes = [
       ['GET', '/api/automations'], ['POST', '/api/automations'], ['GET', `/api/automations/${automation.id}`],
+      ['POST', '/api/automations/next-runs'], ['GET', `/api/automations/repository-check?projectId=1&repositoryId=${repositoryId}`],
       ['PUT', `/api/automations/${automation.id}`], ['DELETE', `/api/automations/${automation.id}`],
       ['POST', `/api/automations/${automation.id}/preview`], ['POST', `/api/automations/${automation.id}/enable`],
       ['POST', `/api/automations/${automation.id}/disable`],

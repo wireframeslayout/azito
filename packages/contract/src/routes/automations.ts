@@ -293,6 +293,20 @@ export const automationRouteContract = {
     errors,
     validateInput: true,
   },
+  'POST /api/automations/next-runs': {
+    summary: 'The next three times a schedule would come, as the hub reckons them in its time zone.',
+    body: scheduleTrigger.strict(),
+    response: z.object({ times: z.array(z.string()) }),
+    errors: { 400: z.union([invalidRequestSchema, errorSchema]) },
+    validateInput: true,
+  },
+  'GET /api/automations/repository-check': {
+    summary: 'Whether a repository of a project is public, which an automation that names no label cannot read. Null: it cannot be read.',
+    query: z.object({ projectId: idText, repositoryId: idText }),
+    response: z.object({ public: z.boolean().nullable() }),
+    errors: { 400: invalidRequestSchema, 404: errorSchema },
+    validateInput: true,
+  },
   'GET /api/automations/:id': {
     summary: 'Read one automation.',
     params,

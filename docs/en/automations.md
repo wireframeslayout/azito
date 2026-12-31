@@ -1,6 +1,14 @@
 # Automations
 
-An automation is a workflow, what it works on and what starts it. One time it runs is a "fire", and each fire gets a subthread. There is no screen for it yet (the API is `/api/automations`, operator only).
+An automation is a workflow, what it works on and what starts it. One time it runs is a "fire", and each fire gets a subthread. The screen is described under "On the screen" below (the API is `/api/automations`, operator only).
+
+## On the screen
+
+- **Make one**: choose "Automation" under "New", or press "Create an automation" in a project's Workflows tab or in a workflow's detail. Its thread opens, and it is off to begin with. What is half written is kept on the device.
+- **Turn it on**: "Turn on" in the thread's header opens the check. When it runs, on what, which workflow, with which permissions and whether it pushes or opens a PR come first. Skill and module texts open in full. It cannot be turned on while there is a problem. What differs from what you last turned on is listed under "Changed since" (a change of the value of an extra argument cannot be shown).
+- **Turn it off**: one press. You are asked whether to stop runs at work only when there are some.
+- **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
+- A read-only device does not show any of this.
 
 ## Approval of issues
 
@@ -14,7 +22,7 @@ Issues of the authors in `target.allowedAuthors` start without approval. The lis
 - Send an author already chosen back as it was returned. The name is not looked up again. After changing the repository's service or host, choose again by name.
 - Changing the list means turning the automation on again.
 - Fires started without approval wait their turn beyond the number that runs at once (30 at most per automation; the rest are taken later, oldest first).
-- A fire of an issue does not fail while the server has no room: it waits, oldest first (`reason` `insufficient_resources`), and is cancelled by turning off, changing the settings or closing the issue. Fires of a time and tried fires fail after 10 minutes.
+- While the server has no room, a **fire of an issue** does not fail: it waits, oldest first (`reason` `insufficient_resources`). A fire made by a time that takes an issue is a fire of an issue. It is cancelled by turning off, changing the settings or closing the issue. **A fire of a time with a fixed request**, and a tried fire, fail after 10 minutes.
 - Asking again (the text changed, for one) can make more than 20 fires wait for approval. While it does, the watch adds no issue that needs approval.
 - The fire list shows `unattendedAuthor`, and the audit log keeps `automation.fire_started_unattended` (never the text).
 

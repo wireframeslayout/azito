@@ -8,6 +8,7 @@ GET /api/auth/me classes=client operation=auth.me
 GET /api/automations preHandler=1
 GET /api/automations/:id preHandler=1
 GET /api/automations/:id/fires preHandler=1
+GET /api/automations/repository-check preHandler=1
 GET /api/clients preHandler=1
 GET /api/execution-profiles preHandler=1
 GET /api/held-answers preHandler=1
@@ -72,6 +73,7 @@ POST /api/automations/:id/fires/:fireId/cancel preHandler=1
 POST /api/automations/:id/preview preHandler=1
 POST /api/automations/:id/trial preHandler=1
 POST /api/automations/:id/trial/preview preHandler=1
+POST /api/automations/next-runs preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1

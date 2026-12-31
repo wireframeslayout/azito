@@ -3,10 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationPreviewView } from '@azito/contract';
-import { fixture, handedOver, harness, release, setUp, starter, tearDown, threads, writeSkill } from '../../app/testing/workflowStartHarness';
+import { fixture, handedOver, harness, release, setUp, starter, tearDown, threads, whileResourcesAreMeasured, writeSkill } from '../../app/testing/workflowStartHarness';
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { automationFireSource } from '../held-answers/sources/automationFireSource';
 import { GitProviderHttpError } from '../git/providers/types';
+import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { until } from '../sessions/testing/sessionHarness';
 import { buildAutomationHub, restartAutomationHub, type AutomationHub } from './testing/automationHub';
 import { newWorld, type FireWorld } from './testing/fireParts';
@@ -288,6 +289,22 @@ describe('the watch', { timeout: 180_000 }, () => {
     await look(START + 3 * DAY);
     expect(states().at(-1)).toEqual([null, 'skipped', 'waiting_for_person']);
     expect(seen()).not.toContain(key(5));
+  });
+
+  it('keeps a scheduled issue waiting for room past ten minutes: it is not failed', async () => {
+    issues().user('alice');
+    await make({ schedule: true, allowedAuthors: ['alice'] });
+    await enable();
+    issues().put(4, { title: 'Four', body: '', author: 'alice' });
+    whileResourcesAreMeasured(() => {
+      throw new ResourceExhaustedError('local', { ok: false, memAvailablePercent: 1, memAvailablePercentMin: 10, loadPerCore: 0, loadPerCoreMax: 2, reasons: [], skipped: null });
+    });
+    await look(START + DAY);
+    await until(() => fireOf(4).reason === 'insufficient_resources', 'the fire to wait for room', 60_000);
+    world.now += 30 * MINUTE;
+    await hub.parts.runner.recover();
+    expect(states()).toEqual([[4, 'reserved', 'insufficient_resources']]);
+    whileResourcesAreMeasured(() => undefined);
   });
 });
 
