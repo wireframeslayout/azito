@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
+import { MemoryRouter } from 'react-router-dom';
 import '../../../../i18n';
-import { callApiAt, callApiWithStatusAt } from '../../../../api/contractClient';
+import { callApiAt, callApiWithStatus, callApiWithStatusAt } from '../../../../api/contractClient';
 import { ConfirmProvider } from '../../../../hooks/useConfirm';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import { FileUploadProvider } from '../../../files/upload/FileUploadProvider';
@@ -119,7 +120,7 @@ function Harness({ initial }: { initial: TabData['project'] }) {
 
 function mount(initial: TabData['project'] = { projectId: 1 }) {
   const tree = () => (
-    <HotkeyProvider><ConfirmProvider><FileUploadProvider><Harness initial={initial} /></FileUploadProvider></ConfirmProvider></HotkeyProvider>
+    <MemoryRouter><HotkeyProvider><ConfirmProvider><FileUploadProvider><Harness initial={initial} /></FileUploadProvider></ConfirmProvider></HotkeyProvider></MemoryRouter>
   );
   const view = render(tree());
   return { ...view, again: () => view.rerender(tree()) };
@@ -175,6 +176,20 @@ describe('the sections of a project', () => {
     mount();
     await openFile();
     expect(data.files).toMatchObject({ place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.txt' });
+  });
+
+  it('marks the tab for what the files and the wiki would each lose', async () => {
+    const wiki: Record<string, unknown> = {
+      'GET /api/wiki/status': { available: true }, 'GET /api/projects': [{ id: 1, name: 'alpha' }],
+    };
+    vi.mocked(callApiWithStatus).mockImplementation((async (key: string) => ({ status: 200, body: wiki[key] ?? [] })) as never);
+    mount();
+    fireEvent.change(await openFile(), { target: { value: 'written' } });
+    await section('Wiki');
+    await act(async () => { fireEvent.click((await screen.findAllByRole('button', { name: 'New page' }))[0]); });
+    const editors = await screen.findAllByRole('textbox', { name: 'editor' });
+    fireEvent.change(editors[0], { target: { value: 'a page' } });
+    expect(dirty).toHaveBeenLastCalledWith(true, ['a.txt', 'Wiki']);
   });
 
   it('keeps an edit while another section is looked at', async () => {

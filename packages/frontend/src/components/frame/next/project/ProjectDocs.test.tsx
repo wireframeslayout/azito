@@ -116,6 +116,8 @@ describe('the workflows', () => {
     expect(screen.getByText('broken.toml: no steps')).toBeInTheDocument();
     await click(row('Flow alpha'));
     expect(data.workflows).toEqual({ name: 'alpha' });
+    // The one that is used of a name defined twice says what it stands over.
+    expect(within(screen.getByRole('article')).getByText('Overrides Built-in')).toBeInTheDocument();
     const steps = screen.getByRole('list', { name: 'Steps' });
     expect(within(steps).getAllByText('Not found')).toHaveLength(2);
     expect(within(steps).getByText('On failure, back to “Step a” (up to 2 times)')).toBeInTheDocument();
