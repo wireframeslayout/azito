@@ -6,6 +6,8 @@ import ConfirmDialog from '../components/ConfirmDialog';
 export interface ConfirmOptions {
   title: string;
   message?: string;
+  /** The message as it is once this has resolved, in place of `message`: for what is still being read. It does not reject. */
+  later?: Promise<string>;
   confirmLabel?: string;
   /** Destructive action (delete/kill/remove/rotate) — renders the confirm button in the danger variant. */
   danger?: boolean;
@@ -34,6 +36,7 @@ interface PendingConfirm extends ConfirmOptions {
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation('common');
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const [arrived, setArrived] = useState<{ of: PendingConfirm; message: string } | null>(null);
   /** Asked and not answered, in the order asked; the first is the one on screen. */
   const waiting = useRef<PendingConfirm[]>([]);
   /** A dialog was just answered and has not given the focus back yet. */
@@ -52,6 +55,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     closing.current = true;
     waiting.current.shift()?.resolve(value);
     setPending(null);
+  }, [pending]);
+
+  useEffect(() => {
+    if (!pending?.later) return undefined;
+    let closed = false;
+    // An answer for a dialog that is gone must not take the place of what the one on screen was told.
+    void pending.later.then((message) => { if (!closed) setArrived({ of: pending, message }); });
+    return () => { closed = true; };
   }, [pending]);
 
   // The closed dialog gives the focus back after it has gone. The next one opens after that, or the focus would be taken
@@ -75,7 +86,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       <ConfirmDialog
         open={pending !== null}
         title={pending?.title ?? ''}
-        message={pending?.message ?? ''}
+        message={(arrived && arrived.of === pending ? arrived.message : pending?.message) ?? ''}
         onConfirm={() => settle(true)}
         onCancel={() => settle(false)}
         confirmLabel={pending?.confirmLabel ?? (pending?.danger ? t('actions.delete') : t('actions.confirm'))}

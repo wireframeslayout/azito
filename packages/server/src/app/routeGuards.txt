@@ -1,9 +1,12 @@
 # What each guarded route asks for (see contractRatchet.test.ts). Change a line only when the change of guard is meant.
+DELETE /api/automations/:id preHandler=1
 DELETE /api/execution-profiles/:name preHandler=1
 DELETE /api/threads/:id/references/:referenceId preHandler=1
 GET /api/actions preHandler=1
 GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
+GET /api/automations preHandler=1
+GET /api/automations/:id preHandler=1
 GET /api/clients preHandler=1
 GET /api/execution-profiles preHandler=1
 GET /api/held-answers preHandler=1
@@ -61,6 +64,9 @@ PATCH /api/sessions/:id preHandler=1
 PATCH /api/threads/:id preHandler=1
 PATCH /api/threads/:id/references/:referenceId preHandler=1
 POST /api/actions/:id/withdraw preHandler=1
+POST /api/automations preHandler=1
+POST /api/automations/:id/enable preHandler=1
+POST /api/automations/:id/preview preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
@@ -120,6 +126,7 @@ POST /api/wiki/proposals/:id/reject preHandler=1
 POST /api/windows/:id/attachments preHandler=1
 POST /api/windows/:id/session preHandler=1
 POST /api/ws-ticket classes=client operation=ws.ticket
+PUT /api/automations/:id preHandler=1
 PUT /api/execution-profiles/:name preHandler=1
 PUT /api/files/upload-settings preHandler=1
 PUT /api/messages/enabled preHandler=1

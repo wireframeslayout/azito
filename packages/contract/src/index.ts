@@ -18,6 +18,7 @@ import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';
 import { threadRouteContract } from './routes/threads';
+import { automationRouteContract } from './routes/automations';
 import { workflowRunRouteContract } from './routes/workflowRuns';
 import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
@@ -78,6 +79,9 @@ export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
 export type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
+export type {
+  AutomationCreate, AutomationPreviewView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView,
+} from './routes/automations';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -131,6 +135,7 @@ export const contract = {
   ...windowFileRouteContract,
   ...windowRouteContract,
   ...workflowRouteContract,
+  ...automationRouteContract,
   ...profileRouteContract,
   ...threadRouteContract,
   ...workflowRunRouteContract,

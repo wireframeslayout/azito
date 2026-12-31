@@ -46,8 +46,9 @@ function batchContent({ child, fix, ...batch }: SnapshotBatch): Record<string, u
   return { ...batch, child: copyContent(child), fix: copyContent(fix) };
 }
 
-export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
-  const content = {
+/** What the fingerprint of a run is made of. */
+export function runFingerprintContent(snapshot: WorkflowRunSnapshot): Record<string, unknown> {
+  return {
     format: snapshot.format,
     workflow: {
       name: snapshot.workflow.name,
@@ -76,10 +77,13 @@ export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
     ),
     modules: snapshot.modules,
     target: snapshot.target,
-    // Left out of a snapshot without one (`canonicalJson` drops what is undefined), whose fingerprint so stays as it was.
-    batch: snapshot.batch && batchContent(snapshot.batch),
+    // No key for a snapshot without one: its fingerprint, and an automation's, stay as they were.
+    ...(snapshot.batch && { batch: batchContent(snapshot.batch) }),
   };
-  return createHash('sha256').update(canonicalJson(content)).digest('hex');
+}
+
+export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
+  return createHash('sha256').update(canonicalJson(runFingerprintContent(snapshot))).digest('hex');
 }
 
 const workflowLayerSchema = z.enum(['builtin', 'global', 'project'] satisfies readonly WorkflowLayer[]);

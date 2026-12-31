@@ -10,25 +10,23 @@ import type { ITaskRepository, ThreadTask } from '../../tasks/Task';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { ThreadError, type Thread } from '../../threads/Thread';
 import type { ThreadGate } from '../../threads/ThreadGate';
-import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { BATCH_NOT_AVAILABLE } from '../steps/stepKinds';
-import type { LoadedWorkflow } from '../WorkflowLoader';
 import { runProgressView } from '../steps/runProgressView';
 import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
-import { batchView, stepViews, targetView } from './previewView';
+import { describeRun } from './describeRun';
+import { targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
 import { problem, type StartProblem } from './problems';
 import { resolveBatch } from './resolveBatch';
-import { inputPolicyProblem, resolveRunTarget, serverProblem, type RunTargetDeps } from './resolveRunTarget';
-import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
+import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
+import type { SnapshotSourceDeps } from './snapshotSources';
 import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
-import { unavailableProblem, unsupportedProblems } from './unsupportedProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
@@ -71,17 +69,6 @@ function refuse({ code, message }: StartProblem): never {
 function refuseOwnProblems(problems: WorkflowRunPreview['problems']): void {
   const found = problems.find(({ code }) => OWN_PROBLEMS.has(code));
   if (found) refuse(found);
-}
-
-/** Why the workflow as defined cannot be started by itself here, whatever it is asked to do. */
-function definitionProblems({ workflow }: LoadedWorkflow): StartProblem[] {
-  const problems: StartProblem[] = [];
-  if (!workflow.standalone) {
-    problems.push(problem('workflow_not_standalone', `Workflow "${workflow.name}" is run by other workflows only`, workflow.name));
-  }
-  const threads = workflow.steps.find((step) => step.kind === 'threads');
-  if (threads) problems.push(unavailableProblem(threads.id, BATCH_NOT_AVAILABLE));
-  return problems;
 }
 
 const requestHash = (asked: object): string => createHash('sha256').update(canonicalJson(asked)).digest('hex');
@@ -278,49 +265,29 @@ export class WorkflowRunStarter {
   }
 
   private async build({ thread, task }: { thread: Thread; task: ThreadTask }, request: WorkflowRunRequest): Promise<Built> {
-    const sources = snapshotSources(this.deps);
-    const resolved = await resolveRunTarget(task, request, this.deps);
-    const { target } = resolved;
-    const { items, maxParallel, workflow, defaultProfile } = request;
-    const batch = items === undefined && maxParallel === undefined
+    const { items, maxParallel } = request;
+    const askedItems = items === undefined && maxParallel === undefined
       ? undefined
-      : resolveBatch(thread, items ?? [], target.server.name, this.deps);
-    const result = buildRunSnapshot({
-      workflowName: workflow, projectId: task.projectId, defaultProfile, target,
-      ...(batch && { batch: { items: batch.items, maxParallel } }),
-    }, sources);
-    const lookup = sources.workflow(workflow, task.projectId);
-    const loaded = lookup.kind === 'found' ? lookup.loaded : null;
-    const problems = [...threadProblems(thread, this.deps), ...resolved.problems, ...(batch?.problems ?? [])];
+      : (serverName: string | null) => resolveBatch(thread, items ?? [], serverName, this.deps);
+    const described = await describeRun(task, request, this.deps, askedItems);
+    const { target, snapshot } = described;
+    const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
-    const policy = inputPolicyProblem(task, target.server.name, target.task.external, this.deps.projectServerRepo);
-    if (policy) problems.push(policy);
-    if (loaded) problems.push(...definitionProblems(loaded));
-    if (result.ok) problems.push(...unsupportedProblems(result.snapshot, task.id, problems));
-    else {
-      // Where a batch cannot be started there is nothing to choose, and no screen that asks for it.
-      const unavailable = problems.some((found) => found.code === BATCH_NOT_AVAILABLE);
-      const reported = result.problems.filter(({ code }) => !(unavailable && code === 'items_required'));
-      problems.push(...reported.map(({ stepId, code, name, message, threadId }) => (
-        { stepId, code, message, detail: name, ...(threadId !== undefined && { threadId }) }
-      )));
-    }
+    problems.push(...described.contentProblems);
 
-    const startable = problems.length === 0 && result.ok && target.server.name !== null
-      ? { snapshot: result.snapshot, serverName: target.server.name }
+    const startable = problems.length === 0 && snapshot && target.server.name !== null
+      ? { snapshot, serverName: target.server.name }
       : null;
     return {
       startable,
       preview: {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
-        workflow: loaded ? { name: loaded.workflow.name, label: loaded.workflow.label, layer: loaded.layer } : null,
-        steps: loaded ? stepViews(loaded, defaultProfile, sources) : [],
-        ...(loaded && {
-          batch: batchView(loaded, { items: batch?.items ?? [], maxParallel, defaultProfile, projectId: task.projectId }, sources),
-        }),
-        target: targetView(target, resolved.uncommittedFiles),
+        workflow: described.workflow,
+        steps: described.steps,
+        ...(described.batch && { batch: described.batch }),
+        target: targetView(target, described.uncommittedFiles),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,

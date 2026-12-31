@@ -452,6 +452,14 @@ export const routeAccess = {
   'POST /api/execution-profiles': operatorAlways,
   'PUT /api/execution-profiles/:name': operatorAlways,
   'DELETE /api/execution-profiles/:name': operatorAlways,
+  // automations
+  'GET /api/automations': operatorAlways,
+  'POST /api/automations': operatorAlways,
+  'GET /api/automations/:id': operatorAlways,
+  'PUT /api/automations/:id': operatorAlways,
+  'DELETE /api/automations/:id': operatorAlways,
+  'POST /api/automations/:id/preview': operatorAlways,
+  'POST /api/automations/:id/enable': operatorAlways,
   // workflows
   'GET /api/workflows': operatorAlways,
   'GET /api/workflows/:name': operatorAlways,

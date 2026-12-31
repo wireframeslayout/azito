@@ -56,6 +56,7 @@ import { useGlobalFocus } from '../../hooks/useGlobalFocus';
 import { useToast } from '../../hooks/useToast';
 import type { TerminalRef as LibTerminalRef } from '../../lib/terminalRef';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirmWithAutomations } from '../../hooks/useConfirmWithAutomations';
 import {
   SUB_TAB_KEY, viewTabId, parseViewTabId, windowTabId, parseWindowTabId,
   browserTabId, parseBrowserTabId, listPersistedBrowserTabIds,
@@ -690,6 +691,7 @@ export default function TaskPanel({
   const { setFocus } = useGlobalFocus();
   const { showToast } = useToast();
   const confirm = useConfirm();
+  const confirmWithAutomations = useConfirmWithAutomations();
   useEffect(() => {
     if (!isVisible || !isPaneFocused) return;
     const displayed = focusedWindowTarget ?? resolveDisplayedTaskTerminal(taskId, windows);
@@ -749,12 +751,18 @@ export default function TaskPanel({
   }, [taskId, onDelete, onRefresh, requestTaskMutation]);
 
   const handleDelete = useCallback(async () => {
-    const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
+    const ok = await confirmWithAutomations(
+      { title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true },
+      { effect: 'deleted', threadId: taskId },
+    );
     if (ok) await deleteTask(`/tasks/${taskId}`);
-  }, [taskId, confirm, deleteTask, t]);
+  }, [taskId, confirmWithAutomations, deleteTask, t]);
 
   const handleArchive = useCallback(async () => {
-    const ok = await confirm({ title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true });
+    const ok = await confirmWithAutomations(
+      { title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true },
+      { effect: 'off', threadId: taskId },
+    );
     if (!ok) return;
     const path = `/tasks/${taskId}/archive`;
     let result = await requestTaskMutation(path, 'POST');
@@ -773,7 +781,7 @@ export default function TaskPanel({
       onRefresh();
       fetchTaskData();
     }
-  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation, t]);
+  }, [taskId, onRefresh, fetchTaskData, confirm, confirmWithAutomations, requestTaskMutation, t]);
 
   const handleRestore = useCallback(async () => {
     await callApiAt('POST /api/tasks/:id/restore', `/tasks/${taskId}/restore`);

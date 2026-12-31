@@ -105,6 +105,7 @@ import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
 import { closeProjectForDeletion } from './projectClosing';
 import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
+import automationRoutes from '../modules/automations/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -774,6 +775,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     referenceRepo: wiring.threadReferenceRepo,
   });
   await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
+  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
