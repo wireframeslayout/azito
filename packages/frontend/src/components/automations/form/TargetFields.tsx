@@ -57,11 +57,13 @@ export function IssueFields({ draft, onChange, errors, project, onProjectSetting
         <TagChipInput
           value={draft.labels}
           suggestions={draft.labels.length < LABELS_MAX ? labels : []}
+          filterSuggestions
           validate={() => draft.labels.length < LABELS_MAX}
           onChange={(next) => onChange({ labels: next })}
           aria-label={t('form.labels')}
           placeholder={t('form.labelsPlaceholder')}
         />
+        <p className="automation-meta">{t('form.labelsAll')}</p>
       </FormField>
       {draft.labels.length === 0 && onPublicWithoutLabel && <Notice tone="danger" role="alert">{t('form.publicNeedsLabel')}</Notice>}
       {draft.labels.length === 0 && chosen && visibility === null && <Notice tone="warning">{t('form.visibilityUnknown')}</Notice>}
