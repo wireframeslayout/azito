@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import FormField from './FormField';
 import { FormInput, FormTextarea } from './ui';
@@ -12,6 +12,10 @@ export interface ProjectGeneralFieldsProps {
   slug: string;
   setSlug: (v: string) => void;
   slugManuallyEdited?: boolean;
+  /** The slug as it is now was refused: another project uses it. */
+  slugTaken?: boolean;
+  /** A project being made may leave the slug out: the hub then names it. */
+  slugOptional?: boolean;
   setSlugManuallyEdited?: (v: boolean) => void;
   description: string;
   setDescription: (v: string) => void;
@@ -177,9 +181,10 @@ function IconImageEditor({ onApply, onCancel }: { onApply: (dataUrl: string) => 
 /*  Main Component                                                    */
 /* ------------------------------------------------------------------ */
 
-export default function ProjectGeneralFields({ name, setName, slug, setSlug, slugManuallyEdited, setSlugManuallyEdited, description, setDescription, icon, setIcon, color, setColor, projectRepoUrl, setProjectRepoUrl, defaultBranch, setDefaultBranch, sidekickPrompt, setSidekickPrompt }: ProjectGeneralFieldsProps) {
+export default function ProjectGeneralFields({ name, setName, slug, setSlug, slugManuallyEdited, setSlugManuallyEdited, slugTaken, slugOptional, description, setDescription, icon, setIcon, color, setColor, projectRepoUrl, setProjectRepoUrl, defaultBranch, setDefaultBranch, sidekickPrompt, setSidekickPrompt }: ProjectGeneralFieldsProps) {
   const [iconMode, setIconMode] = useState<'emoji' | 'image'>('emoji');
   const { t } = useTranslation(['projects', 'common']);
+  const slugId = useId();
 
   const handleNameChange = useCallback((value: string) => {
     setName(value);
@@ -199,8 +204,9 @@ export default function ProjectGeneralFields({ name, setName, slug, setSlug, slu
       <FormField label={t('general.projectName')}>
         <FormInput value={name} onChange={(e) => handleNameChange(e.target.value)} placeholder={t('general.projectNamePlaceholder')} />
       </FormField>
-      <FormField label={t('general.slug')} hint={t('general.slugHint')}>
-        <FormInput value={slug} onChange={(e) => handleSlugChange(e.target.value)} placeholder={t('general.slugPlaceholder')} />
+      <FormField label={t('general.slug')} hint={t(slugOptional ? 'general.slugHintOptional' : 'general.slugHint')} htmlFor={slugId} error={slugTaken ? t('general.slugTaken') : undefined}>
+        <FormInput id={slugId} value={slug} onChange={(e) => handleSlugChange(e.target.value)} placeholder={t('general.slugPlaceholder')}
+          aria-invalid={slugTaken || undefined} aria-describedby={slugTaken ? `${slugId}-error` : undefined} />
       </FormField>
       <FormField label={t('general.description')}>
         <FormTextarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder={t('general.descriptionPlaceholder')} style={{ resize: 'vertical', minHeight: 60 }} />

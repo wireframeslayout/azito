@@ -173,6 +173,8 @@
     "projectNamePlaceholder": "project name",
     "slug": "Slug",
     "slugHint": "Used as tmux session name. Lowercase letters, numbers, and hyphens only.",
+    "slugHintOptional": "Leave empty to have it made from the name. Used as the tmux session name: lowercase letters, numbers and hyphens only.",
+    "slugTaken": "Another project uses this slug. Choose another.",
     "slugPlaceholder": "project-slug",
     "description": "Description",
     "descriptionPlaceholder": "Project description...",

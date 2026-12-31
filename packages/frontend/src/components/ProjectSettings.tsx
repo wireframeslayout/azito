@@ -79,6 +79,7 @@ export function useProjectSettings(
   const [section, setSection] = useState<SettingsSection>('general');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [takenSlug, setTakenSlug] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [projectRepoUrl, setProjectRepoUrl] = useState('');
   const [defaultBranch, setDefaultBranch] = useState('main');
@@ -261,7 +262,7 @@ export function useProjectSettings(
     if (!name.trim()) return showToast(t('common:validation.nameRequired'));
     setSaving(true);
     try {
-      const failure = await failureOf(callApiAt('PUT /api/projects/:id', `/projects/${projectId}`, { body: {
+      const request = callApiAt('PUT /api/projects/:id', `/projects/${projectId}`, { body: {
         name: name.trim(), slug: slug.trim(),
         description: description.trim(),
         repository_url: projectRepoUrl.trim() || null,
@@ -270,7 +271,10 @@ export function useProjectSettings(
         icon: icon.trim() || null,
         color: color.trim() || null,
         default_unit_id: defaultUnitId ? parseInt(defaultUnitId, 10) : null,
-      } }));
+      } });
+      const failure = await failureOf(request);
+      // Said at the field, not in a toast that goes away.
+      if (failure && (await request).code === 'slug_taken') return setTakenSlug(slug);
       if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       notifyProjectsChanged();
       refresh();
@@ -413,7 +417,7 @@ export function useProjectSettings(
   return {
     project, servers, refresh, section, setSection, saving,
     // General
-    name, setName, slug, setSlug, description, setDescription, projectRepoUrl, setProjectRepoUrl,
+    name, setName, slug, setSlug, slugTaken: takenSlug !== null && slug === takenSlug, description, setDescription, projectRepoUrl, setProjectRepoUrl,
     defaultBranch, setDefaultBranch, sidekickPrompt, setSidekickPrompt,
     icon, setIcon, color, setColor, handleSave,
     defaultUnitId, setDefaultUnitId, units,
@@ -597,6 +601,7 @@ function GeneralSection({ settings: s }: { settings: ReturnType<typeof useProjec
         name={s.name} setName={s.setName}
         slug={s.slug} setSlug={s.setSlug}
         slugManuallyEdited
+        slugTaken={s.slugTaken}
         description={s.description} setDescription={s.setDescription}
         icon={s.icon} setIcon={s.setIcon}
         color={s.color} setColor={s.setColor}

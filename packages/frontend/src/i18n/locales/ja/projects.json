@@ -173,6 +173,8 @@
     "projectNamePlaceholder": "プロジェクト名",
     "slug": "スラッグ",
     "slugHint": "tmuxセッション名として使用されます。小文字英字・数字・ハイフンのみ。",
+    "slugHintOptional": "空欄なら名前から自動で決めます。tmuxセッション名として使用され、小文字英字・数字・ハイフンのみです。",
+    "slugTaken": "このスラッグは別のプロジェクトが使っています。別のものにしてください。",
     "slugPlaceholder": "project-slug",
     "description": "説明",
     "descriptionPlaceholder": "プロジェクトの説明...",

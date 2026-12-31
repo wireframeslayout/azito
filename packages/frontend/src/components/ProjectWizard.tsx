@@ -72,6 +72,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+  const [takenSlug, setTakenSlug] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [icon, setIcon] = useState('');
   const [color, setColor] = useState('');
@@ -283,7 +284,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
 
   const serverPlatform = serverHostPlatform(selectedServer, serverList);
   const validationState: WizardValidationState = {
-    projectName: name, projectSlug: slug, selectedServer, codeMode: effectiveMode, existingPath, cloneUrl, cloneDirectory, serverPlatform,
+    projectName: name, selectedServer, codeMode: effectiveMode, existingPath, cloneUrl, cloneDirectory, serverPlatform,
     existingServerNames: existingServerList, discoveryReady,
   };
   const canAdvance = canAdvanceFromStep(currentStep, validationState);
@@ -428,11 +429,16 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
         try {
           // Sent as before; the hub ignores what is not in the contract here (not a literal, so that it type-checks).
           const project = {
-              name: name.trim(), slug: slug.trim(), description: description.trim(),
+              name: name.trim(), slug: slugManuallyEdited ? slug.trim() : '', description: description.trim(),
               default_branch: deriveDefaultBranch(effectiveMode, cloneBranch),
               sidekick_prompt: sidekickPrompt.trim(), icon: icon.trim() || null, color: color.trim() || null,
             };
           const { status, body } = await callApiWithStatus('POST /api/projects', { body: project });
+          // Said at the field, on the step that has it.
+          if (status === 409 && 'code' in body && body.code === 'slug_taken') {
+            setTakenSlug(slug);
+            setCurrentStep('project');
+          }
           if (status < 200 || status >= 300 || !('id' in body) || typeof body.id !== 'number') {
             throw new Error(('error' in body && body.error) || t('wizard.errors.projectFailed'));
           }
@@ -629,7 +635,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
       setRunning(false);
     }
   }, [
-    mode, createdProjectId, createdRepositoryId, name, slug, description, sidekickPrompt, icon, color,
+    mode, createdProjectId, createdRepositoryId, name, slug, slugManuallyEdited, description, sidekickPrompt, icon, color,
     selectedServer, existingServerList, codeMode, effectiveMode, codeStepVariant, tmuxSession, inputPolicy,
     existingPath, cloneDirectory, cloneBranch, cloneUrl, cloneToken,
     envDone, repoDone, localCloneDone, directoryCreated, pathNeedsCreation, repositoriesToRegister, onDone, setStep, t,
@@ -718,6 +724,7 @@ export default function ProjectWizard({ mode, projectId, existingServerNames, on
             <ProjectGeneralFields
               name={name} setName={(v) => { setName(v); if (!slugManuallyEdited) setSlug(generateSlug(v)); }}
               slug={slug} setSlug={setSlug} slugManuallyEdited={slugManuallyEdited} setSlugManuallyEdited={setSlugManuallyEdited}
+              slugOptional slugTaken={takenSlug !== null && slug === takenSlug}
               description={description} setDescription={setDescription}
               icon={icon} setIcon={setIcon} color={color} setColor={setColor}
               sidekickPrompt={sidekickPrompt} setSidekickPrompt={setSidekickPrompt}

@@ -70,7 +70,7 @@ export const projectRouteContract = {
       default_branch: z.string().nullable().optional(), icon: z.string().nullable().optional(), color: z.string().nullable().optional(),
     }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
-    errors: { 400: apiErrorSchema, 500: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema },
   },
   'GET /api/projects/:id': { summary: 'One project.', params: id, response: projectSchema, errors: { 404: apiErrorSchema } },
   'PUT /api/projects/:id': {
@@ -82,7 +82,7 @@ export const projectRouteContract = {
       icon: z.string().nullable().optional(), color: z.string().nullable().optional(), default_unit_id: z.number().nullable().optional(),
     }),
     response: okSchema,
-    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema },
   },
   'DELETE /api/projects/:id': {
     summary: 'Delete a project. 409 while a workflow run of one of its threads has not stopped.',

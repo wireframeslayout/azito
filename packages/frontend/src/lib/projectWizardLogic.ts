@@ -20,7 +20,6 @@ export type CodeMode = 'existing' | 'clone' | 'later';
 
 export interface WizardValidationState {
   projectName: string;
-  projectSlug: string;
   /** Which server is selected for the environment step (also the auto-selected/only choice when that step is skipped). */
   selectedServer: string;
   codeMode: CodeMode;
@@ -74,7 +73,7 @@ export function getVisibleSteps(serverCount: number): WizardStepId[] {
 export function canAdvanceFromStep(stepId: WizardStepId, state: WizardValidationState): boolean {
   switch (stepId) {
     case 'project':
-      return state.projectName.trim().length > 0 && state.projectSlug.trim().length > 0;
+      return state.projectName.trim().length > 0;
     case 'environment':
       return state.selectedServer.trim().length > 0 && !(state.existingServerNames ?? []).includes(state.selectedServer);
     case 'code':

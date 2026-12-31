@@ -14,7 +14,6 @@ import {
 function makeState(overrides: Partial<WizardValidationState> = {}): WizardValidationState {
   return {
     projectName: '',
-    projectSlug: '',
     selectedServer: '',
     codeMode: 'later',
     existingPath: '',
@@ -42,10 +41,9 @@ describe('getVisibleSteps', () => {
 });
 
 describe('canAdvanceFromStep', () => {
-  it('blocks the project step until both name and slug are filled', () => {
+  it('blocks the project step until a name is filled: the hub names the slug when none is given', () => {
     expect(canAdvanceFromStep('project', makeState())).toBe(false);
-    expect(canAdvanceFromStep('project', makeState({ projectName: 'Widgets' }))).toBe(false);
-    expect(canAdvanceFromStep('project', makeState({ projectName: 'Widgets', projectSlug: 'widgets' }))).toBe(true);
+    expect(canAdvanceFromStep('project', makeState({ projectName: '日本語' }))).toBe(true);
   });
 
   it('blocks the environment step until a server is selected', () => {
