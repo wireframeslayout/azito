@@ -1,5 +1,6 @@
+import { formatWindowId } from '@azito/shared';
 import type { SqliteDatabase } from '../../shared/db/Database';
-import type { ActiveWorkSource } from '../system/generation/activeWork';
+import { STOP_WORKFLOW, type ActiveWorkSource } from '../system/generation/activeWork';
 import type { IRunnerHost } from './host/IRunnerHost';
 
 /** What is asked of the runners, of this machine or of every machine. */
@@ -17,14 +18,28 @@ function inTerminal(db: SqliteDatabase): Set<number> {
   return new Set((db.prepare("SELECT id FROM sessions WHERE owner = 'cli'").all() as { id: number }[]).map((row) => row.id));
 }
 
-async function describeRunner(runners: ConversationRunners, id: number): Promise<string | null> {
+/** How a line names the conversation, and where it is stopped. */
+function named(db: SqliteDatabase, id: number): { name: string; stop: string } {
+  // Every column: a database an earlier version left has not all of them.
+  const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as
+    { number?: number; title?: string | null; task_id?: number; for_step?: number } | undefined;
+  if (session?.for_step) {
+    const thread = db.prepare('SELECT title FROM tasks WHERE id = ?').get(session.task_id) as { title: string };
+    return { name: `a conversation of the workflow of thread ${session.task_id} "${thread.title}"`, stop: STOP_WORKFLOW };
+  }
+  const label = session?.number ? `chat ${formatWindowId(session.number)}` : `conversation ${id}`;
+  return { name: session?.title ? `${label} "${session.title}"` : label, stop: 'stop it in the chat' };
+}
+
+async function describeRunner(db: SqliteDatabase, runners: ConversationRunners, id: number): Promise<string | null> {
   const running = await runners.whatRuns(id);
   if (!running) return null;
   const state = await runners.probe(id);
-  if (!state) return `conversation ${id}: ${running.reason}`;
+  if (!state) return `${named(db, id).name}: ${running.reason}`;
   if (!state.busy) return null;
+  const { name, stop } = named(db, id);
   const tasks = state.work.background.map((task) => task.description).join(', ');
-  return tasks ? `conversation ${id} has background work running: ${tasks}` : `conversation ${id} is working`;
+  return tasks ? `${name} has background work running (${tasks}): ${stop}` : `${name} is working: ${stop}`;
 }
 
 /** Messages that have not ended and runners that are in a turn or have background tasks. (An idle runner is not work.) */
@@ -34,11 +49,14 @@ export function conversationWork(db: SqliteDatabase, runners: ConversationRunner
     async find() {
       const lines = new Map<number, string>();
       const unfinished = db.prepare("SELECT DISTINCT session_id AS id FROM session_turns WHERE state IN ('accepted', 'running')").all() as { id: number }[];
-      for (const { id } of unfinished) lines.set(id, `conversation ${id} has a message that has not ended`);
+      for (const { id } of unfinished) {
+        const { name, stop } = named(db, id);
+        lines.set(id, `${name} has a message that has not ended: ${stop}`);
+      }
       const terminals = inTerminal(db);
       for (const id of await runners.storedSessionIds()) {
         if (terminals.has(id)) continue;
-        const line = await describeRunner(runners, id);
+        const line = await describeRunner(db, runners, id);
         if (line) lines.set(id, line);
       }
       return [...lines.values()];
