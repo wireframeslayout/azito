@@ -80,7 +80,9 @@ export function closeProjectForDeletion(deps: ProjectClosingDeps): (projectId: n
     const reopen = await gate.closeProject(projectId, (threadId) => tasks.stepsHold(threadId) !== null);
     try {
       const threadIds = threads.list({ projectId }).map((thread) => thread.id);
-      // A stopped start takes back what it made before the rows that say so are deleted.
+      // Once more, for one that began before the project was closed. A stopped start takes back what it made before the rows
+      // that say so are deleted.
+      for (const threadId of threadIds) executions.stopByTaskId(threadId);
       await Promise.all(threadIds.map((threadId) => executions.startSettled(threadId)));
       return { ...await stopAndClear(deps, projectId, threadIds, options), reopen };
     } catch (err) {

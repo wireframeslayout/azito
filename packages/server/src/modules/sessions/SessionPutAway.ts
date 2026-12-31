@@ -103,6 +103,14 @@ export class SessionPutAway implements ThreadConversationCloser {
       .map((session) => this.unended(session, 'in_terminal', 'open in a terminal'));
   }
 
+  /** Looked at in the conversation's turn: a message taken before the project was closed may be starting its runner. */
+  private neverRan(sessionId: number): Promise<boolean> {
+    return this.deps.delivery.exclusive(sessionId, async () => {
+      const session = this.deps.sessions.find(sessionId)!;
+      return session.owner === 'chat' && session.runnerInstance === 0 && !this.deps.runners.get(sessionId);
+    });
+  }
+
   private unended(session: Session, reason: UnendedConversationView['reason'], detail: string): UnendedConversationView {
     const windowId = session.owner === 'cli' ? session.windowId : null;
     return {
@@ -124,7 +132,7 @@ export class SessionPutAway implements ThreadConversationCloser {
     if (!session || session.archivedAt) return null;
     // There is no one to stop on a server that is not registered any more, and nothing that never had a runner.
     if (!this.deps.serverRepo.findByName(session.serverName)) return null;
-    if (session.owner === 'chat' && session.runnerInstance === 0 && !this.deps.runners.get(id)) return null;
+    if (await this.neverRan(id)) return null;
     try {
       // Asked first: what follows may wait long on a server that cannot be reached.
       await this.deps.host.isRunning(id);
