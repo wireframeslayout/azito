@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryOver, type CarryFacts, type PreviousWork } from './carryOver';
+import { carryOver, choicesOf, type CarryFacts, type PreviousWork } from './carryOver';
 
 const done: PreviousWork = { done: true, sameFingerprint: true, ranSince: false, committedSince: false, mergedIn: true, mergeOnly: true };
 const facts = (before: Partial<PreviousWork> | null, choice?: CarryFacts['choice'], worktree = true): CarryFacts => (
@@ -37,5 +37,16 @@ describe('carryOver', () => {
   it('says how it differs from what was taken in', () => {
     expect(carryOver(facts({ sameFingerprint: false, ranSince: true, mergedIn: false })).changed)
       .toEqual(['fingerprint', 'ran_since', 'merge_missing']);
+  });
+
+  it.each<[string, CarryFacts, string[]]>([
+    ['in and unchanged', facts({}), ['carry', 'redo']],
+    ['in, run since', facts({ ranSince: true }), ['carry', 'redo']],
+    ['taken off the parent', facts({ mergedIn: false }), ['redo']],
+    ['not done', facts({ done: false, mergedIn: false }), ['continue']],
+    ['not in the batch before, with a worktree', facts(null), ['continue']],
+    ['not in the batch before, with nothing', facts(null, undefined, false), []],
+  ])('offers what it does not refuse: %s', (_name, given, choices) => {
+    expect(choicesOf(given)).toEqual(choices);
   });
 });

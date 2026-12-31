@@ -4,7 +4,7 @@ import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { IServerRepository, ServerConfig } from '../../servers/Server';
 import type { ITaskRepository } from '../../tasks/Task';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
-import { carryOver, type PreviousChoice, type PreviousWork, type ResumeChange, type ResumeRefusal, type ResumeVerdict } from '../batch/carryOver';
+import { carryOver, choicesOf, type PreviousChoice, type PreviousWork, type ResumeChange, type ResumeRefusal, type ResumeVerdict } from '../batch/carryOver';
 import { itemFingerprint } from '../batch/childSnapshot';
 import type { ParentItem, RunItemState, SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
 import type { SnapshotBatchItem, SnapshotItemResume, WorkflowRunSnapshot, RunTarget } from '../snapshot/RunSnapshotContent';
@@ -30,6 +30,8 @@ export interface ResumeBatchDeps extends WorkspaceDeps {
 export interface ItemResumeView {
   verdict: ResumeVerdict;
   changed: ResumeChange[];
+  /** What `previous` may say of it. */
+  choices: PreviousChoice[];
   /** The worktree it has, with what taking it in would bring into the parent's branch. */
   worktree: { branch: string; baseBranch: string | null; commits: number; otherBase: boolean } | null;
   /** Commits made on the parent's branch after the item was taken in, merges left out: what may have undone it. */
@@ -158,7 +160,8 @@ async function readItem(
       mergeOnly: !ranSince && latest?.status === 'review' && usable?.uncommittedFiles === 0,
     };
   }
-  const decision = carryOver({ before: work, worktree: present, choice });
+  const facts = { before: work, worktree: present };
+  const decision = carryOver({ ...facts, choice });
 
   const problems: StartProblem[] = [];
   if (decision.refused) problems.push(problem(decision.refused, `Thread ${threadId} ${REFUSALS[decision.refused]}`));
@@ -194,7 +197,7 @@ async function readItem(
     : null;
   return {
     resume,
-    view: { verdict: decision.verdict, changed: decision.changed, worktree, laterCommits },
+    view: { verdict: decision.verdict, changed: decision.changed, choices: choicesOf(facts), worktree, laterCommits },
     problems: problems.map((found) => ({ ...found, threadId })),
   };
 }

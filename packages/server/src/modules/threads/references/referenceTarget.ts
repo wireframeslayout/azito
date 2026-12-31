@@ -144,6 +144,14 @@ export function issueReferenceOf(input: { provider?: 'github' | 'gitlab'; ref?: 
   return { kind: isIssue ? 'issue' : 'url', target: { url: input.url }, title };
 }
 
+/** The host and repository of the issue at `text`, or null when it is not the URL of an issue. */
+export function issueRepositoryOf(text: string): { host: string; repository: string } | null {
+  const url = parseWebUrl(text);
+  const target = url && forgeTarget(url);
+  if (!url || target?.kind !== 'issue') return null;
+  return { host: url.host, repository: target.target.ref.slice(0, target.target.ref.lastIndexOf('#')) };
+}
+
 /** The keys under which a reference to the issue at `text` may have been written. */
 export function issueLookupKeys(text: string): { issue: string[]; url: string } {
   const url = requireWebUrl(text);

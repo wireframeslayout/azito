@@ -37,6 +37,7 @@ GET /api/threads preHandler=1
 GET /api/threads/:id preHandler=1
 GET /api/threads/:id/activity preHandler=1
 GET /api/threads/:id/artifacts preHandler=1
+GET /api/threads/:id/batch-candidates preHandler=1
 GET /api/threads/:id/changes preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
@@ -117,6 +118,7 @@ POST /api/threads/:id/archive preHandler=1
 POST /api/threads/:id/conversations preHandler=1
 POST /api/threads/:id/references preHandler=1
 POST /api/threads/:id/subthreads preHandler=1
+POST /api/threads/:id/subthreads/from-issue preHandler=1
 POST /api/threads/:id/unarchive preHandler=1
 POST /api/threads/:id/workflow-runs preHandler=1 bodyLimit=16777216
 POST /api/threads/:id/workflow-runs/:runId/stop preHandler=1

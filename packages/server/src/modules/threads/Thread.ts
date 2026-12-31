@@ -22,6 +22,8 @@ export interface NewThread {
   parentId?: number | null;
   /** The title was written by someone outside: the thread is `untrusted`. */
   outside?: boolean;
+  /** What the thread is about, where it comes with a text of its own. */
+  description?: string | null;
 }
 
 /** Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality. */
@@ -39,6 +41,7 @@ export type ThreadErrorCode =
   | 'too_deep'
   | 'project_required'
   | 'project_not_found'
+  | 'repository_not_registered'
   | 'thread_not_found'
   | 'session_not_found'
   | 'session_not_in_thread'

@@ -70,6 +70,19 @@ describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
     expect(runCount(parent)).toBe(0);
   });
 
+  it('lists the sub-threads as choices, oldest first, with why one cannot be chosen', async () => {
+    const parent = newThread();
+    const [free, archived] = [sub(parent, 'Free'), sub(parent, 'Archived')];
+    harness.db.prepare("UPDATE tasks SET description = 'what to do' WHERE id = ?").run(free);
+    harness.db.prepare("UPDATE tasks SET archived_at = datetime('now'), updated_at = datetime('now', '+1 day') WHERE id = ?").run(archived);
+
+    expect(starter.candidates(parent)).toEqual([
+      { threadId: free, title: 'Free', description: 'what to do', unavailable: null },
+      { threadId: archived, title: 'Archived', description: null, unavailable: { code: 'item_archived' } },
+    ]);
+    expect(starter.candidates(newThread())).toEqual([]);
+  });
+
   it('asks for the sub-threads where none are listed', async () => {
     const preview = await starter.preview(newThread(), asked({ workflow: 'batch' }));
     expect(preview.problems.map((p) => p.code)).toEqual(['items_required']);

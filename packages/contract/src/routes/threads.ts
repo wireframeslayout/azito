@@ -134,6 +134,15 @@ export const threadRouteContract = {
     body: z.object({ title: titleSchema, projectId: z.number().int().positive().optional() }),
     status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
   },
+  'POST /api/threads/:id/subthreads/from-issue': {
+    summary: 'The subthread of the thread for an issue of one of its project\'s repositories: the one there is, or a new one. '
+      + 'A new one is `untrusted`, with the issue\'s text as its description.',
+    params: idParam,
+    body: z.object({ url: z.string().url().max(2048), title: z.string().trim().min(1), body: z.string().nullable() }).strict(),
+    response: z.object({ threadId: z.number().int().positive(), created: z.boolean(), archived: z.boolean() }),
+    errors: commonThreadErrors,
+    validateInput: true,
+  },
   'POST /api/threads/:id/conversations': {
     summary: 'Add a conversation to a thread. It does not run until a message is sent.',
     params: idParam,

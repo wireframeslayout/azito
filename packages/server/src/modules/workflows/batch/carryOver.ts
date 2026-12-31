@@ -3,6 +3,7 @@
 
 /** What a person says of a sub-thread that was in a batch before, or has a worktree of an earlier run. */
 export type PreviousChoice = 'continue' | 'carry' | 'redo';
+const PREVIOUS_CHOICES: readonly PreviousChoice[] = ['carry', 'redo', 'continue'];
 
 /**
  * `carry`: not run again. `merge`: only taken into the parent's branch again. `continue`: run in the worktree it has.
@@ -77,4 +78,9 @@ export function carryOver({ before, worktree, choice }: CarryFacts): CarryDecisi
   // What it did since is not left behind without a word.
   if ((before.ranSince || before.committedSince) && choice === undefined) return refusedAs('choose', 'item_choice_required', changed);
   return decided('carry', changed);
+}
+
+/** What a person can say of the sub-thread: the choices `carryOver` does not refuse. */
+export function choicesOf(facts: Omit<CarryFacts, 'choice'>): PreviousChoice[] {
+  return PREVIOUS_CHOICES.filter((choice) => carryOver({ ...facts, choice }).refused === null);
 }

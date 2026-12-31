@@ -788,6 +788,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sessionService: wiring.sessions.service,
     notificationBus,
     referenceRepo: wiring.threadReferenceRepo,
+    projectRepo,
   });
   await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
   await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview, trial: wiring.automationTrial });

@@ -21,7 +21,7 @@ const ITEM_CODES: Readonly<Record<string, string>> = {
   steps_still_running: 'item_steps_still_running',
 };
 
-function itemProblems(parent: Thread, threadId: number, serverName: string | null, deps: BatchDeps): StartProblem[] {
+export function itemProblems(parent: Thread, threadId: number, serverName: string | null, deps: BatchDeps): StartProblem[] {
   const about = (found: StartProblem): StartProblem => ({ ...found, threadId });
   if (threadId === parent.id) return [about(problem('item_is_self', 'A thread cannot be one of its own sub-threads'))];
   const thread = deps.threads.find(threadId);
