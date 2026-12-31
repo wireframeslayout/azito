@@ -58,7 +58,7 @@ function firstToken(command: string): string | null {
  * late (the supervised/non-supervised decision resolves asynchronously via fetch) still lands on
  * the correct remaining budget instead of getting a fresh 10s.
  */
-export function useSupervisedLoadingOverlay(serverName: string, target: string, windowId?: number): LoadingOverlayState {
+export function useSupervisedLoadingOverlay(serverName: string, target: string, windowId?: number, supervised = true): LoadingOverlayState {
   const [mounted, setMounted] = useState(true);
   const [fadingOut, setFadingOut] = useState(false);
   const [phase, setPhase] = useState<LoadingOverlayPhase>('connecting');
@@ -175,6 +175,14 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
     deadlineRef.current = Date.now() + LAUNCH_TIMEOUT_MS;
     scheduleLaunchTimer(LAUNCH_TIMEOUT_MS);
 
+    if (!supervised) {
+      decisionRef.current = 'skip';
+      return () => {
+        if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+        if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+      };
+    }
+
     let cancelled = false;
     fetchPaneLoadingState()
       .then((state) => {
@@ -201,7 +209,7 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverName, target]);
+  }, [serverName, target, supervised]);
 
   useNotificationChannel({
     onSupervisorReady: (payload) => {

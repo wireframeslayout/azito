@@ -469,6 +469,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
             serverName={serverName}
             target={target}
             terminalRef={terminalRef}
+            supervised={hasAgent}
             takesFocus={takesFocus}
             onDisconnect={onDisconnect}
             onWindowNotFound={() => setWindowMissing(true)}
