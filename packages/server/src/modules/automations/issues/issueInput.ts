@@ -2,7 +2,7 @@
 import type { AutomationTarget } from '@azito/contract';
 import type { RemoteIssue } from '../../git/providers/types';
 import type { ProjectRepositoryWithToken } from '../../projects/Project';
-import type { FireInput } from '../AutomationFire';
+import type { FireInput, IssueSource } from '../AutomationFire';
 
 export type IssuesTarget = Extract<AutomationTarget, { kind: 'issues' }>;
 
@@ -18,6 +18,17 @@ export const baselineTargetOf = ({ repositoryId, labels }: IssuesTarget): string
 
 export const repositoryName = ({ owner, repoName }: ProjectRepositoryWithToken): string => `${owner}/${repoName}`;
 
+/** Which service the repository is on, as `GitHubClient` / `GitLabClient` take its address. */
+export function serviceOf({ provider, url }: ProjectRepositoryWithToken): IssueSource {
+  const kind = provider === 'gitlab' ? 'gitlab' : 'github';
+  const dotCom = kind === 'gitlab' ? 'gitlab.com' : 'github.com';
+  try {
+    return { provider: kind, host: url ? new URL(url).host : dotCom };
+  } catch {
+    return { provider: kind, host: dotCom };
+  }
+}
+
 /** Every label asked for is on the issue. GitHub's labels are one whatever their case; GitLab's are not. */
 export function hasAllLabels(provider: string, labels: string[], issue: RemoteIssue): boolean {
   const fold = (label: string): string => (provider === 'gitlab' ? label : label.toLowerCase());
@@ -29,7 +40,7 @@ export function hasAllLabels(provider: string, labels: string[], issue: RemoteIs
  * The one place an issue's words are changed: line ends become `\n` and the title is one line. Everything after works on
  * these strings as they are.
  */
-export function issueWords(issue: RemoteIssue): { title: string; body: string } {
+export function issueWords(issue: Pick<RemoteIssue, 'title' | 'body'>): { title: string; body: string } {
   return { title: issue.title.replace(/\r\n|\r|\n/g, ' '), body: (issue.body ?? '').replace(/\r\n?/g, '\n') };
 }
 
@@ -55,6 +66,7 @@ export function issueInput(
       fetchedAt,
       issue: {
         repositoryId: repository.id,
+        source: serviceOf(repository),
         repository: repositoryName(repository),
         number: issue.number,
         title: tooLarge ? cut(title, THREAD_TITLE_MAX) : title,

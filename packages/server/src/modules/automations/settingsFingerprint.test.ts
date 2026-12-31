@@ -53,7 +53,10 @@ const snapshot: WorkflowRunSnapshot = {
 
 const automation: AutomationFingerprintSettings = {
   trigger: { kind: 'issue' },
-  target: { kind: 'issues', repositoryId: 1, labels: ['a'], allowedAuthors: ['u'] },
+  target: {
+    kind: 'issues', repositoryId: 1, labels: ['a'],
+    allowedAuthors: [{ provider: 'github', host: 'github.com', userId: 7, kind: 'user', login: 'u' }],
+  },
   maxParallel: 1,
   issueRepository: { id: 1, provider: 'github', url: 'u', owner: 'o', repoName: 'r', tokenDigest: 'x' },
 };
@@ -101,10 +104,18 @@ describe('hashAutomationSettings', () => {
     ]);
   });
 
-  it('changes with everything of the automation itself', () => {
-    for (const path of leaves(automation)) {
+  const nameOfAuthor = 'target.allowedAuthors.0.login';
+
+  it('changes with everything of the automation itself, but the name an author is shown by', () => {
+    for (const path of leaves(automation).filter((leaf) => leaf.join('.') !== nameOfAuthor)) {
       expect([path.join('.'), hashAutomationSettings(snapshot, changed(automation, path)) === base]).toEqual([path.join('.'), false]);
     }
+  });
+
+  it('does not change with the name an allowed author is shown by, and changes with who is allowed', () => {
+    expect(hashAutomationSettings(snapshot, changed(automation, nameOfAuthor.split('.')))).toBe(base);
+    const none = { ...automation, target: { ...automation.target, allowedAuthors: [] } };
+    expect(hashAutomationSettings(snapshot, none)).not.toBe(base);
   });
 
   it('changes with the layer the workflow comes from', () => {

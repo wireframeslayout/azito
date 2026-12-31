@@ -92,6 +92,8 @@ export const targetViewSchema = z.object({
   targetBranch: z.string().nullable(),
   /** Null: the branch is named when the run makes its worktree. */
   workBranch: z.string().nullable(),
+  /** The task's own preference, before a continued run's choice is applied. */
+  taskSkipPr: z.boolean(),
   skipPr: z.boolean(),
   /** The worktree the run goes on in, with the number of files in it that are not committed. */
   continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),
@@ -107,7 +109,7 @@ export const workflowRunPreviewSchema = z.object({
   steps: z.array(stepViewSchema),
   target: targetViewSchema,
   /** The worktree an earlier run of the thread left, which `continue` would go on in. */
-  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
+  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable(), skipPr: z.boolean().nullable() }).nullable(),
   /** Set when someone outside wrote the thread's text: all of it. */
   externalText: externalTextSchema.nullable(),
   /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */

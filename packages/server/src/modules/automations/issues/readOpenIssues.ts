@@ -4,7 +4,7 @@ import { GitProviderHttpError, type RemoteIssue } from '../../git/providers/type
 import type { ProjectRepositoryWithToken } from '../../projects/Project';
 import { hasAllLabels } from './issueInput';
 
-export type IssueReader = Pick<GitProviderService, 'listIssues' | 'getIssue' | 'isPublicRepository'>;
+export type IssueReader = Pick<GitProviderService, 'listIssues' | 'getIssue' | 'isPublicRepository' | 'getIssueProvenance'>;
 
 /** How long one request may take, and all the pages of one read. */
 export const READ_REQUEST_MS = 30_000;
@@ -36,16 +36,17 @@ export async function* openIssuePages(
   }
 }
 
-/** All of them, or the first ones over `limit` with `overLimit`. */
+/** All of them by number, oldest first, or the first ones over `limit` with `overLimit`. */
 export async function readOpenIssues(
   reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[], limit: number,
-): Promise<{ numbers: number[]; overLimit: boolean }> {
-  const numbers = new Set<number>();
+): Promise<{ issues: Map<number, RemoteIssue>; overLimit: boolean }> {
+  const found = new Map<number, RemoteIssue>();
+  const inOrder = (most: number): Map<number, RemoteIssue> => new Map([...found].slice(0, most).sort(([a], [b]) => a - b));
   for await (const { issues } of openIssuePages(reader, repository, labels)) {
-    for (const issue of issues) numbers.add(issue.number);
-    if (numbers.size > limit) return { numbers: [...numbers].slice(0, limit), overLimit: true };
+    for (const issue of issues) found.set(issue.number, issue);
+    if (found.size > limit) return { issues: inOrder(limit), overLimit: true };
   }
-  return { numbers: [...numbers].sort((a, b) => a - b), overLimit: false };
+  return { issues: inOrder(limit), overLimit: false };
 }
 
 /** What is said of a failed read: never what the provider or the request answered, which can quote a key or an address. */

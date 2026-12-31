@@ -143,8 +143,21 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
   }
 
   async release(stepRowId: number): Promise<void> {
-    const sessionId = this.sessions.get(stepRowId) ?? this.deps.rows.get(stepRowId)?.sessionId ?? null;
+    const row = this.deps.rows.get(stepRowId);
+    const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;
     if (sessionId !== null) await this.deps.conversations.release(sessionId);
+  }
+
+  async releaseAfterStep(stepRowId: number): Promise<void> {
+    const row = this.deps.rows.get(stepRowId);
+    const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;
+    if (!row || row.state === 'running' || row.state === 'confirm' || sessionId === null) return;
+    if (this.deps.rows.running(sessionId) !== null || row.commandText !== null || row.deliveringAnswer !== null) return;
+    if (row.commandId !== null) {
+      const turn = this.deps.conversations.look(sessionId, row.commandId);
+      if (turn.working || turn.background || turn.scheduled || turn.requestId !== null) return;
+    }
+    await this.deps.conversations.releaseAfterStep(sessionId);
   }
 
   async cancel(stepRowId: number): Promise<void> {

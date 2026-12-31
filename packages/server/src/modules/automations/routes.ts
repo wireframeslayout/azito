@@ -62,7 +62,7 @@ const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify
   }), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/trial/preview', async (request, reply) => (
-    answer(reply, () => trial.preview(Number(request.params.id), request.body.request))
+    answer(reply, () => trial.preview(Number(request.params.id), request.body))
   ), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/trial', async (request, reply) => answer(reply, async () => {

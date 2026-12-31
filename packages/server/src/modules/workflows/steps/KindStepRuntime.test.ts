@@ -59,13 +59,17 @@ describe('KindStepRuntime', () => {
     const [first] = rowIds();
     await runner.onEnd(first, done);
     const [, second] = rowIds();
+    await runtime.release(first);
+    await runtime.releaseAfterStep(second);
     await runtime.answer(second, 'q1', 'yes');
     await runtime.release(second);
+    await runtime.releaseAfterStep(second);
     await runtime.resume(second, { told: null, requestId: null, answer: null });
     await runtime.cancel(second);
     judge.facts.set(second, { busy: true });
     expect(runtime.isBusy(second)).toBe(true);
     expect([agent.asked(), judge.asked()]).toEqual([['a#1.0'], ['q#1.0']]);
+    expect([agent.released, judge.releasedAfterStep]).toEqual([[first], [second, second]]);
     expect([judge.answers, judge.cancels, judge.resumes.map(([id]) => id)]).toEqual([[[second, 'q1', 'yes']], [second], [second]]);
     expect([agent.answers, agent.cancels, agent.resumes]).toEqual([[], [], []]);
   });

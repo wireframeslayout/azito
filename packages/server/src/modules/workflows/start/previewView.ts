@@ -71,7 +71,7 @@ export function batchView(
   };
 }
 
-export function targetView(target: RunTarget, uncommittedFiles: number | null): WorkflowRunPreview['target'] {
+export function targetView(target: RunTarget, uncommittedFiles: number | null, taskSkipPr = target.task.skipPr): WorkflowRunPreview['target'] {
   const { repository, continues } = target;
   return {
     serverName: target.server.name,
@@ -79,6 +79,7 @@ export function targetView(target: RunTarget, uncommittedFiles: number | null): 
     baseBranch: target.branches.base,
     targetBranch: target.branches.target || null,
     workBranch: target.branches.work || null,
+    taskSkipPr,
     skipPr: target.task.skipPr,
     continues: continues && uncommittedFiles !== null ? { ...continues, uncommittedFiles } : null,
     repository: repository && {

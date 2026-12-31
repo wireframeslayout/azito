@@ -98,7 +98,7 @@ describe('reading the list', () => {
         trigger: { kind: 'issue' }, target: { kind: 'issues', repositoryId: 1, labels: ['ready'], allowedAuthors: [] },
       });
       new SqliteAutomationFireRepository(db).insertIssue({
-        automationId: automation.id, number: 1, automationRev: 1, approvalNo: 1, dueAt: null, sourceKey: `issue:1#${n}`,
+        automationId: automation.id, number: 1, automationRev: 1, approvalNo: 1, dueAt: null, sourceKey: `issue:1#${n}`, unattendedAuthorId: null,
         input: {
           title: `#${n} t`, request: `#${n} t\n\nb`, author: 'x', fetchedAt: '2026-01-01T00:00:00Z',
           issue: { repositoryId: 1, repository: 'o/r', number: n, title: 't', body: 'b', url: 'https://example.test/1' },

@@ -67,6 +67,12 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(statusOf(run.id)).toBe('review');
   });
 
+  it('keeps the task PR setting separate from the value requested for this preview', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked({ skipPr: true }));
+    expect(preview.target).toMatchObject({ taskSkipPr: false, skipPr: true });
+  });
+
   it('refuses a start when what was shown has changed', async () => {
     const threadId = newThread();
     const changes: Array<() => void> = [
@@ -254,6 +260,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
 
   it('says where each step stands, without the extra arguments of a profile or the repository', async () => {
     const threadId = newThread();
+    harness.db.prepare('UPDATE tasks SET skip_pr = 1 WHERE id = ?').run(threadId);
     const run = await begin(threadId);
     const plan = await handedOver(run.id, 'plan');
     const atWork = starter.progress(threadId, run.id);
@@ -273,7 +280,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(stopped).toMatchObject({ active: false, unstopped: false });
     expect(stopped.steps.map((step) => [step.status, step.waitingItem])).toEqual([['stopped', null], ['not_run', null], ['not_run', null]]);
     const next = await starter.preview(threadId, asked({ workspace: 'continue' }));
-    expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local' });
+    expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local', skipPr: true });
     expect(() => starter.progress(newThread(), run.id)).toThrowError(expect.objectContaining({ code: 'run_not_found' }));
   });
 

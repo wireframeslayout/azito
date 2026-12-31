@@ -9,7 +9,7 @@ import type { ITaskRepository } from '../tasks/Task';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
 import { failed, fakeRunTransport, ok } from '../../shared/exec/testing/commandTesting';
 
-const entry = (path: string, isMain = false): WorktreeEntry => ({ path, branch: 'b', head: 'abc', isMain, locked: false });
+const entry = (path: string, isMain = false): WorktreeEntry => ({ path, branch: 'b', head: 'abc', isMain, locked: false, prunable: false });
 
 async function build(entries: WorktreeEntry[], answer: (path: string) => ReturnType<typeof ok>): Promise<{ app: FastifyInstance; specs: ReturnType<typeof fakeRunTransport>['specs'] }> {
   const transport = fakeRunTransport((spec) => {

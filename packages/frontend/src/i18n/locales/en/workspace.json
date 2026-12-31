@@ -906,6 +906,16 @@
         "text": "What the agent is given (all of it)",
         "author": "By {{author}}",
         "bodyChanged": "The issue text has changed. Read the new text.",
+        "why": {
+          "written_by_app": "It may have been written through an app, so it needs your approval.",
+          "imported": "It may have been brought in from elsewhere, so it needs your approval.",
+          "history_unreadable": "The record of edits cannot be read, so it needs your approval.",
+          "history_unknown": "The record of edits does not show who wrote it, so it needs your approval.",
+          "edited_by_other": "Someone other than the author edited the title or the body, so it needs your approval.",
+          "moved": "The issue was moved here, so it needs your approval.",
+          "text_differs": "The text differed when the record of edits was read, so it needs your approval.",
+          "approval_required": "It can no longer start without approval."
+        },
         "settings": {
           "changed": "What would run has changed since the automation was turned on. Starting turns the automation off.",
           "unknown": "It could not be checked whether the settings are still the ones that were turned on."
@@ -1457,6 +1467,9 @@
       "broken": "{{name}} (broken definition)",
       "brokenReason": "{{name}}: {{reason}}",
       "request": "Request",
+      "skipPr": "Do not create a PR",
+      "skipPrHint": "Commit and push only.",
+      "createPr": "Create a PR",
       "profile": "Default execution profile",
       "chooseProfile": "Choose a profile",
       "noProfiles": "There are no execution profiles. Make one first.",

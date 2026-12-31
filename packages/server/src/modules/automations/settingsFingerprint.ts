@@ -28,6 +28,12 @@ function without(content: Record<string, unknown>, path: string): void {
   delete holder[last];
 }
 
+/** An allowed author is who the number says: the name shown with it may change without anything being approved anew. */
+function identities(target: AutomationTarget): unknown {
+  if (target.kind !== 'issues') return target;
+  return { ...target, allowedAuthors: target.allowedAuthors.map(({ login: _login, ...identity }) => identity) };
+}
+
 /**
  * The layer the workflow comes from is added: a run's fingerprint does not hold it, and the same text in another layer is
  * another person's to change.
@@ -35,5 +41,6 @@ function without(content: Record<string, unknown>, path: string): void {
 export function hashAutomationSettings(snapshot: WorkflowRunSnapshot, automation: AutomationFingerprintSettings): string {
   const run = structuredClone(runFingerprintContent(snapshot));
   for (const path of VARIES_BY_RUN) without(run, path);
-  return createHash('sha256').update(canonicalJson({ format: 'automation-settings/1', run, layer: snapshot.workflow.layer, automation })).digest('hex');
+  const held = { ...automation, target: identities(automation.target) };
+  return createHash('sha256').update(canonicalJson({ format: 'automation-settings/1', run, layer: snapshot.workflow.layer, automation: held })).digest('hex');
 }

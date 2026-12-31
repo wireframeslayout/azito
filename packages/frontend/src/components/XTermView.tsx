@@ -74,6 +74,8 @@ export interface XTermViewHandle {
 interface XTermViewProps {
   serverName: string;
   target: string;
+  /** Whether this pane can be supervised and needs its readiness lookup. */
+  supervised?: boolean;
   terminalRef?: TerminalRef;
   /**
    * Asked at each connection whether the terminal may take the keyboard. Absent: it always does, as soon as the socket
@@ -90,7 +92,7 @@ interface XTermViewProps {
   onConnectTimeout?: () => void;
 }
 
-const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, takesFocus, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
+const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView({ serverName, target, terminalRef, supervised = true, takesFocus, onDisconnect, onWindowNotFound, onPaneUnavailable, onMaxRetriesReached, onConnectTimeout }, ref) {
   // The connect effect must re-run when the ref the connection is built from changes (e.g. a tmux-kind ref used before
   // sessions arrived becomes a windowId), even when `target` stays the same. A stable string key avoids object identity churn.
   const connectionKey = terminalConnectionKey(serverName, target, terminalRef);
@@ -118,7 +120,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const ioRef = useRef<IntersectionObserver | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const connectDataTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const loadingOverlay = useSupervisedLoadingOverlay(serverName, target);
+  const loadingOverlay = useSupervisedLoadingOverlay(serverName, target, undefined, supervised);
   const isMobile = useIsMobile();
   const { xtermTheme } = useTerminalTheme();
   const { showToast } = useToast();

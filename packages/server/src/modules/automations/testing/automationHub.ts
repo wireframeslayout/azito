@@ -55,7 +55,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
     repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
     notificationBus: { emit: (event) => { world.events.push(event); } }, preview, issues: parts.issues, baseline, now: () => world.now,
   });
-  const trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, gate, now: () => world.now });
+  const trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, reader: world.provider, gate, now: () => world.now });
   const app = Fastify();
   app.addHook('onRequest', async (request) => {
     const header = request.headers['x-principal'];

@@ -760,6 +760,18 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "unattendedAuthor": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rerunOf": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -775,7 +787,9 @@
                           "cancelRequested",
                           "createdAt",
                           "endedAt",
-                          "issue"
+                          "issue",
+                          "unattendedAuthor",
+                          "rerunOf"
                         ]
                       }
                     }
@@ -1053,9 +1067,45 @@
                               "maxItems": 100,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 100
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github",
+                                      "gitlab"
+                                    ]
+                                  },
+                                  "host": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 253
+                                  },
+                                  "userId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "user",
+                                      "bot"
+                                    ]
+                                  },
+                                  "login": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "host",
+                                  "userId",
+                                  "kind",
+                                  "login"
+                                ]
                               }
                             }
                           },
@@ -1564,9 +1614,64 @@
                             "maxItems": 100,
                             "type": "array",
                             "items": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 100
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "provider": {
+                                      "type": "string",
+                                      "enum": [
+                                        "github",
+                                        "gitlab"
+                                      ]
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 253
+                                    },
+                                    "userId": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "user",
+                                        "bot"
+                                      ]
+                                    },
+                                    "login": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "provider",
+                                    "host",
+                                    "userId",
+                                    "kind",
+                                    "login"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "login": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "login"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
                             }
                           }
                         },
@@ -1776,9 +1881,45 @@
                               "maxItems": 100,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 100
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github",
+                                      "gitlab"
+                                    ]
+                                  },
+                                  "host": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 253
+                                  },
+                                  "userId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "user",
+                                      "bot"
+                                    ]
+                                  },
+                                  "login": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "host",
+                                  "userId",
+                                  "kind",
+                                  "login"
+                                ]
                               }
                             }
                           },
@@ -2236,9 +2377,45 @@
                                   "maxItems": 100,
                                   "type": "array",
                                   "items": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 100
+                                    "type": "object",
+                                    "properties": {
+                                      "provider": {
+                                        "type": "string",
+                                        "enum": [
+                                          "github",
+                                          "gitlab"
+                                        ]
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 253
+                                      },
+                                      "userId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "user",
+                                          "bot"
+                                        ]
+                                      },
+                                      "login": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      }
+                                    },
+                                    "required": [
+                                      "provider",
+                                      "host",
+                                      "userId",
+                                      "kind",
+                                      "login"
+                                    ]
                                   }
                                 }
                               },
@@ -8882,6 +9059,18 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "unattendedAuthor": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rerunOf": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -8897,7 +9086,9 @@
                           "cancelRequested",
                           "createdAt",
                           "endedAt",
-                          "issue"
+                          "issue",
+                          "unattendedAuthor",
+                          "rerunOf"
                         ]
                       }
                     }
@@ -14923,9 +15114,45 @@
                                     "maxItems": 100,
                                     "type": "array",
                                     "items": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 100
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "type": "string",
+                                          "enum": [
+                                            "github",
+                                            "gitlab"
+                                          ]
+                                        },
+                                        "host": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 253
+                                        },
+                                        "userId": {
+                                          "type": "integer",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "user",
+                                            "bot"
+                                          ]
+                                        },
+                                        "login": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 100
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "host",
+                                        "userId",
+                                        "kind",
+                                        "login"
+                                      ]
                                     }
                                   }
                                 },
@@ -15277,9 +15504,64 @@
                             "maxItems": 100,
                             "type": "array",
                             "items": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 100
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "provider": {
+                                      "type": "string",
+                                      "enum": [
+                                        "github",
+                                        "gitlab"
+                                      ]
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 253
+                                    },
+                                    "userId": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "user",
+                                        "bot"
+                                      ]
+                                    },
+                                    "login": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "provider",
+                                    "host",
+                                    "userId",
+                                    "kind",
+                                    "login"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "login": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "login"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
                             }
                           }
                         },
@@ -15491,9 +15773,45 @@
                               "maxItems": 100,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 100
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github",
+                                      "gitlab"
+                                    ]
+                                  },
+                                  "host": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 253
+                                  },
+                                  "userId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "user",
+                                      "bot"
+                                    ]
+                                  },
+                                  "login": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "host",
+                                  "userId",
+                                  "kind",
+                                  "login"
+                                ]
                               }
                             }
                           },
@@ -15976,6 +16294,18 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "unattendedAuthor": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "rerunOf": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -15991,7 +16321,9 @@
                           "cancelRequested",
                           "createdAt",
                           "endedAt",
-                          "issue"
+                          "issue",
+                          "unattendedAuthor",
+                          "rerunOf"
                         ]
                       }
                     },
@@ -23687,12 +24019,28 @@
                               },
                               "avatarUrl": {
                                 "type": "string"
+                              },
+                              "id": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "login",
-                              "avatarUrl"
+                              "avatarUrl",
+                              "id"
                             ]
+                          },
+                          "viaApp": {
+                            "type": "boolean"
+                          },
+                          "fromElsewhere": {
+                            "type": "boolean"
+                          },
+                          "isPullRequest": {
+                            "type": "boolean"
                           },
                           "createdAt": {
                             "type": "string"
@@ -23711,6 +24059,9 @@
                           "state",
                           "labels",
                           "user",
+                          "viaApp",
+                          "fromElsewhere",
+                          "isPullRequest",
                           "createdAt",
                           "updatedAt",
                           "htmlUrl"
@@ -23934,12 +24285,28 @@
                         },
                         "avatarUrl": {
                           "type": "string"
+                        },
+                        "id": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
                         "login",
-                        "avatarUrl"
+                        "avatarUrl",
+                        "id"
                       ]
+                    },
+                    "viaApp": {
+                      "type": "boolean"
+                    },
+                    "fromElsewhere": {
+                      "type": "boolean"
+                    },
+                    "isPullRequest": {
+                      "type": "boolean"
                     },
                     "createdAt": {
                       "type": "string"
@@ -23958,6 +24325,9 @@
                     "state",
                     "labels",
                     "user",
+                    "viaApp",
+                    "fromElsewhere",
+                    "isPullRequest",
                     "createdAt",
                     "updatedAt",
                     "htmlUrl"
@@ -24172,12 +24542,28 @@
                               },
                               "avatarUrl": {
                                 "type": "string"
+                              },
+                              "id": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "login",
-                              "avatarUrl"
+                              "avatarUrl",
+                              "id"
                             ]
+                          },
+                          "viaApp": {
+                            "type": "boolean"
+                          },
+                          "fromElsewhere": {
+                            "type": "boolean"
+                          },
+                          "isPullRequest": {
+                            "type": "boolean"
                           },
                           "createdAt": {
                             "type": "string"
@@ -24196,6 +24582,9 @@
                           "state",
                           "labels",
                           "user",
+                          "viaApp",
+                          "fromElsewhere",
+                          "isPullRequest",
                           "createdAt",
                           "updatedAt",
                           "htmlUrl"
@@ -69982,6 +70371,12 @@
                             "bodyChanged": {
                               "type": "boolean"
                             },
+                            "reason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "settings": {
                               "type": "string",
                               "enum": [
@@ -69998,6 +70393,7 @@
                             "issue",
                             "text",
                             "bodyChanged",
+                            "reason",
                             "settings"
                           ]
                         }
@@ -79020,9 +79416,45 @@
                               "maxItems": 100,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 100
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github",
+                                      "gitlab"
+                                    ]
+                                  },
+                                  "host": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 253
+                                  },
+                                  "userId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "user",
+                                      "bot"
+                                    ]
+                                  },
+                                  "login": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "host",
+                                  "userId",
+                                  "kind",
+                                  "login"
+                                ]
                               }
                             }
                           },
@@ -79615,9 +80047,45 @@
                               "maxItems": 100,
                               "type": "array",
                               "items": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 100
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github",
+                                      "gitlab"
+                                    ]
+                                  },
+                                  "host": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 253
+                                  },
+                                  "userId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "user",
+                                      "bot"
+                                    ]
+                                  },
+                                  "login": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "host",
+                                  "userId",
+                                  "kind",
+                                  "login"
+                                ]
                               }
                             }
                           },
@@ -80078,9 +80546,45 @@
                                       "maxItems": 100,
                                       "type": "array",
                                       "items": {
-                                        "type": "string",
-                                        "minLength": 1,
-                                        "maxLength": 100
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "type": "string",
+                                            "enum": [
+                                              "github",
+                                              "gitlab"
+                                            ]
+                                          },
+                                          "host": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 253
+                                          },
+                                          "userId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "user",
+                                              "bot"
+                                            ]
+                                          },
+                                          "login": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "host",
+                                          "userId",
+                                          "kind",
+                                          "login"
+                                        ]
                                       }
                                     }
                                   },
@@ -80367,6 +80871,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -80444,6 +80951,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -80829,12 +81337,55 @@
                                 },
                                 "overLimit": {
                                   "type": "boolean"
+                                },
+                                "unattended": {
+                                  "type": "object",
+                                  "properties": {
+                                    "count": {
+                                      "type": "number"
+                                    },
+                                    "authors": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "userId": {
+                                            "type": "number"
+                                          },
+                                          "login": {
+                                            "type": "string"
+                                          },
+                                          "count": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "userId",
+                                          "login",
+                                          "count"
+                                        ]
+                                      }
+                                    },
+                                    "unchecked": {
+                                      "type": "number"
+                                    },
+                                    "movesPartlyHidden": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "count",
+                                    "authors",
+                                    "unchecked",
+                                    "movesPartlyHidden"
+                                  ]
                                 }
                               },
                               "required": [
                                 "matching",
                                 "unhandled",
-                                "overLimit"
+                                "overLimit",
+                                "unattended"
                               ]
                             },
                             {
@@ -81068,6 +81619,9 @@
                                         "null"
                                       ]
                                     },
+                                    "taskSkipPr": {
+                                      "type": "boolean"
+                                    },
                                     "skipPr": {
                                       "type": "boolean"
                                     },
@@ -81145,6 +81699,7 @@
                                     "baseBranch",
                                     "targetBranch",
                                     "workBranch",
+                                    "taskSkipPr",
                                     "skipPr",
                                     "continues",
                                     "repository"
@@ -81751,6 +82306,18 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -81766,7 +82333,9 @@
                         "cancelRequested",
                         "createdAt",
                         "endedAt",
-                        "issue"
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
                       ]
                     }
                   },
@@ -82284,9 +82853,45 @@
                                   "maxItems": 100,
                                   "type": "array",
                                   "items": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 100
+                                    "type": "object",
+                                    "properties": {
+                                      "provider": {
+                                        "type": "string",
+                                        "enum": [
+                                          "github",
+                                          "gitlab"
+                                        ]
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 253
+                                      },
+                                      "userId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "user",
+                                          "bot"
+                                        ]
+                                      },
+                                      "login": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      }
+                                    },
+                                    "required": [
+                                      "provider",
+                                      "host",
+                                      "userId",
+                                      "kind",
+                                      "login"
+                                    ]
                                   }
                                 }
                               },
@@ -82573,6 +83178,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -82650,6 +83258,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -83035,12 +83644,55 @@
                             },
                             "overLimit": {
                               "type": "boolean"
+                            },
+                            "unattended": {
+                              "type": "object",
+                              "properties": {
+                                "count": {
+                                  "type": "number"
+                                },
+                                "authors": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "userId": {
+                                        "type": "number"
+                                      },
+                                      "login": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "userId",
+                                      "login",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                "unchecked": {
+                                  "type": "number"
+                                },
+                                "movesPartlyHidden": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "authors",
+                                "unchecked",
+                                "movesPartlyHidden"
+                              ]
                             }
                           },
                           "required": [
                             "matching",
                             "unhandled",
-                            "overLimit"
+                            "overLimit",
+                            "unattended"
                           ]
                         },
                         {
@@ -83274,6 +83926,9 @@
                                     "null"
                                   ]
                                 },
+                                "taskSkipPr": {
+                                  "type": "boolean"
+                                },
                                 "skipPr": {
                                   "type": "boolean"
                                 },
@@ -83351,6 +84006,7 @@
                                 "baseBranch",
                                 "targetBranch",
                                 "workBranch",
+                                "taskSkipPr",
                                 "skipPr",
                                 "continues",
                                 "repository"
@@ -84077,6 +84733,16 @@
                     "minLength": 1,
                     "maxLength": 100000
                   },
+                  "issue": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "rerunOf": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "fingerprint": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
@@ -84210,6 +84876,18 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -84225,7 +84903,9 @@
                         "cancelRequested",
                         "createdAt",
                         "endedAt",
-                        "issue"
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
                       ]
                     }
                   },
@@ -84685,6 +85365,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -84762,6 +85445,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -85123,6 +85807,57 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                },
+                                "notes": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "closed",
+                                      "label_missing"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author",
+                                "url",
+                                "text",
+                                "notes"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -85132,7 +85867,8 @@
                         "contents",
                         "problems",
                         "number",
-                        "fingerprint"
+                        "fingerprint",
+                        "issue"
                       ]
                     }
                   },
@@ -85201,6 +85937,16 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100000
+                  },
+                  "issue": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "rerunOf": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -85434,6 +86180,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -85511,6 +86260,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -85872,6 +86622,57 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "issue": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "number": {
+                              "type": "number"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "author": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "notes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "closed",
+                                  "label_missing"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "number",
+                            "title",
+                            "author",
+                            "url",
+                            "text",
+                            "notes"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -85881,7 +86682,8 @@
                     "contents",
                     "problems",
                     "number",
-                    "fingerprint"
+                    "fingerprint",
+                    "issue"
                   ]
                 }
               }
@@ -115611,6 +116413,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -115688,6 +116493,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -115709,12 +116515,19 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "skipPr": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "serverName"
+                                "serverName",
+                                "skipPr"
                               ]
                             },
                             {
@@ -117034,6 +117847,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -117111,6 +117927,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -117132,12 +117949,19 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "skipPr": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "path",
                             "branch",
-                            "serverName"
+                            "serverName",
+                            "skipPr"
                           ]
                         },
                         {

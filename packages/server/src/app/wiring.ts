@@ -1491,6 +1491,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     store: new SqliteStepsRunStore(db),
     rows: new SqliteRunStepRepository(db),
     announce: announceRun,
+    auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
     now: Date.now,
     warn: (message) => console.warn(message),
@@ -1538,6 +1539,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   const automationTrial = new AutomationTrial({
     ...runSources,
+    reader: infra.gitProvider,
     repo: automationRepo,
     fires: automationFireRepo,
     runner: fireRunner,
