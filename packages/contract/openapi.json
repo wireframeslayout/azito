@@ -111437,12 +111437,19 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "skipPr": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "serverName"
+                                "serverName",
+                                "skipPr"
                               ]
                             },
                             {
@@ -112693,12 +112700,19 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "skipPr": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "path",
                             "branch",
-                            "serverName"
+                            "serverName",
+                            "skipPr"
                           ]
                         },
                         {

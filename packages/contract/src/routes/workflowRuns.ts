@@ -101,7 +101,7 @@ export const workflowRunPreviewSchema = z.object({
   steps: z.array(stepViewSchema),
   target: targetViewSchema,
   /** The worktree an earlier run of the thread left, which `continue` would go on in. */
-  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
+  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable(), skipPr: z.boolean().nullable() }).nullable(),
   /** Set when someone outside wrote the thread's text: all of it. */
   externalText: externalTextSchema.nullable(),
   /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */

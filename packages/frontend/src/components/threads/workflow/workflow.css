@@ -10,6 +10,10 @@
 .workflow-tab > * { flex-shrink: 0; }
 .workflow-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); column-gap: var(--space-3); }
 .workflow-fields > * { min-width: 0; }
+.workflow-skip-pr { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) 0; color: var(--text); cursor: pointer; }
+.workflow-skip-pr input { flex: 0 0 auto; margin: var(--space-1) 0 0; accent-color: var(--accent); }
+.workflow-skip-pr > span { display: grid; min-width: 0; gap: var(--space-1); }
+.workflow-skip-pr-label { font-size: var(--font-md); }
 .workflow-meta { margin: 0; color: var(--text-dim); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .workflow-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .workflow-workspace { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: none; min-width: 0; }

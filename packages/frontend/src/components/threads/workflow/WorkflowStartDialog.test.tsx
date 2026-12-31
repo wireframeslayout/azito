@@ -28,7 +28,7 @@ const preview = (body: { request?: string; workspace?: string }, more: object = 
   fingerprint: body.request && body.workspace ? 'a'.repeat(64) : null,
   workflow: { name: 'flow', label: 'Flow', layer: 'global' },
   steps: [{ id: 'plan', label: 'Plan it', kind: 'agent', after: [], skill: 'plan-skill', profiles: [{ name: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'default' }], writes: false, confirm: true, conversation: 'new' }],
-  target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, skipPr: false, continues: null, repository: null },
+  target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, skipPr: Boolean((body as { skipPr?: boolean }).skipPr), continues: null, repository: null },
   previousWorktree: null,
   externalText: null,
   problems: [
@@ -117,6 +117,29 @@ it('starts, clears the draft and opens the tab of the run', async () => {
   expect(localStorage.getItem('azito.transcript.draft.workflow-612')).toBeNull();
 });
 
+it('adds the chosen PR behavior to the checked preview and the start request', async () => {
+  await mount();
+  const choice = screen.getByRole('checkbox', { name: /Do not create a PR/ });
+  expect(choice).not.toBeChecked();
+  fireEvent.click(choice);
+  await wait(TYPING_PAUSE_MS);
+  await wait();
+  expect(screen.getAllByText('Do not create a PR')).toHaveLength(2);
+  await write('Do it');
+  await press();
+  expect(starts()[0]).toMatchObject({ skipPr: true });
+});
+
+it('keeps an explicit PR choice in the draft when the dialog is reopened', async () => {
+  await mount();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Do not create a PR/ }));
+  cleanup();
+  await mount();
+  expect(screen.getByRole('checkbox', { name: /Do not create a PR/ })).toBeChecked();
+  expect(vi.mocked(callApiWithStatus).mock.calls.some(([route, input]) =>
+    route === 'POST /api/threads/:id/workflow-runs/preview' && (input as { body?: { skipPr?: boolean } }).body?.skipPr === true)).toBe(true);
+});
+
 it('does not start what has changed, and says so', async () => {
   start = async () => ({ status: 409, body: { error: 'changed', code: 'workflow_changed', preview: preview({ request: 'Do it', workspace: 'new' }, { externalText: { title: 'T', description: '<b>outside</b>' } }) } });
   await mount();
@@ -176,8 +199,9 @@ it('takes the person to the head of the outside text, from the button and from t
   screen.getByRole('textbox', { name: 'Request' }).focus();
   fireEvent.click(screen.getByRole('button', { name: 'Go to that text' }));
   expect(head).toHaveFocus();
-  expect(screen.getByRole('checkbox')).toHaveAccessibleDescription(/Outside title.*Outside words/);
-  expect(screen.getByRole('group', { name: 'Written by someone outside' })).toContainElement(screen.getByRole('checkbox'));
+  const outsideCheck = screen.getByRole('checkbox', { name: /This text goes to the workflow/ });
+  expect(outsideCheck).toHaveAccessibleDescription(/Outside title.*Outside words/);
+  expect(screen.getByRole('group', { name: 'Written by someone outside' })).toContainElement(outsideCheck);
 });
 
 it('sends a start that had no answer again under the same ID', async () => {
@@ -364,16 +388,17 @@ it('does not start text written by someone outside until it is said to have been
   expect(screen.getByText('You have not confirmed the text written by someone outside.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Go to that text' }));
   expect(screen.getByText('Written by someone outside')).toHaveFocus();
-  fireEvent.click(screen.getByRole('checkbox'));
+  const outsideCheck = () => screen.getByRole('checkbox', { name: /This text goes to the workflow/ });
+  fireEvent.click(outsideCheck());
   // Another choice does not take the confirmation away.
   await write('Do it differently');
-  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(outsideCheck()).toBeChecked();
   // A text that changed does.
   previewMore = { externalText: { title: 'Outside title', description: 'Other words' } };
   await write('Do it');
-  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(outsideCheck()).not.toBeChecked();
   expect(submit()).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(outsideCheck());
   // It changed by itself, so it is also to be looked at again.
   expect(submit()).toBeDisabled();
   await tap('I have seen it');
@@ -394,7 +419,7 @@ it('starts from the keyboard only when the button is seen', async () => {
 });
 
 it('asks to choose between going on and starting fresh only after an earlier run', async () => {
-  previewMore = { previousWorktree: { path: '/p/.worktrees/g2-612', branch: 'task/g2-612', serverName: 'here' } };
+  previewMore = { previousWorktree: { path: '/p/.worktrees/g2-612', branch: 'task/g2-612', serverName: 'here', skipPr: true } };
   await mount();
   expect(screen.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, false]);
   expect(screen.getByText('Choose Continue or Start fresh.')).toBeInTheDocument();
@@ -404,6 +429,8 @@ it('asks to choose between going on and starting fresh only after an earlier run
   await wait();
   await wait();
   expect(submit()).toBeEnabled();
+  expect(vi.mocked(callApiWithStatus).mock.calls.some(([route, input]) =>
+    route === 'POST /api/threads/:id/workflow-runs/preview' && (input as { body?: { skipPr?: boolean } }).body?.skipPr === true)).toBe(true);
 });
 
 it('leads to the settings when there is no execution profile', async () => {

@@ -27,6 +27,7 @@ import { useWorkflowPreview } from './useWorkflowPreview';
 import { useWorkflowStart, type StartBody, type StartOutcome } from './useWorkflowStart';
 import { workflowDraftKey } from './workflowKey';
 import WorkspaceChoice, { type WorkspaceMode } from './WorkspaceChoice';
+import { loadWorkflowSkipPrDraft, saveWorkflowSkipPrDraft } from './workflowSkipPrDraft';
 import './workflow.css';
 
 /** Said beside the button instead of in the list: they are what is still to be filled in. */
@@ -66,6 +67,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const start = useWorkflowStart(thread.id);
   const draftKey = workflowDraftKey(thread.id);
   const [request, setRequest] = useState(() => loadDraft(draftKey));
+  const [skipPrChoice, setSkipPrChoice] = useState<boolean | null>(() => loadWorkflowSkipPrDraft(thread.id));
+  const [skipPrDefault, setSkipPrDefault] = useState<boolean>();
   const [workflow, setWorkflow] = useState('');
   const [profile, setProfile] = useState('');
   const [server, setServer] = useState('');
@@ -98,16 +101,23 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   // Without an earlier worktree there is nothing to choose.
   const workspace = hasPrevious === false ? 'new' : mode;
   const text = request.trim();
+  const skipPr = skipPrChoice ?? skipPrDefault;
   const body: WorkflowRunRequest | null = workflowName === '' || profileName === '' || serverName === '' ? null : {
     workflow: workflowName,
     defaultProfile: profileName,
     serverName,
     ...(workspace && { workspace }),
+    ...(skipPr !== undefined && { skipPr }),
     ...(baseBranch.trim() !== '' && { baseBranch: baseBranch.trim() }),
     ...(workspace === 'new' && workBranch.trim() !== '' && { workBranch: workBranch.trim() }),
     ...(text !== '' && { request: text }),
   };
   const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
+  useEffect(() => {
+    if (skipPrChoice !== null || !preview) return;
+    const continued = workspace === 'continue' ? preview.previousWorktree?.skipPr : null;
+    setSkipPrDefault(continued ?? preview.target.skipPr);
+  }, [skipPrChoice, preview, workspace]);
   if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
 
   const { change, refused, seen } = useChangedPreview(body, preview, current);
@@ -134,6 +144,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   };
   const after = (sent: StartBody, outcome: StartOutcome) => {
     if (outcome.kind === 'started') {
+      saveWorkflowSkipPrDraft(thread.id, null);
       openRun(outcome.runId);
     } else if (outcome.kind === 'changed') {
       const { fingerprint, ...request } = sent;
@@ -153,6 +164,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     setBaseBranch(sent.baseBranch ?? '');
     setWorkBranch(sent.workBranch ?? '');
     setMode(sent.workspace);
+    setSkipPrChoice(sent.skipPr ?? null);
+    saveWorkflowSkipPrDraft(thread.id, sent.skipPr ?? null);
     // What has been written since it was sent stays.
     const written = loadDraft(draftKey);
     if (written === '' || written.trim() === sent.request) {
@@ -289,6 +302,21 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submitByKey(); }}
           />
         </FormField>
+        <label className="workflow-skip-pr">
+          <input
+            type="checkbox"
+            checked={skipPr ?? false}
+            onChange={(event) => {
+              const value = event.target.checked;
+              setSkipPrChoice(value);
+              saveWorkflowSkipPrDraft(thread.id, value);
+            }}
+          />
+          <span>
+            <span className="workflow-skip-pr-label">{t('workflow.start.skipPr')}</span>
+            <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
+          </span>
+        </label>
         <div className="workflow-fields">
           {profiles.data && (
             <ProfileField id={ids.profile} list={profiles.data} value={profileName} onChange={setProfile}
@@ -340,6 +368,9 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               </Notice>
             )}
             <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
+            <p className="workflow-meta" role="status">
+              {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
+            </p>
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
