@@ -9,10 +9,13 @@ import {
   auditAutomation, AutomationError, automationNotFound, automationView,
   type Automation, type AutomationAudit, type AutomationSettings,
 } from './Automation';
-import { fireView } from './AutomationFire';
+import { fireView, type AutomationFire } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
 import type { ApprovedView, AutomationPreview } from './AutomationPreview';
 import { checkSettings, type CheckedSettings, type SettingsCheckDeps } from './checkSettings';
+import type { IssueBaseline } from './issues/enableBaseline';
+import { baselineTargetOf } from './issues/issueInput';
+import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import { nextRunAt } from './nextRunAt';
 import { recordDueTime } from './recordDueTime';
@@ -20,8 +23,11 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
   repo: SqliteAutomationRepository;
-  fires: Pick<SqliteAutomationFireRepository, 'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped'>;
-  runner: Pick<AutomationFireRunner, 'locked' | 'hold' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle'>;
+  fires: Pick<SqliteAutomationFireRepository,
+    'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped' | 'unstartedDue' | 'cancelUnstartedDue' | 'adoptWaiting'>;
+  runner: Pick<AutomationFireRunner, 'locked' | 'hold' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle' | 'discard'>;
+  issues: Pick<SqliteAutomationIssueRepository, 'baselineTarget' | 'writeBaseline'>;
+  baseline: Pick<IssueBaseline, 'keys'>;
   threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
   auditLog: AutomationAudit;
@@ -111,16 +117,21 @@ export class AutomationService {
     // No run is made from here on by the settings being replaced, while the new ones are checked or the lock waited for.
     const release = this.deps.runner.hold(id);
     let automation: Automation;
+    let calledOff: AutomationFire[];
     try {
       await this.assertSettings(current.projectId, checked);
-      automation = await this.deps.runner.locked(id, async () => {
+      [automation, calledOff] = await this.deps.runner.locked(id, async () => this.deps.repo.transaction(() => {
+        // A fire with no run is of the settings being replaced: it does not stay until the next look at it.
+        const unstarted = this.deps.fires.unstartedDue(id);
+        this.deps.fires.cancelUnstartedDue(id, 'settings_changed');
         // Looked at again where it is written: another screen may have saved while the settings were checked.
         if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
-        return this.require(id);
-      });
+        return [this.require(id), unstarted] as const;
+      }));
     } finally {
       release();
     }
+    await this.deps.runner.discard(calledOff);
     auditAutomation(this.deps.auditLog, actor, 'automation.updated', automation);
     return automationView(automation, new Date());
   }
@@ -128,7 +139,7 @@ export class AutomationService {
   async delete(id: number, running: 'stop' | 'keep' | undefined, actor: Principal): Promise<void> {
     await this.onceOutOfTheWay(id, running, async (automation) => {
       this.deps.repo.delete(id);
-      auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+      this.deleted(automation, actor);
     });
   }
 
@@ -139,8 +150,14 @@ export class AutomationService {
     await this.onceOutOfTheWay(found.id, running, async (automation) => {
       await remove();
       // A thread that was not deleted after all keeps its automation.
-      if (!this.deps.repo.find(automation.id)) auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+      if (!this.deps.repo.find(automation.id)) this.deleted(automation, actor);
     });
+  }
+
+  /** Its fires that waited for a person went with it: the lists of what waits are told to read again. */
+  private deleted(automation: Automation, actor: Principal): void {
+    auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+    this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
   }
 
   /**
@@ -206,18 +223,20 @@ export class AutomationService {
     return fireView(after);
   }
 
-  /** Turns on what was shown: only while what would run now is still that, and nobody has turned it off since asked. */
-  async enable(id: number, fingerprint: string, actor: Principal): Promise<AutomationView> {
-    this.require(id);
+  /**
+   * Turns on what was shown: only while what would run now is still that, and nobody has turned it off since asked. The
+   * issues open now are left out unless `includeExisting` is said.
+   */
+  async enable(id: number, fingerprint: string, includeExisting: boolean, actor: Principal): Promise<AutomationView> {
+    const asked = this.require(id);
     const offNo = this.deps.repo.offNo(id);
+    const baseline = await this.readBaseline(asked, includeExisting);
     return this.deps.runner.locked(id, async () => {
       const automation = this.require(id);
       const { trigger, target, projectId, rev } = automation;
-      if (trigger.kind !== 'schedule' || target.kind !== 'fixed') {
-        throw new AutomationError(409, 'automations_not_available', 'This version turns on automations of a schedule with a fixed request only');
-      }
       const current = await this.deps.preview.show(automation);
-      if (current.fingerprint !== fingerprint) throw this.changed(current);
+      // What was read for the baseline was read by the settings of `asked`.
+      if (current.fingerprint !== fingerprint || rev !== asked.rev) throw this.changed(current);
       const view = approvedView(current);
       this.deps.gate.assertProjectOpen(projectId);
       const now = new Date(this.deps.now());
@@ -225,9 +244,15 @@ export class AutomationService {
         // A time that passed under the approval before is recorded, not run: the new one waits from now.
         recordDueTime(id, now, 'settings_changed', { automations: this.deps.repo, fires: this.deps.fires });
         const approved = this.deps.repo.approve(id, rev, offNo, {
-          fingerprint, view, at: now.toISOString(), nextAt: nextRunAt(trigger, now).toISOString(),
+          fingerprint, view, at: now.toISOString(),
+          nextAt: trigger.kind === 'schedule' ? nextRunAt(trigger, now).toISOString() : null,
         });
-        if (approved) return;
+        if (approved) {
+          if (target.kind !== 'issues') return;
+          this.deps.issues.writeBaseline(id, baselineTargetOf(target), baseline);
+          this.deps.fires.adoptWaiting(id, this.deps.repo.approvalNo(id));
+          return;
+        }
         if (this.deps.repo.offNo(id) !== offNo) {
           throw new AutomationError(409, 'turned_off_meanwhile', 'The automation was turned off after this was asked for');
         }
@@ -241,6 +266,18 @@ export class AutomationService {
     });
   }
 
+  /** The keys to leave out. Read before the lock is taken: no start or turning off waits for a provider. */
+  private async readBaseline(automation: Automation, includeExisting: boolean): Promise<string[]> {
+    const { target } = automation;
+    if (target.kind !== 'issues') return [];
+    if (target.allowedAuthors.length > 0) {
+      throw new AutomationError(409, 'authors_not_available', 'This version asks a person about every issue: leave the list of authors empty');
+    }
+    // One that is on for the same target goes on: what it has not taken yet is not left out by being approved again.
+    const goesOn = automation.enabled && this.deps.issues.baselineTarget(automation.id) === baselineTargetOf(target);
+    return includeExisting || goesOn ? [] : this.deps.baseline.keys({ ...automation, target });
+  }
+
   /**
    * Turns it off: nothing new starts, and a fire with no run never does. It is off at once, before anything under way is
    * waited for. Runs at work are left to go on unless `stop` is said; it stays off when one is then not seen to have
@@ -248,9 +285,12 @@ export class AutomationService {
    */
   async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView> {
     const automation = this.require(id);
+    // Turning off cancels these at once (a trigger): what was made for them is put away below.
+    const ofIssues = this.deps.fires.unstartedDue(id).filter((fire) => fire.input.issue);
     this.deps.repo.turnOff(id);
     auditAutomation(this.deps.auditLog, actor, 'automation.disabled', automation);
     this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
+    await this.deps.runner.discard(ofIssues);
     await this.onceOutOfTheWay(id, running, async () => undefined);
     return this.get(id);
   }

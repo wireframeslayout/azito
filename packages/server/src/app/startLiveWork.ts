@@ -34,6 +34,7 @@ function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
     // Also after a failed recovery: each fire is decided by what its run says.
     .then(() => {
       wiring.automationSchedule.start();
+      wiring.automationIssueWatch.start();
       wiring.automationFires.start();
     });
   void recovered

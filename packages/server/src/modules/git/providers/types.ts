@@ -20,12 +20,29 @@ export interface RemoteIssue {
   htmlUrl: string;
 }
 
-export interface GetIssueOptions {
+/** A read the hub makes on its own: it is given up after a while, and a moved repository is not followed. */
+export interface WatchReadOptions {
+  signal?: AbortSignal;
+  /** The redirect of a moved issue or repository is answered as its 3xx status instead of being followed. */
+  noRedirect?: boolean;
+}
+
+/** A provider's refusal, with what it says of when to ask again. */
+export class GitProviderHttpError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfterMs: number | null) {
+    super(message);
+    this.name = 'GitProviderHttpError';
+  }
+}
+
+export interface GetIssueOptions extends WatchReadOptions {
   /** trueの場合キャッシュ読み取りをスキップして常に最新を取得する */
   fresh?: boolean;
 }
 
-export interface ListIssuesOptions {
+export interface ListIssuesOptions extends WatchReadOptions {
+  /** Oldest first instead of last updated first: what is added while pages are read comes at the end. */
+  oldestFirst?: boolean;
   state?: 'open' | 'closed' | 'all';
   labels?: string;
   page?: number;
@@ -105,7 +122,7 @@ export interface IGitProviderClient {
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
   getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;
   /** Whether someone outside the repository's members can read it, and so write an issue there. Rejects when it cannot be read. */
-  isPublicRepository(ref: RepoRef): Promise<boolean>;
+  isPublicRepository(ref: RepoRef, opts?: WatchReadOptions): Promise<boolean>;
   listPullRequests(ref: RepoRef, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult>;
   getPullRequest(ref: RepoRef, prNumber: number): Promise<RemotePullRequest>;
   /** 指定ブランチをheadとするopen PR/MRを返す（無ければnull） */

@@ -22,6 +22,10 @@ export const notificationEventSchema = z.discriminatedUnion('type', [
   event('automation:paused', z.object({
     automationId: z.number(), threadId: z.number(), projectId: z.number(), reason: z.enum(['changed', 'failures']),
   })),
+  event('automation:approval_waiting', z.object({
+    automationId: z.number(), threadId: z.number(), projectId: z.number(), numbers: z.array(z.number()),
+  })),
+  event('automation:issues_unreadable', z.object({ automationId: z.number(), threadId: z.number(), projectId: z.number() })),
   event('thread-references:updated', z.object({ threadId: z.number() })),
   event('subagents:updated', z.object({ windowId: z.number(), sessionId: z.string() })),
   event('sessions:updated', z.object({ serverName: z.string() })),

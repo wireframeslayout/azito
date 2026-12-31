@@ -107,7 +107,7 @@ import threadRoutes from '../modules/threads/routes';
 import { closeProjectForDeletion } from './projectClosing';
 import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
 import automationRoutes from '../modules/automations/routes';
-import { notifyAutomationPaused } from '../modules/automations/automationPush';
+import { notifyApprovalWaiting, notifyAutomationPaused, notifyIssuesUnreadable } from '../modules/automations/automationPush';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -213,11 +213,15 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
 
   notificationBus.on((event) => {
-    if (event.type !== 'automation:paused') return;
+    if (event.type !== 'automation:paused' && event.type !== 'automation:approval_waiting'
+      && event.type !== 'automation:issues_unreadable') return;
     // Read now: the event holds no name, which not every holder of a socket may be given.
     const { name } = wiring.automationService.get(event.payload.automationId);
-    void notifyAutomationPaused(event.payload, name, { push: pushService, subscriptions: pushSubRepo, clients: clientService })
-      .catch((err: unknown) => app.log.warn({ err }, 'Automation push failed'));
+    const to = { push: pushService, subscriptions: pushSubRepo, clients: clientService };
+    const sent = event.type === 'automation:paused' ? notifyAutomationPaused(event.payload, name, to)
+      : event.type === 'automation:approval_waiting' ? notifyApprovalWaiting(event.payload, name, to)
+        : notifyIssuesUnreadable(event.payload, name, to);
+    void sent.catch((err: unknown) => app.log.warn({ err }, 'Automation push failed'));
   });
 
   // ─── A headless conversation waits for the user (question / permission request) ───
@@ -813,6 +817,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     wiring.messages.dispatcher.stop();
     // Before the conversations: what stopping them makes fail is not written on a step, nor on a fire.
     wiring.automationSchedule.close();
+    wiring.automationIssueWatch.close();
     wiring.automationFires.close();
     wiring.stepExecution.close();
     wiring.waitingItemsWatcher.stop();
