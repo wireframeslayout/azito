@@ -143,6 +143,23 @@ describe('the files git does not track yet', () => {
     expect(Object.keys(state)).toContain('.worktrees/g2-714/private-to-worktree.txt');
   }, 30_000);
 
+  it('keeps user files beside a task worktree under the requested nested working folder', async () => {
+    const repo = makeRepo();
+    const workingFolder = join(repo, 'project');
+    mkdirSync(workingFolder);
+    const worktrees = join(workingFolder, '.worktrees');
+    const registered = join(worktrees, 'g2-123');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/123', registered);
+    write(worktrees, 'note.txt', 'user file beside the task worktree\n');
+
+    expect(listed(await service.getDiff(server, workingFolder, '', undefined, { scope: 'uncommitted' })))
+      .toEqual(['A project/.worktrees/note.txt ?']);
+    await expect(service.countChanges(server, workingFolder)).resolves.toBe(1);
+    await expect(service.getStat(server, workingFolder, null, { worktree: false })).resolves.toMatchObject({
+      problem: null, branch: 'work', files: 1, additions: 0, deletions: 0, untracked: 1,
+    });
+  }, 30_000);
+
   it('keeps changes visible when the requested repository is itself a task worktree', async () => {
     const repo = makeRepo();
     const worktree = join(repo, '.worktrees', 'g2-713');

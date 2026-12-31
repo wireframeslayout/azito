@@ -201,7 +201,7 @@ export class GitDiffService {
         entries.push([path, state]);
         continue;
       }
-      const expanded = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty', '--', `:(literal)${path}`);
+      const expanded = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty', '--', `:(top,literal)${path}`);
       assertGitSucceeded(expanded, 'git status');
       const leftovers = [...parsePorcelainEntries(expanded.stdout)].some(([child, childState]) =>
         childState.untracked && !isTaskWorktreeStatusPath(platform, root, child, worktrees));

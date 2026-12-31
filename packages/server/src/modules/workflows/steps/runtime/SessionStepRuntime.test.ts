@@ -386,6 +386,30 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await stateIs('a', 'done');
   });
 
+  it('releases the conversation before worktree cleanup when handing a question answer fails', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a, { outcome: 'question', question: 'Which color?' });
+    release('a');
+    await stepsUntil(() => runStatus(run) === 'waiting_input', 'the question');
+    const [question] = JSON.parse((harness.db.prepare('SELECT pending_questions AS q FROM runs WHERE id = ?').get(run.runId) as { q: string }).q) as
+      Array<{ questionId: string }>;
+    const task = harness.db.prepare('SELECT worktree_path AS path FROM runs WHERE id = ?').get(run.runId) as { path: string };
+
+    git('-C', task.path, 'checkout', '-q', '--detach');
+    await execution.runner.answer(a.id, question.questionId, 'continue');
+    await stateIs('a', 'confirm');
+    expect(rowOf('a')!.reason).toContain('branch_changed');
+    expect((harness.db.prepare('SELECT delivering_answer AS answer FROM run_steps WHERE id = ?').get(a.id) as { answer: string | null }).answer)
+      .toContain('continue');
+    git('-C', task.path, 'checkout', '-q', 'task/steps');
+
+    expect(await execution.runner.stopAndLetGo(run.taskId)).toEqual([]);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the conversation process to end before worktree cleanup');
+  });
+
   it('tells of a permission request and takes it back once it is answered in the conversation', async () => {
     await start();
     const run = makeRun([step('a')], { a: 'permit:ls' }, 'default');
