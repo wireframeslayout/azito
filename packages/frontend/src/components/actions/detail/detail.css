@@ -61,7 +61,7 @@
 .action-detail .md-task-item { list-style: none; }
 .md-task-box { width: var(--space-4); height: var(--space-4); margin: 0 var(--space-2) 0 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
 /* In a bulleted list the box stands where the bullet did; a numbered one keeps its number there. */
-li.md-task-item > .md-task-box, li.md-task-item > p > .md-task-box { margin-left: calc(-1 * var(--space-5)); }
+li.md-task-item > .md-task-hit, li.md-task-item > p > .md-task-hit { margin-left: calc(-1 * var(--space-5)); }
 @media (pointer: coarse) { .md-copy-button { min-height: var(--touch-target); } }
 .action-detail-todo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }
 .action-detail-todo p { flex: 1; min-width: 12em; margin: 0; color: var(--text-dim); font-size: var(--font-xs); }
@@ -74,6 +74,10 @@ li.md-task-item > .md-task-box, li.md-task-item > p > .md-task-box { margin-left
   .actions-tab .btn { justify-content: center; }
   .actions-tab :is(.action-row-read, .action-quote-link) { display: flex; align-items: center; }
   .action-row-read > .action-row-title { flex: 1; min-width: 0; }
+  .actions-tab textarea { min-height: var(--touch-target); }
+  .action-detail label:has(input[type="checkbox"]) { display: flex; align-items: center; min-height: var(--touch-target); }
+  .action-detail label.md-task-hit { display: inline-flex; justify-content: center; min-width: var(--touch-target); vertical-align: middle; }
+  .action-detail label.md-task-hit > .md-task-box { margin: 0; }
   /* With the keyboard up there is little room: the title stays, what is said about it does not. */
   [data-keyboard-open] .action-detail-head .action-meta-line { display: none; }
 }

@@ -32,6 +32,21 @@ export function useDetailLayer({ list, isVisible, shown, adopt }: DetailLayerOpt
   /** The entry last looked at here; null before the first, and after a wide screen. */
   const seen = useRef<string | null>(null);
 
+  const latestAdopt = useRef(adopt);
+  latestAdopt.current = adopt;
+  useEffect(() => {
+    if (!narrow || !isVisible) return undefined;
+    // "Back" from an entry that was written but not yet drawn comes to the one last drawn: nothing changes for React.
+    const popped = () => {
+      const now = window.history.state as { key?: string; usr?: unknown } | null;
+      if (now?.key !== seen.current) return;
+      const { detail } = readLayers(now?.usr);
+      latestAdopt.current(detail?.list === list ? detail.item : null);
+    };
+    window.addEventListener('popstate', popped);
+    return () => window.removeEventListener('popstate', popped);
+  }, [narrow, isVisible, list]);
+
   useEffect(() => {
     if (!narrow) {
       seen.current = null;

@@ -214,7 +214,7 @@ test('has controls a finger can press in the actions, the files and the new term
   const thread = await threadWithActions('大きさの仕事', ['大きさ 1']);
   await post(`/threads/${thread}/actions`, {
     requestId: randomUUID(), kind: 'todo', title: '大きさの ToDo', irreversible: false,
-    detail: '1. 見本を開く\n\n```sh\necho sample\n```', evidence: [{ type: 'reason', text: '見本の理由' }],
+    detail: '1. 見本を開く\n\n- [ ] 見たことを確かめる\n- [ ] 次へ進む\n\n```sh\necho sample\n```', evidence: [{ type: 'reason', text: '見本の理由' }],
   });
   const page = await phone(browser, thread);
   await bottom(page, 'アクション').tap();
@@ -274,9 +274,14 @@ test('opens the request a step waits with from the step, and goes back to the li
   // The scripted `claude` asks to run the command named after `permit:`.
   await dialog.getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');
   await dialog.getByRole('button', { name: '始める', exact: true }).tap();
-  await page.getByRole('button', { name: '確認の項目を開く' }).tap({ timeout: 90_000 });
+  await expect(page.getByRole('button', { name: '確認の項目を開く' })).toBeVisible({ timeout: 90_000 });
+  // A slow phone: the history is written in the same order, however long each step takes.
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.getByRole('button', { name: '確認の項目を開く' }).tap();
 
   await expect(detail(page).getByRole('radio', { name: '1 回だけ' })).toBeVisible();
+  // The item is on screen before its entry is written, on a slow phone noticeably so: "back" is pressed after that.
+  await expect.poll(() => page.evaluate(() => (history.state as { usr?: { mobileDetail?: { list: string } } }).usr?.mobileDetail?.list)).toBe(`actions:${id}`);
   expect(await tooSmall(detail(page))).toEqual([]);
   await noSideways(page);
   await back(page);
