@@ -12,7 +12,7 @@ export interface ParentHeadTrailDeps {
 }
 
 /**
- * In a run that goes on from a batch before, follows the parent's branch through the steps that run before (and beside) the
+ * In a run that goes on from a batch before, follows the parent's branch through the steps that run before the
  * batch, so that the batch tells the commits of the run's own steps from those a person added or took away. A step is
  * followed when the branch is, as it starts, where it was shown or where a step before left it; what a step that is
  * followed has at its end is then where the branch is taken to be. One that cannot be followed writes nothing, and the
@@ -29,10 +29,7 @@ export class ParentHeadTrail {
     if (shown === undefined || state.knownHead(stepRowId) !== null) return;
     await this.follow(run, async () => {
       const { commit } = await this.deps.workspace.head(run, snapshot!.target);
-      // One that runs beside a step that is followed shares the folder with it: its commits are that step's too.
-      const beside = state.db.prepare("SELECT 1 FROM run_steps WHERE run_id = ? AND id <> ? AND state = 'running' AND batch_head IS NOT NULL LIMIT 1")
-        .get(runId, stepRowId) !== undefined;
-      if (beside || commit === (state.runHead(runId) ?? shown)) state.setKnownHead(stepRowId, commit);
+      if (commit === (state.runHead(runId) ?? shown)) state.setKnownHead(stepRowId, commit);
     });
   }
 
