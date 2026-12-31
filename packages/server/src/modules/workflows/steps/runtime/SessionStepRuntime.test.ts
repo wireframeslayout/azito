@@ -210,6 +210,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     release('a');
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
+    expect(liveClaudes(fixture)).toHaveLength(1);
     expect(texts(b.commandId!)).toContain('a is done');
     // What is left of step a in the same conversation cannot speak for step b.
     expect(b.code).not.toBe(a.code);
@@ -218,6 +219,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     report(b);
     release('b');
     await stepsUntil(() => runStatus(run) === 'review', 'the run to end');
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the idle conversation process to end');
 
     const session = harness.db.prepare('SELECT cwd, for_step AS forStep FROM sessions WHERE id = ?').get(a.sessionId) as { cwd: string; forStep: number };
     expect(session.forStep).toBe(1);

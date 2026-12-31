@@ -250,7 +250,7 @@ export class SessionService {
   async release(id: number): Promise<void> {
     if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
     await this.deps.delivery.exclusive(id, async () => {
-      if (this.isBusy(id)) return;
+      if (this.isBusy(id) || hasSchedules(this.deps.runners.work(id)) || this.deps.requests.list(id).some((request) => request.state === 'open')) return;
       await this.deps.runners.endForRestart(id);
       // Its process is gone: what it wrote is taken in now. Until then it counts as lost, which is taken to be at work.
       await this.deps.delivery.catchUp(this.require(id));

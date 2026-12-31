@@ -165,6 +165,9 @@ export class StepRunner {
       const look = end.outcome === 'question' ? null : await this.lookAtTree(run, stepRowId);
       return () => (look === CALLED_OFF ? [] : this.recordEnd(run, stepRowId, end, look));
     });
+    if (!this.closed && end.outcome !== 'question' && this.rows.get(stepRowId)?.state !== 'running') {
+      void this.runtime.release(stepRowId).catch((err) => console.warn(`[steps] step row ${stepRowId} was not released: ${messageOf(err)}`));
+    }
   }
 
   async confirm(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision): Promise<void> {

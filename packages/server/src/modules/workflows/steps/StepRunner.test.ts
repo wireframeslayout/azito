@@ -118,9 +118,24 @@ describe('StepRunner', () => {
 
     await runner.onEnd(idOf('a'), done);
     expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null, choice: null }]);
+    expect(runtime.released).toContain(idOf('a'));
     await runner.onEnd(idOf('b'), done);
+    await Promise.resolve();
+    expect(runtime.released).toContain(idOf('b'));
     expect(runRow(run).status).toBe('review');
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
+  });
+
+  it('does not wait for a failed release before the next step is started', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.onRelease = async (rowId) => {
+      if (rowId === idOf('a')) throw new Error('could not end idle process');
+    };
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not end idle process'));
   });
 
   it('hands what every partner of a step returned to the next one', async () => {
