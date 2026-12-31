@@ -27,7 +27,7 @@
 .list-detail-list > *, .list-detail-content > * { flex-shrink: 0; }
 .list-detail-list { flex: 0 1 min(22rem, 40%); border-right: 1px solid var(--border); }
 .list-detail-content { flex: 1; }
-.list-detail-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.list-detail-list:focus-visible, .list-detail-content:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .list-detail-head { display: flex; justify-content: flex-end; }
 /* One after the other: the one put away keeps its place in the list. */
 .list-detail.is-narrow { position: relative; }

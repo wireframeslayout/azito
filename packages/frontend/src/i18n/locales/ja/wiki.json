@@ -1,5 +1,6 @@
 {
   "loadFailed": "読み込めませんでした: {{error}}",
+  "reloadFailed": "読み直せませんでした: {{error}}",
   "conversation": "会話 {{id}}",
   "reviewedOn": "{{date}} 確認",
   "neverReviewed": "未確認",

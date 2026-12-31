@@ -137,6 +137,12 @@ describe('the workflows', () => {
     expect(data.workflows).toEqual({});
   });
 
+  it('gives the keyboard to the first row where the one that was gone has none', async () => {
+    await mount({ projectId: 1, section: 'workflows', workflows: { name: 'removed' } });
+    await click(screen.getByRole('button', { name: 'Back to the list' }));
+    expect(row('Flow alpha')).toHaveFocus();
+  });
+
   it('starts nothing from the tab of all projects', async () => {
     await mount({ section: 'workflows', workflows: { name: 'alpha' } });
     expect(screen.queryByRole('button', { name: 'Start with this workflow' })).not.toBeInTheDocument();
@@ -204,6 +210,8 @@ describe('the wiki', () => {
     await click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'written' } });
     await back();
+    // The question, which "back" takes back.
+    await back();
     await view.see(false);
     await view.see(true);
     expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
@@ -215,6 +223,81 @@ describe('the wiki', () => {
     await mount({ projectId: 1, section: 'wiki', wiki: { scope: '9' } });
     expect(screen.getByRole('combobox', { name: 'Scope' })).toHaveValue('all');
     expect(screen.getByText('Ports')).toBeInTheDocument();
+  });
+
+  it('keeps what is written when a reading that had begun fails later, and says so', async () => {
+    const view = await mount({ projectId: 1, section: 'wiki', wiki: { page: { projectId: 1, pageId: 'ports' } } });
+    let fail!: (error: Error) => void;
+    const answered = mocks.call.getMockImplementation()!;
+    mocks.call.mockImplementation((key: string, input?: unknown) => (key === 'GET /api/wiki/history' && input === undefined
+      ? new Promise((_resolve, reject) => { fail = reject; })
+      : answered(key, input)));
+    await view.see(false);
+    await view.see(true);
+    await click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'written' } });
+    await act(async () => { fail(new Error('offline')); });
+    expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
+    expect(screen.getByText('Could not reload: offline')).toBeInTheDocument();
+    mocks.call.mockImplementation(answered);
+    await click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByText('Could not reload: offline')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
+  });
+
+  it('keeps what is written when the wiki cannot be used at a later reading', async () => {
+    const view = await mount({ projectId: 1, section: 'wiki' });
+    await click(screen.getByRole('button', { name: 'New page' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'written' } });
+    const answered = mocks.call.getMockImplementation()!;
+    mocks.call.mockImplementation(async (key: string, input?: unknown) => (key === 'GET /api/wiki/status'
+      ? { status: 200, body: { available: false, reason: 'no git' } }
+      : answered(key, input)));
+    await view.see(false);
+    await view.see(true);
+    expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
+    expect(screen.getByText('Could not reload: no git')).toBeInTheDocument();
+  });
+
+  it('asks before "back" leaves what is written', async () => {
+    const open = new Set<Closable>();
+    const stop = watchClosables({ opened: (item) => open.add(item), closed: (item) => open.delete(item) });
+    await mount({ projectId: 1, section: 'wiki' });
+    await click(screen.getByRole('button', { name: 'New page' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'written' } });
+    await act(async () => { expect([...open].at(-1)!.close()).toBe(false); });
+    const question = screen.getByRole('alertdialog');
+    await click(within(question).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('textbox', { name: 'editor' })).not.toBeInTheDocument();
+    stop();
+  });
+
+  it('says so when the unfolded proposal is decided somewhere else, but not when it is decided here', async () => {
+    const proposal = {
+      id: 9, scope: PAGE.scope, pageId: 'ports', title: 'A change', status: 'pending', isNewPage: false, provenance: { by: 'agent', source: 's' },
+      external: false, manualReasons: [], conflict: 'none', secretFindings: [], revision: 1, createdAt: '2026-12-25T00:00:00Z', decidedAt: null,
+    };
+    let pending = [proposal];
+    const answered = mocks.call.getMockImplementation()!;
+    mocks.call.mockImplementation(async (key: string, input?: { query?: { status?: string } }) => {
+      if (key === 'GET /api/wiki/proposals') return { status: 200, body: input!.query!.status === 'pending' ? pending : [] };
+      if (key === 'GET /api/wiki/proposals/:id') return { status: 200, body: { ...proposal, diff: [], requiresUnseenConfirmation: false, unseenChanges: [] } };
+      if (key === 'POST /api/wiki/proposals/:id/reject') { pending = []; return { status: 200, body: {} }; }
+      return answered(key, input as never);
+    });
+    const view = await mount({ projectId: 1, section: 'wiki', wiki: { view: 'proposals', proposalId: 9 } });
+    await click(screen.getByRole('button', { name: 'Reject' }));
+    expect(data.wiki?.proposalId).toBeUndefined();
+    expect(screen.queryByText(/This proposal was not found/)).not.toBeInTheDocument();
+
+    pending = [proposal];
+    await view.see(false);
+    await view.see(true);
+    await click(screen.getByText('A change'));
+    pending = [];
+    await view.see(false);
+    await view.see(true);
+    expect(screen.getByText(/This proposal was not found/)).toBeInTheDocument();
   });
 
   it('says that a restored proposal is no longer there', async () => {

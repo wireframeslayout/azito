@@ -6,7 +6,7 @@ import { useSeenAgain } from '../../../hooks/useSeenAgain';
 import { openConflicts } from './conflicts';
 import { HistoryList } from './HistoryList';
 import { LoadBoundary } from './LoadBoundary';
-import { PageEditor } from './PageEditor';
+import { PageEditor, useConfirmDiscard } from './PageEditor';
 import { PageList } from './PageList';
 import { PageView } from './PageView';
 import { ProposalList } from './ProposalList';
@@ -40,7 +40,10 @@ interface WikiSectionProps {
 
 const FIRST_SELECTION: WikiSelection = { view: 'pages', scope: 'all', page: null, proposalId: null };
 
+/** Throws while the wiki cannot be used, so that what was read before stays. */
 async function loadOverview() {
+  const status = await wikiCall('GET /api/wiki/status');
+  if (!status.available) throw new Error(status.reason);
   const [projects, pending, stale, failed, history] = await Promise.all([
     wikiCall('GET /api/projects'),
     wikiCall('GET /api/wiki/proposals', { query: { status: 'pending' } }),
@@ -80,20 +83,31 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
     ? selection.scope : 'all';
   /** The page being written; `target` null for a new one. */
   const [editing, setEditing] = useState<{ target: PageRef | null } | null>(null);
-  /** A proposal asked for from the start that no list has: decided or removed since it was looked at. */
-  const [lost, setLost] = useState(() => (proposalId !== null && ![...pending, ...stuck].some((p) => p.id === proposalId) ? proposalId : null));
+  /** A proposal just made here, and what had been read by then: that does not have it yet. */
+  const [made, setMade] = useState<{ id: number; before: Overview } | null>(null);
+  // Decided or removed somewhere else: what is decided here is let go of at once.
+  const isGone = proposalId !== null && ![...pending, ...stuck].some((p) => p.id === proposalId)
+    && !(made?.id === proposalId && made.before === overview);
+  // A decision is answered later than it was asked: by then something else may be looked at.
+  const latest = useRef(selection);
+  latest.current = selection;
+  const decided = (id: number) => {
+    if (latest.current.proposalId === id) onSelectionChange({ ...latest.current, proposalId: null });
+  };
   const counts = countByPage(pending);
   const waiting = pending.filter((p) => inScope(p.scope, scope)).length;
   const select = (patch: Partial<WikiSelection>) => onSelectionChange({ ...selection, ...patch });
-  const show = (next: WikiView) => { setLost(null); select({ view: next, page: null, proposalId: null }); };
+  const show = (next: WikiView) => { select({ view: next, page: null, proposalId: null }); };
   const openPage = (target: PageRef) => select({ page: target });
-  useSeenAgain(isVisible, () => {
-    // Not under what is being written: a reading that failed would take the writing with it.
-    if (!editing) onChanged();
-  });
+  useSeenAgain(isVisible, onChanged);
   const isDirty = useRef(false);
+  const confirmDiscard = useConfirmDiscard();
   useCloseOnBack(closesOnBack && isVisible && (editing !== null || page !== null), () => {
-    if (isDirty.current) return false;
+    if (isDirty.current) {
+      // Asked as "Cancel" does; this entry stays until the answer.
+      void confirmDiscard().then((discard) => { if (discard) setEditing(null); });
+      return false;
+    }
     if (editing) setEditing(null);
     else select({ page: null });
   });
@@ -110,7 +124,7 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
         }}
         onCancel={() => setEditing(null)}
         onSaved={(target) => { onChanged(); setEditing(null); openPage(target); }}
-        onNeedsReview={(id) => { onChanged(); setEditing(null); select({ view: 'proposals', page: null, proposalId: id }); }}
+        onNeedsReview={(id) => { setMade({ id, before: overview }); onChanged(); setEditing(null); select({ view: 'proposals', page: null, proposalId: id }); }}
       />
     );
   }
@@ -160,8 +174,8 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
       ) : (
         <>
           {view === 'pages' && <PageList scope={scope} projects={projects} pending={counts} revision={revision} onOpen={openPage} onNew={() => setEditing({ target: null })} />}
-          {view === 'proposals' && lost !== null && lost === proposalId && <Notice tone="info">{t('proposal.notFound')}</Notice>}
-          {view === 'proposals' && <ProposalList scope={scope} projects={projects} waiting={pending} stuck={stuck} open={proposalId} onOpenChange={(id) => select({ proposalId: id })} onChanged={onChanged} />}
+          {view === 'proposals' && isGone && <Notice tone="info">{t('proposal.notFound')}</Notice>}
+          {view === 'proposals' && <ProposalList scope={scope} projects={projects} waiting={pending} stuck={stuck} open={proposalId} onOpenChange={(id) => select({ proposalId: id })} onDecided={decided} onChanged={onChanged} />}
           {view === 'history' && <HistoryList scope={scope} projects={projects} revision={revision} onOpen={openPage} onChanged={onChanged} />}
           {view === 'settings' && <WikiSettingsForm />}
         </>
@@ -176,7 +190,7 @@ export default function WikiSection({ selection, onSelectionChange, onOpenSettin
   const [own, setOwn] = useState(FIRST_SELECTION);
   const [revision, setRevision] = useState(0);
   const status = useLoad(() => wikiCall('GET /api/wiki/status'), 'status');
-  const overview = useLoad(async () => ((await wikiCall('GET /api/wiki/status')).available ? loadOverview() : null), 'overview');
+  const overview = useLoad(loadOverview, 'overview');
   const changed = () => {
     setRevision((r) => r + 1);
     overview.reload();
@@ -186,10 +200,10 @@ export default function WikiSection({ selection, onSelectionChange, onOpenSettin
     <LoadBoundary loaded={status}>
       {(state) => (state.available ? (
         <LoadBoundary loaded={overview}>
-          {(data) => (data === null ? null : (
+          {(data) => (
             <Workspace overview={data} revision={revision} onChanged={changed} selection={selection ?? own} onSelectionChange={onSelectionChange ?? setOwn}
               onOpenSettings={onOpenSettings} onDirtyChange={onDirtyChange} isVisible={isVisible} closesOnBack={closesOnBack} />
-          ))}
+          )}
         </LoadBoundary>
       ) : (
         <Notice tone="danger" role="alert" sub={t('unavailable.next')}

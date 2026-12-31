@@ -31,23 +31,25 @@ export default function ListDetail({ selected, isVisible, backLabel, onBack, lis
   const isDetailShown = !isNarrow || selected !== undefined;
   useCloseOnBack(isVisible && isNarrow && selected !== undefined, onBack);
 
-  // The keyboard goes with the pane that takes the other's place. Not on the first drawing: nothing was chosen there.
+  // The keyboard goes with the pane that takes the other's place, or with what is let go. Not on the first drawing.
   const last = useRef(selected);
   useEffect(() => {
     const before = last.current;
     last.current = selected;
-    if (before === selected || !isNarrow || !isVisible) return;
+    if (before === selected || !isVisible) return;
     if (selected !== undefined) {
-      detailPane.current!.focus();
-    } else if (before !== undefined) {
-      const rows = [...listPane.current!.querySelectorAll<HTMLElement>('[data-press]')];
-      rows.find((row) => row.dataset.press === pickPress(before))?.focus();
+      if (isNarrow) detailPane.current!.focus();
+      return;
     }
+    // Only where what had it went away with the chosen one.
+    if (document.activeElement !== document.body && !detailPane.current!.contains(document.activeElement)) return;
+    const rows = [...listPane.current!.querySelectorAll<HTMLElement>('[data-press]:not(:disabled)')];
+    (rows.find((row) => row.dataset.press === pickPress(before!)) ?? rows[0] ?? listPane.current!).focus();
   }, [selected, isNarrow, isVisible]);
 
   return (
     <div ref={root} className={isNarrow ? 'list-detail is-narrow' : 'list-detail'} {...pressed}>
-      <div ref={listPane} className={isListShown ? 'list-detail-list' : 'list-detail-list is-away'} inert={!isListShown}>
+      <div ref={listPane} tabIndex={-1} className={isListShown ? 'list-detail-list' : 'list-detail-list is-away'} inert={!isListShown}>
         {list}
       </div>
       <div ref={detailPane} tabIndex={-1} className={isDetailShown ? 'list-detail-content' : 'list-detail-content is-away'} inert={!isDetailShown}>

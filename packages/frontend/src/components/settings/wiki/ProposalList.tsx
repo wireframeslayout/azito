@@ -17,6 +17,8 @@ interface ProposalListProps {
   /** The proposal that is unfolded. */
   open: number | null;
   onOpenChange: (proposalId: number | null) => void;
+  /** Applied or rejected here. */
+  onDecided: (proposalId: number) => void;
   onChanged: () => void;
 }
 
@@ -71,11 +73,11 @@ function Stuck({ proposals, busy, onDismiss }: { proposals: Proposal[]; busy: bo
   );
 }
 
-export function ProposalList({ scope, projects, waiting, stuck, open, onOpenChange, onChanged }: ProposalListProps) {
+export function ProposalList({ scope, projects, waiting, stuck, open, onOpenChange, onDecided, onChanged }: ProposalListProps) {
   const { t } = useTranslation('wiki');
   const shown = waiting.filter((p) => inScope(p.scope, scope));
   const lost = stuck.filter((p) => inScope(p.scope, scope));
-  const queue = useProposalQueue(shown, onChanged);
+  const queue = useProposalQueue(shown, onChanged, onDecided);
   const bar = useRef<HTMLDivElement>(null);
   useToastClearance(bar, queue.selected.length > 0);
 

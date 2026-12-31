@@ -129,9 +129,16 @@ function Fields({ draft, set, isNew, projects }: { draft: Draft; set: (patch: Pa
   );
 }
 
+/** Asks before what was written is thrown away. */
+export function useConfirmDiscard(): () => Promise<boolean> {
+  const { t } = useTranslation('wiki');
+  const confirm = useConfirm();
+  return () => confirm({ title: t('editor.discard'), confirmLabel: t('editor.discardConfirm'), danger: true });
+}
+
 function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsReview, onDirtyChange }: FormProps) {
   const { t } = useTranslation(['wiki', 'common']);
-  const confirm = useConfirm();
+  const confirmDiscard = useConfirmDiscard();
   const { showToast } = useToast();
   const [initial] = useState<Draft>(() => ({
     scope: page?.scope ?? initialScope,
@@ -178,7 +185,7 @@ function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsRe
     }
   };
   const cancel = async () => {
-    if (!dirty || await confirm({ title: t('editor.discard'), confirmLabel: t('editor.discardConfirm'), danger: true })) onCancel();
+    if (!dirty || await confirmDiscard()) onCancel();
   };
 
   return (

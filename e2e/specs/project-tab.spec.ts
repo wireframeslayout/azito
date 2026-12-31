@@ -179,6 +179,26 @@ test.describe('by touch', () => {
     await expect(page.getByRole('button', { name: /new\.txt/ }).filter({ visible: true }).last()).toBeVisible();
   });
 
+  test('"back" asks before what is written in a wiki page is lost', async ({ page }) => {
+    await openProject(page);
+    await section(page, 'Wiki').tap();
+    const wiki = page.locator('.project-wiki').filter({ visible: true });
+    await wiki.getByRole('button', { name: '新規ページ' }).first().tap();
+    await wiki.locator('.cm-content').tap();
+    await page.keyboard.type('not saved yet');
+    const question = page.getByRole('alertdialog');
+
+    await page.goBack();
+    await expect(question).toBeVisible();
+    await page.goBack();
+    await expect(question).toBeHidden();
+    await expect(wiki.locator('.cm-content')).toContainText('not saved yet');
+
+    await page.goBack();
+    await question.getByRole('button', { name: '破棄', exact: true }).tap();
+    await expect(wiki.getByRole('tab', { name: 'ページ' })).toBeVisible();
+  });
+
   test('a workflow pressed while the list is read again is the one that opens', async ({ page }) => {
     workflowFile('middle', 'Middle flow');
     await openProject(page);

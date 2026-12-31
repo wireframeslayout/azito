@@ -1,5 +1,6 @@
 {
   "loadFailed": "Could not load: {{error}}",
+  "reloadFailed": "Could not reload: {{error}}",
   "conversation": "Conversation {{id}}",
   "reviewedOn": "Seen {{date}}",
   "neverReviewed": "Never seen",
