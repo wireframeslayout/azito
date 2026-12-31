@@ -1141,6 +1141,11 @@
       "wiki_applied": "Wiki change applied",
       "subthread_created": "Subthread created",
       "thread_archived": "Thread archived"
+    },
+    "batchItem": {
+      "merged": "Taken into the batch",
+      "skipped": "Gone on without in the batch",
+      "conflict": "Its merge conflicted"
     }
   },
   "place": {
@@ -1603,7 +1608,7 @@
       "id_reused": "This request number was used for something else. Press Start again.",
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
       "start_withdrawn": "This start was withdrawn. Press Start again.",
-      "batch_not_available": "This version cannot start a run of several sub-threads yet.",
+      "items_required": "This screen cannot choose the sub-threads yet, so a workflow that carries out several sub-threads cannot be started here (the API can).",
       "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself."
     },
     "level": {

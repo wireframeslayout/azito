@@ -50,9 +50,24 @@ const TASK_WAITS: Record<TaskRow['status'], string> = {
   waiting_input: 'is waiting for your answer to a question: answer it on the task\'s screen',
 };
 
-const describeTask = ({ id, title, status, engine }: TaskRow): string => (engine === 'steps'
-  ? `workflow of thread ${id} "${title}" ${WORKFLOW_WAITS[status]}`
-  : `task ${id} "${title}" ${TASK_WAITS[status]}`);
+/** The sub-threads the batches hold: which thread's batch holds each. Empty in a database from before batches. */
+function heldByBatches(db: SqliteDatabase): ReadonlyMap<number, number> {
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_items'").get() === undefined) return new Map();
+  return new Map((db.prepare(`SELECT i.thread_id AS sub, r.task_id AS parent
+    FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id WHERE i.ended_at IS NULL ORDER BY i.seq`)
+    .all() as Array<{ sub: number; parent: number }>).map((row) => [row.sub, row.parent]));
+}
+
+function describeTask({ id, title, status, engine }: TaskRow, held: ReadonlyMap<number, number>): string {
+  if (engine !== 'steps') return `task ${id} "${title}" ${TASK_WAITS[status]}`;
+  const parent = held.get(id);
+  if (parent !== undefined) {
+    return `workflow of thread ${id} "${title}" (part of the batch of thread ${parent}: stopping there stops it) ${WORKFLOW_WAITS[status]}`;
+  }
+  const subs = [...held].filter(([, of]) => of === id).map(([sub]) => `#${sub}`);
+  const what = subs.length === 0 ? 'workflow of thread' : `batch (sub-threads ${subs.join(', ')}) of thread`;
+  return `${what} ${id} "${title}" ${WORKFLOW_WAITS[status]}`;
+}
 
 /** Tasks and workflows that are running or waiting for an answer, turns that have not ended, and questions not yet answered. */
 export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
@@ -63,9 +78,13 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
     {
       name: 'tasks',
       // A working status is only ever on a task's current run (a replaced run is closed as failed).
-      find: async () => (await rows<TaskRow>(
-        `SELECT runs.*, tasks.id AS id, tasks.title FROM runs JOIN tasks ON tasks.id = runs.task_id WHERE runs.status IN (${marks}) ORDER BY tasks.id`,
-      )).map(describeTask),
+      find: async () => {
+        const found = await rows<TaskRow>(
+          `SELECT runs.*, tasks.id AS id, tasks.title FROM runs JOIN tasks ON tasks.id = runs.task_id WHERE runs.status IN (${marks}) ORDER BY tasks.id`,
+        );
+        const held = heldByBatches(db);
+        return found.map((row) => describeTask(row, held));
+      },
     },
     // A turn or a question left on a task that has ended is history: nothing waits for it, and it must not block for ever.
     {
@@ -82,6 +101,11 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
       )).filter((run) => run.engine !== 'steps').map((run) => `task ${run.task_id} has a question waiting for an answer`),
     },
   ];
+}
+
+/** The tasks and workflows that are running or waiting, one line each. */
+export function findRunningTasks(db: SqliteDatabase): Promise<string[]> {
+  return findActiveWork(databaseSources(db).filter((source) => source.name === 'tasks'));
 }
 
 /** A window an agent was started in, and how to see what its panes run now. */

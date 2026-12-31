@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 
 export type RunItemState = 'waiting' | 'running' | 'merging' | 'confirm' | 'done' | 'skipped';
@@ -16,6 +17,10 @@ export interface RunItem {
   reason: string | null;
   /** Where the parent's branch was found, when it was not where the batch had left it. */
   seenHead: string | null;
+  /** What it was to be carried out with; of a carried item, what it was done with. */
+  fingerprint: string;
+  /** The item of a batch before whose work is taken over, not done again. */
+  carriedFrom: number | null;
   /** The answer a person last decided it with. */
   decisionAnswerId: string | null;
   /** Set once the step has let go of the sub-thread. */
@@ -37,18 +42,24 @@ export interface RunAttempt {
   /** The parent's head and the sub-thread's commit of the merge last asked of git. */
   mergeInto: string | null;
   mergeFrom: string | null;
+  mergedCommit: string | null;
   conflictFiles: string[];
   /** A person asked for the merge again. */
   remergeAsked: boolean;
   endedAt: string | null;
 }
 
-export type NewRunItem = Pick<RunItem, 'seq' | 'threadId' | 'after'> & { fingerprint: string };
+export type NewRunItem = Pick<RunItem, 'seq' | 'threadId' | 'after' | 'state' | 'reason' | 'fingerprint' | 'carriedFrom'>;
+
+/** An item of one of the batches of a parent thread, with the run and the worktree its batch worked in. */
+export type ParentItem = RunItem & { runId: number; worktreePath: string | null };
 
 const ITEM_COLUMNS = `id, run_step_id AS runStepId, seq, thread_id AS threadId, after_json AS afterJson, state, reason,
-  seen_head AS seenHead, decision_answer_id AS decisionAnswerId, ended_at AS endedAt, created_at AS createdAt`;
+  seen_head AS seenHead, decision_answer_id AS decisionAnswerId, ended_at AS endedAt, created_at AS createdAt, fingerprint,
+  carried_from AS carriedFrom`;
 const ATTEMPT_COLUMNS = `id, item_id AS itemId, number, kind, start_request_id AS startRequestId, child_run_id AS childRunId,
-  base_commit AS baseCommit, merge_into AS mergeInto, merge_from AS mergeFrom, conflict_files AS conflictFiles,
+  base_commit AS baseCommit, merge_into AS mergeInto, merge_from AS mergeFrom, merged_commit AS mergedCommit,
+  conflict_files AS conflictFiles,
   remerge_asked AS remergeAsked, ended_at AS endedAt`;
 
 type ItemRow = Omit<RunItem, 'after'> & { afterJson: string };
@@ -70,10 +81,32 @@ export class SqliteRunItemRepository {
   }
 
   create(runStepId: number, items: readonly NewRunItem[]): void {
-    const insert = this.db.prepare(
-      "INSERT INTO run_items (run_step_id, seq, thread_id, after_json, fingerprint, state) VALUES (?, ?, ?, ?, ?, 'waiting')",
-    );
-    for (const item of items) insert.run(runStepId, item.seq, item.threadId, JSON.stringify(item.after), item.fingerprint);
+    const insert = this.db.prepare(`INSERT INTO run_items (run_step_id, seq, thread_id, after_json, fingerprint, state, reason, carried_from)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    for (const item of items) {
+      insert.run(runStepId, item.seq, item.threadId, JSON.stringify(item.after), item.fingerprint, item.state, item.reason, item.carriedFrom);
+    }
+  }
+
+  /** Every item of the batches the thread has carried out, oldest first. */
+  ofParent(taskId: number): ParentItem[] {
+    const columns = ITEM_COLUMNS.split(',').map((column) => `i.${column.trim()}`).join(', ');
+    return (this.db.prepare(`SELECT ${columns}, r.id AS runId, r.worktree_path AS worktreePath
+      FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      WHERE r.task_id = ? ORDER BY i.id`).all(taskId) as Array<ItemRow & { runId: number; worktreePath: string | null }>)
+      .map(({ runId, worktreePath, ...row }) => ({ ...toItem(row), runId, worktreePath }));
+  }
+
+  /** The item whose attempts did the work of this one: the first of those it was carried over from. */
+  origin(itemId: number): number {
+    let item = this.get(itemId)!;
+    while (item.carriedFrom !== null) item = this.get(item.carriedFrom)!;
+    return item.id;
+  }
+
+  /** Whether a run asked for the item is not known to have stopped. */
+  hasStopPending(itemId: number): boolean {
+    return this.db.prepare('SELECT 1 FROM run_item_attempts WHERE item_id = ? AND stop_pending = 1 LIMIT 1').get(itemId) !== undefined;
   }
 
   /** The items of a step's row, in the order they are started in. */
@@ -87,7 +120,25 @@ export class SqliteRunItemRepository {
   }
 
   setState(id: number, state: RunItemState, reason: string | null): void {
-    this.db.prepare('UPDATE run_items SET state = ?, reason = ? WHERE id = ?').run(state, reason, id);
+    this.db.prepare(`UPDATE run_items SET state = ?, reason = ?,
+      skipped_at = CASE WHEN ? = 'skipped' THEN datetime('now') ELSE skipped_at END WHERE id = ?`).run(state, reason, state, id);
+  }
+
+  /** A carried item whose work is not there to be carried: it becomes an item of its own, which a person is asked about. */
+  demoteCarried(id: number, reason: string, seenHead: string | null): void {
+    this.db.prepare("UPDATE run_items SET state = 'confirm', reason = ?, seen_head = ?, carried_from = NULL WHERE id = ?")
+      .run(reason, seenHead, id);
+  }
+
+  /** The batch has moved the branch from `from`: who was shown it there, and still waits, has now been shown `to`. */
+  advanceSeenHead(runStepId: number, from: string, to: string): void {
+    this.db.prepare("UPDATE run_items SET seen_head = ? WHERE run_step_id = ? AND state = 'confirm' AND seen_head = ?")
+      .run(to, runStepId, from);
+  }
+
+  /** What an item is carried out with, when that is not what it was written down with. */
+  setFingerprint(id: number, fingerprint: string): void {
+    this.db.prepare('UPDATE run_items SET fingerprint = ? WHERE id = ?').run(fingerprint, id);
   }
 
   setAnswer(id: number, answerId: string): void {
@@ -144,6 +195,13 @@ export class SqliteRunItemRepository {
     return this.latestAttempt(itemId)!;
   }
 
+  /** The run of a batch before, written as an ended attempt of the item: it can be merged, or gone on from. */
+  insertEarlierRun(itemId: number, childRunId: number): void {
+    const attempt = this.insertAttempt(itemId, { kind: 'work', startRequestId: randomUUID(), baseCommit: null });
+    this.linkAttempt(attempt.id, childRunId);
+    this.endAttempt(attempt.id);
+  }
+
   /** Only for a reservation no run was made of. */
   deleteAttempt(id: number): void {
     this.db.prepare('DELETE FROM run_item_attempts WHERE id = ? AND child_run_id IS NULL').run(id);
@@ -170,7 +228,7 @@ export class SqliteRunItemRepository {
   }
 
   setMerged(id: number, commit: string): void {
-    this.db.prepare('UPDATE run_item_attempts SET merged_commit = ? WHERE id = ?').run(commit, id);
+    this.db.prepare("UPDATE run_item_attempts SET merged_commit = ?, merged_at = datetime('now') WHERE id = ?").run(commit, id);
   }
 
   endAttempt(id: number): void {

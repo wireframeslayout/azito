@@ -138,9 +138,11 @@ export interface WindowsUpdateHost {
 export interface SystemUpdateOptions {
   githubApiBase: string;
   windowsUpdate: WindowsUpdateHost | null;
+  /** What is running or waiting, by name, for the refusal of an update. */
+  runningWork(): Promise<string[]>;
 }
 
-const PRODUCTION_OPTIONS: SystemUpdateOptions = { githubApiBase: GITHUB_API_BASE, windowsUpdate: null };
+const PRODUCTION_OPTIONS: SystemUpdateOptions = { githubApiBase: GITHUB_API_BASE, windowsUpdate: null, runningWork: async () => [] };
 
 const CHECK_CACHE_TTL_MS = 60 * 60 * 1000;
 
@@ -256,7 +258,8 @@ export class SystemUpdateService {
 
     const runningTasks = this.countRunningTasks();
     if (runningTasks > 0) {
-      return { started: false, error: `実行中または確認待ちのタスク・ワークフローが ${runningTasks} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）` };
+      const named = (await this.options.runningWork()).map((line) => `\n- ${line}`).join('');
+      return { started: false, error: `実行中または確認待ちのタスク・ワークフローが ${runningTasks} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）${named}` };
     }
 
     const existing = this.stateManager.read();

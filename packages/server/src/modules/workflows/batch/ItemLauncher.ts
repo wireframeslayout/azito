@@ -1,12 +1,13 @@
 import { randomUUID } from 'crypto';
+import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { hashRunSnapshot } from '../snapshot/fingerprint';
-import type { SnapshotBatch, SnapshotBatchItem, SnapshotWorkflowCopy } from '../snapshot/RunSnapshotContent';
+import type { SnapshotBatch, SnapshotBatchItem, SnapshotItemResume, SnapshotWorkflowCopy } from '../snapshot/RunSnapshotContent';
 import { problem, type StartProblem } from '../start/problems';
 import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
 import type { BatchParent, BatchState } from './BatchState';
 import type { BatchWorkspace } from './batchWorkspace';
-import { childSnapshot, type ChildPlace } from './childSnapshot';
+import { childSnapshot, itemFingerprint, type ChildPlace } from './childSnapshot';
 import { fixRequest } from './fixRequest';
 import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
 
@@ -21,6 +22,9 @@ export interface ItemLauncherDeps {
   schedule(rowId: number): void;
   retryMs: number;
 }
+
+/** What was shown of a sub-thread that is gone on from in its worktree. */
+type ResumedWorktree = Extract<SnapshotItemResume, { kind: 'merge' | 'continue' }>;
 
 /** The worktree the attempt before left, when the next one can go on in it. */
 interface PreviousPlace {
@@ -53,14 +57,23 @@ export class ItemLauncher {
     this.refusals.delete(itemId);
   }
 
-  /** The worktree of the attempt before, if it is still there and is the thread's newest. */
+  /**
+   * The worktree of the attempt before, or, for an item with none, the one of before the batch it was shown to go on in,
+   * if it is still there and is the thread's newest.
+   */
   async previousPlace(item: RunItem): Promise<PreviousPlace | null> {
     const { state, workspace } = this.deps;
     const before = state.items.attempts(item.id).filter((attempt) => attempt.childRunId !== null).at(-1);
     const last = state.runs.lastWorktree(item.threadId);
-    if (!before || !last || last.serverName === null) return null;
-    const own = state.db.prepare('SELECT worktree_path AS path FROM runs WHERE id = ?').get(before.childRunId) as { path: string | null } | undefined;
-    if (own?.path !== last.path || !await workspace.folderExists(last.serverName, last.path)) return null;
+    if (!last || last.serverName === null) return null;
+    if (before) {
+      const own = state.db.prepare('SELECT worktree_path AS path FROM runs WHERE id = ?').get(before.childRunId) as { path: string | null } | undefined;
+      if (own?.path !== last.path) return null;
+    } else {
+      const resume = state.resumeOf(state.parent(item.runStepId)!, item.threadId);
+      if (resume?.kind !== 'continue' || resume.path !== last.path) return null;
+    }
+    if (!await workspace.folderExists(last.serverName, last.path)) return null;
     return { path: last.path, branch: last.branch, serverName: last.serverName };
   }
 
@@ -68,6 +81,20 @@ export class ItemLauncher {
   async start(rowId: number, item: RunItem): Promise<void> {
     const { state, workspace } = this.deps;
     const parent = state.parent(rowId)!;
+    const resume = state.resumeOf(parent, item.threadId);
+    const unused = state.items.attempts(item.id).length === 0;
+    // What a person has answered about is taken as it is now.
+    if (unused && item.decisionAnswerId === null && (resume?.kind === 'merge' || resume?.kind === 'continue')) {
+      const changed = await this.sinceShown(item.threadId, resume);
+      if (changed !== null) {
+        await this.putChanged(rowId, item.id, resume, changed);
+        return;
+      }
+    }
+    if (unused && resume?.kind === 'merge') {
+      await this.takeOver(rowId, item.id, resume.childRunId);
+      return;
+    }
     let baseCommit: string | null;
     try {
       baseCommit = await this.previousPlace(item) ? null : (await workspace.head(parent.run, parent.snapshot!.target)).commit;
@@ -78,9 +105,52 @@ export class ItemLauncher {
     const attempt = await state.write(rowId, () => {
       if (!state.wanted(rowId) || state.items.get(item.id)?.state !== 'waiting') return null;
       state.items.setState(item.id, 'running', null);
+      // What was carried over and is done again is done with what is asked now.
+      const asked = parent.snapshot!.batch!.items.find((each) => each.threadId === item.threadId)!;
+      state.items.setFingerprint(item.id, itemFingerprint(parent.snapshot!, asked));
       return state.items.insertAttempt(item.id, { kind: 'work', startRequestId: randomUUID(), baseCommit });
     });
     if (attempt) await this.launch(rowId, item, attempt);
+  }
+
+  /** How the sub-thread's worktree differs from what was shown of it; null when it is as it was. */
+  private async sinceShown(threadId: number, shown: ResumedWorktree): Promise<string | null> {
+    const { state, workspace } = this.deps;
+    const last = state.runs.lastWorktree(threadId);
+    try {
+      if (!last || last.serverName === null || last.path !== shown.path || !await workspace.folderExists(last.serverName, last.path)) {
+        return `worktree_gone: ${shown.path}`;
+      }
+      const now = await workspace.state(last.serverName, last.path);
+      if (now.branch !== shown.branch) return `branch_changed: ${now.branch}`;
+      if (now.head !== shown.head) return `head_changed: ${now.head}`;
+      const uncommitted = shown.kind === 'continue' ? shown.uncommittedFiles : 0;
+      return now.uncommittedFiles === uncommitted ? null : `uncommitted_changed: ${uncommitted} -> ${now.uncommittedFiles}`;
+    } catch (err) {
+      return `worktree_unreadable: ${redactGitUrlCredentials(messageOf(err))}`;
+    }
+  }
+
+  /** Nothing is merged or run: a person is asked. What was only to be merged can still be, as it is now. */
+  private async putChanged(rowId: number, itemId: number, shown: ResumedWorktree, changed: string): Promise<void> {
+    const { state } = this.deps;
+    await state.write(rowId, () => {
+      if (!state.wanted(rowId) || state.items.get(itemId)?.state !== 'waiting') return;
+      const merging = shown.kind === 'merge';
+      state.items.setState(itemId, 'confirm', `${merging ? 'merge_check: sub_changed' : 'resume_changed'}: ${changed}`);
+      if (merging) state.items.insertEarlierRun(itemId, shown.childRunId);
+    });
+  }
+
+  /** The run of a batch before is the item's attempt: it is only merged, as one that has just ended is. */
+  private async takeOver(rowId: number, itemId: number, childRunId: number): Promise<void> {
+    const { state } = this.deps;
+    await state.write(rowId, () => {
+      if (!state.wanted(rowId) || state.items.get(itemId)?.state !== 'waiting') return;
+      state.items.setState(itemId, 'running', null);
+      const attempt = state.items.insertAttempt(itemId, { kind: 'work', startRequestId: randomUUID(), baseCommit: null });
+      state.items.linkAttempt(attempt.id, childRunId);
+    });
   }
 
   /** Makes the run of a written attempt, or takes up the one its request ID made already. */

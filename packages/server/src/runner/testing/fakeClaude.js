@@ -22,6 +22,9 @@
 // As the real one: a resume brings the CronCreate jobs of that conversation ID back (not after /clear, under the new ID),
 // never a wakeup. A fork (`--resume … --fork-session`) is given the source's jobs under the same IDs. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
 // of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
+//   phase:plan|impl|resolve   the conversation of a workflow step, which reports with the hub's `step_report` tool:
+//                `ask-first` asks a question at the plan, `commit:<file>=<word>` is written and committed at `impl`,
+//                `resolve` merges the commit named in the message and takes its conflicts as resolved
 //   orphan       exit while a child of its own still holds its output pipes
 //   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
@@ -35,7 +38,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 
 const argv = process.argv.slice(2);
@@ -249,6 +252,63 @@ function clearConversation(uuid) {
   finish({ subtype: 'success', is_error: false, result: '' }, 'completed');
 }
 
+const stepFile = () => path.join(store, `${sessionId}.step`);
+
+async function report(args) {
+  const answered = await fetch(`${process.env.AZITO_URL}/api/mcp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.AZITO_SESSION_TOKEN}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'step_report', arguments: args } }),
+  });
+  log({ stepReport: args, answered: await answered.text() });
+}
+
+function commitStep(phase, text) {
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=fake', '-c', 'user.email=fake@example.invalid', ...args], { encoding: 'utf8' });
+  if (phase === 'impl') {
+    for (const [, file, word] of text.matchAll(/\bcommit:([\w.-]+)=([\w-]+)/g)) {
+      fs.writeFileSync(file, `${word}\n`);
+      git('add', '--', file);
+    }
+  }
+  if (phase === 'resolve') {
+    try {
+      git('merge', '--no-edit', /[0-9a-f]{40}/.exec(text)[0]);
+    } catch {
+      for (const file of git('diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean)) {
+        fs.writeFileSync(file, 'resolved\n');
+        git('add', '--', file);
+      }
+    }
+  }
+  if (git('status', '--porcelain', '--untracked-files=no') !== '') git('commit', '-qm', `fake ${phase}`);
+}
+
+/** A step is worked on from what its first message asked; a later one (an answer) goes on with that. */
+function workflowStep(message) {
+  const [text, how] = message.split('\n## How to report this step');
+  if (/\bphase:\w+/.test(text)) fs.writeFileSync(stepFile(), message);
+  const asked = fs.readFileSync(stepFile(), 'utf8').split('\n## How to report this step')[0];
+  const code = /`code` "([^"]+)"/.exec(how ?? message)?.[1] ?? /`code` "([^"]+)"/.exec(fs.readFileSync(stepFile(), 'utf8'))[1];
+  const phase = /\bphase:(\w+)/.exec(asked)[1];
+  const finishStep = async () => {
+    if (phase === 'plan' && /\bask-first\b/.test(asked) && !fs.existsSync(`${stepFile()}.asked`)) {
+      fs.writeFileSync(`${stepFile()}.asked`, '');
+      await report({ code, outcome: 'question', summary: 'asked', question: 'Which way?' });
+      return succeed('asked');
+    }
+    commitStep(phase, asked);
+    await report({ code, outcome: 'done', summary: `${phase} done` });
+    succeed('reported');
+  };
+  const hold = phase === 'impl' ? /hold:(\S+)/.exec(asked) : null;
+  current.timer = setInterval(() => {
+    if (hold && !fs.existsSync(hold[1])) return;
+    clearInterval(current.timer);
+    finishStep().catch((err) => refuse(err.stack));
+  }, 20);
+}
+
 function begin(uuid, message) {
   current = { uuids: [uuid] };
   lifecycle(uuid, 'started');
@@ -258,6 +318,7 @@ function begin(uuid, message) {
   const hold = /hold:(\S+)/.exec(text);
   const bg = /bg:(\S+)/.exec(text);
   if (text === '/clear') return clearConversation(uuid);
+  if (/\bphase:(plan|impl|resolve)\b/.test(text) || fs.existsSync(stepFile())) return workflowStep(message);
   if (/\borphan\b/.test(text)) {
     // The store's path says whose it is: the fixture ends only what it can tell is its own.
     const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', store], { stdio: 'inherit' });
