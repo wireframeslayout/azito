@@ -202,7 +202,11 @@ describe('GitDiffService.getDiff with scope=uncommitted', () => {
   });
 
   it('names HEAD when rev-parse fails (no commits yet)', async () => {
-    const { service } = makeService((spec, index) => (spec.args.includes('rev-parse') ? failed(128, 'fatal: ambiguous argument HEAD') : uncommittedAnswers([])(spec, index)));
+    const { service } = makeService((spec, index) => {
+      if (spec.args.includes('--show-toplevel')) return ok('/repo\n');
+      if (spec.args.includes('--abbrev-ref')) return failed(128, 'fatal: ambiguous argument HEAD');
+      return uncommittedAnswers([])(spec, index);
+    });
     const result = await service.getDiff(srv, '/repo', '', undefined, { scope: 'uncommitted' });
     expect(result.headBranch).toBe('HEAD');
   });

@@ -58,7 +58,7 @@ function firstToken(command: string): string | null {
  * late (the supervised/non-supervised decision resolves asynchronously via fetch) still lands on
  * the correct remaining budget instead of getting a fresh 10s.
  */
-export function useSupervisedLoadingOverlay(serverName: string, target: string, windowId?: number): LoadingOverlayState {
+export function useSupervisedLoadingOverlay(serverName: string, target: string, windowId?: number, supervised = true): LoadingOverlayState {
   const [mounted, setMounted] = useState(true);
   const [fadingOut, setFadingOut] = useState(false);
   const [phase, setPhase] = useState<LoadingOverlayPhase>('connecting');
@@ -161,12 +161,13 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
         : `/windows/pane-loading-state?server_name=${encodeURIComponent(serverName)}&tmux_target=${encodeURIComponent(target)}`,
     );
 
+  // The life of the overlay: one per pane. A change of `supervised` alone neither covers the terminal again nor touches
+  // the timers, which are ended with the pane.
   useEffect(() => {
     // Reset per server/target change (a new pane mount).
     connectedRef.current = false;
     resolvedRef.current = false;
     readyRef.current = false;
-    decisionRef.current = 'pending';
     setMounted(true);
     setFadingOut(false);
     setAgentToken(null);
@@ -174,6 +175,24 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
 
     deadlineRef.current = Date.now() + LAUNCH_TIMEOUT_MS;
     scheduleLaunchTimer(LAUNCH_TIMEOUT_MS);
+
+    return () => {
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverName, target]);
+
+  // Whether there is a boot to wait for. `supervised` can change while the pane stays (a late window listing, a shell that
+  // starts an agent): only what has not been resolved is decided again.
+  useEffect(() => {
+    if (resolvedRef.current) return undefined;
+    if (!supervised) {
+      decisionRef.current = 'skip';
+      applyDecisionIfReady();
+      return undefined;
+    }
+    decisionRef.current = 'pending';
 
     let cancelled = false;
     fetchPaneLoadingState()
@@ -195,13 +214,9 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
         applyDecisionIfReady();
       });
 
-    return () => {
-      cancelled = true;
-      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
-      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    };
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverName, target]);
+  }, [serverName, target, supervised]);
 
   useNotificationChannel({
     onSupervisorReady: (payload) => {

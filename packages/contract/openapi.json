@@ -80194,6 +80194,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -80271,6 +80274,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -80895,6 +80899,9 @@
                                         "null"
                                       ]
                                     },
+                                    "taskSkipPr": {
+                                      "type": "boolean"
+                                    },
                                     "skipPr": {
                                       "type": "boolean"
                                     },
@@ -80972,6 +80979,7 @@
                                     "baseBranch",
                                     "targetBranch",
                                     "workBranch",
+                                    "taskSkipPr",
                                     "skipPr",
                                     "continues",
                                     "repository"
@@ -82400,6 +82408,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -82477,6 +82488,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -83101,6 +83113,9 @@
                                     "null"
                                   ]
                                 },
+                                "taskSkipPr": {
+                                  "type": "boolean"
+                                },
                                 "skipPr": {
                                   "type": "boolean"
                                 },
@@ -83178,6 +83193,7 @@
                                 "baseBranch",
                                 "targetBranch",
                                 "workBranch",
+                                "taskSkipPr",
                                 "skipPr",
                                 "continues",
                                 "repository"
@@ -84512,6 +84528,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -84589,6 +84608,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -85261,6 +85281,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -85338,6 +85361,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -115430,6 +115454,9 @@
                                 "null"
                               ]
                             },
+                            "taskSkipPr": {
+                              "type": "boolean"
+                            },
                             "skipPr": {
                               "type": "boolean"
                             },
@@ -115507,6 +115534,7 @@
                             "baseBranch",
                             "targetBranch",
                             "workBranch",
+                            "taskSkipPr",
                             "skipPr",
                             "continues",
                             "repository"
@@ -115528,12 +115556,19 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "skipPr": {
+                                  "type": [
+                                    "boolean",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "serverName"
+                                "serverName",
+                                "skipPr"
                               ]
                             },
                             {
@@ -116713,6 +116748,9 @@
                             "null"
                           ]
                         },
+                        "taskSkipPr": {
+                          "type": "boolean"
+                        },
                         "skipPr": {
                           "type": "boolean"
                         },
@@ -116790,6 +116828,7 @@
                         "baseBranch",
                         "targetBranch",
                         "workBranch",
+                        "taskSkipPr",
                         "skipPr",
                         "continues",
                         "repository"
@@ -116811,12 +116850,19 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "skipPr": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "path",
                             "branch",
-                            "serverName"
+                            "serverName",
+                            "skipPr"
                           ]
                         },
                         {

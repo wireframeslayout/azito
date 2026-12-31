@@ -169,10 +169,12 @@ export class StepRunner {
       const look = end.outcome === 'question' ? null : await this.lookAtTree(run, stepRowId);
       return () => (look === CALLED_OFF ? [] : this.recordEnd(run, stepRowId, end, look));
     });
+    if (end.outcome !== 'question') this.releaseEnded([stepRowId]);
   }
 
   async confirm(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision): Promise<void> {
     await this.turnAfter(run, () => this.decision(run, target, decision, null));
+    this.releaseEnded(target.rowIds);
   }
 
   /**
@@ -182,7 +184,17 @@ export class StepRunner {
   async decide(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string): Promise<void> {
     const starts = await this.lockedAfter(run, () => this.decision(run, target, decision, answerId));
     if (!starts) throw new Error('The hub is stopping: the decision was not written');
+    this.releaseEnded(target.rowIds);
     for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
+  }
+
+  /** A partner may end itself, or a person may finish a waiting confirmation; both release through the same gate. */
+  private releaseEnded(rowIds: readonly number[]): void {
+    if (this.closed) return;
+    for (const id of rowIds) {
+      if (this.rows.get(id)?.state === 'running' || this.rows.get(id)?.state === 'confirm') continue;
+      void this.runtime.releaseAfterStep(id).catch((err) => console.warn(`[steps] step row ${id} was not released: ${messageOf(err)}`));
+    }
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
