@@ -32,7 +32,7 @@ import type { KillOutcome } from '../tmux/killOutcome';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import { replyToExecutionGateError } from './execution/ExecutionGate';
-import { assertLegacyContinuation, replyToRunEngineError, RUN_ENGINE_UNSUPPORTED_CODE, RunEngineUnsupportedError } from '../runs/runEngine';
+import { assertLegacyContinuation, assertNotOwnedByBatch, replyToRunEngineError, RUN_ENGINE_UNSUPPORTED_CODE, RunEngineUnsupportedError } from '../runs/runEngine';
 import { DuplicateAgentSessionError } from '../windows/DuplicateAgentSessionError';
 import { decideExecutionApproval, decideExecutionPreApproval, type ApprovalOrigin } from './execution/ExecutionApprovalDecision';
 import { buildExecutionApprovalView } from './execution/executionApprovalView';
@@ -598,6 +598,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         }
         // A parent with active subthreads is archived through them first: changing only the parent would leave its active
         // children under an archived parent, where nothing may start them.
+        if (status === 'archived') assertNotOwnedByBatch(id, taskRepo.batchOwner(id));
         if (status === 'archived' && threadGate.hasActiveChildren(id)) {
           return { status: 409, body: { error: `Task ${id} has active subthreads; archive them first`, code: 'has_active_subthreads' } };
         }
@@ -692,7 +693,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         if (err instanceof ThreadError && err.code === 'thread_not_found') {
           return reply.status(404).send({ error: 'Task not found' });
         }
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'thread_closing')) {
           return reply.status(409).send({ error: err.message, code: err.code });
         }
         if (replyToRunEngineError(err, reply)) return reply;
@@ -708,6 +709,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const task = taskRepo.findById(id);
       if (!task) return reply.status(404).send({ error: 'Task not found' });
 
+      assertNotOwnedByBatch(id, taskRepo.batchOwner(id));
       // A mux driver that is not usable answers 503 before anything is changed.
       taskCleanupService.assertWindowCloseable(task);
       const forgetWorktree = (request.query as { forgetWorktree?: string }).forgetWorktree === 'true';
@@ -740,7 +742,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         return taskRepo.stepsHold(id) ? stillAtWork(['it was started while the task was being deleted']) : forget();
       }
       // In the thread's lock: nothing of the task is started while it is being taken away.
-      return threadGate.withThreadLock(id, async () => {
+      const removeStopped = async () => {
         // Its conversations would go on working with nothing left to show them by.
         const left = await stopStepRuns(id);
         if (left.length > 0) return stillAtWork(left);
@@ -748,7 +750,10 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         if (!current) return reply.status(404).send({ error: 'Task not found' });
         const kept = await remove(current);
         return kept ? reply.status(409).send(kept) : forget();
-      });
+      };
+      if (!taskRepo.holdsBatch(id)) return threadGate.withThreadLock(id, removeStopped);
+      // A batch is stopped before the lock is taken: its stop takes it to write.
+      return threadGate.withStopped(id, { check: () => {}, stop: () => stopStepRuns(id), work: removeStopped });
     },
   );
 
@@ -1111,7 +1116,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
         });
       } catch (err) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing')) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing' || err.code === 'thread_closing')) {
           return reply.status(409).send({ error: err.message, code: err.code });
         }
         // Gate-blocked restores (Issue #328) become 409/403, not a generic

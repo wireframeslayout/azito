@@ -22,11 +22,44 @@ type LockOutcome<T> = { rekey: true } | { rekey: false; value: T };
 export class ThreadGate {
   /** Projects being deleted: nothing is started in them. */
   private readonly closing = new Set<number>();
+  /**
+   * Threads being archived or deleted while their batch is stopped outside the lock: nothing is started in their families.
+   * Kept in memory, so that a hub that goes away takes the mark with it.
+   */
+  private readonly stopping = new Set<number>();
 
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly mutex: KeyedMutex,
   ) {}
+
+  isClosing(threadId: number): boolean {
+    return this.stopping.has(threadId);
+  }
+
+  /**
+   * For work that needs the thread's family at rest and cannot wait for that in the lock (what stops takes the lock to
+   * write): marks the family in the lock, stops outside it, then runs `work` in the lock.
+   */
+  async withStopped<T>(
+    threadId: number,
+    { check, stop, work }: { check: () => void; stop: () => Promise<string[]>; work: () => Promise<T> },
+  ): Promise<T> {
+    await this.withThreadLock(threadId, () => {
+      if (this.stopping.has(threadId)) throw new ThreadError('thread_closing', `Thread ${threadId} is being archived or deleted`);
+      check();
+      this.stopping.add(threadId);
+    });
+    try {
+      const left = await stop();
+      if (left.length > 0) {
+        throw new ThreadError('steps_still_running', `Thread ${threadId} has a workflow run that has not stopped: ${left.join('; ')}`);
+      }
+      return await this.withThreadLock(threadId, work);
+    } finally {
+      this.stopping.delete(threadId);
+    }
+  }
 
   assertProjectOpen(projectId: number | null): void {
     if (projectId !== null && this.closing.has(projectId)) {
@@ -65,6 +98,7 @@ export class ThreadGate {
         if (lockKeyOf(current) !== key) return { rekey: true };
         // Looked at in the lock: what was waiting for it when the project began to be deleted is refused.
         this.assertProjectOpen(current.projectId);
+        if (this.stopping.has(Number(key))) throw new ThreadError('thread_closing', `Thread ${key} is being archived or deleted`);
         if (current.parentId !== null) {
           const parent = this.threads.find(current.parentId);
           if (parent && parent.archivedAt !== null) {

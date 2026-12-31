@@ -48,6 +48,7 @@ beforeEach(() => {
   taskRepo = new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db));
   threadRepo = new SqliteThreadRepository(db);
   const closer: ThreadRunCloser = {
+    holdsBatch: () => false,
     assertCloseable: vi.fn(),
     stopSteps: vi.fn(async () => []),
     close: vi.fn(async () => undefined),

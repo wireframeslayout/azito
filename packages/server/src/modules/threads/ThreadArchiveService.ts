@@ -6,7 +6,9 @@ import type { ThreadGate } from './ThreadGate';
 
 /** What archiving a thread needs from its run: the task side of it, which this module does not import. */
 export interface ThreadRunCloser {
-  /** Throws when a run of the thread cannot have its window closed here and now; changes nothing. */
+  /** Whether a batch of the thread still holds sub-threads, which has to be stopped before anything waits in the lock. */
+  holdsBatch(threadId: number): boolean;
+  /** Throws when a run of the thread cannot have its window closed here and now, or its thread is a batch's; changes nothing. */
   assertCloseable(threadId: number): void;
   /**
    * Stops a workflow run of the thread. Asked before its conversations are closed: a step that saw its conversation end
@@ -98,23 +100,33 @@ export class ThreadArchiveService {
 
   /** Resolves with the worktrees it left where they are. */
   async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
-    const kept: KeptThreadWorktree[] = [];
-    await this.gate.withThreadLock(id, async () => {
-      const thread = this.threads.find(id);
-      if (!thread) return;
-      this.assertMayStop(thread, principal, options);
-      if (thread.archivedAt !== null) {
-        // What was left active under an archived thread is tidied up when it is archived again.
-        if (thread.parentId === null) {
-          await this.archiveRemainingChildren(thread.id, principal, options, kept);
-          await this.closeArchivedChildren(thread.id, options);
-        }
-        await this.closeLeftovers(thread.id, thread.id, options);
-        return;
-      }
-      if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
-      else await this.archiveChild(thread, principal, options, kept);
+    if (!this.runs.holdsBatch(id)) return this.gate.withThreadLock(id, () => this.archiveLocked(id, principal, options));
+    return this.gate.withStopped(id, {
+      check: () => {
+        const thread = this.threads.find(id);
+        if (!thread) return;
+        this.assertMayStop(thread, principal, options);
+        this.runs.assertCloseable(id);
+      },
+      stop: () => this.runs.stopSteps(id),
+      work: () => this.archiveLocked(id, principal, options),
     });
+  }
+
+  private async archiveLocked(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
+    const kept: KeptThreadWorktree[] = [];
+    const thread = this.threads.find(id);
+    if (!thread) return kept;
+    this.assertMayStop(thread, principal, options);
+    if (thread.archivedAt !== null) {
+      // What was left active under an archived thread is tidied up when it is archived again.
+      if (thread.parentId === null) {
+        await this.archiveRemainingChildren(thread.id, principal, options, kept);
+        await this.closeArchivedChildren(thread.id, options);
+      }
+      await this.closeLeftovers(thread.id, thread.id, options);
+    } else if (thread.parentId === null) await this.archiveRoot(thread, principal, options, kept);
+    else await this.archiveChild(thread, principal, options, kept);
     return kept;
   }
 
