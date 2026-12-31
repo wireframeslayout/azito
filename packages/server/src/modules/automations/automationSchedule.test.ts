@@ -213,6 +213,32 @@ describe('the clock of an automation', { timeout: 180_000 }, () => {
     expect(fires()).toHaveLength(1);
   });
 
+  it('records an automation\'s next time while a fire of another, taken up along with its own, is slow', async () => {
+    const other = await hub.service.create(automation({ name: 'Other' }), OPERATOR_PRINCIPAL);
+    await enable();
+    await enable(other.id);
+    // Both fires are recorded before either is looked at, so the first look takes up the two.
+    const held = vi.spyOn(hub.parts.runner, 'recover').mockResolvedValue();
+    await tick(START + DAY);
+    held.mockRestore();
+    let letGo!: () => void;
+    const slow = new Promise<void>((resolve) => { letGo = resolve; });
+    const real = starter.startFromSnapshot.bind(starter);
+    vi.spyOn(starter, 'startFromSnapshot').mockImplementation(async (...args) => {
+      if (args[1].snapshot.target.task.title.startsWith('Other')) await slow;
+      return real(...args);
+    });
+    world.now = START + 2 * DAY;
+    const first = hub.parts.schedule.look();
+    await until(() => fires()[1]?.state === 'started', 'its own fire to start', 60_000);
+    const second = hub.parts.schedule.look();
+    world.now = START + 3 * DAY;
+    const third = hub.parts.schedule.look();
+    await until(() => fires().length === 3, 'the next time to be recorded', 30_000);
+    letGo();
+    await Promise.all([first, second, third]);
+  });
+
   const answered = async (request: ReturnType<typeof post>): Promise<void> => {
     const { statusCode, body } = await request;
     expect(statusCode, body).toBe(200);

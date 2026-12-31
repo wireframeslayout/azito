@@ -60,12 +60,12 @@ export class AutomationSchedule {
   private async takeUp(id: number): Promise<void> {
     this.lookedAt.add(id);
     try {
-      const made = await this.deps.runner.locked(id, async () => this.record(id));
+      const made = await this.deps.runner.locked(id, async () => this.record(id))
+        // Let go of before the fires are taken up: that may wait for another automation's, which must not hold this one's next time.
+        .finally(() => this.lookedAt.delete(id));
       if (made) await this.deps.runner.recover();
     } catch (err) {
       this.deps.warn(`[automations] the schedule of automation ${id} could not be looked at: ${messageOf(err)}`);
-    } finally {
-      this.lookedAt.delete(id);
     }
   }
 
