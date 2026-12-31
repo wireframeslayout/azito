@@ -6,6 +6,11 @@ import type { BinaryFilesBackend } from '../files/backend/FilesBackend';
 import { CsvTableEditor } from './CsvTableEditor';
 import { testViewerFile } from './testViewerFile';
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+const matching = vi.hoisted(() => ({ calls: 0 }));
+vi.mock('../../utils/matchLines', async (original) => {
+  const actual = await original<typeof import('../../utils/matchLines')>();
+  return { matchLines: (before: readonly string[], after: readonly string[]) => { matching.calls++; return actual.matchLines(before, after); } };
+});
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 afterEach(cleanup);
@@ -171,4 +176,69 @@ it('keeps the focus in the bar when saving removes the save button', async () =>
   fireEvent.click(button);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
   expect(screen.getByRole('button', { name: 'viewer.more' })).toHaveFocus();
+});
+
+it.each([
+  ['CRLF', 'a,b\r\nc,d\r\n', 'a,b\nX,d\n', 'a,b\r\nX,d\r\n'],
+  ['mixed', 'a,b\r\nc,d\ne,f\r\n', 'a,b\nc,d\nX,f\n', 'a,b\r\nc,d\nX,f\r\n'],
+])('keeps the line endings of a %s file edited as text', async (_name, opened, written, saved) => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode(opened), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  await screen.findByLabelText('1, 1');
+  fireEvent.click(screen.getByRole('tab', { name: 'office.textView' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'office.textView' }), { target: { value: written } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(new TextDecoder().decode(saveBinary.mock.calls[0][1])).toBe(saved);
+});
+
+it('keeps each line\'s ending when a cell of a mixed file is edited, and nothing is unsaved once it is undone', async () => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode('a,b\r\nc,d\ne,f'), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  const cell = await screen.findByLabelText('2, 1');
+  expect(screen.getByLabelText('2, 2')).toHaveValue('d');
+  fireEvent.change(cell, { target: { value: 'X' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.change(cell, { target: { value: 'c' } });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
+  fireEvent.change(cell, { target: { value: 'X' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(new TextDecoder().decode(saveBinary.mock.calls[0][1])).toBe('a,b\r\nX,d\ne,f');
+});
+
+it('matches the lines of a mixed file when it is saved, not at each key typed as text', async () => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode('\ufeffa,b\r\nc,d\ne,f'), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  await screen.findByLabelText('1, 1');
+  fireEvent.click(screen.getByRole('tab', { name: 'office.textView' }));
+  const text = screen.getByRole('textbox', { name: 'office.textView' });
+  matching.calls = 0;
+  for (const typed of ['X', 'XY', 'XYZ']) fireEvent.change(text, { target: { value: `a,b\n${typed},d\ne,f` } });
+  expect(matching.calls).toBe(0);
+  // Typed back to what was saved, nothing is unsaved.
+  fireEvent.change(text, { target: { value: 'a,b\nc,d\ne,f' } });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'office.save' })).toBeNull());
+  fireEvent.change(text, { target: { value: 'a,b\nXYZ,d\ne,f' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(matching.calls).toBe(1);
+  expect(Array.from(saveBinary.mock.calls[0][1])).toEqual(Array.from(new TextEncoder().encode('\ufeffa,b\r\nXYZ,d\ne,f')));
+});
+
+it('keeps the CR endings of a CR-only file edited in the table', async () => {
+  const saveBinary = vi.fn(async (_path: string, _bytes: Uint8Array) => ({ kind: 'saved' as const, version: 'v2' }));
+  const backend = { source: 'test', readBinary: async () => ({ bytes: new TextEncoder().encode('a,b\rc,d'), version: 'v1' }), saveBinary } as unknown as BinaryFilesBackend;
+  render(<CsvTableEditor backend={backend} path="a.csv" file={testViewerFile('a.csv')} />);
+  fireEvent.change(await screen.findByLabelText('2, 1'), { target: { value: 'X' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'office.save' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'office.save' }));
+  await waitFor(() => expect(saveBinary).toHaveBeenCalled());
+  expect(new TextDecoder().decode(saveBinary.mock.calls[0][1])).toBe('a,b\rX,d');
 });

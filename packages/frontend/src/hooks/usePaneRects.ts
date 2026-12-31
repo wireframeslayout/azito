@@ -53,9 +53,11 @@ export function usePaneRects() {
     const next: PaneRectMap = {};
     for (const [paneId, el] of elsRef.current) {
       const r = el.getBoundingClientRect();
+      // Within what the container holds, not what it shows: a keyboard that comes at once leaves it scrolled for a
+      // moment (the focus brought a field into view), and the panels are placed inside it.
       next[paneId] = {
-        top: r.top - containerRect.top,
-        left: r.left - containerRect.left,
+        top: r.top - containerRect.top + container.scrollTop,
+        left: r.left - containerRect.left + container.scrollLeft,
         width: r.width,
         height: r.height,
       };

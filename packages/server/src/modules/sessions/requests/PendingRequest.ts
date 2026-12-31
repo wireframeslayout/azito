@@ -35,8 +35,8 @@ export interface PendingRequest {
   answeredAt: string | null;
 }
 
-/** A request that waits for the user, with the thread and project of its conversation. */
-export type OpenRequest = PendingRequest & { taskId: number | null; projectId: number };
+/** A request that waits for the user, with the thread, project and harness of its conversation. */
+export type OpenRequest = PendingRequest & { taskId: number | null; projectId: number; harness: string };
 
 export type Answer =
   | { action: 'answer'; answers: { selected: string[]; text?: string }[] }

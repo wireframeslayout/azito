@@ -264,10 +264,11 @@ export function fakeLog(fixture: Fixture): Array<Record<string, unknown>> {
   return fs.readFileSync(fixture.fakeLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-export async function until(condition: () => boolean, what: string, timeoutMs = 30_000): Promise<void> {
+/** `what` as a function is asked at the timeout only: it can say how things stood then. */
+export async function until(condition: () => boolean, what: string | (() => string), timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${typeof what === 'string' ? what : what()}`);
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -301,9 +302,13 @@ export function isAlive(pid: number): boolean {
  * number of a process that has ended is soon given to another one.
  */
 export async function runningClaudes(fixture: Fixture): Promise<Array<{ pid: number; commandLine: string }>> {
-  const processes = await listProcessesWith(process.platform, (spec) => runCommandSpec(spec, runHostOf(resolveCurrentHostEnv())));
-  return processes.filter(({ commandLine }) => commandLine.includes(path.basename(fixture.root)) && commandLine.includes(path.basename(fixture.fakeClaude)));
+  const processes = await listProcesses();
+  return processes.filter(({ commandLine }) => isUnder(fixture.root, commandLine) && commandLine.includes(path.basename(fixture.fakeClaude)));
 }
+
+const listProcesses = () => listProcessesWith(process.platform, (spec) => runCommandSpec(spec, runHostOf(resolveCurrentHostEnv())));
+/** Every process a test starts names a file under its folder (whose name is its own) on its command line. */
+const isUnder = (root: string, commandLine: string): boolean => commandLine.includes(path.basename(root));
 
 /** The process record a runner wrote. */
 export function runnerRecord(fixture: Fixture, session: number, instance = 1): { pid: number; claudePid: number } {
@@ -311,7 +316,7 @@ export function runnerRecord(fixture: Fixture, session: number, instance = 1): {
   return JSON.parse(fs.readFileSync(file, 'utf8')) as { pid: number; claudePid: number };
 }
 
-/** Ends the runners and claudes this fixture started (each wrote its own pid), then removes the folders. */
+/** Ends the runners and claudes this fixture started (each wrote its own pid), waits for them, then removes the folders. */
 export async function destroyFixture(fixture: Fixture): Promise<void> {
   agents.get(fixture.root)?.network.close();
   await agents.get(fixture.root)?.app.close();
@@ -321,12 +326,63 @@ export async function destroyFixture(fixture: Fixture): Promise<void> {
   for (const entry of fs.existsSync(sessionsRoot) ? fs.readdirSync(sessionsRoot, { recursive: true, encoding: 'utf8' }) : []) {
     if (/runner-\d+\.json$/.test(entry)) pids.push((JSON.parse(fs.readFileSync(path.join(sessionsRoot, entry), 'utf8')) as { pid: number }).pid);
   }
-  for (const pid of pids) {
+  await endOwnProcesses(fixture.root, pids);
+  await removeTestFolder(fixture.root);
+}
+
+const REMOVE_TRIES = 40;
+const REMOVE_WAIT_MS = 250;
+
+/**
+ * Removes the folder of a test. Windows keeps a folder a process is in: one that was just ended lets go a moment later, and
+ * one that was still being started when the records were read wrote none, so it is found by its command line and ended.
+ */
+async function removeTestFolder(root: string): Promise<void> {
+  const naming = async () => (await listProcesses()).filter(({ pid, commandLine }) => pid !== process.pid && !!commandLine && isUnder(root, commandLine));
+  for (let attempt = 0; ; attempt++) {
     try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // Already gone.
+      fs.rmSync(root, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (attempt >= REMOVE_TRIES) {
+        const holding = (await naming()).map(({ pid, commandLine }) => `${pid} ${commandLine}`);
+        throw new Error(`${root} could not be removed: ${err instanceof Error ? err.message : String(err)}\nprocesses that name it:\n${holding.join('\n') || '(none)'}`);
+      }
+      if (attempt % 8 === 0) await endOwnProcesses(root, (await naming()).map(({ pid }) => pid));
+      await new Promise((resolve) => setTimeout(resolve, REMOVE_WAIT_MS));
     }
   }
-  fs.rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+const ENDED_WAIT_MS = 10_000;
+
+/**
+ * Kills those of the recorded pids that are still processes of the test folder `root`, and waits for them. A number alone
+ * does not say so: it may be another test's process by now. What cannot be told is left alone, with a warning.
+ */
+export async function endOwnProcesses(root: string, recorded: number[]): Promise<void> {
+  const pids = recorded.filter(isAlive);
+  if (pids.length === 0) return;
+  let processes: Awaited<ReturnType<typeof listProcesses>>;
+  try {
+    processes = await listProcesses();
+  } catch (err) {
+    console.warn(`[test] processes ${pids.join(', ')} of ${root} are left: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  const killed: number[] = [];
+  for (const { pid, commandLine } of processes.filter((p) => pids.includes(p.pid))) {
+    if (!commandLine) console.warn(`[test] process ${pid} is left: whether it is of ${root} cannot be told`);
+    if (!isUnder(root, commandLine)) continue;
+    try {
+      process.kill(pid, 'SIGKILL');
+      killed.push(pid);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ESRCH') console.warn(`[test] process ${pid} could not be killed: ${String(err)}`);
+    }
+  }
+  const deadline = Date.now() + ENDED_WAIT_MS;
+  while (killed.some(isAlive) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  const left = killed.filter(isAlive);
+  if (left.length > 0) console.warn(`[test] processes ${left.join(', ')} of ${root} were killed and are still there`);
 }

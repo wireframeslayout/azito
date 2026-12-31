@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectOutbox, outgoingOf, resetOutbox } from '../../lib/chatOutbox';
+import { applyStorageScope } from '../../lib/conversationStorage';
 import { kindFor } from '../frame/next/tabs/tabKinds';
 import NewThread from './NewThread';
+import { resetNewThreadDraft, takeNewThreadRequest } from './newThreadDraft';
 
 vi.mock('react-i18next', async (importOriginal) => {
   const t = (key: string) => key;
@@ -31,7 +33,7 @@ vi.mock('../chat/useStartFolders', () => ({
 }));
 vi.mock('../../hooks/useAgentDefinitions', () => ({ useAgentDefinitions: () => ({ agents: [] }) }));
 
-interface Sent { url: string; body: { projectId: number | null; conversation: { projectId: number; requestId: string } } }
+interface Sent { url: string; body: { projectId: number | null; conversation: { projectId: number; requestId: string }; title?: string; issueReference?: { provider?: 'github' | 'gitlab'; ref?: string; url?: string; title: string } } }
 let sent: Sent[];
 /** What was handed to the conversation, in order. */
 let turns: { id: string; text: string }[];
@@ -67,10 +69,10 @@ beforeEach(() => {
   mocks.recentIds = [];
   mocks.readOnly = false;
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); resetOutbox(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); resetOutbox(); resetNewThreadDraft(); });
 
 function show(props: Partial<Parameters<typeof NewThread>[0]> = {}) {
-  const all = { isVisible: true, onProjectTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
+  const all = { isVisible: true, onPlaceTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
   const view = render(<MemoryRouter><NewThread {...all} /></MemoryRouter>);
   return { ...view, ...all, again: (next: Partial<typeof all>) => view.rerender(<MemoryRouter><NewThread {...all} {...next} /></MemoryRouter>) };
 }
@@ -84,7 +86,7 @@ describe('the form of a new thread', () => {
   it('is not drawn on a read device, though its tab is still there', () => {
     mocks.readOnly = true;
     const { Body } = kindFor({ kind: 'new-thread' });
-    render(<MemoryRouter><Body data={{}} isVisible open={() => {}} replace={() => {}} close={() => {}} setData={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} /></MemoryRouter>);
+    render(<MemoryRouter><Body data={{}} isVisible open={() => {}} replace={() => {}} close={() => {}} setData={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} /></MemoryRouter>);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByText('readOnly.hidden')).toBeInTheDocument();
   });
@@ -102,6 +104,249 @@ describe('the form of a new thread', () => {
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
+  const ONE = { provider: 'github' as const, ref: 'acme/repo#1', url: 'https://github.com/acme/repo/issues/1', title: 'First' };
+  const TWO = { provider: 'github' as const, ref: 'acme/repo#2', url: 'https://github.com/acme/repo/issues/2', title: 'Second' };
+  /** A request arrives, as `useTabRequests` hands it over. */
+  const ask = (request: Parameters<typeof takeNewThreadRequest>[0]) => act(async () => { takeNewThreadRequest(request); });
+  const line = () => screen.queryByRole('group', { name: 'newThread.issueReference' });
+  const takeOff = () => fireEvent.click(screen.getByRole('button', { name: 'newThread.removeIssueReference' }));
+
+  it('shows the issue and the title it gives, and takes both off together', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    expect(line()).toHaveTextContent('acme/repo#1 · First');
+    takeOff();
+    expect(line()).not.toBeInTheDocument();
+    expect(box()).toHaveFocus();
+    write('my own message');
+    await start();
+    expect(sent[0].body).not.toHaveProperty('title');
+    expect(sent[0].body).not.toHaveProperty('issueReference');
+    expect(outgoingOf(31).map((message) => message.text)).toEqual(['my own message']);
+  });
+
+  it('takes the issue of another request, and none from a request without one; the text stays', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    write('keep this text');
+    await ask({ issueReference: TWO });
+    expect(line()).toHaveTextContent('acme/repo#2 · Second');
+    await ask({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(line()).not.toBeInTheDocument();
+    expect(box()).toHaveValue('keep this text');
+  });
+
+  it('sends the issue of a draft that was closed and opened again, and drops it once sent', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    const first = show();
+    write('draft that belongs to this issue');
+    first.unmount();
+    show();
+    expect(box()).toHaveValue('draft that belongs to this issue');
+    await start();
+    expect(sent[0].body).toMatchObject({ title: 'First', issueReference: ONE });
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it('keeps the issue while the text is emptied', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    write('x');
+    write('');
+    write('again');
+    await start();
+    expect(sent[0].body.issueReference).toEqual(ONE);
+  });
+
+  it('drops the issue when the form is cancelled', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    const view = show();
+    fireEvent.click(screen.getByRole('button', { name: 'common:actions.cancel' }));
+    expect(view.onCancel).toHaveBeenCalled();
+    view.unmount();
+    show();
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it.each([['with', false], ['without', true]])('asks the same again after a lost answer and a reload, %s the issue', async (_what, removed) => {
+    hub(lost);
+    await ask({ issueReference: ONE });
+    const first = show();
+    if (removed) takeOff();
+    write('only once');
+    await start();
+    first.unmount();
+    resetNewThreadDraft();
+    hub();
+    show();
+    expect(box()).toHaveValue('only once');
+    expect(!!line()).toBe(!removed);
+    await start();
+    expect(sent[1].body.issueReference).toEqual(removed ? undefined : ONE);
+    expect(sent[1].body.conversation.requestId).toBe(sent[0].body.conversation.requestId);
+  });
+
+  it('keeps an issue asked for while the earlier send was under way', async () => {
+    const answer = slowHub();
+    await ask({ issueReference: ONE });
+    show();
+    write('first');
+    await start();
+    await ask({ issueReference: TWO });
+    await answer(made());
+    expect(line()).toHaveTextContent('acme/repo#2');
+  });
+
+  /** What another tab of the browser does to the storage all tabs share. */
+  const otherTab = (key: string, value: string | null) => act(async () => {
+    const oldValue = localStorage.getItem(key);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue: value }));
+  });
+  const ISSUE_KEY = 'azito.transcript.draftChoices.new-thread.issue';
+  const SENT_KEY = 'azito.transcript.draftChoices.new-thread.sent';
+  const TEXT_KEY = 'azito.transcript.draft.new-thread';
+
+  it("keeps the issue's copy for a reload in this tab of the browser only", async () => {
+    await ask({ issueReference: ONE });
+    expect(sessionStorage.getItem(ISSUE_KEY)).toContain(ONE.url);
+    expect(localStorage.getItem(ISSUE_KEY)).toBeNull();
+  });
+
+  it('keeps the same issue asked for again while the earlier send was under way', async () => {
+    const answer = slowHub();
+    await ask({ issueReference: ONE });
+    show();
+    write('first');
+    await start();
+    await ask({ issueReference: ONE });
+    await answer(made());
+    expect(line()).toHaveTextContent('acme/repo#1');
+  });
+
+  it('leaves the screen to what was asked for since, and says that the earlier thread is made', async () => {
+    const answer = slowHub();
+    await ask({ issueReference: ONE });
+    const view = show();
+    write('first');
+    await start();
+    await ask({ issueReference: TWO });
+    await answer(made());
+    expect(view.onMade).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith('newThread.made', expect.anything());
+    expect(turns).toHaveLength(1);
+    expect(box()).toHaveValue('');
+    expect(line()).toHaveTextContent('acme/repo#2');
+  });
+
+  it('leaves the screen to what was asked for since, also when the send is made again once the folder is trusted', async () => {
+    let answer!: (response: Response) => void;
+    let posts = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/threads') {
+        posts += 1;
+        return posts === 1 ? new Promise<Response>((resolve) => { answer = resolve; }) : made();
+      }
+      return url === '/api/sessions/trust' ? json(200, {}) : json(202, {});
+    }));
+    await ask({ issueReference: ONE });
+    const view = show();
+    write('first');
+    await start();
+    await ask({ issueReference: TWO });
+    await act(async () => { answer(json(409, { error: 'trust', code: 'trust_required', path: '/p' })); });
+    expect(posts).toBe(2);
+    expect(view.onMade).not.toHaveBeenCalled();
+    expect(line()).toHaveTextContent('acme/repo#2');
+  });
+
+  it('does not take up an older issue when the browser cannot keep the one asked for', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    const setItem = Storage.prototype.setItem;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === ISSUE_KEY) throw new Error('quota');
+      setItem.call(this, key, value);
+    });
+    await ask({ issueReference: TWO });
+    const view = show();
+    expect(line()).toHaveTextContent('acme/repo#2');
+    view.unmount();
+    full.mockRestore();
+    resetNewThreadDraft();
+    show();
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['sent', true],
+    ['emptied', false],
+  ])('after its text was %s in a duplicate of this tab of the browser, keeps the issue only if it was not sent', async (_what, sentThere) => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    write('shared with the duplicate');
+    const { request } = JSON.parse(sessionStorage.getItem(ISSUE_KEY)!) as { request: string };
+    await otherTab(TEXT_KEY, null);
+    if (sentThere) await otherTab(SENT_KEY, request);
+    expect(box()).toHaveValue('');
+    expect(!!line()).toBe(!sentThere);
+  });
+
+  it('keeps its issue when another tab of the browser sends its own', async () => {
+    hub();
+    await ask({ issueReference: ONE });
+    show();
+    write('written here');
+    await otherTab(TEXT_KEY, null);
+    await otherTab(SENT_KEY, 'another request');
+    expect(line()).toHaveTextContent('acme/repo#1');
+  });
+
+  it('keeps nothing of the issue once the device may only read', async () => {
+    await ask({ issueReference: ONE });
+    const view = show();
+    await act(async () => { applyStorageScope('read'); });
+    expect(line()).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(ISSUE_KEY)).toBeNull();
+    view.unmount();
+    await act(async () => { applyStorageScope('full'); });
+    show();
+    expect(line()).not.toBeInTheDocument();
+  });
+
+  it('keeps the project a request named through a reload, also without a folder', async () => {
+    hub();
+    const first = show();
+    write('for project one');
+    first.unmount();
+    await ask({ projectId: 2, issueReference: ONE });
+    const second = show({ projectId: 2 });
+    second.unmount();
+    show();
+    expect(project().value).toBe('2');
+  });
+
+  it('makes the title one line that shows what cannot be seen, within what the contract counts', async () => {
+    hub();
+    await ask({ issueReference: { ...ONE, title: `\u200b\n${'😀'.repeat(140)}` } });
+    show();
+    write('start');
+    await start();
+    const { title, issueReference } = sent[0].body;
+    expect(title).toBe(issueReference!.title);
+    expect(title).toContain('⟨U+200B⟩');
+    expect(title).not.toContain('\n');
+    const { issueReferenceSchema } = await import('../../../../contract/src/routes/threads');
+    expect(issueReferenceSchema.safeParse(issueReference).success).toBe(true);
+  });
+
   it.each([
     ['the saved one', { v: 1, projectId: 2, cross: false }, [], '2'],
     ['the one last used when the saved one is gone', { v: 1, projectId: 9, cross: false }, [8, 2], '2'],
@@ -117,11 +362,11 @@ describe('the form of a new thread', () => {
     mocks.catalog = { allProjects: [], projectsLoaded: false, error: null };
     const view = show({ projectId: 2 });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(view.onProjectTaken).not.toHaveBeenCalled();
+    expect(view.onPlaceTaken).not.toHaveBeenCalled();
     mocks.catalog = { allProjects: PROJECTS, projectsLoaded: true, error: null };
     view.again({});
     expect(project().value).toBe('2');
-    expect(view.onProjectTaken).toHaveBeenCalled();
+    expect(view.onPlaceTaken).toHaveBeenCalled();
   });
 
   it('says why nothing can be started without a project', () => {
@@ -399,5 +644,33 @@ describe('the form of a new thread', () => {
     expect(box()).toHaveValue('for two');
     expect(project().value).toBe('2');
     expect(JSON.parse(localStorage.getItem('azito.frame.next.newThread')!).projectId).toBe(2);
+  });
+});
+
+describe('a form asked for from a folder', () => {
+  const choices = () => JSON.parse(localStorage.getItem('azito.transcript.draftChoices.new-thread')!);
+
+  it('takes the folder and leaves what is written, also when the form is already there', () => {
+    const view = show();
+    write('kept');
+    view.again({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(box()).toHaveValue('kept');
+    expect(project().value).toBe('2');
+    expect(choices()).toMatchObject({ projectId: 2, serverName: 'local', cwd: '/p' });
+    expect(view.onPlaceTaken).toHaveBeenCalled();
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
+  });
+
+  it('says so when a conversation cannot start in that folder, until a folder is chosen', () => {
+    show({ projectId: 1, serverName: 'local', cwd: '/elsewhere' });
+    expect(screen.getByText('askedFolderMissing')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/p' } });
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of that folder once another project is chosen', () => {
+    show({ projectId: 1, serverName: 'local', cwd: '/elsewhere' });
+    fireEvent.change(project(), { target: { value: '2' } });
+    expect(screen.queryByText('askedFolderMissing')).not.toBeInTheDocument();
   });
 });

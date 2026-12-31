@@ -13,7 +13,7 @@ import ActionsTab from './ActionsTab';
 import { DRAFTS_KEY, loadDraftsOnOpen } from './answerDrafts';
 import { saysNothing } from './draftAnswer';
 import { confirmation, FakeHub } from './testing';
-import { GATHER_MS, WaitingItemsProvider } from './useWaitingItems';
+import { GATHER_MS, useActionStore, WaitingItemsProvider } from './useWaitingItems';
 import { SETTLE_MS } from './detail/useItemDetail';
 
 const mocks = vi.hoisted(() => ({
@@ -94,6 +94,32 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('an item another screen asks for', () => {
+  function Ask() {
+    const store = useActionStore();
+    return <button type="button" onClick={() => store.requestOpen({ source: 'action', id: '5' }, 1)}>ask</button>;
+  }
+  async function ask(before: () => void) {
+    hub.items = [confirmation(1)];
+    render(<HotkeyProvider><WaitingItemsProvider enabled><Ask /><ActionsTab threadId={1} /></WaitingItemsProvider></HotkeyProvider>);
+    await settle();
+    before();
+    await press('ask');
+    await settle();
+  }
+
+  it('is opened although the list did not hold it yet', async () => {
+    await ask(() => { hub.items = [confirmation(1), confirmation(5)]; });
+    expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();
+    expect(screen.queryByText('That one is already over.')).toBeNull();
+  });
+
+  it('is said to be over when it is not there after reading again', async () => {
+    await ask(() => {});
+    expect(screen.getByText('That one is already over.')).toBeInTheDocument();
+  });
 });
 
 describe('the list', () => {
@@ -1471,4 +1497,11 @@ describe('choosing the rest as recommended', () => {
     await recommend();
     expect(Object.keys(JSON.parse(localStorage.getItem(DRAFTS_KEY)!).items)).toEqual(['action:1']);
   });
+});
+
+it('tells what a permission request is about after the name of the tool, as written', async () => {
+  hub.items = [confirmation(1, { source: 'session_request', title: 'Bash', subject: 'git push\nrm -r build\u202e', choices: [], openFirst: true, commentable: null })];
+  await mount();
+  const title = document.querySelector('.action-row-title')!;
+  expect(title).toHaveTextContent('Bash git pushU+000Arm -r buildU+202E');
 });

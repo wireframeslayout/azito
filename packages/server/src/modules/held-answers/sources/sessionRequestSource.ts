@@ -1,7 +1,7 @@
 import { readEach, unreadableWarner } from '../../../shared/readEach';
 import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
 import { RunnerUnreachableError } from '../../sessions/host/RunnerLink';
-import type { Answer, PendingRequest, Question } from '../../sessions/requests/PendingRequest';
+import type { Answer, OpenRequest, PendingRequest, Question } from '../../sessions/requests/PendingRequest';
 import { requestRev } from '../../sessions/requests/requestRev';
 import type { SessionRequests } from '../../sessions/requests/SessionRequests';
 import { SessionError } from '../../sessions/Session';
@@ -15,6 +15,14 @@ export interface SessionRequestSourceDeps {
   sessions: Pick<SqliteSessionRepository, 'find'>;
   warn: (message: string) => void;
 }
+
+/** As many characters (code points) of what a permission request is about as the list is given. */
+const SUBJECT_MAX = 160;
+
+const headOf = (text: string): string => {
+  const chars = Array.from(text);
+  return chars.length > SUBJECT_MAX ? `${chars.slice(0, SUBJECT_MAX).join('')}…` : text;
+};
 
 /** A question is told by its first header or text; a permission request by the tool. */
 function titleOf({ kind, tool, input }: PendingRequest): string {
@@ -58,12 +66,17 @@ export function sessionRequestSource({ requests, service, sessions, warn }: Sess
     if (!request) throw new SourceRefusal('not_found', 'No such request');
     return request;
   };
-  const itemOf = (request: PendingRequest, { taskId, projectId }: { taskId: number | null; projectId: number }): SourceItem => ({
+  const subjectOf = (request: PendingRequest, harness: string): { subject?: string } => {
+    const subject = requests.subjectOf(request, harness);
+    return subject === null ? {} : { subject: headOf(subject) };
+  };
+  const itemOf = (request: PendingRequest, { taskId, projectId, harness }: Pick<OpenRequest, 'taskId' | 'projectId' | 'harness'>): SourceItem => ({
     source: 'session_request',
     itemId: String(request.id),
     threadId: taskId,
     projectId,
     title: titleOf(request),
+    ...subjectOf(request, harness),
     open: request.state === 'open',
     rev: requestRev(request),
     // The hub cannot tell what a tool will do.

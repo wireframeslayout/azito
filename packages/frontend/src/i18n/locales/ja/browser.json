@@ -1,5 +1,6 @@
 {
   "toolbar": {
+    "more": "そのほかの操作",
     "back": "戻る",
     "forward": "進む",
     "stop": "読み込みを中止",
@@ -16,8 +17,13 @@
     "disconnected": "切断",
     "reconnecting": "つなぎ直しています",
     "retry": "もう一度つなぐ",
+    "browserClosed": "ブラウザーが終了しました",
+    "openAgain": "もう一度開く",
     "refused": "このブラウザを開く権限がありません",
-    "serverNotFound": "サーバーが見つかりません"
+    "serverNotFound": "サーバーが見つかりません",
+    "runtimeMissing": "このサーバーにはブラウザーの部品（Chromium）がありません。サーバーの設定の Setup から入れられます（そのマシンに Node.js が必要です）。",
+    "runtimeMissingWindows": "このサーバーにはブラウザーの部品（Chromium）がありません。Windows では Setup から入れられないので、そのマシンで npx playwright@{{version}} install chromium を実行してください（Node.js が必要です）。",
+    "details": "詳細"
   },
   "newTab": "新しいタブ",
   "closeTab": "タブを閉じる",

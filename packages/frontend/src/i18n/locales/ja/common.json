@@ -202,6 +202,7 @@
     "launchingCodex": "Codex を起動中…",
     "launchingAgent": "エージェントを起動中…",
     "clipboardFailed": "コピー失敗: HTTPS でないためクリップボード API が使えません",
+    "pressToType": "押すと入力できます",
     "connecting": "接続中…",
     "launchTimeout": "起動がタイムアウトしました",
     "supervisedMonitoring": "エージェントの起動を監視中…",
@@ -354,5 +355,11 @@
     "hint": "ハブにつながると、そのまま開きます。",
     "retry": "もう一度",
     "otherKey": "別の鍵を使う"
+  },
+  "automationNotice": {
+      "off": "オートメーションは切れます:\n{{names}}",
+      "deleted": "次のオートメーションも削除されます:\n{{names}}",
+      "unknown": "オートメーションがあるか確かめられませんでした。",
+    "checking": "オートメーションがあるか確かめています…"
   }
 }

@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '../../../i18n';
+import { callApiWithStatus } from '../../../api/contractClient';
+import { ThreadActivityContext, type ActivityHost } from '../activity/threadActivityContext';
+import WorkflowRunTab from './WorkflowRunTab';
+
+const mocks = vi.hoisted(() => ({ readOnly: false, toast: vi.fn(), openActions: vi.fn(), requestOpen: vi.fn(), notify: [] as Array<(id: number) => void> }));
+vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
+vi.mock('../../../hooks/useNotificationChannel', () => ({
+  useNotificationChannel: (handlers: { onThreadUpdated?: (id: number) => void }) => { if (handlers.onThreadUpdated) mocks.notify.push(handlers.onThreadUpdated); },
+}));
+vi.mock('../../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
+vi.mock('../../../hooks/useAuthSelf', () => ({ useIsReadOnly: () => mocks.readOnly }));
+vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
+vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
+vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: mocks.requestOpen }) }));
+vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
+
+const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
+const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
+const progress = (steps: object[], more: object = {}) => ({
+  runId: 9, number: 2, status: 'running', active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
+  worktreePath: '/p/.worktrees/g2-612', branch: 'task/g2-612', startedAt: '2026-12-31 00:00:00', endedAt: null, steps, ...more,
+});
+
+let detail: object;
+let stop: () => Promise<{ status: number; body: unknown }>;
+const open = vi.fn();
+const host = { threadId: 612, detail: { data: { projectId: 1, subthreads: [] } }, open } as unknown as ActivityHost;
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en');
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.useFakeTimers();
+  mocks.readOnly = false;
+  mocks.notify.length = 0;
+  detail = progress([step('plan', { status: 'confirm', waitingItem: { source: 'run_step', id: '1' } })]);
+  stop = async () => ({ status: 200, body: { ok: true } });
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/tasks/:id/runs') return { status: 200, body: [{ id: 9, number: 2, engine: 'steps', startedAt: '2026-12-31 00:00:00' }] };
+    if (route === 'GET /api/threads/:id/workflow-runs/:runId') return { status: 200, body: detail };
+    return stop();
+  }) as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+async function mount() {
+  render(<ThreadActivityContext.Provider value={host}><WorkflowRunTab isVisible onSelectRun={() => {}} /></ThreadActivityContext.Provider>);
+  for (let i = 0; i < 4; i++) await wait();
+}
+const click = async (name: string | RegExp) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+  await wait();
+};
+
+it('shows where the run stands and opens the item that waits', async () => {
+  await mount();
+  expect(screen.getByText('Needs you', { selector: 'span' })).toBeInTheDocument();
+  await click('Open the confirmation');
+  expect(mocks.requestOpen).toHaveBeenCalledWith({ source: 'run_step', id: '1' }, 612);
+  expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 612 });
+  await click(/Conversation W-1/);
+  expect(open).toHaveBeenCalledWith('chat', { projectId: 1, sessionId: 41 });
+});
+
+it('says that it is stopping, and waits for the same stop when pressed again', async () => {
+  let answer!: (value: { status: number; body: unknown }) => void;
+  stop = () => new Promise((resolve) => { answer = resolve; });
+  await mount();
+  await click('Stop');
+  await click('Stopping');
+  const stops = vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route.endsWith('/stop'));
+  expect(stops).toHaveLength(2);
+  await act(async () => { answer({ status: 409, body: { error: 'plan W-1', code: 'steps_still_running' } }); });
+  await wait();
+  expect(screen.getByText(/not known to have stopped.*\(W-1\)/)).toBeInTheDocument();
+  // Only what it is about: the hub's own sentence is not put under it.
+  expect(screen.queryByText(/plan W-1/)).toBeNull();
+});
+
+it('does not say that a run is over while it is being stopped or not known to have stopped', async () => {
+  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled', reason: 'stopped_by_user' })] })], { active: false, status: 'failed', stopping: true });
+  await mount();
+  expect(screen.getByRole('status')).toHaveTextContent('Stopping');
+  expect(screen.queryByText(/Ended/)).toBeNull();
+  expect(screen.getByText('Stopped by you.')).toBeInTheDocument();
+  expect(screen.queryByText('stopped_by_user')).toBeNull();
+});
+
+it('offers a read-only device no stop', async () => {
+  mocks.readOnly = true;
+  await mount();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+});
+
+it('does not open another conversation when a step grows between the press and the click', async () => {
+  await mount();
+  const first = screen.getByRole('button', { name: /Conversation W-1/ });
+  fireEvent.pointerDown(first, { pointerId: 1, isPrimary: true });
+  detail = progress([step('plan', { partners: [partner(2), partner(1)] })]);
+  await act(async () => { for (const notify of mocks.notify) notify(612); });
+  await wait(1_000);
+  await wait();
+  // What is being pressed stays where it was.
+  expect(screen.queryByRole('button', { name: /Conversation W-2/ })).toBeNull();
+  fireEvent.pointerUp(first, { pointerId: 1, isPrimary: true });
+  await wait(400);
+  const second = screen.getByRole('button', { name: /Conversation W-2/ });
+  // A click that comes to another button than the one pressed is refused.
+  fireEvent.pointerDown(screen.getByRole('button', { name: /Conversation W-1/ }), { pointerId: 2, isPrimary: true });
+  await act(async () => { fireEvent.click(second); });
+  expect(open).not.toHaveBeenCalled();
+});

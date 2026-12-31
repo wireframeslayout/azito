@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findPaneByTab, listPanes, type DropZone, type PaneNode } from '../../../../hooks/paneLayoutTree';
+import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { usePaneRects } from '../../../../hooks/usePaneRects';
 import ContextMenu, { useContextMenu } from '../../../ContextMenu';
 import { Icon, type IconName } from '../../../ui/Icon';
@@ -10,6 +11,8 @@ import { focusWhenUsable } from './focusWhenUsable';
 import NextTabBar from './NextTabBar';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_PX, paneView } from './paneView';
 import TabHost from './TabHost';
+import TabListSheet from './TabListSheet';
+import { TabCountContext, TabSwitcherContext } from './tabSwitcherContext';
 import type { Side } from './tabsState';
 import { useContainerSize } from './useContainerSize';
 import type { NextTabs } from './useNextTabs';
@@ -55,10 +58,15 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   const drawnPanes = listPanes(view.root);
   const panes = listPanes(tabs.layout.root);
   const isSplit = panes.length > 1;
-  // One tab that cannot be closed is not a choice: it is drawn without a row.
-  const hasRow = tabs.items.length > 1 || tabs.items.some((item) => item.closable);
   const { drag, start, end } = useTabDrag();
   const { menu, showAt, hide } = useContextMenu();
+  const isMobile = useIsMobile();
+  // One tab that cannot be closed is not a choice: it is drawn without a row. On a narrow screen what is shown may take
+  // the row's place, and open the list itself.
+  const hasRow = (tabs.items.length > 1 || tabs.items.some((item) => item.closable))
+    && !(isMobile && tabs.items.find((item) => item.key === tabs.activeId)?.hidesRow);
+  const listOpener = useRef<() => void>(undefined);
+  const openList = useCallback(() => listOpener.current?.(), []);
   const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId, scope);
   const sides = tabs.dirs.flatMap((dir) => EDGES[dir]);
 
@@ -75,6 +83,13 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
     if (to === pane.tabIds.indexOf(key) || to < 0 || to >= pane.tabIds.length) return;
     follow.moved(key);
     tabs.move(key, to);
+  };
+
+  /** The place a step away from the tab in its own pane; undefined past either end. */
+  const stepped = (key: string, step: -1 | 1): number | undefined => {
+    const { tabIds } = findPaneByTab(tabs.layout.root, key)!;
+    const to = tabIds.indexOf(key) + step;
+    return to >= 0 && to < tabIds.length ? to : undefined;
   };
 
   const onDrop = (paneId: string, zone: DropZone, index?: number) => {
@@ -125,6 +140,8 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   };
 
   const rowAction = (pane: PaneNode) => {
+    // A narrow screen has no room for buttons that cannot be used.
+    if (isMobile && view.isNarrow) return null;
     if (!isSplit) {
       return (
         <>
@@ -148,6 +165,22 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
       return index === 0 ? t('frame.next.tabs.leftLabel') : t('frame.next.tabs.rightLabel');
     }
     return t('frame.next.tabs.paneLabel', { n: index + 1 });
+  };
+
+  /** Null with nothing to show: the row then keeps no place for it. */
+  const endOfRow = (pane: PaneNode) => {
+    const listsTabs = isMobile && tabs.items.length > 1 && pane.id === drawnPanes[drawnPanes.length - 1].id;
+    const parts = [
+      rowAction(pane),
+      listsTabs && <RowAction icon="windows" label={t('frame.next.mobile.tabs.open')} disabledReason={null} onClick={openList} />,
+      rowEnd?.(pane.id, view.isNarrow),
+    ];
+    return parts.some(Boolean) ? <>{parts[0]}{parts[1]}{parts[2]}</> : null;
+  };
+
+  const closeIn = (key: string, paneId: string) => {
+    follow.closed(key, paneId);
+    tabs.close(key);
   };
 
   const enter = (key: string) => {
@@ -181,13 +214,10 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
             activeId={pane.activeTabId}
             label={rowLabel(pane)}
-            actions={rowEnd ? <>{rowAction(pane)}{rowEnd(pane.id, view.isNarrow)}</> : rowAction(pane)}
+            actions={endOfRow(pane)}
             onSelect={tabs.select}
             onEnter={enter}
-            onClose={(key) => {
-              follow.closed(key, pane.id);
-              tabs.close(key);
-            }}
+            onClose={(key) => closeIn(key, pane.id)}
             onMove={reorder}
             onMenu={openMenu}
             onDragStart={(key) => start({ tabId: key, fromPaneId: pane.id })}
@@ -196,7 +226,23 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
           />
         )}
       />
-      <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} covered={covered} />
+      <TabSwitcherContext.Provider value={openList}>
+        <TabCountContext.Provider value={tabs.items.length}>
+          <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} covered={covered} />
+        </TabCountContext.Provider>
+      </TabSwitcherContext.Provider>
+      {isMobile && (nested?.isVisible ?? true) && (
+        <TabListSheet
+          scope={scope}
+          items={tabs.items}
+          activeId={tabs.activeId}
+          onSelect={tabs.select}
+          onClose={tabs.close}
+          canMove={(key, step) => stepped(key, step) !== undefined}
+          onMove={(key, step) => tabs.move(key, stepped(key, step)!)}
+          openerRef={listOpener}
+        />
+      )}
       {menu && <ContextMenu menu={menu} onClose={hide} />}
     </div>
   );

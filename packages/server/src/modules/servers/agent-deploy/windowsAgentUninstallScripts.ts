@@ -82,6 +82,23 @@ export function parseFolderOutput(output: string): ScriptOutcome {
   throw unreadable(output);
 }
 
+// ─── What is left on purpose ───
+
+/** Whether a folder the removal leaves alone is there. Any other reason it cannot be looked at is an error, never `ABSENT`. */
+export function presenceScript(folder: string): string {
+  return [
+    `try { $null = Get-Item -LiteralPath ${powershellDialect.quote(folder)} -Force -ErrorAction Stop; Write-Output 'PRESENT' }`,
+    "catch { if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { Write-Output 'ABSENT' } else { throw } }",
+  ].join('\n');
+}
+
+export function parsePresenceOutput(output: string, folder: string, why: string): ScriptOutcome {
+  const last = lines(output).pop() ?? '';
+  if (last === 'ABSENT') return { outcome: 'absent' };
+  if (last === 'PRESENT') return { outcome: 'skipped', detail: `${folder} was left in place: ${why}` };
+  throw unreadable(output);
+}
+
 // ─── Looking at the host ───
 
 /**

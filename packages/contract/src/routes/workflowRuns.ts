@@ -1,0 +1,237 @@
+import { z } from 'zod';
+import { apiErrorSchema, invalidRequestSchema, okSchema } from '../common';
+import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '../executionSettings';
+import type { RouteDefinition } from '../route';
+import { runSchema } from './runs';
+
+// Starting, stopping and following a workflow run on a thread. An operator-only route (`access.ts`): the person who starts a run
+// has chosen what was shown, which is the run's approval.
+
+const idText = z.string().regex(/^[1-9][0-9]*$/);
+export const branchNameSchema = z.string().min(1).max(200);
+
+const previewBodySchema = z.object({
+  workflow: z.string().min(1).max(100),
+  /** The execution profile of the steps that name none. */
+  defaultProfile: z.string().min(1).max(100),
+  /**
+   * `new`: the run makes its own worktree. `continue`: it goes on in the worktree and branch of the run before.
+   * Left out, the preview says what else it can, without a fingerprint.
+   */
+  workspace: z.enum(['new', 'continue']).optional(),
+  serverName: z.string().min(1).max(100).optional(),
+  baseBranch: branchNameSchema.optional(),
+  workBranch: branchNameSchema.optional(),
+  workingDirectory: z.string().min(1).max(4096).optional(),
+  skipPr: z.boolean().optional(),
+  /** Left out, as `workspace`. */
+  request: z.string().trim().min(1).max(100_000).optional(),
+  /** The sub-threads of a `many` workflow, in the order they are started in as far as `after` allows. */
+  items: z.array(z.object({
+    threadId: z.number().int().positive(),
+    /** What its run is to do. An empty one is answered as a problem of that item. */
+    request: z.string().trim().max(100_000),
+    /** The sub-threads that have to be done first. */
+    after: z.array(z.number().int().positive()).max(200),
+  }).strict()).max(200).optional(),
+  /** How many sub-threads at once. Left out, as the definition says. */
+  maxParallel: z.number().int().min(1).max(3).optional(),
+}).strict();
+
+const startBodySchema = previewBodySchema.required({ workspace: true, request: true }).extend({
+  /** What the preview showed. */
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The same ID again answers with the run it started. */
+  requestId: z.string().uuid(),
+}).strict();
+
+export const stepViewSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(['agent', 'evaluate', 'threads']),
+  after: z.array(z.string()),
+  when: z.record(z.string(), z.string()).optional(),
+  skill: z.string().nullable(),
+  question: z.string().optional(),
+  choices: z.array(z.string()).optional(),
+  /** Of a `threads` step: the workflow each sub-thread is run with. */
+  workflow: z.string().optional(),
+  /** One entry for each partner of the step. The settings are null for a profile that does not exist. */
+  profiles: z.array(z.object({
+    name: z.string(),
+    harness: z.enum(EXECUTION_HARNESSES).nullable(),
+    model: z.string().nullable(),
+    effort: z.enum(EFFORTS).nullable(),
+    permissionMode: z.enum(PERMISSION_MODES).nullable(),
+  })),
+  writes: z.boolean(),
+  confirm: z.boolean(),
+  conversation: z.enum(['run', 'new']),
+  onFail: z.string().optional(),
+  maxRetries: z.number().optional(),
+});
+
+const externalTextSchema = z.object({ title: z.string(), description: z.string() });
+const layerSchema = z.enum(['builtin', 'global', 'project']);
+
+/** A workflow a batch runs. Null when it cannot be read: the problems say why. */
+const ranWorkflowSchema = z.object({
+  name: z.string(), label: z.string(), layer: layerSchema, steps: z.array(stepViewSchema),
+}).nullable();
+
+export const targetViewSchema = z.object({
+  serverName: z.string().nullable(),
+  workingDirectory: z.string().nullable(),
+  baseBranch: z.string().nullable(),
+  targetBranch: z.string().nullable(),
+  /** Null: the branch is named when the run makes its worktree. */
+  workBranch: z.string().nullable(),
+  skipPr: z.boolean(),
+  /** The worktree the run goes on in, with the number of files in it that are not committed. */
+  continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),
+  repository: z.object({
+    provider: z.string(), url: z.string().nullable(), owner: z.string().nullable(), repoName: z.string().nullable(),
+  }).nullable(),
+});
+
+export const workflowRunPreviewSchema = z.object({
+  /** Null while there are problems: it cannot be started. */
+  fingerprint: z.string().nullable(),
+  workflow: z.object({ name: z.string(), label: z.string(), layer: layerSchema }).nullable(),
+  steps: z.array(stepViewSchema),
+  target: targetViewSchema,
+  /** The worktree an earlier run of the thread left, which `continue` would go on in. */
+  previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
+  /** Set when someone outside wrote the thread's text: all of it. */
+  externalText: externalTextSchema.nullable(),
+  /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */
+  batch: z.object({
+    maxParallel: z.number(),
+    items: z.array(z.object({
+      threadId: z.number(),
+      title: z.string(),
+      request: z.string(),
+      after: z.array(z.number()),
+      /** Set when someone outside wrote the sub-thread's text: all of it. */
+      external: externalTextSchema.nullable(),
+    })),
+    /** What each sub-thread is run with. */
+    workflow: ranWorkflowSchema,
+    /** What is run, once, for a sub-thread whose merge conflicts. */
+    fix: ranWorkflowSchema,
+  }).optional(),
+  problems: z.array(z.object({
+    stepId: z.string().nullable(),
+    code: z.string(),
+    message: z.string(),
+    /** The folder, branch or name the reason is about; the folder to be trusted for `trust_required`. */
+    detail: z.string().optional(),
+    /** The sub-thread the reason is about. */
+    threadId: z.number().optional(),
+  })),
+});
+
+const stepProgressSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(['agent', 'evaluate', 'threads']),
+  after: z.array(z.string()),
+  when: z.record(z.string(), z.string()).optional(),
+  question: z.string().optional(),
+  /** `confirm`: a person is awaited. `stopped`: called off with the run. `not_run`: the run ended before it was asked. */
+  status: z.enum(['pending', 'running', 'confirm', 'done', 'failed', 'skipped', 'stopped', 'not_run']),
+  /** 0 while nothing has been asked. */
+  attempt: z.number(),
+  /** The item of the list of actions that awaits the person. */
+  waitingItem: z.object({ source: z.enum(['run_step', 'session_request']), id: z.string() }).nullable(),
+  partners: z.array(z.object({
+    rowId: z.number(),
+    /** Null for a step with one partner. */
+    name: z.string().nullable(),
+    state: z.enum(['running', 'confirm', 'done', 'failed', 'cancelled']),
+    reason: z.string().nullable(),
+    summary: z.string().nullable(),
+    choice: z.string().nullable(),
+    sessionId: z.number().nullable(),
+    sessionNumber: z.number().nullable(),
+  })),
+});
+
+export const workflowRunProgressSchema = z.object({
+  runId: z.number(),
+  number: z.number(),
+  status: z.string(),
+  /** It may still move on. */
+  active: z.boolean(),
+  /** A stop is under way. */
+  stopping: z.boolean(),
+  /** A partner of the run is not known to have stopped. */
+  unstopped: z.boolean(),
+  /** What the run was started with cannot be read, so nothing moves it on and its steps cannot be listed. */
+  held: z.boolean(),
+  workflowLabel: z.string().nullable(),
+  request: z.string().nullable(),
+  worktreePath: z.string().nullable(),
+  branch: z.string().nullable(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  steps: z.array(stepProgressSchema),
+});
+
+export type WorkflowRunProgress = z.infer<typeof workflowRunProgressSchema>;
+export type WorkflowRunRequest = z.infer<typeof previewBodySchema>;
+export type WorkflowRunStart = z.infer<typeof startBodySchema>;
+export type WorkflowRunPreview = z.infer<typeof workflowRunPreviewSchema>;
+
+const errorSchema = apiErrorSchema.extend({ code: z.string().optional() });
+
+export const workflowRunRouteContract = {
+  'POST /api/threads/:id/workflow-runs/preview': {
+    summary: 'What a workflow run started on the thread would do, or why it cannot be started.',
+    params: z.object({ id: idText }),
+    body: previewBodySchema,
+    response: workflowRunPreviewSchema,
+    errors: { 400: z.union([invalidRequestSchema, errorSchema]), 404: errorSchema },
+    validateInput: true,
+  },
+  'POST /api/threads/:id/workflow-runs': {
+    summary: 'Start the workflow run that was previewed. 409 `workflow_changed` carries the preview as it is now.',
+    params: z.object({ id: idText }),
+    body: startBodySchema,
+    status: 201,
+    response: z.object({ run: runSchema }),
+    errors: {
+      400: z.union([invalidRequestSchema, errorSchema]),
+      404: errorSchema,
+      409: z.object({
+        error: z.string(),
+        code: z.string().optional(),
+        preview: workflowRunPreviewSchema.optional(),
+        resources: z.record(z.string(), z.unknown()).optional(),
+      }),
+    },
+    validateInput: true,
+  },
+  'POST /api/threads/:id/workflow-runs/withdraw': {
+    summary: 'Give up a start that had no answer: the run it made, or null, and then 409 `start_withdrawn` when it arrives.',
+    params: z.object({ id: idText }),
+    body: z.object({ requestId: z.string().uuid() }).strict(),
+    response: z.object({ run: runSchema.nullable() }),
+    errors: { 400: invalidRequestSchema, 404: errorSchema },
+    validateInput: true,
+  },
+  'GET /api/threads/:id/workflow-runs/:runId': {
+    summary: 'Where each step of a workflow run stands.',
+    params: z.object({ id: idText, runId: idText }),
+    response: workflowRunProgressSchema,
+    errors: { 400: invalidRequestSchema, 404: errorSchema, 409: errorSchema },
+    validateInput: true,
+  },
+  'POST /api/threads/:id/workflow-runs/:runId/stop': {
+    summary: 'Stop a workflow run and its conversations; the worktree and branch stay. A run that has ended answers ok.',
+    params: z.object({ id: idText, runId: idText }),
+    response: okSchema,
+    errors: { 400: invalidRequestSchema, 404: errorSchema, 409: errorSchema, 503: errorSchema },
+    validateInput: true,
+  },
+} satisfies Record<string, RouteDefinition>;

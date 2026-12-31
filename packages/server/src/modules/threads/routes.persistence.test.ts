@@ -13,6 +13,7 @@ import { ThreadGate } from './ThreadGate';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
 
 let db: SqliteDatabase;
@@ -48,7 +49,7 @@ beforeEach(async () => {
   notificationBus.on((event) => emitted.push(event));
   const gate = new ThreadGate(threadRepo, new KeyedMutex());
   archive = new ThreadArchiveService(threadRepo, {
-    assertCloseable: vi.fn(), close: vi.fn(async () => undefined), reopen: vi.fn(),
+    assertCloseable: vi.fn(), stopSteps: vi.fn(async () => []), close: vi.fn(async () => undefined), reopen: vi.fn(),
   }, {
     ...NO_CONVERSATIONS,
     // As the real one: none of the thread's conversations is open when it returns.
@@ -62,6 +63,7 @@ beforeEach(async () => {
     threadViews: new ThreadViews(new SqliteThreadViewRepository(db), (ids) => new Map(ids.map((id) => [id, 'idle' as const]))),
     sessionService: { create: createSession, absence } as never,
     notificationBus,
+    referenceRepo: new SqliteThreadReferenceRepository(db),
   });
 });
 

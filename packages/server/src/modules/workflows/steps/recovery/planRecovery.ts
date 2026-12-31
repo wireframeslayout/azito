@@ -3,8 +3,7 @@ import type { WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { recordedRequest, startOfRow } from '../applyDecision';
 import type { StepQuestion } from '../SqliteStepsRunStore';
 import type { StepRow } from '../StepRow';
-import type { RestoredStep, StepRecoveryFacts, StepStart } from '../StepRuntime';
-import { decideStepRecovery } from './decideStepRecovery';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryRow, StepStart } from '../StepRuntime';
 
 export interface RecoveryInput {
   run: RunRef;
@@ -13,9 +12,11 @@ export interface RecoveryInput {
   active: boolean;
   snapshot: WorkflowRunSnapshot | null;
   questions: readonly StepQuestion[];
-  inspect(rowId: number): StepRecoveryFacts;
+  decide(found: StepRecoveryRow): StepRecoveryDecision;
   /** Something is being asked about the row now. */
   isHanding(rowId: number): boolean;
+  /** Rows whose partner is not known to have stopped. */
+  stopPending: readonly number[];
 }
 
 export interface RecoveryPlan {
@@ -26,12 +27,18 @@ export interface RecoveryPlan {
 }
 
 /** What a restart of the hub leaves to be done for one run. Writes nothing. */
-export function planRecovery({ run, rows, active, snapshot, questions, inspect, isHanding }: RecoveryInput): RecoveryPlan {
+export function planRecovery({ run, rows, active, snapshot, questions, decide, isHanding, stopPending }: RecoveryInput): RecoveryPlan {
   const plan: RecoveryPlan = { restarts: [], resumes: [], giveUps: [], stops: [] };
   for (const row of rows) {
-    if (isHanding(row.id) || (row.state !== 'cancelled' && !(active && row.state === 'running'))) continue;
+    if (isHanding(row.id)) continue;
+    // A stop that was not seen through is asked again, whatever has become of the row; a running one has its own say below.
+    if (stopPending.includes(row.id) && row.state !== 'running') {
+      plan.stops.push(row.id);
+      continue;
+    }
+    if (row.state !== 'cancelled' && !(active && row.state === 'running')) continue;
     const questionId = questions.find((question) => question.stepRowId === row.id)?.questionId ?? null;
-    const decision = decideStepRecovery({ row, facts: inspect(row.id), questionId, snapshotTrusted: snapshot !== null });
+    const decision = decide({ row, questionId, snapshotTrusted: snapshot !== null });
     switch (decision.type) {
       case 'restart':
         plan.restarts.push(startOfRow(snapshot!, run, rows, row, recordedRequest(row)));

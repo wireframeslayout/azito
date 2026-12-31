@@ -45,7 +45,6 @@ beforeEach(() => {
     if (path === '/workers/types') return ['claude', 'generic'];
     if (path === '/workers/models/claude') return [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }];
     if (path === '/workers/models/generic') return [];
-    if (path === '/agents?context=subagent') return [{ type: 'codex', label: 'Codex', models: [{ id: 'gpt', label: 'GPT' }] }];
     if (path === '/sidekicks') return [{ name: 'custom-plan', tags: ['planning'], isDefault: false }, { name: 'custom-test', tags: ['testing'], isDefault: true }];
     return [];
   });

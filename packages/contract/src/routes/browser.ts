@@ -11,7 +11,11 @@ export const browserRouteContract = {
       running: z.boolean(), clientCount: z.number(),
       pages: z.array(z.object({ id: z.string(), group: z.string(), clientCount: z.number(), url: z.string().nullable() })),
     }),
-    errors: { 400: apiErrorSchema },
+    errors: {
+      400: apiErrorSchema,
+      // The browser of an agent server could not be asked: not the same as none being open.
+      502: z.object({ error: z.string(), code: z.enum(['agent_outdated', 'unreachable', 'timeout', 'failed']) }),
+    },
   },
   'POST /api/browser/stop': { summary: 'Stop the browser of a server.', query: serverQuery, response: okSchema, errors: { 400: apiErrorSchema } },
   'POST /api/browser/keepalive': {
@@ -21,7 +25,7 @@ export const browserRouteContract = {
   'POST /api/browser/open': {
     summary: 'Open a tab. A task owns what it opens and gets no CDP endpoint.',
     body: z.object({ server: z.string(), url: z.string().optional(), holdSeconds: z.number().optional(), taskId: z.number().optional(), label: z.string().optional() }),
-    response: z.object({ groupId: z.string(), tabId: z.string(), targetId: z.string().nullable(), cdpEndpoint: z.string().optional() }),
+    response: z.object({ groupId: z.string(), tabId: z.string(), targetId: z.string().nullable(), cdpEndpoint: z.string().optional(), cdpUnavailable: z.string().optional() }),
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 500: apiErrorSchema, 502: apiErrorSchema, 504: apiErrorSchema },
   },
   'POST /api/browser/close-group': {

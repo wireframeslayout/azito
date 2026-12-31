@@ -66,6 +66,8 @@ export interface BrowserAuthInfo {
 const DIALOG_TIMEOUT_MS = 30_000;
 const FILECHOOSER_TIMEOUT_MS = 60_000;
 const CLOSE_TIMEOUT_MS = 3_000;
+// How long the size must stay the same before the picture is sent again.
+const RESIZE_SETTLE_MS = 300;
 
 export class BrowserPage {
   private cdp: CDPSession | null = null;
@@ -82,6 +84,7 @@ export class BrowserPage {
   private _pendingAuth: BrowserAuthInfo | null = null;
   private _navigationCount = 0;
   private cdpDetachers: Array<() => void> = [];
+  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private page: Page) {}
 
@@ -322,11 +325,7 @@ export class BrowserPage {
     cdp.on('Page.screencastFrame', onScreencastFrame);
     this.cdpDetachers.push(() => cdp.off('Page.screencastFrame', onScreencastFrame));
 
-    await this.cdp.send('Page.startScreencast', {
-      format: 'jpeg',
-      quality: 80,
-      everyNthFrame: 1,
-    });
+    await this.startScreencast(cdp);
 
     try {
       const info = await this.cdp.send('Target.getTargetInfo') as { targetInfo?: { targetId?: string } };
@@ -357,6 +356,24 @@ export class BrowserPage {
     this.cdpDetachers.push(() => cdp.off('Target.targetInfoChanged', onTargetInfoChanged));
 
     await this.refreshTitle();
+  }
+
+  private async startScreencast(cdp: CDPSession): Promise<void> {
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 80, everyNthFrame: 1 });
+  }
+
+  // After several resizes in a row, the last frame Chromium sends can be of a size in between, and a
+  // page that does not move sends no other: a screencast started again sends one of the current size.
+  private resendFrameOnceSettled(): void {
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    this.resizeTimer = setTimeout(() => {
+      this.resizeTimer = null;
+      const cdp = this.cdp;
+      if (!cdp) return;
+      cdp.send('Page.stopScreencast')
+        .then(() => this.startScreencast(cdp))
+        .catch((err) => console.warn('[browser] could not send the picture again after a resize:', err));
+    }, RESIZE_SETTLE_MS);
   }
 
   // Re-reads the target's title via CDP and applies it (emitting 'title'
@@ -469,6 +486,8 @@ export class BrowserPage {
     this._pendingFileChooser = null;
     this._pendingAuth = null;
     this.emitter.removeAllListeners();
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    this.resizeTimer = null;
     for (const detach of this.cdpDetachers.splice(0)) detach();
 
     if (this.cdp) {
@@ -779,6 +798,7 @@ export class BrowserPage {
         // NOTE: viewport is per-page, not per-client. When multiple clients view the
         // same page, the last resize message wins (last-writer-wins).
         await this.page.setViewportSize({ width, height }).catch(() => {});
+        this.resendFrameOnceSettled();
         break;
       }
     }

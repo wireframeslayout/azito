@@ -1,4 +1,6 @@
-import type { ReactNode, RefObject } from 'react';
+import { useContext, useLayoutEffect, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { formatWindowId } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
@@ -6,6 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { WindowIdChip } from '../ui/WindowIdChip';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
+import { ThreadHeaderSlotContext, useHeaderMenuItems } from '../threads/threadHeaderSlot';
 import { ChatTitle } from './ChatTitle';
 
 interface SessionHeaderProps {
@@ -31,41 +34,62 @@ interface SessionHeaderProps {
 export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
+  const slot = useContext(ThreadHeaderSlotContext);
   const Heading = threadTitle === undefined ? 'h2' : 'h3';
+  const openCli = !session.archivedAt && capabilities.handoff === 'to_cli' ? onOpenCli : undefined;
+  const earlier = [
+    { id: session.harnessSessionId, label: t('conversations.current') },
+    ...conversations.map((conversation, index) => ({ id: conversation.harnessSessionId, label: t('conversations.earlier', { number: index + 1 }) })),
+  ];
+  const actions: ContextMenuItem[] = session.archivedAt ? [] : [
+    { label: t('settings'), onClick: onSettings },
+    ...(messagingItem ? [messagingItem] : []),
+    { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
+  ];
+  useHeaderMenuItems(slot, [
+    // The heading that shows it has no row here.
+    { label: t('conversationNumber', { number: formatWindowId(session.number) }), disabled: true, onClick: () => {} },
+    ...(conversations.length > 0 ? earlier.map(({ id, label }) => ({ label, selected: id === shown, onClick: () => onShow(id) })) : []),
+    ...(openCli ? [{ label: t('cli.open'), onClick: openCli }] : []),
+    ...actions,
+  ]);
+  const inHeader = slot?.active === true;
+  useLayoutEffect(() => {
+    if (inHeader) menuRef.current = slot!.menu.current;
+  });
+  const title = (
+    <Heading className={slot ? 'chat-title sr-only' : 'chat-title'} data-chat-focus-fallback tabIndex={-1}>
+      {session.title === threadTitle
+        ? <WindowIdChip id={session.number} title={t('numberLabel')} />
+        : <ChatTitle title={session.title} number={session.number} />}
+    </Heading>
+  );
+
+  if (slot) {
+    return (
+      <>
+        {title}
+        {inHeader && slot.buttons && createPortal(<>{subagents}{messagesButton}</>, slot.buttons)}
+      </>
+    );
+  }
   return (
     <header className="chat-header">
-      <Heading className="chat-title" data-chat-focus-fallback tabIndex={-1}>
-        {session.title === threadTitle
-          ? <WindowIdChip id={session.number} title={t('numberLabel')} />
-          : <ChatTitle title={session.title} number={session.number} />}
-      </Heading>
+      {title}
       {conversations.length > 0 && (
         <FormSelect className="chat-conversations" aria-label={t('conversations.label')} value={shown} onChange={(e) => onShow(e.target.value)}>
-          <option value={session.harnessSessionId}>{t('conversations.current')}</option>
-          {conversations.map((conversation, index) => (
-            <option key={conversation.harnessSessionId} value={conversation.harnessSessionId}>{t('conversations.earlier', { number: index + 1 })}</option>
-          ))}
+          {earlier.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </FormSelect>
       )}
       {subagents}
       {messagesButton}
+      {openCli && <Button size="sm" onClick={openCli}>{t('cli.open')}</Button>}
       {!session.archivedAt && (
-        <>
-          {capabilities.handoff === 'to_cli' && onOpenCli && <Button size="sm" onClick={onOpenCli}>{t('cli.open')}</Button>}
-          <div ref={menuRef} style={{ display: 'contents' }}>
-            <MenuButton
-              label={t('menu')}
-              className="icon-btn toolbar-btn"
-              items={[
-                { label: t('settings'), onClick: onSettings },
-                ...(messagingItem ? [messagingItem] : []),
-                { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
-              ]}
-            >
-              <Icon name="more" size={16} />
-            </MenuButton>
-          </div>
-        </>
+        <div ref={menuRef} style={{ display: 'contents' }}>
+          <MenuButton label={t('menu')} className="icon-btn toolbar-btn" items={actions}>
+            <Icon name="more" size={16} />
+          </MenuButton>
+        </div>
       )}
     </header>
   );

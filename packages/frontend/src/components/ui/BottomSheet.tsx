@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 import { useHeldStill } from '../../hooks/useHeldStill';
 import { useHotkey, useOverlayStack } from '../../hooks/useHotkeys';
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
@@ -19,6 +20,8 @@ interface BottomSheetProps {
    * the button under the finger.
    */
   holdsHeightWhilePressed?: boolean;
+  /** Its caller keeps it in the history itself, so "back" is not given an entry for it. */
+  hasOwnHistory?: boolean;
   children: ReactNode;
 }
 
@@ -62,7 +65,7 @@ function useSheetFocus(open: boolean, isTop: boolean, ref: RefObject<HTMLDivElem
 }
 
 /** Drawn in the application's root and not where it is used: a sheet opened from a sheet covers the screen, not its parent. */
-export function BottomSheet({ open, onClose, label, initialFocusRef, holdsHeightWhilePressed, children }: BottomSheetProps) {
+export function BottomSheet({ open, onClose, label, initialFocusRef, holdsHeightWhilePressed, hasOwnHistory, children }: BottomSheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { id, isTop, depth } = useOverlayStack(open, ref);
   // The order in the page is the order of mounting, not of opening (a closed inner sheet can come before its parent).
@@ -78,6 +81,7 @@ export function BottomSheet({ open, onClose, label, initialFocusRef, holdsHeight
   } : {};
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: (event) => { if (shouldCloseOnKey(event)) onClose(); } }, open);
   useSheetFocus(open, isTop, ref, initialFocusRef);
+  useCloseOnBack(open && !hasOwnHistory, onClose);
   const [shouldRender, setShouldRender] = useState(open);
 
   useEffect(() => {

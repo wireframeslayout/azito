@@ -37,8 +37,23 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 - Back on the current screen, tabs, splits and the sidebar are as they were. A half-written chat message and a message being sent are kept on either screen. Terminals reconnect.
 - Each screen remembers its own selected project.
 - The left side of the new screen is a one-column sidebar: search and settings, the destinations (New thread, Actions, Projects and Environments; the "+" of Environments adds a server), the [thread list](#the-thread-list-the-new-screen), Active Windows, and "Back to the current screen". It stays while a global page such as Settings or Environments is open.
-- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it opens in a sheet from "Menu" at the top.
+- The sidebar can be folded away. Its width is 200–600px (320px at first): drag its right edge or use the left and right arrow keys, and double-click to reset. Both are saved in the browser. At 768px and below it gives way to the [menu at the bottom](#on-a-phone-new-screen).
 - When search, a notification or Active Windows asks to open a task or terminal there, you can choose "Open in the current screen". A chat opens in the tab of the thread it belongs to.
+- The browser's "back" and "forward" select the tab looked at before (the tabs inside a thread too); with the screen split, each pane goes back to what it showed. A closed tab, and an entry that would change nothing, is passed over. Choosing the same tab again, or a new title, adds nothing to the history. Switching between the conversations of a thread is not part of it. No tab is closed or made anew, so what is half written and unsaved stays. The history holds numbers of tabs only, never a file's path.
+
+### On a phone (new screen)
+
+At 768px and below, a menu of five at the bottom takes the sidebar's place: Threads, Actions, New, Projects and Menu. A device that only reads has no "New".
+
+- **Threads**: the thread list over the whole screen. Choosing a thread opens it; pressing "Threads" again returns to the list where it was. It shows the newest 30 at first (the sidebar shows 7). With nothing open, the list is what is shown. It is marked with new replies and the number of things waiting for you. While the list is shown the tabs under it count as unseen; a terminal is disconnected and connects again on the way back.
+- **Actions** (with the number waiting), **New** (what was written is kept) and **Projects** (the list).
+- **Menu**: search, environments ("+" adds one), settings, the archive, active windows, usage, server health, and back to the current screen.
+- The browser's "back" closes what is open (a sheet, a dialog, a menu) first, then goes to the tab looked at before inside the thread, then to the screen's tab or the list before it. On a confirmation it is "Cancel". Where something is shown when the app is entered, the list is put once under it, and "back" on that list leaves the app.
+- The menu is hidden while the on-screen keyboard or a terminal's row of keys is shown.
+- There are two rows at most above a thread's conversation. With one conversation and nothing else open there is the heading alone, and "+" is in it. What the conversation's heading holds goes into the thread's heading: the subagents and the number of messages as buttons, and settings, archive, "Open in CLI" and earlier conversations under a divider of "⋯". With two conversations or more there is the row of conversations, and with a tab inside, the row of those tabs (three rows only with both). The row of the screen's tabs is shown only where there are two or more and neither of those rows; otherwise "List of tabs" in the heading opens the same list. The "…" of a row in that list moves the tab earlier or later. The first of the conversation's items in "⋯" is the number of the conversation on screen (W-…).
+- A conversation is written at 15px. A long line of code, of a table or of a diff scrolls inside its own block. In the line under the input, the server and the branch are behind "…". The buttons of permission and question cards and of notices are as tall as a finger (44px).
+- A row of tabs scrolls sideways. With two tabs or more it ends with a button for the list of tabs; the tab switcher of a terminal's keys opens the same list, which also leads to the thread list.
+- Going to a wide screen and back (turning the phone, say) keeps what was open, what was written and the list's place.
 
 ### New thread (the new screen)
 
@@ -68,8 +83,8 @@ The sidebar lists the threads of every project, the one that moved last first (a
   - A spinner: a conversation or a window of the thread is working
   - A green check: a reply you have not seen in this browser. While a thread's tab is in front, the endings of its conversations and windows count as seen
 - While the mouse is over the list, while something is pressed and while you move with the arrow keys, no row moves (order, rows added or removed, open or closed; titles and marks stay current). A row that left keeps its place and cannot be pressed; the changes are applied once you leave. Opening or closing a row and "N more" take effect at once when you press them. Opening a row ends the hold of the arrow keys, and a mouse left still for 3 seconds has the changes applied once. While rows are held, the mark of a new subthread is shown on its parent, and what waits for you under "N more" is shown on that row.
-- The sheet of a narrow screen keeps its height from a press until you let go.
-- In the sidebar (the sheet included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
+- The "Menu" sheet of a narrow screen keeps its height from a press until you let go.
+- In the sidebar (the list and the sheet of a narrow screen included), if the content shifts during a press and you let go over another control, that control does nothing. What you pressed is done if it is still there and usable; nothing is done if the finger moved far.
 - While the mouse or the arrow keys are left where they are, each change is applied 3 seconds after it comes.
 - If something else shifts the list during a press, what opens is the row you pressed; nothing opens if it is gone.
 - With the keyboard: Tab enters the list, Up / Down move, Right opens, Left closes (or goes to the parent), Enter opens.
@@ -93,6 +108,25 @@ The sidebar lists the threads of every project, the one that moved last first (a
 - What has been read is read again on each notice of a change and on reconnecting. Nothing is read while the tab is not seen; it is read once when it is seen again.
 - A read-only device is shown nothing, and reads nothing.
 
+### Project tabs (the new screen)
+
+Choosing a row in the "Projects" list of the sidebar opens that project's tab (one per project); so does opening `/projects/:id`. The first row of the list, "All", is the tab of what belongs to no project.
+
+The sections are Wiki, Skills, Workflows, Files, Git, Repositories, Threads and Settings; "All" has Wiki, Skills, Workflows and Threads. A tab opened for the first time starts with Files for a project and with Threads for "All". The chosen section, the place, the open file, the width of the list, the wiki page and proposal looked at, and the chosen workflow and skill come back after a reload.
+
+- **Wiki**: does what the [wiki](wiki.md) screen does. The scope starts with the project in a project's tab and with "Global" in "All", and can be changed. "Wiki settings" goes to the settings screen. What is being written stays while you look at another section (not across a reload).
+- **Workflows**: the usable definitions (layer, what they override, number of steps) and why the others cannot be used. Choosing one shows its steps, where it is, and its text (TOML). A skill or execution profile that does not exist is marked "Not found". "Start with this workflow" opens the new-thread form of the project (not shown in "All").
+- **Skills**: the list, the body, and the workflows and steps that use a skill ("All" counts only built-in and global definitions). Adding and editing happen on the Sidekick screen.
+
+- **Files and Git**: the same as [inside a thread](#files-and-storage-inside-a-thread), except that the project is fixed and only the server and the folder can be chosen. They start at the first server with a working folder. A diff or a file opens as a tab of the screen.
+- **Reading the lists again**: coming back from another section or tab reads the folder and storage lists again. Open folders and what is being edited stay.
+- **What Git compares with**: the project's default branch. When the working folder is on the default branch, uncommitted changes and recent commits are listed; likewise when that server has no default branch, which is said in one line. Nothing is read again because work ended: it is read when the tab is seen again and with "Reload".
+- **Start a thread here**: opens the new-thread form with the project, server and folder filled in (only the project from Storage). What was written there stays. It cannot be pressed for a server a conversation does not run on (SSH); where a conversation cannot start in that folder, the form says so.
+- **Threads**: the project's threads, in the order and with the marks of the sidebar. "View archive" at the top goes to the archive.
+- **Settings**: the same as the project settings of the current screen. Choose the section at the top.
+
+An unsaved file or wiki text stays while you look at another section, and closing the tab asks first; fields of the settings are not asked about. A deleted project is said to be not found (the tab stays, and so does an unsaved file). On a read-only device every section shows a notice and reads nothing, and the saved places and paths are removed.
+
 ### Thread tabs (the new screen)
 
 A thread opens in one tab. Its heading is the number and the title (with "Archived" for an archived thread), and the "⋯" at the right offers the following. A read-only device is offered nothing that changes the thread.
@@ -111,6 +145,19 @@ A thread opens in one tab. Its heading is the number and the title (with "Archiv
 - The tab opens with the conversation you last chose in it; otherwise the thread's first conversation, then the most recently updated one.
 - `/?thread=<number>` (add `&chat=<conversation id>` for one conversation) opens it. A conversation opened from search or a notification opens in its thread's tab. If the hub does not answer within 10 seconds, the conversation opens in a tab of its own (a link that names no project says it cannot be opened).
 - A read-only device is not shown the content, and the tab is named by the number alone.
+
+### Workflows (the new screen)
+
+In a thread of a project, "Start a workflow" in "+" or in the header's "⋯" starts a workflow ([definitions and API](sessions.md#starting-and-stopping-a-workflow)). It is not offered on a read-only device or in an archived thread.
+
+- A dialog takes the workflow, the request, the default execution profile, the server, the base branch and the work branch. Before starting it shows the steps that would run (skill, profile, whether they write files, whether they need a confirmation) and why it cannot be started. In a thread with text written by someone outside, all of that text is shown before the Start button.
+- Where an earlier run left a worktree, you choose "Continue" or "Start fresh".
+- Where there is text written by someone outside, it cannot be started until "I have read it" under that text is checked. A changed text unchecks it.
+- The keyboard (Ctrl/Cmd+Enter) starts it only while the Start button is on screen; otherwise it moves to the list of steps.
+- The request stays in the browser until the run starts. When a start has no answer, what was sent stands in place of the form. "Send this again" sends it without starting it twice; "Cancel and go back" opens the run if it did start, and otherwise puts what was sent back into the fields.
+- Starting opens the "Workflow" tab: where each step stands, its attempt, links to the conversations and to the item to decide. "Stop" asks first; the worktree and branch stay.
+- Earlier runs are chosen at the top of the tab, or from "Workflow" in the activity.
+- Worktrees kept when a thread is archived are listed with the reason and a path to copy.
 
 ### Activity (the new screen)
 

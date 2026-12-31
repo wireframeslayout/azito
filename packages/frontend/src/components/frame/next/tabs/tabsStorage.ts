@@ -1,5 +1,6 @@
 import { createPane, findPane, findPaneByTab, listPanes, normalizeLayout, reconcile, reseedPaneIdCounter, type LayoutNode } from '../../../../hooks/paneLayoutTree';
 import { asRecord, isKindName, kindFor, TAB_KINDS } from './tabKinds';
+import { isTabNo, nextTabNo, noteTabNo } from './tabNumbers';
 import { UPPER_RULES, type TabRules } from './tabRules';
 import { activeKey, arrange, selectTab } from './tabsState';
 import type { KnownTab, NextTab, TabsLayout, TabsState, UnknownTabEntry } from './tabTypes';
@@ -10,18 +11,36 @@ const textOrNull = (value: unknown): string | null => (typeof value === 'string'
 const isTextOrAbsent = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
 
 /** Null when the entry cannot be read here: a kind unknown or not taken, or a shape that is not the kind's. */
-function readKnown(entry: unknown, rules: TabRules): KnownTab | null {
+function readKnown(entry: unknown, rules: TabRules): Omit<KnownTab, 'no'> | null {
   const raw = asRecord(entry);
   if (!raw || !isKindName(raw.kind) || !isTextOrAbsent(raw.title) || !isTextOrAbsent(raw.openerId)) return null;
   const { level } = TAB_KINDS[raw.kind];
   if (level !== 'any' && level !== rules.level) return null;
   const data = TAB_KINDS[raw.kind].parse(raw.data);
   if (!data || kindFor({ kind: raw.kind }).idOf(data) !== raw.id) return null;
-  return { status: 'ok', key: raw.id as string, kind: raw.kind, data, title: textOrNull(raw.title), openerId: textOrNull(raw.openerId), raw } as KnownTab;
+  return { status: 'ok', key: raw.id as string, kind: raw.kind, data, title: textOrNull(raw.title), openerId: textOrNull(raw.openerId), raw } as Omit<KnownTab, 'no'>;
 }
 
-function readEntries(entries: unknown[], rules: TabRules): NextTab[] {
+/** `renumbered`: a tab was saved without a number of its own (an older version opened it), and has one now. */
+function readEntries(entries: unknown[], rules: TabRules): { tabs: NextTab[]; renumbered: boolean } {
   const used = new Set<string>();
+  const numbers = new Set<number>();
+  let renumbered = false;
+  // All of them first: a new one must not be one that a later entry has.
+  entries.forEach((entry) => {
+    const no = asRecord(entry)?.no;
+    if (isTabNo(no)) noteTabNo(no);
+  });
+  const numberOf = (entry: unknown, readable: boolean): number => {
+    const saved = asRecord(entry)?.no;
+    if (isTabNo(saved) && !numbers.has(saved)) {
+      numbers.add(saved);
+      return saved;
+    }
+    // One that cannot be read is written back as it was, so nothing is saved for it.
+    renumbered ||= readable;
+    return nextTabNo();
+  };
   // The id of the tab that is always there is kept for it: an entry that cannot be read and has it gets another.
   const taken = (key: string): boolean => used.has(key) || key === rules.fixed?.key;
   const unique = (wanted: string): string => {
@@ -30,23 +49,26 @@ function readEntries(entries: unknown[], rules: TabRules): NextTab[] {
     used.add(key);
     return key;
   };
-  return entries.map((entry, index): NextTab => {
+  const tabs = entries.map((entry, index): NextTab => {
     const known = readKnown(entry, rules);
     // A second entry of one id is not merged away: it stays as it was saved.
     if (known && !used.has(known.key)) {
       used.add(known.key);
-      return known;
+      // The one that is always there has its own number, whatever was saved.
+      return { ...known, no: known.key === rules.fixed?.key ? rules.fixed.no : numberOf(entry, true) } as KnownTab;
     }
     const raw = asRecord(entry);
     const unknown: UnknownTabEntry = {
       status: 'unknown',
       key: unique(textOrNull(raw?.id) ?? `unreadable:${index}`),
+      no: numberOf(entry, false),
       title: textOrNull(raw?.title),
       openerId: textOrNull(raw?.openerId),
       raw: entry,
     };
     return unknown;
   });
+  return { tabs, renumbered };
 }
 
 /**
@@ -95,15 +117,16 @@ interface Saved {
   state: TabsState;
   /** The saved value around the tabs, so that fields a newer version added are written back. */
   envelope: Record<string, unknown>;
+  renumbered: boolean;
 }
 
 function build(envelope: Record<string, unknown>, entries: unknown[], rules: TabRules): Saved {
-  const read = readEntries(entries, rules);
+  const { tabs: read, renumbered } = readEntries(entries, rules);
   const tabs = rules.fixed ? withFixed(read, rules.fixed) : read;
   const layout = readLayout(envelope.layout, tabs.map((t) => t.key), rules);
   const state = arrange(tabs, layout.root, layout.focusedPaneId);
   // The selection an older version wrote wins over the panes it did not know of.
-  return { state: typeof envelope.activeId === 'string' ? selectTab(state, envelope.activeId) : state, envelope };
+  return { state: typeof envelope.activeId === 'string' ? selectTab(state, envelope.activeId) : state, envelope, renumbered };
 }
 
 function read(saved: string, rules: TabRules): Saved | null {
@@ -150,6 +173,7 @@ function written(tab: NextTab): unknown {
   return {
     ...tab.raw,
     id: tab.key,
+    no: tab.no,
     kind: tab.kind,
     title: tab.title,
     openerId: tab.openerId,
@@ -161,7 +185,7 @@ function written(tab: NextTab): unknown {
  * False when the browser did not take it. The tabs are written left to right with the selected one, so that a version
  * that knows no panes opens them as one row.
  */
-export function saveTabs(storageKey: string, { state, envelope }: Saved): boolean {
+export function saveTabs(storageKey: string, { state, envelope }: Omit<Saved, 'renumbered'>): boolean {
   try {
     const value = { ...envelope, v: 1, tabs: state.tabs.map(written), activeId: activeKey(state), layout: state.layout };
     localStorage.setItem(storageKey, JSON.stringify(value));

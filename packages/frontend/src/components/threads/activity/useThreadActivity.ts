@@ -156,13 +156,13 @@ export function useActivityNotices(host: ActivityHost, kinds: readonly ActivityN
   });
 }
 
-/** Calls `onEnded` when a conversation or a run of the thread's family stops being at work. */
-export function useWorkEnded(host: ActivityHost, onEnded: () => void): void {
+/** Calls `onEnded` when a conversation or a run of the thread's family stops being at work. Null `host`: no thread, never. */
+export function useWorkEnded(host: ActivityHost | null, onEnded: () => void): void {
   const chats = useChatSessions();
   const { entries, finishedEntries } = useAgentActivity();
-  const family = familyOf(host);
+  const family = host ? familyOf(host) : new Set<number>();
   const sources = markSources(entries, finishedEntries);
-  const data = host.detail.data;
+  const data = host?.detail.data;
   const threads = data ? [data, ...data.subthreads] : [];
   const working = [
     ...chats.filter((chat) => chat.taskId !== null && family.has(chat.taskId) && chatSignals(chat, sources).working)

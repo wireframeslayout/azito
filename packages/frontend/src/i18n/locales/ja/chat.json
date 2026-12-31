@@ -1,8 +1,10 @@
 {
   "title": "チャット",
   "untitled": "チャット W-{{number}}",
+  "conversationNumber": "この会話: {{number}}",
   "numberLabel": "チャットの番号",
   "new": "新しいチャット",
+  "askedFolderMissing": "指定のフォルダーからは始められません。下のサーバーとフォルダーを確認してください。",
   "newHeading": "何を進めますか",
   "earlierSend": {
     "sending": "送信中…",
@@ -51,6 +53,7 @@
   "status": {
     "unreachable": "{{server}} につながりません",
     "changeSettings": "モデルと設定を変える: {{value}}",
+    "more": "サーバーとブランチ",
     "label": "このチャットの設定",
     "fromNextStart": "次の起動から: {{value}}",
     "checking": "確認中"

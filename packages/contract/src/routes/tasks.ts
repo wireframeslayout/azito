@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
+import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
 
@@ -159,7 +160,12 @@ export const taskRouteContract = {
     /** 409: a waiting approval (`pending_approval`, no code), `parent_archived`, `thread_archived` or `has_active_subthreads`. */
     errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema },
   },
-  'DELETE /api/tasks/:id': { summary: 'Delete a task, its window and its worktree.', params: id, response: okSchema, errors: notFound },
+  'DELETE /api/tasks/:id': {
+    summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.',
+    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string(), worktree: keptWorktreeSchema.optional() }) },
+    /** After `worktree_unverifiable`: delete the task and leave whatever is at the worktree's place. */
+    query: z.object({ forgetWorktree: z.enum(['true']).optional() }),
+  },
   'POST /api/tasks/:id/children': {
     summary: 'Create a task under this one (in its project, untrusted). A task key creates under its own only.',
     params: id,
@@ -225,7 +231,7 @@ export const taskRouteContract = {
     summary: 'Bring an archived task back.',
     params: id,
     response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), worktreePath: z.string().nullable() }),
-    /** 409: `parent_archived`, `thread_archived` or a gate block. */
-    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
+    /** 409: `parent_archived`, `thread_archived`, `project_closing` or a gate block. */
+    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
   },
 } satisfies Record<string, RouteDefinition>;

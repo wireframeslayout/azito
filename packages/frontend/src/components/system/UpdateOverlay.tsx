@@ -7,7 +7,7 @@ import { STEP_LABEL_KEYS, formatUpdateVersion } from './updateOverlayLabels';
 
 export function UpdateOverlay() {
   const { t } = useTranslation('settings');
-  const { progress, showOverlay, dismissOverlay } = useSystemUpdate();
+  const { progress, showOverlay, reloading, dismissOverlay } = useSystemUpdate();
 
   if (!showOverlay) return null;
 
@@ -64,7 +64,7 @@ export function UpdateOverlay() {
             </span>
           </div>
           {state && (
-            <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--mono)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
               {formatUpdateVersion(state.fromVersion)} <Icon name="arrow-right" size={14} /> {formatUpdateVersion(state.toVersion)}
             </div>
           )}
@@ -84,7 +84,7 @@ export function UpdateOverlay() {
             overflowY: 'auto',
             background: 'var(--bg-solid)',
             padding: '10px 20px',
-            fontFamily: 'var(--mono)',
+            fontFamily: 'var(--font-mono)',
             fontSize: 'var(--font-xs)',
             color: 'var(--text-dim)',
             whiteSpace: 'pre-wrap',
@@ -115,7 +115,7 @@ export function UpdateOverlay() {
                 {isRestarting ? t('updateOverlay.waitingForServer') : t('updateOverlay.doNotClose')}
               </>
             )}
-            {isSuccess && t('updateOverlay.reloading')}
+            {reloading && t('updateOverlay.reloading')}
           </span>
           <button
             className="btn btn-ghost btn-sm"

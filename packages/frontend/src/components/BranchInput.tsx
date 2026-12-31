@@ -5,6 +5,7 @@ import { isImeKey } from '../lib/ime';
 import { callApiAt } from '../api/contractClient';
 
 interface BranchInputProps {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   serverName: string;
@@ -14,7 +15,7 @@ interface BranchInputProps {
   style?: React.CSSProperties;
 }
 
-export default function BranchInput({ value, onChange, serverName, projectId, workingDirectory, placeholder, style }: BranchInputProps) {
+export default function BranchInput({ id, value, onChange, serverName, projectId, workingDirectory, placeholder, style }: BranchInputProps) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [highlightIdx, setHighlightIdx] = useState(0);
@@ -154,6 +155,7 @@ export default function BranchInput({ value, onChange, serverName, projectId, wo
   return (
     <div style={{ position: 'relative' }}>
       <input
+        id={id}
         value={value}
         onChange={handleChange}
         onKeyDown={handleKeyDown}

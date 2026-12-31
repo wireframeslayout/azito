@@ -4,16 +4,18 @@ import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
-import type { RestoredStep, StepRecoveryFacts, StepRuntime, StepStart } from '../StepRuntime';
+import { decideStepRecovery } from '../recovery/decideStepRecovery';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
-import { answerMessage, stepPrompt, unknownVariables } from './stepPrompt';
+import { answerMessage, stepPrompt } from './stepPrompt';
 import type { StepSender } from './StepSender';
 import { stopWithin } from './stopWithin';
 import type { PreparedWorkspace, StepWorkspace } from './StepWorkspace';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
+import { unsupportedStep } from './unsupportedStep';
 
 export interface SessionStepRuntimeDeps {
   db: SqliteDatabase;
@@ -21,7 +23,7 @@ export interface SessionStepRuntimeDeps {
   rows: SqliteStepSessionRepository;
   sender: StepSender;
   watcher: StepEndWatcher;
-  workspace: Pick<StepWorkspace, 'prepare'>;
+  workspace: Pick<StepWorkspace, 'prepare' | 'assertPlace'>;
   guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
@@ -30,15 +32,8 @@ export interface SessionStepRuntimeDeps {
 
 /** What this build cannot carry out is refused before anything is made. */
 function assertSupported(step: StepStart): void {
-  const { profile, target } = step;
-  if (profile.harness !== 'claude') throw new Error(`harness_unsupported: ${profile.harness} cannot carry out a step yet`);
-  if (target.server.type !== 'local' || target.server.isolationIntent) {
-    throw new Error('server_unsupported: steps run on the hub\'s own server only');
-  }
-  // A conversation takes no extra arguments: dropping them would start something else than the profile says.
-  if (profile.extraArgs.length > 0) throw new Error(`extra_args_unsupported: the profile "${profile.name}" has extra arguments`);
-  const unknown = unknownVariables(step);
-  if (unknown.length > 0) throw new Error(`unknown_variables: ${unknown.join(', ')}`);
+  const unsupported = unsupportedStep(step);
+  if (unsupported) throw new Error(`${unsupported.code}: ${unsupported.message}`);
 }
 
 /** Carries the steps out as headless Claude Code conversations. */
@@ -61,6 +56,7 @@ export class SessionStepRuntime implements StepRuntime {
     const commandId = randomUUID();
     const code = randomBytes(4).toString('hex');
     const text = stepPrompt(step, workspace, code);
+    await this.deps.workspace.assertPlace(run, step.target);
     if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code, text)) return;
     this.sessions.set(step.stepRowId, sessionId);
     this.deps.watcher.expect(step.stepRowId, sessionId);
@@ -75,6 +71,7 @@ export class SessionStepRuntime implements StepRuntime {
     }
     const commandId = randomUUID();
     const text = answerMessage(row.report.question!, answer, row.reportCode!);
+    await this.assertPlaceOf(row.run);
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
@@ -88,7 +85,15 @@ export class SessionStepRuntime implements StepRuntime {
     return this.deps.guard.treeNow(run, calledOff);
   }
 
-  inspect(stepRowId: number): StepRecoveryFacts {
+  decideRecovery(found: StepRecoveryRow): StepRecoveryDecision {
+    return decideStepRecovery({ ...found, facts: this.inspect(found.row.id) });
+  }
+
+  isBusy(stepRowId: number): boolean {
+    return this.inspect(stepRowId).busy;
+  }
+
+  private inspect(stepRowId: number): StepRecoveryFacts {
     const row = this.deps.rows.get(stepRowId)!;
     const { sessionId, commandId } = row;
     const absence = sessionId === null ? null : this.deps.conversations.absence(sessionId);
@@ -114,6 +119,7 @@ export class SessionStepRuntime implements StepRuntime {
     this.deps.watcher.restore(stepRowId, sessionId, { told, requestId });
     if (answer) return this.answer(stepRowId, answer.questionId, answer.text);
     if (row.turnState === null) {
+      await this.assertPlaceOf(row.run);
       await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId, commandId: row.commandId!, text: row.commandText! });
     } else {
       this.deps.rows.clearRecordedText(row.run, stepRowId);
@@ -122,11 +128,22 @@ export class SessionStepRuntime implements StepRuntime {
     this.deps.watcher.watch(stepRowId, sessionId);
   }
 
+  private async assertPlaceOf(run: RunRef): Promise<void> {
+    const snapshot = this.store.snapshot(run);
+    if (!snapshot) throw new Error('snapshot_mismatch: the run cannot be trusted');
+    await this.deps.workspace.assertPlace(run, snapshot.target);
+  }
+
   /** What a person typed into the conversation since is not the step's to stop. */
   private atStepWork(sessionId: number, commandId: string, lastTurnKind: string | null): boolean {
     if (lastTurnKind !== 'step') return false;
     const { working, background, scheduled } = this.deps.conversations.look(sessionId, commandId);
     return working || background || scheduled;
+  }
+
+  async release(stepRowId: number): Promise<void> {
+    const sessionId = this.sessions.get(stepRowId) ?? this.deps.rows.get(stepRowId)?.sessionId ?? null;
+    if (sessionId !== null) await this.deps.conversations.release(sessionId);
   }
 
   async cancel(stepRowId: number): Promise<void> {
@@ -137,6 +154,9 @@ export class SessionStepRuntime implements StepRuntime {
     // A conversation another row has gone on with is that row's now.
     const other = this.deps.rows.running(sessionId);
     if (other && other.id !== stepRowId) return;
+    if (this.deps.conversations.absence(sessionId) === 'in_terminal') {
+      throw new Error('in_terminal: its conversation is open in a terminal: close it there or take it back into the chat');
+    }
     await stopWithin(this.deps.conversations, sessionId, this.deps.stopMs);
   }
 
@@ -167,7 +187,7 @@ export class SessionStepRuntime implements StepRuntime {
 
   /** A run has one conversation: it is gone on with also after going back gave another answer and so another route. */
   private previousSession(step: StepStart, run: RunRef): number | null {
-    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => s.kind !== 'evaluate' && s.conversation === 'run').map((s) => s.id);
+    const sameConversation = this.store.snapshot(run)!.steps.filter((s) => (s.kind === undefined || s.kind === 'agent') && s.conversation === 'run').map((s) => s.id);
     return this.deps.rows.previousSession(run, sameConversation, step.stepRowId);
   }
 }

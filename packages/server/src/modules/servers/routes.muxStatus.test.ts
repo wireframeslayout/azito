@@ -18,6 +18,7 @@ const local = (defaultMux: 'tmux' | 'misao'): ServerConfig => ({
 async function statusOf(server: ServerConfig, exec: () => Promise<{ stdout: string; stderr: string; code: number }>, misao: ServersRouteOptions['misaoDaemonStatus']) {
   const opts: ServersRouteOptions = {
     serverRepo: { findByName: () => server, findAll: () => [] } as unknown as IServerRepository,
+    hasStepRunsAtWork: () => false,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() } as unknown as ServersRouteOptions['agentHostRecorder'],
     misaoDaemonStatus: misao,

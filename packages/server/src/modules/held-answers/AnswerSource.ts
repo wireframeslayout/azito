@@ -21,9 +21,16 @@ export interface SourceItem {
   threadId: number | null;
   projectId: number | null;
   title: string;
+  /**
+   * What is told beside the title, on the list of the operator's screen alone: it can hold a secret, so it goes where `title`
+   * goes only there (never into a held answer, a notice or a log).
+   */
+  subject?: string;
   /** Set when `title` is only a name, which the screen words by this key. */
   titleKey?: z.infer<typeof titleKeySchema>;
   open: boolean;
+  /** The number of this wait, which notices tell it by (`tasks/waitNumber.ts`); absent where none is recorded. */
+  waitNo?: number;
   /** Text that changes when what is asked changes. */
   rev: string;
   irreversible: boolean;

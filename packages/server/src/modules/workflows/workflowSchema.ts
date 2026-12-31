@@ -2,6 +2,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { parse } = require('smol-toml') as { parse: (raw: string) => Record<string, unknown> };
 import { z } from 'zod';
+import { MAX_BATCH_PARALLEL } from './batchRules';
 import { checkStepRules, type UnreadField } from './stepRules';
 import { DEFAULT_WORKFLOW_STEP_KIND, isWorkflowStepKind, STEP_KIND_RULES, stepKindRule, type WorkflowStepToml } from './stepKindRules';
 import {
@@ -57,6 +58,7 @@ const baseWorkflowTomlSchema = z.object({
   name: z.string().regex(NAME_PATTERN),
   label: z.string().max(LABEL_MAX_CHARS),
   description: z.string().max(DESCRIPTION_MAX_CHARS).optional(),
+  standalone: z.boolean().default(true),
   input: inputSchema.optional(),
   trigger: triggerSchema.optional(),
   target: targetSchema.optional(),
@@ -233,6 +235,18 @@ function readTrigger(raw: Record<string, unknown>, addIssue: AddIssue): void {
   if (trigger.success && input.success) checkTrigger(trigger.data ?? DEFAULT_TRIGGER, input.data?.kind ?? 'none', addIssue);
 }
 
+/** `target.many` and the one `threads` step go together. */
+function checkThreads({ target, run }: z.infer<typeof baseWorkflowTomlSchema>, steps: readonly WorkflowStepToml[], addIssue: AddIssue): void {
+  const found = steps.flatMap((step, i) => (step.kind === 'threads' ? [i] : []));
+  const many = target?.many ?? false;
+  for (const i of found.slice(1)) addIssue({ path: ['steps', i, 'kind'], message: 'a workflow has one threads step at most' });
+  if (found.length > 0 && !many) addIssue({ path: ['steps', found[0], 'kind'], message: 'a threads step needs target.many = true' });
+  if (found.length === 0 && many) addIssue({ path: ['target', 'many'], message: 'many = true needs a step of kind "threads" (remove the line "many = true" to use this workflow)' });
+  if (many && run !== undefined && run.max_parallel > MAX_BATCH_PARALLEL) {
+    addIssue({ path: ['run', 'max_parallel'], message: `${MAX_BATCH_PARALLEL} at most with many = true` });
+  }
+}
+
 function toWorkflow(v: WorkflowToml): Workflow {
   const trigger: TriggerToml = v.trigger ?? DEFAULT_TRIGGER;
   const run: ScheduleToml = v.run ?? { each: 'subthread', when_waiting: 'start_next', max_parallel: 3 };
@@ -247,6 +261,7 @@ function toWorkflow(v: WorkflowToml): Workflow {
     name: v.name,
     label: v.label,
     ...(v.description !== undefined && { description: v.description }),
+    standalone: v.standalone,
     input,
     trigger: { allow: trigger.allow, default: trigger.default, events: trigger.events as WorkflowEvent[] },
     target: { many: v.target?.many ?? false },
@@ -266,6 +281,7 @@ export function parseWorkflowToml(raw: string): Workflow {
   const root = baseWorkflowTomlSchema.safeParse(parsed);
   if (!root.success) issues.push(...root.error.issues);
   const steps = readSteps(rawSteps, addIssue);
+  if (root.success) checkThreads(root.data, steps, addIssue);
   readTrigger(parsed, addIssue);
 
   if (!root.success || issues.length > 0) throw new Error(formatIssues(issues, parsed));

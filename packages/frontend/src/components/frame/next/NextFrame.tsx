@@ -3,14 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
 import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { Button, EmptyState } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
+import { useTabHistory } from './history/useTabHistory';
+import { readLayers } from './mobile/mobileLayers';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
+import { useOpenNewThread } from './useOpenNewThread';
 import { useTabRequests } from './useTabRequests';
 import { useThreadTabsRetention } from './useThreadTabsRetention';
 
@@ -43,18 +47,23 @@ function useFocusWhenEmptied(count: number): RefObject<HTMLDivElement | null> {
 /** The content of the new screen (still being built); its sidebar stands beside it, outside (FrameHost). */
 export default function NextFrame() {
   const { t } = useTranslation('workspace');
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const isMobile = useIsMobile();
   const readOnly = useIsReadOnly();
   useNextProject(projectIdOfPath(pathname));
-  const covered = isGlobalPagePath(pathname);
+  // Under the narrow screen's list of threads the tabs are as unseen as under a global page.
+  const listed = isMobile && readLayers(state).list;
+  const covered = isGlobalPagePath(pathname) || listed;
   const tabs = useNextTabs(covered);
-  useTabRequests(tabs.open);
+  const opening = useTabRequests(tabs.open);
+  useTabHistory(opening);
+  const openNewThread = useOpenNewThread();
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
 
   return (
-    <div className="next-frame">
+    <div className="next-frame" inert={listed}>
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
           <TabPanes tabs={tabs} covered={covered} />
@@ -64,7 +73,7 @@ export default function NextFrame() {
               title={t('frame.next.emptyTitle')}
               description={t('frame.next.emptyDescription')}
               action={!readOnly && (
-                <Button variant="primary" onClick={() => tabs.open('new-thread', {})}>
+                <Button variant="primary" onClick={() => openNewThread({})}>
                   <Icon name="plus" size={14} />
                   {t('frame.next.nav.newThread')}
                 </Button>

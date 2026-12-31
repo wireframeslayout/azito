@@ -1,76 +1,31 @@
 import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
-import type { ExecutionProfile } from '../../profiles/ExecutionProfile';
-import type { WorkflowLookup } from '../WorkflowLoader';
-import type { WorkflowStep } from '../Workflow';
-import { stepKindRule } from '../stepKindRules';
+import { batchProblems, childWorkflowProblem, MERGE_FIX_WORKFLOW } from '../batchRules';
+import type { LoadedWorkflow } from '../WorkflowLoader';
+import { SnapshotCollector } from './collectSteps';
 import { parseRunSnapshot } from './fingerprint';
-import { readSkillFiles } from './readSkillFiles';
 import {
   MAX_RUN_SNAPSHOT_BYTES,
-  MAX_SKILL_SNAPSHOT_BYTES,
-  MAX_SKILL_SNAPSHOT_FILES,
   RUN_SNAPSHOT_FORMAT,
-  moduleNamesIn,
   type RunTarget,
-  type SnapshotProfile,
+  type SnapshotBatch,
+  type SnapshotBatchItem,
   type SnapshotStep,
-  type SnapshotSkill,
+  type SnapshotWorkflowCopy,
+  type SnapshotWorkflowInfo,
   type WorkflowRunSnapshot,
 } from './RunSnapshotContent';
-
-export type SkillLookup =
-  | { kind: 'found'; layer: string; body: string; dir: string }
-  | { kind: 'not_found' }
-  | { kind: 'broken'; message: string }
-  | { kind: 'unreadable'; message: string };
-
-export interface RunSnapshotSources {
-  workflow(name: string, projectId: number | null): WorkflowLookup;
-  profile(name: string): ExecutionProfile | null;
-  skill(name: string): SkillLookup;
-  module(name: string): string | null;
-}
+import type { RunSnapshotProblem, RunSnapshotProblemCode, RunSnapshotSources } from './snapshotSourceTypes';
 
 export interface RunSnapshotInput {
   workflowName: string;
   projectId: number | null;
   defaultProfile: string;
   target: RunTarget;
-}
-
-export type RunSnapshotProblemCode =
-  | 'workflow_not_found'
-  | 'workflow_broken'
-  | 'profile_not_found'
-  | 'skill_not_found'
-  | 'skill_broken'
-  | 'skill_unreadable'
-  | 'module_not_found'
-  | 'too_large'
-  | 'conversation_profiles'
-  | 'target_invalid';
-
-export interface RunSnapshotProblem {
-  stepId: string | null;
-  code: RunSnapshotProblemCode;
-  name: string;
-  message: string;
+  /** The sub-threads of a `many` workflow. `maxParallel` left out: as the definition says. */
+  batch?: { items: SnapshotBatchItem[]; maxParallel?: number };
 }
 
 export type RunSnapshotResult = { ok: true; snapshot: WorkflowRunSnapshot } | { ok: false; problems: RunSnapshotProblem[] };
-
-interface SkillProblem {
-  code: RunSnapshotProblemCode;
-  name: string;
-  message: string;
-}
-
-interface LoadedSkill {
-  skill: SnapshotSkill | null;
-  /** The skill body is kept even when reading its files failed, so its module references are still checked. */
-  body: string | null;
-  problems: SkillProblem[];
-}
 
 function addProblem(problems: RunSnapshotProblem[], seen: Set<string>, problem: RunSnapshotProblem): void {
   const key = `${problem.stepId ?? ''}\0${problem.code}\0${problem.name}\0${problem.message}`;
@@ -81,6 +36,52 @@ function addProblem(problems: RunSnapshotProblem[], seen: Set<string>, problem: 
 
 function sortedRecord<T>(entries: Map<string, T>): Record<string, T> {
   return Object.fromEntries([...entries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) as Record<string, T>;
+}
+
+const workflowInfo = ({ workflow, layer, version }: LoadedWorkflow): SnapshotWorkflowInfo => (
+  { name: workflow.name, layer, version, label: workflow.label }
+);
+
+/** A workflow the `threads` step runs, taken into the snapshot; null, with the reason reported, when it cannot be. */
+function copyWorkflow(
+  name: string, stepId: string, projectId: number | null, sources: RunSnapshotSources, collector: SnapshotCollector,
+  report: (problem: RunSnapshotProblem) => void,
+): SnapshotWorkflowCopy | null {
+  const lookup = sources.workflow(name, projectId);
+  if (lookup.kind === 'not_found') {
+    report({ stepId, code: 'workflow_not_found', name, message: `Workflow "${name}" was not found` });
+    return null;
+  }
+  const why = lookup.kind === 'broken' ? `is broken: ${lookup.problem.reason}` : childWorkflowProblem(lookup.loaded.workflow);
+  if (lookup.kind === 'broken' || why !== null) {
+    report({ stepId, code: 'workflow_broken', name, message: `Workflow "${name}" ${why}` });
+    return null;
+  }
+  const steps = collector.add(lookup.loaded.workflow.steps, (problem) => report({
+    ...problem, stepId, message: `Workflow "${name}", step "${problem.stepId}": ${problem.message}`,
+  }));
+  return { workflow: workflowInfo(lookup.loaded), steps };
+}
+
+/** What the `threads` step of the workflow needs; undefined for a workflow without one. */
+function buildBatch(
+  { workflow }: LoadedWorkflow, input: RunSnapshotInput, sources: RunSnapshotSources, collector: SnapshotCollector,
+  report: (problem: RunSnapshotProblem) => void,
+): SnapshotBatch | undefined {
+  const step = workflow.steps.find((candidate) => candidate.kind === 'threads');
+  const refuse = (code: RunSnapshotProblemCode, message: string, threadId?: number): void => report({
+    stepId: step?.id ?? null, code, name: workflow.name, message, ...(threadId !== undefined && { threadId }),
+  });
+  if (step === undefined) {
+    if (input.batch) refuse('items_not_allowed', `Workflow "${workflow.name}" does not take a list of sub-threads`);
+    return undefined;
+  }
+  const items = input.batch?.items ?? [];
+  const maxParallel = input.batch?.maxParallel ?? workflow.run.maxParallel;
+  for (const found of batchProblems(items, maxParallel)) refuse(found.code, found.message, found.threadId ?? undefined);
+  const child = copyWorkflow(step.workflow, step.id, input.projectId, sources, collector, report);
+  const fix = copyWorkflow(MERGE_FIX_WORKFLOW, step.id, input.projectId, sources, collector, report);
+  return child && fix ? { maxParallel, skipPr: true, items: structuredClone(items), child, fix } : undefined;
 }
 
 export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSources): RunSnapshotResult {
@@ -128,165 +129,23 @@ export function buildRunSnapshot(input: RunSnapshotInput, sources: RunSnapshotSo
   const loaded = lookup.loaded;
   const problems: RunSnapshotProblem[] = [];
   const seen = new Set<string>();
-  if (targetProblem !== null) addProblem(problems, seen, targetProblem);
-  const workflowSteps = loaded.workflow.steps;
-  const steps: SnapshotStep[] = workflowSteps.map((step) => {
-    const rule = stepKindRule(step.kind);
-    if (!rule) throw new Error(`Unknown workflow step kind "${step.kind}" after workflow validation`);
-    return rule.toSnapshot(step, input.defaultProfile);
-  });
-  const profilesByStep = workflowSteps.map((step) => stepKindRule(step.kind)!.profileNames(step, input.defaultProfile));
-
-  const profiles = new Map<string, SnapshotProfile>();
-  const profileCache = new Map<string, ExecutionProfile | null>();
-  for (let index = 0; index < steps.length; index++) {
-    const step = steps[index];
-    for (const name of profilesByStep[index]) {
-      if (!profileCache.has(name)) profileCache.set(name, sources.profile(name));
-      const profile = profileCache.get(name) ?? null;
-      if (profile === null) {
-        addProblem(problems, seen, {
-          stepId: step.id,
-          code: 'profile_not_found',
-          name,
-          message: `Execution profile "${name}" was not found`,
-        });
-        continue;
-      }
-      if (!profiles.has(name)) {
-        profiles.set(name, {
-          harness: profile.harness,
-          model: profile.model,
-          effort: profile.effort,
-          permissionMode: profile.permissionMode,
-          extraArgs: [...profile.extraArgs],
-          id: profile.id,
-          rev: profile.rev,
-        });
-      }
-    }
-  }
-
-  const runSteps = workflowSteps.map((step, index) => ({ step, profileNames: profilesByStep[index] }))
-    .filter(({ step }) => stepKindRule(step.kind)!.conversation(step) === 'run');
-  let firstRun: { stepId: string; harness: string; profileName: string } | null = null;
-  for (const { step, profileNames } of runSteps) {
-    if (profileNames.length !== 1) {
-      addProblem(problems, seen, {
-        stepId: step.id,
-        code: 'conversation_profiles',
-        name: step.id,
-        message: `Step "${step.id}" continues the run conversation and must use exactly one execution profile`,
-      });
-      continue;
-    }
-    const profileName = profileNames[0];
-    const profile = profiles.get(profileName);
-    if (!profile) continue;
-    if (firstRun === null) {
-      firstRun = { stepId: step.id, harness: profile.harness, profileName };
-      continue;
-    }
-    if (profile.harness !== firstRun.harness) {
-      addProblem(problems, seen, {
-        stepId: step.id,
-        code: 'conversation_profiles',
-        name: profileName,
-        message: `Step "${step.id}" uses harness "${profile.harness}" but step "${firstRun.stepId}" in the run conversation uses "${firstRun.harness}"`,
-      });
-    }
-  }
-
-  const skillCache = new Map<string, LoadedSkill>();
-  const skills = new Map<string, SnapshotSkill>();
-  const loadSkill = (name: string): LoadedSkill => {
-    const skill = sources.skill(name);
-    if (skill.kind === 'not_found') {
-      return { skill: null, body: null, problems: [{ code: 'skill_not_found', name, message: `Skill "${name}" was not found` }] };
-    }
-    if (skill.kind === 'broken') {
-      return { skill: null, body: null, problems: [{ code: 'skill_broken', name, message: `Skill "${name}" is broken: ${skill.message}` }] };
-    }
-    if (skill.kind === 'unreadable') {
-      return { skill: null, body: null, problems: [{ code: 'skill_unreadable', name, message: `Skill "${name}" cannot be read: ${skill.message}` }] };
-    }
-    const bodyBytes = Buffer.byteLength(skill.body, 'utf8');
-    const read = readSkillFiles(skill.dir, {
-      maxFiles: MAX_SKILL_SNAPSHOT_FILES,
-      maxBytes: MAX_SKILL_SNAPSHOT_BYTES,
-      bodyBytes,
-    });
-    if (!read.ok) {
-      return {
-        skill: null,
-        body: skill.body,
-        problems: read.problems.map((problem) => ({
-          code: problem.code,
-          name,
-          message: problem.path
-            ? `Skill "${name}" file "${problem.path}": ${problem.message}`
-            : `Skill "${name}": ${problem.message}`,
-        })),
-      };
-    }
-    return {
-      skill: { layer: skill.layer, body: skill.body, files: read.files },
-      body: skill.body,
-      problems: [],
-    };
-  };
-
-  for (let index = 0; index < workflowSteps.length; index++) {
-    const step = workflowSteps[index];
-    const name = stepKindRule(step.kind)!.skillName(step);
-    if (name === null) continue;
-    let outcome = skillCache.get(name);
-    if (!outcome) {
-      outcome = loadSkill(name);
-      skillCache.set(name, outcome);
-    }
-    for (const problem of outcome.problems) addProblem(problems, seen, { stepId: step.id, ...problem });
-    if (outcome.skill !== null) skills.set(name, outcome.skill);
-  }
-
-  const moduleCache = new Map<string, string | null>();
-  const modules = new Map<string, string>();
-  for (const step of workflowSteps) {
-    const rule = stepKindRule(step.kind)!;
-    const name = rule.skillName(step);
-    const text = name === null ? rule.ownText(step) : skillCache.get(name)?.body ?? null;
-    if (text === null) continue;
-    for (const moduleName of moduleNamesIn(text)) {
-      if (!moduleCache.has(moduleName)) moduleCache.set(moduleName, sources.module(moduleName));
-      const content = moduleCache.get(moduleName) ?? null;
-      if (content === null) {
-        addProblem(problems, seen, {
-          stepId: step.id,
-          code: 'module_not_found',
-          name: moduleName,
-          message: `Prompt module "${moduleName}" was not found (used by ${name === null ? `step "${step.id}"` : `skill "${name}"`})`,
-        });
-        continue;
-      }
-      modules.set(moduleName, content);
-    }
-  }
+  const report = (problem: RunSnapshotProblem): void => addProblem(problems, seen, problem);
+  if (targetProblem !== null) report(targetProblem);
+  const collector = new SnapshotCollector(sources, input.defaultProfile);
+  const steps: SnapshotStep[] = collector.add(loaded.workflow.steps, report);
+  const batch = buildBatch(loaded, input, sources, collector, report);
 
   if (problems.length > 0) return { ok: false, problems };
 
   const snapshot: WorkflowRunSnapshot = {
     format: RUN_SNAPSHOT_FORMAT,
-    workflow: {
-      name: loaded.workflow.name,
-      layer: loaded.layer,
-      version: loaded.version,
-      label: loaded.workflow.label,
-    },
+    workflow: workflowInfo(loaded),
     steps,
-    profiles: sortedRecord(profiles),
-    skills: sortedRecord(skills),
-    modules: sortedRecord(modules),
+    profiles: sortedRecord(collector.profiles),
+    skills: sortedRecord(collector.skills),
+    modules: sortedRecord(collector.modules),
     target,
+    ...(batch && { batch }),
   };
 
   const serialized = JSON.stringify(snapshot);

@@ -5,6 +5,7 @@
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
 import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
+import { forgetIssueTarget } from '../components/threads/newThreadDraft';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
@@ -65,6 +66,7 @@ const FORGOTTEN_PREFIXES = [
   'azito.transcript.sentAttachments.',
   'azito.transcript.handOver.',
   'azito.transcript.newRequest.',
+  // Also the new thread's issue, which is held on the screen too (`forgetIssueTarget`).
   'azito.transcript.draftChoices.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
@@ -114,12 +116,21 @@ function withoutTabLabels(saved: string): string | null {
   }));
 }
 
-/** A files tab without the file that was chosen and the folder it looked at. */
-function withoutPaths(tab: Record<string, unknown>): Record<string, unknown> {
-  const { path: _path, storageKey: _key, storageName: _name, place, ...data } = isRecord(tab.data) ? tab.data : {};
+/** A list of files without the file that was chosen and the folder it looked at. */
+function filesWithoutPaths(files: unknown): Record<string, unknown> {
+  const { path: _path, storageKey: _key, storageName: _name, place, ...data } = isRecord(files) ? files : {};
   const { root: _root, ...where } = isRecord(place) ? place : {};
-  return { ...tab, title: null, data: { ...data, ...(isRecord(place) ? { place: where } : {}) } };
+  return { ...data, ...(isRecord(place) ? { place: where } : {}) };
 }
+
+/** The tabs that keep a folder or a file beside what may stay. */
+const WITHOUT_PLACES: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {
+  files: filesWithoutPaths,
+  // Which page, definition or skill was looked at is of what a `read` device may not fetch.
+  project: ({ files, git: _git, wiki: _wiki, workflows: _workflows, skills: _skills, ...data }) =>
+    ({ ...data, ...(files !== undefined && { files: filesWithoutPaths(files) }) }),
+  'new-thread': ({ serverName: _server, cwd: _cwd, ...data }) => data,
+};
 
 function withoutFrameTabTitles(saved: string): string | null {
   const value = parsed(saved);
@@ -129,13 +140,17 @@ function withoutFrameTabTitles(saved: string): string | null {
     if (typeof kind !== 'string' || !Object.prototype.hasOwnProperty.call(TAB_TITLE_IS_PRIVATE, kind)) return true;
     return TAB_TITLE_IS_PRIVATE[kind as keyof typeof TAB_TITLE_IS_PRIVATE];
   };
-  // A Git or diff tab is of a folder, which its id names too: none of it is kept.
-  const isOfAFolder = (tab: unknown): tab is Record<string, unknown> => isRecord(tab) && (tab.kind === 'git' || tab.kind === 'diff');
-  const gone = new Set<unknown>(value.tabs.filter(isOfAFolder).map((tab) => tab.id));
-  const tabs = value.tabs.filter((tab: unknown) => !isOfAFolder(tab)).map((tab: unknown) => {
+  // A Git or diff tab is of a folder, and a terminal opened by its ref of a window's name, which its id names too: none
+  // of it is kept.
+  const isNamed = (tab: unknown): tab is Record<string, unknown> => isRecord(tab)
+    && (tab.kind === 'git' || tab.kind === 'diff' || (tab.kind === 'terminal' && isRecord(tab.data) && tab.data.ref !== undefined));
+  const gone = new Set<unknown>(value.tabs.filter(isNamed).map((tab) => tab.id));
+  const tabs = value.tabs.filter((tab: unknown) => !isNamed(tab)).map((tab: unknown) => {
     if (!isRecord(tab)) return tab;
-    if (tab.kind === 'files') return withoutPaths(tab);
-    return isPrivate(tab.kind) ? { ...tab, title: null } : tab;
+    const kind = typeof tab.kind === 'string' && Object.prototype.hasOwnProperty.call(WITHOUT_PLACES, tab.kind) ? tab.kind : null;
+    const data = kind === null ? tab.data : WITHOUT_PLACES[kind](isRecord(tab.data) ? tab.data : {});
+    // The title of a files tab is the name of the chosen file.
+    return isPrivate(tab.kind) || tab.kind === 'files' ? { ...tab, data, title: null } : { ...tab, data };
   });
   return JSON.stringify(withoutIds({ ...value, tabs }, gone));
 }
@@ -177,6 +192,7 @@ export function applyStorageScope(scope: BrowserScope): void {
   if (scope === 'read' && (confirmedScope() !== 'read' || sessionStorage.getItem(BROWSER_SCOPE_KEY) === 'full')) {
     sweep(localStorage);
     sweep(sessionStorage);
+    forgetIssueTarget();
   }
   recordScope(scope);
   trySet(sessionStorage, BROWSER_SCOPE_KEY, scope);

@@ -84,17 +84,20 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     update: vi.fn(), updateStatus: vi.fn(), updateCurrentPhase: vi.fn(), touch: vi.fn(), delete: vi.fn(),
     consumePendingApproval: vi.fn(() => false), recordExecutionGateBlock: vi.fn(() => true), preApproveExecution: vi.fn(() => true),
     countChildren: vi.fn(() => 0), countChildrenInGeneration: vi.fn(() => 0), clearTmuxWindowIfMatches: vi.fn(() => true),
+    stepsHold: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn(() => true),
   } as unknown as ProjectsRouteOptions['taskRepo'];
   const originationService = new TaskOriginationService(taskRepo, { record: vi.fn() } as unknown as AuditLogService);
 
   return {
+    closeProject: async () => ({ left: [], reopen: () => {} }),
     projectRepo: {
       findAll: vi.fn(() => []),
       findById: vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, repositories, windows: [], createdAt: '', updatedAt: '' })),
       create: vi.fn(() => 10), update: vi.fn(), delete: vi.fn(), addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => { throw new Error('the listing must never take the throwing single-row path'); }),
       updateRepositoryToken: vi.fn(), removeRepository: vi.fn(),
+      updateRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn((ids: number[]) => ids.map((id) => makeCredential({ id }))),
     },
     projectServerRepo: {

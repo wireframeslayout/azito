@@ -1,5 +1,4 @@
 import type { SessionActivity } from '../sessions/SessionService';
-import type { TaskStatus } from '@azito/contract';
 import type { ThreadConversationRow, ThreadViewFilter, ThreadViewRow } from './SqliteThreadViewRepository';
 import { SqliteThreadViewRepository } from './SqliteThreadViewRepository';
 
@@ -17,7 +16,7 @@ export interface ThreadView {
   conversations: { open: number; working: number; waiting: number };
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
-  run: { id: number; status: TaskStatus } | null;
+  run: ThreadViewRow['run'];
 }
 
 export interface ThreadDetailView extends ThreadView {

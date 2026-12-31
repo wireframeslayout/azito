@@ -12,7 +12,7 @@ import type { IServerRepository } from '../servers/Server';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IWindowRepository, Window } from '../windows/Window';
-import type { RouteResponse } from '@azito/contract';
+import type { RouteResponse, KeptWorktreeView } from '@azito/contract';
 import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
@@ -130,6 +130,8 @@ export interface TasksRouteOptions {
   /** Issue #28 Phase A後半: the sole task-creation funnel — see TaskOriginationService's own doc comment. */
   originationService: TaskOriginationService;
   threadArchiveService: ThreadArchiveService;
+  /** Stops the workflow runs of a task; resolves with what is not known to have stopped. */
+  stopStepRuns(taskId: number): Promise<string[]>;
   threadGate: ThreadGate;
   /** The conversations a deleted task leaves behind are given threads of their own. */
   threadConversations: Pick<ThreadConversations, 'adoptLoose'>;
@@ -233,10 +235,10 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, threadGate, threadConversations } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, threadGate, threadConversations } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
-  const taskCleanupService = new TaskCleanupService({ serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
+  const taskCleanupService = new TaskCleanupService({ taskRepo, serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
 
   // ── GET /api/tasks ──
   registerRoute(fastify, 'GET /api/tasks', async (request) => {
@@ -708,13 +710,45 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
 
       // A mux driver that is not usable answers 503 before anything is changed.
       taskCleanupService.assertWindowCloseable(task);
+      const forgetWorktree = (request.query as { forgetWorktree?: string }).forgetWorktree === 'true';
+      const stillAtWork = (left: string[]) => reply.status(409).send({ error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+      // The refusal is a value, not the reply: a reply is awaited away to nothing, and the row would go after it.
+      const remove = async (current: Task): Promise<{ error: string; code: string; worktree?: KeptWorktreeView } | null> => {
+        await taskCleanupService.closeWindow(current, request.log);
+        const { kept } = await taskCleanupService.cleanup(current, request.log);
+        if (kept && !(kept.unverifiable && forgetWorktree)) {
+          return {
+            error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
+            code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',
+            worktree: { path: kept.path, reason: kept.reason, code: kept.code, detail: kept.detail },
+          };
+        }
+        return null;
+      };
+      const forget = () => {
+        taskRepo.delete(id);
+        // Its conversations stay: each goes into a thread of its own.
+        threadConversations.adoptLoose();
+        return { ok: true as const };
+      };
+      // Before any lock: a start in progress holds the thread's until its worker is up, and is to be stopped now.
       executeTaskUseCase.stopByTaskId(id);
-      await taskCleanupService.closeWindow(task, request.log);
-      await taskCleanupService.cleanup(task, request.log);
-      taskRepo.delete(id);
-      // Its conversations stay: each goes into a thread of its own.
-      threadConversations.adoptLoose();
-      return { ok: true as const };
+      if (!taskRepo.stepsHold(id)) {
+        const refused = await remove(task);
+        if (refused) return reply.status(409).send(refused);
+        // A workflow run started meanwhile has a partner that must not be left without its task.
+        return taskRepo.stepsHold(id) ? stillAtWork(['it was started while the task was being deleted']) : forget();
+      }
+      // In the thread's lock: nothing of the task is started while it is being taken away.
+      return threadGate.withThreadLock(id, async () => {
+        // Its conversations would go on working with nothing left to show them by.
+        const left = await stopStepRuns(id);
+        if (left.length > 0) return stillAtWork(left);
+        const current = taskRepo.findById(id);
+        if (!current) return reply.status(404).send({ error: 'Task not found' });
+        const kept = await remove(current);
+        return kept ? reply.status(409).send(kept) : forget();
+      });
     },
   );
 
@@ -1077,7 +1111,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
           return { ok: true as const, tmuxTarget: result.tmuxTarget, worktreePath: result.worktreePath };
         });
       } catch (err) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived')) {
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing')) {
           return reply.status(409).send({ error: err.message, code: err.code });
         }
         // Gate-blocked restores (Issue #328) become 409/403, not a generic

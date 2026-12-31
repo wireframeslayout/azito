@@ -34,6 +34,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
     countChildren: vi.fn(() => 0),
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
+    stepsHold: vi.fn(() => null),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
   // A real TaskOriginationService wrapping the mock taskRepo above — so
@@ -43,6 +44,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
   const originationService = new TaskOriginationService(runKeyed(taskRepo), { record: vi.fn() } as unknown as AuditLogService);
 
   return {
+    closeProject: async () => ({ left: [], reopen: () => {} }),
     projectRepo: {
       findAll: vi.fn(() => []),
       findById: vi.fn(() => ({ id: 10, name: 'P', slug: 'p', description: null, repositoryUrl: null, defaultBranch: 'main', sidekickPrompt: null, icon: null, color: null, defaultUnitId: 20, servers: [], repositories: [], windows: [], createdAt: '', updatedAt: '' })),
@@ -52,6 +54,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
       addRepository: vi.fn(() => 1),
       findRepositoryById: vi.fn(() => ({ id: 1, name: 'widgets', url: 'https://github.com/acme/widgets', provider: 'github' as const, owner: 'acme', repoName: 'widgets', token: null })),
       updateRepositoryToken: vi.fn(),
+      updateRepository: vi.fn(),
       removeRepository: vi.fn(),
       findRepositoryCredentialsByIds: vi.fn(() => []),
     },
@@ -548,6 +551,7 @@ describe('PUT /api/projects/:id/servers/:serverName — distribution_repository_
         addRepository: vi.fn(() => 1),
         findRepositoryById: vi.fn(() => ({ id: 1, name: 'widgets', url: 'https://github.com/acme/widgets', provider: 'github' as const, owner: 'acme', repoName: 'widgets', token: null })),
         updateRepositoryToken: vi.fn(),
+        updateRepository: vi.fn(),
         removeRepository: vi.fn(),
         findRepositoryCredentialsByIds: vi.fn(() => []),
       },

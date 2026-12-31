@@ -1,6 +1,8 @@
 import type { SqliteDatabase } from '../shared/db/Database';
 import type { GitDiffService } from '../modules/git/GitDiffService';
+import type { RunRef } from '../modules/runs/Run';
 import type { ITaskRepository } from '../modules/tasks/Task';
+import type { TaskStatus } from '../modules/tasks/TaskStatus';
 import type { StepToolServices } from '../modules/mcp/stepTools';
 import type { Sessions } from '../modules/sessions/createSessions';
 import type { StepReports } from '../modules/workflows/steps/runtime/StepReports';
@@ -14,6 +16,8 @@ import { recoverRuns } from '../modules/workflows/steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
+import { KindStepRuntime } from '../modules/workflows/steps/KindStepRuntime';
+import { unavailableStepPartner } from '../modules/workflows/steps/unavailableStepPartner';
 import { stepConversations } from './stepConversations';
 
 export interface StepExecutionTiming {
@@ -38,8 +42,8 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   timing: StepExecutionTiming;
   /** How the worktree of a read-only step is read before and after it. */
   git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
-  /** Told when what waits for a person may be different. */
-  changed: () => void;
+  /** Told when what waits for a person may be different, and of a run's status when it moved. */
+  changed: (run: RunRef, moved: TaskStatus | null) => void;
 }
 
 export interface StepExecution {
@@ -84,9 +88,12 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
       withdrawQuestion: (rowId: number, questionId: string): Promise<void> => runner.withdrawQuestion(rowId, questionId),
     },
   });
-  const runtime: SessionStepRuntime = new SessionStepRuntime({
+  const conversation: SessionStepRuntime = new SessionStepRuntime({
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
+  });
+  const runtime = new KindStepRuntime({
+    db, partners: { agent: conversation, evaluate: conversation, threads: unavailableStepPartner }, worktree: conversation,
   });
   const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
   const store = new SqliteStepsRunStore(db);

@@ -70,6 +70,10 @@ export interface AppNotification {
   windowId?: number;
   /** The chat the notification is about. */
   sessionId?: number;
+  /** The question or permission request of that chat. */
+  requestId?: number;
+  /** The number of the wait of a task this tells of. */
+  waitNo?: number;
   read: boolean;
   createdAt: number;
 }
@@ -99,7 +103,7 @@ export type NotificationEvent =
   | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
-  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string } }
+  | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }
   | { type: 'window:destroyed'; payload: { serverName: string; sessionName: string; windowName: string } }
@@ -114,6 +118,7 @@ export type NotificationEvent =
 
 export interface SessionWaitingPayload {
   sessionId: number;
+  requestId: number;
   number: number;
   projectId: number;
   serverName: string;

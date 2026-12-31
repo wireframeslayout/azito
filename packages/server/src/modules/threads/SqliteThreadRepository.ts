@@ -75,6 +75,11 @@ export class SqliteThreadRepository {
     })();
   }
 
+  /** A chat's thread stops being one: it is no longer removed or put away along with its last conversation. */
+  keepWithoutConversations(id: number): void {
+    this.db.prepare("UPDATE tasks SET thread_origin = 'thread' WHERE id = ? AND thread_origin = 'chat'").run(id);
+  }
+
   find(id: number): Thread | null {
     const row = this.db.prepare(`SELECT ${THREAD_COLUMNS} FROM tasks WHERE id = ?`).get(id) as ThreadRow | undefined;
     return row ? toThread(row) : null;

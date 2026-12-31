@@ -5,6 +5,7 @@ import { useHotkey, useHotkeyBindings, useOverlayStack, type HotkeyAction } from
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
 import { cycleFocus, getFocusableElements } from './overlayLogic';
 import { shouldCloseOnKey } from '../modalEscape';
+import { useCloseOnBack } from '../../hooks/useCloseOnBack';
 
 interface OverlayProps {
   open: boolean;
@@ -17,6 +18,8 @@ interface OverlayProps {
   dismissOnBackdrop?: boolean;
   closeDisabled?: boolean;
   busy?: boolean;
+  /** `onClose` asks before it closes, so "back" leaves this in place (and keeps its history entry) until it is closed. */
+  holdOnBack?: boolean;
   toggleAction?: HotkeyAction;
   fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null);
   maxWidth?: number | string;
@@ -24,7 +27,7 @@ interface OverlayProps {
   style?: CSSProperties;
 }
 
-export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog', surface = 'elevated', initialFocusRef, dismissOnBackdrop = true, closeDisabled = false, busy = false, toggleAction, fallbackFocusTo, maxWidth = 500, maxHeight = '90vh', style }: OverlayProps) {
+export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog', surface = 'elevated', initialFocusRef, dismissOnBackdrop = true, closeDisabled = false, busy = false, holdOnBack = false, toggleAction, fallbackFocusTo, maxWidth = 500, maxHeight = '90vh', style }: OverlayProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { id, isTop } = useOverlayStack(open, ref, true, fallbackFocusTo);
   const { bindings } = useHotkeyBindings();
@@ -32,6 +35,11 @@ export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog
   const spaceChord = spec?.steps.length === 2 && spec.steps.every(step => step.key === 'space');
   useHotkey({ action: toggleAction ?? 'local:disabled-toggle', scope: 'overlay', overlayId: id, when: spaceChord ? 'not-editable' : 'always', handler: () => onClose() }, open && !!toggleAction);
   useHotkey({ action: 'local:overlay-close', spec: parseKeySpec('Escape'), scope: 'overlay', overlayId: id, handler: event => { if (shouldCloseOnKey(event)) onClose(); } }, open && !closeDisabled && !busy);
+  useCloseOnBack(open, () => {
+    if (closeDisabled || busy) return false;
+    onClose();
+    if (holdOnBack) return false;
+  });
 
   useEffect(() => {
     if (!open) return;

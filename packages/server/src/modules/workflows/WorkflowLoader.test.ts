@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveRoot } from '../../shared/releaseInfo';
+import { childWorkflowProblem } from './batchRules';
 import { MAX_WORKFLOW_FILE_BYTES, WorkflowLoader } from './WorkflowLoader';
 
 function validToml(name: string, label = name, extraSteps = ''): string {
@@ -433,6 +434,51 @@ describe('WorkflowLoader', () => {
   it('loads the builtin dev-standard workflow from the repository harness folder', () => {
     const list = new WorkflowLoader({ builtin: path.join(resolveRoot(), 'harness', 'workflows'), global: path.join(tmp, 'none') }).list();
     expect(list.problems).toEqual([]);
-    expect(list.workflows.map((w) => [w.workflow.name, w.layer])).toEqual([['dev-standard', 'builtin']]);
+    expect(list.workflows.map((w) => [w.workflow.name, w.layer])).toEqual([['dev-standard', 'builtin'], ['merge-fix', 'builtin']]);
+  });
+
+  describe('a workflow with a threads step', () => {
+    const batch = `name = "batch"\nlabel = "b"\n\n[target]\nmany = true\n\n[[steps]]\nid = "items"\nkind = "threads"\nworkflow = "one"\n`;
+    const child = (extra = '', inputKind = 'request') => (
+      `name = "one"\nlabel = "o"\n\n[input]\nkind = "${inputKind}"\n\n[[steps]]\nid = "plan"\nskill = "s"\n${extra}`
+    );
+
+    it('is usable with a workflow that takes a request, resolved through the layers', () => {
+      write(globalDir, 'batch.toml', batch);
+      write(builtinDir, 'one.toml', child());
+      const loader = makeLoader();
+      expect(loader.list().problems).toEqual([]);
+      expect(loader.get('batch').kind).toBe('found');
+      write(projectDir(1), 'one.toml', child('', 'none'));
+      expect(loader.get('batch', 1)).toMatchObject({ kind: 'broken', problem: { reason: expect.stringContaining('input.kind = "none"') } });
+      expect(loader.get('batch').kind).toBe('found');
+    });
+
+    it.each([
+      ['is not there', null, 'which was not found'],
+      ['is broken', 'name = "one"', 'which is broken'],
+      ['takes no request', child('', 'pr'), 'it must be "request"'],
+      ['has a threads step', batch.replace('name = "batch"', 'name = "one"').replace('workflow = "one"', 'workflow = "other"')
+        .replace('[target]', '[input]\nkind = "request"\n\n[target]'), 'there is one level only'],
+      ['writes without a confirmation', child('writes = true\n'), 'which is broken'],
+    ])('is broken, with the reason, when the workflow it runs %s', (_name, content, reason) => {
+      write(globalDir, 'batch.toml', batch);
+      if (content !== null) write(globalDir, 'one.toml', content);
+      write(globalDir, 'other.toml', child().replace('name = "one"', 'name = "other"'));
+      const loader = makeLoader();
+      const { workflows, problems } = loader.list();
+      expect(workflows.map((w) => w.workflow.name)).not.toContain('batch');
+      expect(problems.find((p) => p.name === 'batch')?.reason).toContain(reason);
+      expect(loader.get('batch')).toMatchObject({ kind: 'broken', problem: { reason: expect.stringContaining(reason) } });
+    });
+
+    it('ships merge-fix, which is run by other workflows only and can be run for a sub-thread', () => {
+      const loaded = new WorkflowLoader({ builtin: path.join(resolveRoot(), 'harness', 'workflows'), global: globalDir }).get('merge-fix');
+      expect(loaded.kind).toBe('found');
+      if (loaded.kind !== 'found') return;
+      expect(loaded.loaded.workflow.standalone).toBe(false);
+      expect(childWorkflowProblem(loaded.loaded.workflow)).toBeNull();
+      expect(loaded.loaded.workflow.steps.map((s) => [s.id, s.confirm])).toEqual([['plan', true], ['implement', false], ['review', false]]);
+    });
   });
 });

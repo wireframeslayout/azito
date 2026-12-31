@@ -87,11 +87,11 @@ export class MisaoMuxClient implements IMuxClient {
     await this.rpc.request('workspace.create', { name });
   }
 
-  async openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }> {
+  async openWorkspace(server: ServerConfig, name: string, opts?: { command?: string; windowName?: string; exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram; cwd?: string }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }> {
     await this.rpc.request('workspace.create', { name });
     const windowName = opts?.exactName && opts.windowName ? opts.windowName : generateWindowName(opts?.windowName || 'win');
     try {
-      const windowId = await this.createWindowWithPane(server, name, windowName, opts?.command, opts?.extraEnv, opts?.program);
+      const windowId = await this.createWindowWithPane(server, name, windowName, opts?.command, opts?.extraEnv, opts?.program, opts?.cwd);
       return { ref: misaoRef(name, windowId), result: OK, windowName };
     } catch (err) {
       // Best-effort rollback of the workspace this call created; the original failure is what the caller sees.
@@ -100,9 +100,9 @@ export class MisaoMuxClient implements IMuxClient {
     }
   }
 
-  async openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }> {
+  async openWindow(server: ServerConfig, workspace: string, baseName?: string, opts?: { exactName?: boolean; extraEnv?: Record<string, string>; program?: PaneProgram; cwd?: string }): Promise<{ ref: MuxRef; result: ExecResult; windowName?: string }> {
     const windowName = opts?.exactName && baseName ? baseName : generateWindowName(baseName || 'win');
-    const windowId = await this.createWindowWithPane(server, workspace, windowName, undefined, opts?.extraEnv, opts?.program);
+    const windowId = await this.createWindowWithPane(server, workspace, windowName, undefined, opts?.extraEnv, opts?.program, opts?.cwd);
     return { ref: misaoRef(workspace, windowId), result: OK, windowName };
   }
 
@@ -390,7 +390,7 @@ export class MisaoMuxClient implements IMuxClient {
    * started directly by `pane.open` (its argv, cwd and size; misao resolves `claude` to `claude.cmd` by the child's PATH / PATHEXT and
    * names the pane's profile after it). The program is the pane from the start: no shell pane is opened and replaced.
    */
-  private async createWindowWithPane(server: ServerConfig, workspace: string, windowName: string, command: string | undefined, extraEnv: Record<string, string> | undefined, program?: PaneProgram): Promise<string> {
+  private async createWindowWithPane(server: ServerConfig, workspace: string, windowName: string, command: string | undefined, extraEnv: Record<string, string> | undefined, program?: PaneProgram, cwd?: string): Promise<string> {
     if (program && command) throw new Error('A window is started with a command line or as a program, not both.');
     // Resolved before the window exists: a host whose shell is unknown or unsupported must not leave an empty window behind.
     let cmd: string[];
@@ -404,6 +404,7 @@ export class MisaoMuxClient implements IMuxClient {
     try {
       await this.rpc.request('pane.open', {
         cmd,
+        ...(cwd !== undefined ? { cwd } : {}),
         ...(program ? { ...(program.cwd !== undefined ? { cwd: program.cwd } : {}), cols: program.cols, rows: program.rows } : {}),
         windowId,
         labels: { origin: 'hub', name: windowName },

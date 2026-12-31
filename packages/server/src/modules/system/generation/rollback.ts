@@ -7,6 +7,8 @@ export interface RollbackHost {
   installedVersions(): string[];
   /** Whether both versions use the same database, so that the earlier one shows everything written since. */
   usesSameDatabase(a: string, b: string): boolean;
+  /** Additional read-only explanation after the switch. Unknown or unavailable facts may be omitted. */
+  completionNote?(from: string, to: string): string;
   /** Whether the version's folder is there to go back to. */
   isInstalled(version: string): boolean;
   /** Why the database `version` uses cannot be gone back to, or null. `read`: the hub is stopped, so it can be opened. */
@@ -128,11 +130,20 @@ export async function runRollback(host: RollbackHost, toVersion: string | undefi
   };
   if (host.currentVersion() !== state.toVersion) await leaveCurrentVersion(host, state, at);
   at('starting');
+  // Read the original generation before the older version can start and change delivery state.
+  let note = '';
+  try {
+    const explained = host.completionNote?.(state.fromVersion, state.toVersion);
+    note = explained !== undefined
+      ? ` ${explained}`
+      : (host.usesSameDatabase(state.fromVersion, state.toVersion)
+        ? ''
+        : ` What was written after the upgrade stays in ${state.fromVersion}'s database and is not shown by ${state.toVersion}.`);
+  } catch {
+    // A version marker may be unreadable after the switch; that must not turn a completed rollback into a failure.
+  }
   const asked = await host.startHub();
   host.clearState();
   // Where nothing could be asked, how to start it has just been said.
-  const notShown = host.usesSameDatabase(state.fromVersion, state.toVersion)
-    ? ''
-    : ` What was written after the upgrade stays in ${state.fromVersion}'s database and is not shown by ${state.toVersion}.`;
-  host.log(`Switched to ${state.toVersion}${asked ? ' and asked it to start (check with `azito status`)' : ''}.${notShown}`);
+  host.log(`Switched to ${state.toVersion}${asked ? ' and asked it to start (check with `azito status`)' : ''}.${note}`);
 }

@@ -5,7 +5,7 @@ import type { RouteDefinition } from '../route';
 // The executions of a task. A new run is made each time the task is executed again; what follows (a follow-up, a resume)
 // goes on with it. A run that only waits to be started is not listed.
 
-const runSchema = z.object({
+export const runSchema = z.object({
   id: z.number(),
   taskId: z.number(),
   /** 1, 2, ... within the task. */

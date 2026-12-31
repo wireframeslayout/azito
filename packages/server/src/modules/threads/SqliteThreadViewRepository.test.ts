@@ -101,7 +101,7 @@ describe('SqliteThreadViewRepository', () => {
     const row = views.find(thread.id);
     const listed = views.list({ archived: false, limit: 10, offset: 0 });
 
-    expect(row?.run).toEqual({ id: expect.any(Number), status: 'running' });
+    expect(row?.run).toEqual({ id: expect.any(Number), status: 'running', engine: 'legacy' });
     expect(listed.conversations.map(({ id }) => id)).toHaveLength(2);
     expect(new ThreadViews(views, (ids) => new Map(ids.map((id) => [id, 'idle' as const])))
       .list({ archived: false, limit: 10, offset: 0 }).threads[0]?.conversations.open).toBe(1);

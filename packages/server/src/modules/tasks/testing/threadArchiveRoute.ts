@@ -119,6 +119,7 @@ export function withThreadArchive<T extends ArchiveDeps>(
   threadRepo: SqliteThreadRepository = new TaskBackedThreadRepo(options.taskRepo) as unknown as SqliteThreadRepository,
 ): T & { threadRepo: SqliteThreadRepository; threadArchiveService: ThreadArchiveService; threadGate: ThreadGate } {
   const taskCleanupService = new TaskCleanupService({
+    taskRepo: options.taskRepo,
     serverRepo: options.serverRepo,
     worktreeServiceFactory: options.worktreeServiceFactory,
     transportFactory: options.transportFactory,
@@ -130,6 +131,7 @@ export function withThreadArchive<T extends ArchiveDeps>(
     taskTempFiles: options.taskTempFiles,
   });
   const closer = new TaskThreadRunCloser({
+    stopStepRuns: async () => [],
     taskRepo: options.taskRepo,
     taskCleanupService,
     executeTaskUseCase: options.executeTaskUseCase,

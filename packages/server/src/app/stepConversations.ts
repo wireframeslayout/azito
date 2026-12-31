@@ -27,7 +27,12 @@ export function stepConversations(service: SessionService, events: SessionEvents
     },
     look: (sessionId, commandId) => service.progress(sessionId, commandId),
     hasBackground: (sessionId) => service.hasBackground(sessionId),
-    stop: (sessionId) => service.halt(sessionId, haltMs),
+    stop: async (sessionId) => {
+      // A hub started again may not have heard from the runner yet: what it is doing is asked before it is stopped.
+      if (service.absence(sessionId) === null) await service.catchUp(sessionId);
+      await service.halt(sessionId, haltMs);
+    },
+    release: (sessionId) => service.release(sessionId),
     stopMessage: async (sessionId, commandId) => { await service.interrupt(sessionId, commandId); },
     onChanged: (listener) => events.subscribe(listener),
   };

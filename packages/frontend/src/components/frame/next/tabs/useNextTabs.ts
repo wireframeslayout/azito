@@ -6,10 +6,12 @@ import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
 import { useThreads } from '../../../../hooks/useThreads';
 import { useToast } from '../../../../hooks/useToast';
+import { useWorkspaceCatalog } from '../../../../hooks/useWorkspaceCatalog';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
 import { publishTabs, setServerAliases, withdrawTabs } from './openTabs';
+import { publishActiveTab } from '../mobile/activeTabStore';
 import { kindFor, TAB_KINDS } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
@@ -32,6 +34,8 @@ export interface TabItem {
   closable: boolean;
   /** What the menu calls its second way to close; null without one. */
   endLabel: string | null;
+  /** Its content does without the row of tabs, on a narrow screen. */
+  hidesRow: boolean;
   /** Draws the content; null for a tab this version cannot read. */
   Body: ComponentType<TabBodyProps<KnownTab['data']>> | null;
 }
@@ -70,6 +74,7 @@ export interface NextTabs {
   setTitle: (key: string, title: string) => void;
   setData: (key: string, data: TabData[TabKindName]) => void;
   setDirty: (key: string, dirty: boolean, names?: readonly string[]) => void;
+  setHidesRow: (key: string, hides: boolean) => void;
   setWatched: (key: string, id: string | null) => void;
   /** A tab whose content could not be drawn: the person does not see it. */
   setFailed: (key: string, failed: boolean) => void;
@@ -111,7 +116,8 @@ function usePersistedTabs({ load, save }: Pick<TabSetConfig, 'load' | 'save'>) {
 
   useEffect(() => {
     // Only a change is written: opening the screen alone leaves the saved value as another tab of the browser left it.
-    if (state === initial.state || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
+    // Numbers just given are a change: the history names the tabs by them after a reload too.
+    if ((state === initial.state && !initial.renumbered) || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
     saveFailureSaid = true;
     showToast(t('frame.next.tabs.saveFailed'), { error: true });
   }, [state, initial, save, showToast, t]);
@@ -161,32 +167,38 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const { showToast } = useToast();
   const chats = useChatSessions();
   const { threads } = useThreads();
+  const { allProjects: projects } = useWorkspaceCatalog();
   const readOnly = useIsReadOnly();
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
   const { storageKey } = config;
-  useEffect(() => publishTabs(storageKey, state.tabs), [storageKey, state.tabs]);
   useEffect(() => () => withdrawTabs(storageKey), [storageKey]);
   useForgottenTitles(readOnly, state.tabs, setState);
   // Null: what is unsaved goes by the tab's own title.
   const [dirty, putDirty] = useKeyMap<readonly string[] | null>();
   const [failed, putFailed] = useKeyMap<true>();
   const [watched, putWatched] = useKeyMap<string>();
+  const [rowless, putRowless] = useKeyMap<true>();
+  const setHidesRow = useCallback((key: string, hides: boolean) => putRowless(key, hides || undefined), [putRowless]);
   const setDirty = useCallback((key: string, isDirty: boolean, names?: readonly string[]) => putDirty(key, isDirty ? names ?? null : undefined), [putDirty]);
   const setFailed = useCallback((key: string, hasFailed: boolean) => putFailed(key, hasFailed || undefined), [putFailed]);
   const setWatched = useCallback((key: string, id: string | null) => putWatched(key, id ?? undefined), [putWatched]);
 
-  // A tab not drawn yet hears of a new name only from the list, which an archived thread leaves.
-  useEffect(() => {
+  // A tab not drawn yet hears of a new name only from a list, which an archived thread or a deleted project leaves.
+  const followNames = (list: 'threads' | 'projects') => {
     if (readOnly) return;
     setState((current) => current.tabs.reduce((next, tab) => {
       if (tab.status !== 'ok') return next;
-      const name = kindFor(tab).listedName?.(tab.data, { t, chats, threads }) ?? null;
+      const { listed } = kindFor(tab);
+      const name = listed?.in === list ? listed.name(tab.data, { t, chats, threads, projects }) : null;
       return name === null ? next : setTabTitle(next, tab.key, name);
     }, current));
-    // Only when the list is read anew: what a tab has drawn since may be newer than the list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threads, readOnly]);
+  };
+  // Each only when its own list is read anew: what a tab has drawn since may be newer than the list.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => followNames('threads'), [threads, readOnly]);
+  useEffect(() => followNames('projects'), [projects, readOnly]);
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   const items: TabItem[] = state.tabs.map((tab) => {
     const describe = (title: string) => ({
@@ -194,6 +206,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
       key: tab.key,
       title,
       dirty: dirty.has(tab.key),
+      hidesRow: rowless.has(tab.key),
       unsaved: dirty.has(tab.key) ? dirty.get(tab.key) ?? [title] : [],
     });
     if (tab.status === 'unknown') {
@@ -201,7 +214,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads });
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads, projects });
     return { ...describe(title), closable: kind.closable, endLabel: readOnly ? null : kind.end?.label(t) ?? null, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
@@ -254,6 +267,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     setState((current) => replaceTab(current, replaced, { key, kind, data, title }));
   }, [open, setState]);
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
+  useEffect(() => publishTabs(storageKey, { state, select }), [storageKey, state, select]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
   const moveTo = useCallback((key: string, side: Side) => setState((current) => moveToSide(current, key, side, undefined, maxPanes)), [maxPanes, setState]);
   const toPane = useCallback((key: string, paneId: string, index?: number) => setState((current) => moveToPane(current, key, paneId, index)), [setState]);
@@ -307,7 +321,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
 
   return {
     items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
-    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setWatched, setFailed,
+    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setHidesRow, setWatched, setFailed,
   };
 }
 
@@ -336,7 +350,12 @@ export function useNextTabs(covered: boolean): NextTabs {
   const { watchedId } = tabs;
   const shown = tabs.items.find((item) => item.key === tabs.activeId)?.tab;
   // The thread in front is watched whole, whichever of the tabs inside it was touched last.
-  const shownThreadId = !covered && watchedId !== null && shown?.status === 'ok' ? kindFor(shown).threadOf(shown.data) : null;
+  const threadId = watchedId !== null && shown?.status === 'ok' ? kindFor(shown).threadOf(shown.data) : null;
+  const shownThreadId = covered ? null : threadId;
+  const shownKind = shown?.status === 'ok' ? shown.kind : null;
+  const tabCount = tabs.items.length;
+  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId }); }, [tabCount, shownKind, watchedId, threadId]);
+  useEffect(() => () => publishActiveTab(null), []);
   useEffect(() => { setActiveTabId(covered ? null : watchedId); }, [covered, watchedId, setActiveTabId]);
   useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);
   useEffect(() => () => setActiveTabId(null), [setActiveTabId]);

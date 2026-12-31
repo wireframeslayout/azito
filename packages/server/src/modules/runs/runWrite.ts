@@ -20,7 +20,7 @@ export interface RunWriteOptions {
  * to a `steps` run is allowed.
  *
  * Making a new run row has its own function, {@link createRun}: there is no existing run's engine to judge then, and a
- * new run is `legacy`.
+ * new run holds nothing to protect.
  */
 export function writeRun<T>(
   db: SqliteDatabase,
@@ -52,7 +52,7 @@ export function writeStepsRun<T>(db: SqliteDatabase, run: RunRef, apply: () => T
 
 /**
  * Makes a new run row. There is no existing run to judge, so this does not hold the engine guard; it is for inserting the
- * `runs` row only (a new run is always `legacy`). Any change to an existing run goes through {@link writeRun}.
+ * `runs` row only. Any change to an existing run goes through {@link writeRun}.
  */
 export function createRun<T>(db: SqliteDatabase, apply: () => T): T {
   return db.transaction((): T => apply())();

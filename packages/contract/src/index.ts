@@ -13,10 +13,13 @@ import { supervisorRouteContract } from './routes/supervisors';
 import { systemRouteContract } from './routes/system';
 import { taskRouteContract } from './routes/tasks';
 export { taskStatusSchema, type TaskStatus } from './routes/tasks';
+export { issueReferenceSchema } from './routes/threads';
 import { transcriptRouteContract } from './routes/transcripts';
 import { unitRouteContract } from './routes/units';
 import { workflowRouteContract } from './routes/workflows';
 import { threadRouteContract } from './routes/threads';
+import { automationRouteContract } from './routes/automations';
+import { workflowRunRouteContract } from './routes/workflowRuns';
 import { profileRouteContract } from './routes/profiles';
 import { usageRouteContract } from './routes/usage';
 import { webhookRouteContract } from './routes/webhooks';
@@ -56,6 +59,7 @@ import { windowRouteContract } from './routes/windows';
 import { threadNoteRouteContract } from './routes/threadNotes';
 export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
+export type { KeptWorktreeCode, KeptWorktreeView } from './keptWorktree';
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';
@@ -74,6 +78,10 @@ export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './r
 export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
+export type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
+export type {
+  AutomationCreate, AutomationPreviewView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView,
+} from './routes/automations';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */
 export const API_VERSION = 1;
@@ -127,8 +135,10 @@ export const contract = {
   ...windowFileRouteContract,
   ...windowRouteContract,
   ...workflowRouteContract,
+  ...automationRouteContract,
   ...profileRouteContract,
   ...threadRouteContract,
+  ...workflowRunRouteContract,
   ...threadNoteRouteContract,
   ...threadChangeRouteContract,
 } satisfies Record<string, RouteDefinition>;

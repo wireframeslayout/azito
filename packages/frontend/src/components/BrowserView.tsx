@@ -7,6 +7,8 @@ import { BrowserTouchGesture } from './browserTouchGesture';
 import { WheelVelocityTracker, BrowserWheelInertia } from './browserWheelGesture';
 import BrowserDialog from './BrowserDialog';
 import type { BrowserDialogInfo } from './BrowserDialog';
+import { useCloseOnBack } from '../hooks/useCloseOnBack';
+import { MenuButton } from './ui/MenuButton';
 import { useToast } from '../hooks/useToast';
 import { callApi } from '../api/contractClient';
 import { useBrowserSocket, type BrowserSocketFailure } from '../hooks/useBrowserSocket';
@@ -1314,7 +1316,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       </div>
 
       {/* URL Bar */}
-      <div style={{
+      <div className="browser-url-bar" style={{
         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
         padding: 'var(--space-2) var(--space-3)',
         borderBottom: '1px solid var(--border)',
@@ -1370,6 +1372,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           onBlur={handleUrlBlur}
           onKeyDown={handleUrlKeyDown}
           placeholder={t('toolbar.urlPlaceholder')}
+          className="browser-url-input"
           style={{
             flex: 1, background: 'var(--bg)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-sm)', padding: '4px 8px',
@@ -1390,30 +1393,44 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         >
           {t('toolbar.go')}
         </button>
-        <IconButton
-          title={t('toolbar.history')}
-          aria-label={t('toolbar.history')}
-          aria-expanded={historyOpen}
-          aria-haspopup="true"
-          onClick={() => setHistoryOpen((v) => !v)}
-          disabled={history.length === 0}
-        >
-          <svg viewBox="0 0 16 16" style={{ width: 14, height: 14 }} aria-hidden="true">
-            <path d="M8 3v5l3 3" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.4} />
-          </svg>
-        </IconButton>
-        <button
-          type="button"
-          onClick={openDevtools}
-          style={{
-            background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-            color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
-          }}
-          title={t('toolbar.openDevtools')}
-        >
-          DevTools
-        </button>
+        <span className="browser-url-extra">
+          <IconButton
+            title={t('toolbar.history')}
+            aria-label={t('toolbar.history')}
+            aria-expanded={historyOpen}
+            aria-haspopup="true"
+            onClick={() => setHistoryOpen((v) => !v)}
+            disabled={history.length === 0}
+          >
+            <svg viewBox="0 0 16 16" style={{ width: 14, height: 14 }} aria-hidden="true">
+              <path d="M8 3v5l3 3" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.4} />
+            </svg>
+          </IconButton>
+          <button
+            type="button"
+            onClick={openDevtools}
+            style={{
+              background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+              color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
+            }}
+            title={t('toolbar.openDevtools')}
+          >
+            DevTools
+          </button>
+        </span>
+        <span className="browser-url-more">
+          <MenuButton
+            label={t('toolbar.more')}
+            className="icon-btn browser-url-more-button"
+            items={[
+              { label: t('toolbar.history'), disabled: history.length === 0, onClick: () => setHistoryOpen(true) },
+              { label: 'DevTools', title: t('toolbar.openDevtools'), onClick: openDevtools },
+            ]}
+          >
+            <Icon name="more" size={16} />
+          </MenuButton>
+        </span>
         <div
           className={`browser-progress-track${isLoading ? ' is-loading' : ''}`}
           aria-hidden="true"
@@ -1575,15 +1592,27 @@ function BrowserFailureView({ failure, onRetry }: BrowserFailureViewProps) {
   const { t } = useTranslation('browser');
   const reason = failure.kind === 'refused'
     ? t('connection.refused')
+    : failure.kind === 'browser_closed'
+      ? t('connection.browserClosed')
     : failure.kind === 'server_not_found'
       ? t('connection.serverNotFound')
-      : failure.message;
+      : failure.kind === 'runtime_missing'
+        ? t(failure.windows ? 'connection.runtimeMissingWindows' : 'connection.runtimeMissing', { version: failure.version })
+        : failure.message;
   return (
     <div className="browser-failure-view" role="alert">
       <div style={{ color: 'var(--danger)', textAlign: 'center', fontSize: 'var(--font-sm)' }}>
         {reason}
       </div>
-      <Button variant="default" size="sm" onClick={onRetry}>{t('connection.retry')}</Button>
+      {failure.kind === 'runtime_missing' && (
+        <details className="browser-failure-details">
+          <summary>{t('connection.details')}</summary>
+          <pre tabIndex={0}>{failure.message}</pre>
+        </details>
+      )}
+      <Button variant="default" size="sm" onClick={onRetry}>
+        {t(failure.kind === 'browser_closed' ? 'connection.openAgain' : 'connection.retry')}
+      </Button>
     </div>
   );
 }
@@ -1700,6 +1729,7 @@ interface BrowserHistoryDropdownProps {
 function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDropdownProps) {
   const { t } = useTranslation('browser');
   const ref = useRef<HTMLDivElement>(null);
+  useCloseOnBack(true, onClose);
 
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
@@ -1734,8 +1764,9 @@ function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDr
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
         maxHeight: 280,
         overflowY: 'auto',
-        minWidth: 240,
-        maxWidth: 420,
+        // Never wider than the address bar it hangs from.
+        minWidth: 'min(240px, calc(100% - var(--space-3) * 2))',
+        maxWidth: 'min(420px, calc(100% - var(--space-3) * 2))',
         padding: 4,
       }}
     >

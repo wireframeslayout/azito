@@ -40,6 +40,12 @@ const { cdpEndpoint, targetId, groupId } = await res.json();
 
 `holdSeconds` はタブの自動クローズまでの猶予時間（秒）。長時間の操作が見込まれる場合は長めに設定する。
 
+CDP の命令と返事が流れている間、タブは閉じられない。つないでいるだけの時間や、クライアント側の待ち
+（`waitForTimeout` など）は数えず、最後の操作から 5 分で閉じる。1 回の命令が 5 分を超えて何も流れない場合
+（長い Promise を待つ `evaluate` など）は途中で閉じることがあるので、`holdSeconds`（最大 3600）を長くして開く。
+
+返事に `cdpUnavailable` があるときは、CDP ではこのブラウザーにつながらない。理由を読み、`cdpEndpoint` につながない。
+
 ### 2. CDP 接続
 
 ```javascript

@@ -4,6 +4,8 @@
 .thread-number { flex-shrink: 0; color: var(--text-dim); font-size: var(--font-md); font-weight: 500; }
 .thread-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-menu { flex-shrink: 0; }
+.thread-header-item { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-1); }
+.thread-header-item:empty { display: none; }
 .thread-notice { padding: 0 var(--space-4) var(--space-2); }
 .thread-conversations { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-4); background: var(--bg-card); }
 .thread-conversation-row { display: flex; flex: 1; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--surface-fg) 22%, transparent) transparent; }
@@ -22,6 +24,19 @@
 .thread-layer { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
 @media (max-width: 768px) {
   .thread-conversation { min-height: var(--touch-target); }
+  .thread-header { gap: var(--space-1); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); }
+  .thread-header .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
+  .thread-conversations { padding-inline: var(--space-2); }
+  .thread-conversations .icon-btn { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .thread-view .btn { min-height: var(--touch-target); }
+}
+@media (max-width: 768px) and (max-height: 420px) {
+  .thread-header, .thread-conversations { padding-block: 0; }
+}
+/* Twice the size on a phone: the name takes a line of its own, above the buttons that would leave it no width. */
+@media (max-width: 280px) {
+  .thread-header { flex-wrap: wrap; justify-content: flex-end; }
+  .thread-header .thread-title { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .thread-conversation, .thread-plus-place-option { transition: none; } }
 .thread-subchat { flex: 1; min-height: 0; }
@@ -47,3 +62,5 @@
 .thread-progress { margin: 0; padding: 0 var(--space-4) var(--space-2); color: var(--text-dim); font-size: var(--font-sm); }
 .thread-project-state { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-sm); }
 .thread-archived-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--bg-card); color: var(--text-dim); font-size: var(--font-sm); }
+.thread-kept { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.thread-kept p { margin: 0 0 var(--space-1); }

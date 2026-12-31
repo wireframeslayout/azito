@@ -7,6 +7,7 @@ import type { RunRef } from '../../runs/Run';
 /** A stuck task with the run it is being recovered for, fixed when the recovery begins. */
 type StuckTask = Task & { run: RunRef };
 import type { IUnitRepository, Unit } from '../../units/Unit';
+import { appendLogAndEmit } from '../execution/AppendLog';
 import { usesHttpSignalPath } from '../../units/Unit';
 import type { IExecutionLogRepository } from '../ExecutionLog';
 import type { IServerRepository, ServerConfig } from '../../servers/Server';
@@ -365,7 +366,7 @@ export class RecoverStuckTasksUseCase {
   }
 
   private applyTurnRecovery(task: StuckTask, phase: string, turn: AgentTurn, unit: Unit, phaseDef: UnitTypePhase, unitType: UnitType, ownPlan: boolean, instruction: OpenInstruction | null): boolean {
-    if (turn.status === 'questions') return this.recoverQuestions(task, turn);
+    if (turn.status === 'questions') return this.recoverQuestions(task, unit, turn);
     if (phaseDef.planApproval && turn.status === 'completed') return this.recoverCompletedPlanning(task, turn, unit, ownPlan, instruction);
     if (phaseDef.testFailedRollbackTo && turn.status === 'test_failed') {
       this.recoverTestFailed(task, unit, phaseDef, unitType);
@@ -374,11 +375,12 @@ export class RecoverStuckTasksUseCase {
     return false;
   }
 
-  private recoverQuestions(task: StuckTask, turn: AgentTurn): boolean {
+  private recoverQuestions(task: StuckTask, unit: Unit, turn: AgentTurn): boolean {
     const questions = this.readTurnQuestions(turn.id);
     if (questions === null) return false;
     this.taskRepo.updateRun(task.run, { pendingQuestions: JSON.stringify(questions) });
     this.taskRepo.updateStatus(task.run, 'waiting_input');
+    this.announceWait(task, unit, { status: 'waiting_for_human' });
     this.logger.info(`Recovery: task ${task.id} restored pending questions -> waiting_input`);
     return true;
   }
@@ -393,7 +395,7 @@ export class RecoverStuckTasksUseCase {
   /** An instruction sent while the first plan was still being made is not in that plan for certain: say so. */
   private reviewOwnPlan(task: StuckTask, unit: Unit, instruction: OpenInstruction | null): void {
     if (instruction) this.returnToReview(task, unit, instruction, 'unknown');
-    else this.awaitPlanApproval(task);
+    else this.awaitPlanApproval(task, unit);
   }
 
   private async readFollowUp(task: StuckTask, unit: Unit, server: ServerConfig, round: PlanRound): Promise<{ done: boolean; text: string | null }> {
@@ -407,18 +409,22 @@ export class RecoverStuckTasksUseCase {
 
   /** The agent is not resumed: a new planning prompt would not carry what was asked, so a person decides. */
   private returnToReview(task: StuckTask, unit: Unit, instruction: OpenInstruction | null, outcome: InterruptedOutcome): void {
-    // The status comes first: this record closes the instruction for the next recovery, so the hub must not die between
-    // the two with the task still running.
-    this.awaitPlanApproval(task);
     // A task in progress was taken up again after the review, even when nothing of the instruction got recorded.
-    if (instruction || task.status === 'in_progress') {
-      this.logRepo.append(task.run, unit.id, 'status_change', { status: 'phase_review', message: interruptedPlanMessage(instruction, outcome) });
-    }
+    const interrupted = instruction || task.status === 'in_progress';
+    this.awaitPlanApproval(task, unit, interrupted ? interruptedPlanMessage(instruction, outcome) : undefined);
   }
 
-  private awaitPlanApproval(task: StuckTask): void {
+  private awaitPlanApproval(task: StuckTask, unit: Unit, message?: string): void {
+    // The status comes first: the record closes the instruction for the next recovery, so the hub must not die between
+    // the two with the task still running.
     this.taskRepo.updateStatus(task.run, 'phase_review');
+    this.announceWait(task, unit, { status: 'phase_review', ...(message && { message }) });
     this.logger.info(`Recovery: task ${task.id} -> phase_review (plan awaiting approval)`);
+  }
+
+  /** Records a wait the task was returned to, and tells of it as when it began: its own number, the same notice. */
+  private announceWait(task: StuckTask, unit: Unit, content: { status: 'phase_review' | 'waiting_for_human'; message?: string }): void {
+    appendLogAndEmit(this.logRepo, this.executeTaskUseCase.events, task.run, unit.id, 'status_change', content);
   }
 
   /** Keeps the current plan when there is no text to replace it with; returns whether it was replaced. */

@@ -84,7 +84,7 @@ function FileRow({ file, onOpen }: { file: ChangedFile; onOpen: () => void }) {
 
 export default function GitSections({ overview, onOpenDiff }: { overview: GitOverview; onOpenDiff: (request: DiffRequest) => void }) {
   const { t } = useTranslation('workspace');
-  const { branch, base, pull, files, truncated, commits } = overview;
+  const { branch, base, missingBase, pull, files, truncated, commits } = overview;
   const rest = files.length - FILE_LIMIT;
   return (
     <>
@@ -98,7 +98,11 @@ export default function GitSections({ overview, onOpenDiff }: { overview: GitOve
 
       <section className="git-section" aria-labelledby="git-files-heading">
         <h3 id="git-files-heading">{t('threadGit.files')}<span className="git-count">{files.length}</span></h3>
-        {base === null && <p className="git-dim">{t('threadGit.uncommittedOnly')}</p>}
+        {base === null && (
+          <p className="git-dim" role={missingBase === null ? undefined : 'status'}>
+            {missingBase === null ? t('threadGit.uncommittedOnly') : t('threadGit.baseMissing', { branch: missingBase })}
+          </p>
+        )}
         {truncated && <Notice tone="warning" style={{ margin: '0 var(--space-3) var(--space-2)' }}>{t('threadGit.truncated')}</Notice>}
         {files.length === 0 ? !truncated && (
           <p className="git-dim">{base === null ? t('threadGit.noChanges') : t('threadGit.noDifference', { base })}</p>

@@ -25,9 +25,9 @@ vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: (
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: vi.fn() }) }));
-vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }), useToastClearance: () => {} }));
+vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useConfirm', () => ({
-  useConfirm: () => async (options: { title: string; message?: string }) => { mocks.confirms.push(options); return mocks.confirm; },
+  useConfirm: () => async (options: { title: string; message?: string; later?: Promise<string> }) => { mocks.confirms.push(options); return mocks.confirm; },
 }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({
   useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'one' }, { id: 2, name: 'two' }], projectsLoaded: true, error: null, refresh: vi.fn() }),
@@ -69,7 +69,7 @@ function Tab() {
   return (
     <MemoryRouter>
       <HotkeyProvider>
-        <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
+        <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
       </HotkeyProvider>
     </MemoryRouter>
   );
@@ -127,6 +127,31 @@ it('asks before archiving, also when nothing is at work, with what is left', asy
   expect(mocks.confirms[0].message).toContain('Unanswered confirmations: 2  To-dos: 1');
   expect(mocks.confirms[0].message).toContain('Conversations at work: none');
   expect(sent('POST /api/threads/:id/archive')).toEqual([{ params: { id: '612' }, body: {} }]);
+});
+
+it('says which automation archiving would turn off', async () => {
+  answers['GET /api/automations'] = [{ status: 200, body: { automations: [{ name: 'Nightly' }] } }];
+  await mount();
+  await choose('Archive');
+  await expect((mocks.confirms[0] as { later?: Promise<string> }).later).resolves.toContain('Its automation will be turned off:\nNightly');
+  expect(vi.mocked(callApiWithStatus).mock.calls).toContainEqual(['GET /api/automations', { query: { threadId: '612' } }, expect.anything()]);
+});
+
+it('names the workflow run and its conversation that archiving would stop', async () => {
+  current = thread({ run: { id: 9, status: 'running', engine: 'steps' } });
+  answers['GET /api/threads/:id/workflow-runs/:runId'] = [{
+    status: 200,
+    body: {
+      number: 2, workflowLabel: 'Flow', active: true, unstopped: false, stopping: false,
+      steps: [{ label: 'Plan it', partners: [{ state: 'running', sessionNumber: 6 }] }],
+    },
+  }];
+  mocks.confirm = false;
+  await mount();
+  await choose('Archive');
+  expect(mocks.confirms[0].message).toContain('#612 Flow (Run #2)');
+  expect(mocks.confirms[0].message).toContain('W-6 — workflow step “Plan it”');
+  expect(mocks.confirms[0].message).not.toContain('Conversations at work: none');
 });
 
 it('archives nothing when the person says no', async () => {
@@ -206,7 +231,7 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Bar } = await import('./ThreadArchivedBar');
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
-  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
+  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} conversationItems={null} open={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
     <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));

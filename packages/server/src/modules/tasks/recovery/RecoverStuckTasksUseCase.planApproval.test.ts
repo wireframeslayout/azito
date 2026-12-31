@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -33,6 +34,10 @@ let taskId: number;
 let run: RunRef;
 let rounds: number;
 const resumeStateMachine = vi.fn().mockResolvedValue(undefined);
+/** What the hub tells its screens and phones of. */
+const events = new EventEmitter();
+let told: string[];
+events.on('log', (entry: { type: string; content: { status?: string } }) => { if (entry.type === 'status_change') told.push(entry.content.status!); });
 
 function recover(mode: Mode): Promise<void> {
   // A local server carries the hub's own OS (`SqliteServerRepository`), which decides how the recorded paths are read.
@@ -50,7 +55,7 @@ function recover(mode: Mode): Promise<void> {
     logRepo,
     { resolve: () => ({ ...tmux, kind: 'tmux' }), availabilityFor: () => ({ available: true }), supportedKinds: () => ['tmux'] } as never,
     {
-      getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false),
+      events, getRunning: () => ({}), resumeStateMachine, isPushCompleted: vi.fn().mockResolvedValue(false),
       peekPhaseOutput: async (_server: unknown, file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').trim() || null : null),
     } as never,
     turnRepo,
@@ -167,6 +172,7 @@ function createTask(requirePlanApproval: boolean): void {
 }
 
 beforeEach(() => {
+  told = [];
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'azito-plan-recovery-'));
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
@@ -409,4 +415,13 @@ describe.each<Mode>(['tmux-pipe', 'http-signal'])('startup recovery around a pla
     expect(taskRepo.findById(taskId)).toMatchObject({ status: 'running', currentPhase: 'implementing' });
     expect(resumeStateMachine).toHaveBeenCalledWith(1, run);
   });
+});
+
+it('tells of the plan it returns to review, with a record of its own', async () => {
+  createTask(true);
+  reviewedFirstPlan('http-signal');
+  requestChanges();
+  await recover('http-signal');
+  expectAwaitingApproval('first plan');
+  expect(told).toEqual(['phase_review']);
 });

@@ -11,7 +11,8 @@ describe('PUT /api/servers/:name with a type', () => {
     const serverRepo = { findByName: () => server, findAll: () => [server], update: vi.fn() };
     const release = vi.fn(async () => []);
     const app = Fastify();
-    await app.register(serversRoutes, { serverRepo, serverIsolationMutex: new KeyedMutex(), conversations: { release } } as unknown as ServersRouteOptions);
+    await app.register(serversRoutes, {
+    hasStepRunsAtWork: () => false, serverRepo, serverIsolationMutex: new KeyedMutex(), conversations: { release } } as unknown as ServersRouteOptions);
 
     const res = await app.inject({ method: 'PUT', url: '/api/servers/box', payload: { type } });
 

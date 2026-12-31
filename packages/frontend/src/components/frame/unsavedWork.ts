@@ -10,10 +10,9 @@ export function getUnsavedWork(): readonly string[] {
 }
 
 export function useReportUnsavedNames(unsaved: readonly string[]): void {
-  useEffect(() => {
-    names = unsaved;
-    return () => { names = []; };
-  }, [unsaved]);
+  useEffect(() => { names = unsaved; }, [unsaved]);
+  // Emptied only when the frame goes: emptied between two draws, a question asked right then would name nothing.
+  useEffect(() => () => { names = []; }, []);
 }
 
 /** Form tabs carry no dirty mark, so an open one counts. */

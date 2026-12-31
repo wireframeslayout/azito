@@ -55,6 +55,7 @@ beforeAll(async () => {
   const serverIsolationMutex = new KeyedMutex();
   const installed = { success: true, host: 'h', port: 4000, token: 't'.repeat(8), version: 'v1', startMethod: 'systemd', hostProfile: profile, tmuxFound: true };
   await app.register(serversRoutes, {
+    hasStepRunsAtWork: () => false,
     serverRepo, transportFactory, serverIsolationMutex, serverAliasRepo: { findAll: () => [{ oldName: 'old', newName: 'box' }] },
     tmux: {}, agentHostRecorder: { recordIfUnknown: async () => null, forget: () => {} },
     agentInstaller: { install: async (_h: string, on: (p: unknown) => void) => { on(steps[0]); return installed; } },
@@ -71,7 +72,7 @@ beforeAll(async () => {
   await app.register(resourceGuardRoutes, {
     settingsRepo: new SqliteResourceGuardSettingsRepository(db), resourceGuard: { measure: async () => resources }, serverRepo, transportFactory, muxDriverRegistry: {},
   } as never);
-  await app.register(agentUninstallRoutes, { serverRepo, serverIsolationMutex, agentInstaller: { uninstallFromWindowsHost: async () => ({}) } } as never);
+  await app.register(agentUninstallRoutes, { serverRepo, serverIsolationMutex, hubId: 'hub-1', agentInstaller: { uninstallFromWindowsHost: async () => ({}) } } as never);
   await app.register(agentMisaoRoutes, { serverRepo, transportFactory, serverIsolationMutex, installer: {}, misaoServers: {}, onInstalled: () => {} } as never);
 });
 afterAll(async () => {

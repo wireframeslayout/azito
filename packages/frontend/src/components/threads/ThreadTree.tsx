@@ -28,11 +28,19 @@ import './threadTree.css';
 
 const MORE_KEY = 'more';
 
+/** What a list that covers the tabs is told of the one looked at: covered, they count as watched by nobody. */
+export interface ViewedTab {
+  watchedId: string | null;
+  threadId: number | null;
+}
+
 /** What is being looked at, from the tab that counts as watched; nothing behind a global page. */
-function useViewed(chats: ReturnType<typeof useChatSessions>): { sessionId: number | null; threadId: number | null } {
+function useViewed(chats: ReturnType<typeof useChatSessions>, covered: ViewedTab | undefined): { sessionId: number | null; threadId: number | null } {
   const { pathname } = useLocation();
-  const { activeTabId, watchedThreadId } = useWorkspaceTargets();
+  const targets = useWorkspaceTargets();
   if (isGlobalPagePath(pathname)) return { sessionId: null, threadId: null };
+  const activeTabId = covered ? covered.watchedId : targets.activeTabId;
+  const watchedThreadId = covered ? covered.threadId : targets.watchedThreadId;
   const sessionId = activeTabId?.startsWith('chat:') ? Number(activeTabId.slice('chat:'.length)) || null : null;
   return { sessionId, threadId: watchedThreadId ?? chats.find((chat) => chat.id === sessionId)?.taskId ?? null };
 }
@@ -52,10 +60,16 @@ interface ThreadTreeProps {
   onOpen?: () => void;
   /** Where the focus goes when the list that held it has no row left. */
   fallbackFocus?: () => HTMLElement | null;
+  /** Only the threads of this project (null: of no project), many of them from the start. Absent: all. */
+  projectId?: number | null;
+  /** Given by a list that covers the tabs. */
+  viewedTab?: ViewedTab;
+  /** How many are drawn before "more" is pressed, where there is room for more than the sidebar has. */
+  first?: number;
 }
 
-/** The thread list of the new screen's sidebar. */
-export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
+/** The thread list of the new screen's sidebar, and of a project's tab. */
+export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab, first = projectId === undefined ? FIRST_THREADS : MORE_THREADS }: ThreadTreeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { threads, loaded, complete, stale, error, refresh } = useThreads();
   const chats = useChatSessions();
@@ -63,14 +77,14 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
   const { allProjects } = useWorkspaceCatalog();
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
-  const [limit, setLimit] = useState(FIRST_THREADS);
+  const [limit, setLimit] = useState(first);
   const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
   /** Numbers the times a list left alone had what waited shown. */
   const [rests, setRests] = useState(0);
   /** Numbers the times a pressed row was found gone, so that each is said. */
   const [goneNotice, setGoneNotice] = useState(0);
-  const viewed = useViewed(chats);
+  const viewed = useViewed(chats, viewedTab);
   /** The row whose archiving was chosen, and its place: the focus goes near it once it has left. */
   const leaving = useRef<{ key: string; index: number } | null>(null);
   const rowsRef = useRef<ThreadRowModel[]>([]);
@@ -87,7 +101,10 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
   });
   /** The rows on screen, and what stands around them, as last drawn. */
   const drawn = useRef({ view: '', keys: new Set<string>(), more: 0, stale: false });
-  const tree = useMemo(() => buildThreadTree(threads, chats), [threads, chats]);
+  const tree = useMemo(() => {
+    const all = buildThreadTree(threads, chats);
+    return projectId === undefined ? all : all.filter((node) => node.thread.projectId === projectId);
+  }, [threads, chats, projectId]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   /** Another one whenever there is something new to show. */
@@ -267,7 +284,8 @@ export default function ThreadTree({ onOpen, fallbackFocus }: ThreadTreeProps) {
               }
               const { node, parent, expandable, expanded, gone } = row;
               const signals = rowSignals(node, sources, isDrawn);
-              const showsProject = !parent || parent.thread.projectId !== node.thread.projectId;
+              // The list of one project does not repeat its name on each row.
+              const showsProject = node.thread.projectId !== (parent ? parent.thread.projectId : projectId);
               return (
                 <ThreadRow
                   key={row.key}

@@ -7,13 +7,16 @@ import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { isGlobalPagePath, paths } from '../../paths';
 import AfterEarlierSend, { type EarlierSendWording } from '../chat/AfterEarlierSend';
 import { createThread, type Created, type MadeConversation, type NewSession } from '../chat/createSession';
-import { loadDraftChoices, saveDraftChoices } from '../chat/draftChoices';
 import NewChatForm from '../chat/NewChatForm';
 import { sendWithoutView } from '../chat/sendWithoutView';
 import type { SessionRefusal } from '../chat/sessionErrors';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { loadDraft } from '../transcript/transcriptDrafts';
-import { Button, LoadingState, Notice } from '../ui';
+import { revealUnusual } from '../../lib/unusualCharacters';
+import { Button, LoadingState, Notice, VisibleText } from '../ui';
+import {
+  dropSentIssueTarget, keepPlace, keepProject, keptProjectId, NEW_THREAD_DRAFT as DRAFT_KEY, noteTextRemovedElsewhere, removeIssueTarget, requestsReceived, useIssueTarget,
+} from './newThreadDraft';
 import { initialChoice, loadNewThreadChoice, saveNewThreadChoice, type NewThreadChoice } from './newThreadChoice';
 import ProjectChoice from './ProjectChoice';
 import '../chat/chat.css';
@@ -23,17 +26,26 @@ import './newThread.css';
 type Choice = Omit<NewThreadChoice, 'projectId'> & { projectId: number | null };
 
 interface NewThreadProps {
-  /** A project the form was asked for from: chosen once, then `onProjectTaken`. */
+  /** A project the form was asked for from, and a folder of one of its servers: chosen once, then `onPlaceTaken`. */
   projectId?: number;
+  serverName?: string;
+  cwd?: string;
   isVisible: boolean;
-  onProjectTaken: () => void;
+  onPlaceTaken: () => void;
   /** The thread and its conversation are made; not called once the form is gone. */
   onMade: (thread: { threadId: number; sessionId: number }, title: string | null) => void;
   onCancel: () => void;
 }
 
-/** The key of what is written in the form. */
-const DRAFT_KEY = 'new-thread';
+/** A title is one line, shows what cannot be seen, and is cut between characters at what the hub takes. */
+function boundedTitle(value: string): string {
+  let result = '';
+  for (const character of revealUnusual(value.replace(/\s+/g, ' ').trim())) {
+    if (result.length + character.length > 200) break;
+    result += character;
+  }
+  return result || 'Issue';
+}
 
 /**
  * What is chosen to begin with. A text keeps the project it was written for: when that one is gone, none is chosen
@@ -41,7 +53,7 @@ const DRAFT_KEY = 'new-thread';
  */
 function firstChoice(recentIds: readonly number[], projectIds: readonly number[]): Choice | null {
   const saved = loadNewThreadChoice();
-  const kept = loadDraft(DRAFT_KEY) === '' ? undefined : loadDraftChoices(DRAFT_KEY)?.projectId ?? saved?.projectId;
+  const kept = loadDraft(DRAFT_KEY) === '' ? undefined : keptProjectId() ?? saved?.projectId;
   if (kept === undefined || projectIds.length === 0) return initialChoice(saved, recentIds, projectIds);
   return { projectId: projectIds.includes(kept) ? kept : null, cross: saved?.cross ?? false };
 }
@@ -57,7 +69,7 @@ export default function NewThread(props: NewThreadProps) {
   );
 }
 
-function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
+function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -67,27 +79,40 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [choice, setChoice] = useState<Choice | null>(null);
+  const { target: issue, request: issueRequest } = useIssueTarget();
+  const root = useRef<HTMLDivElement>(null);
+  /** The request is on its way: what goes with it cannot be taken away. */
+  const [sending, setSending] = useState(false);
   // Kept as soon as it is chosen: a form opened anew for what was written must not go to another project.
   const choose = (next: NewThreadChoice) => {
     setChoice(next);
     saveNewThreadChoice(next);
     // Also with what is written: the form keeps it there only once that project's folders are read.
-    if (loadDraft(DRAFT_KEY) === '') return;
-    const kept = loadDraftChoices(DRAFT_KEY);
-    // The server and the folder are that project's: they stay where only the kind of thread changed.
-    if (kept?.projectId === next.projectId) return;
-    saveDraftChoices(DRAFT_KEY, { projectId: next.projectId, serverName: '', cwd: '', settings: kept?.settings });
+    keepProject(next.projectId);
+  };
+  // Taking the form back gives up the issue with it; what is written stays.
+  const cancel = () => {
+    removeIssueTarget();
+    onCancel();
   };
   // Decided once: a project that goes away is not silently replaced by another.
   if (!choice && projectsLoaded) {
     const first = firstChoice(recentIds, allProjects.map((project) => project.id));
     if (first) setChoice(first);
   }
+  /** The folder last asked for; `nth` makes the form anew, so that it takes it. */
+  const [asked, setAsked] = useState<{ nth: number; projectId?: number; place?: { serverName: string; cwd?: string } }>({ nth: 0 });
   useEffect(() => {
     if (projectId === undefined || !projectsLoaded) return;
     setChoice({ projectId, cross: false });
-    onProjectTaken();
-  }, [projectId, projectsLoaded]);
+    saveNewThreadChoice({ projectId, cross: false });
+    if (serverName === undefined) keepProject(projectId);
+    else {
+      keepPlace(projectId, serverName, cwd ?? '');
+      setAsked((previous) => ({ nth: previous.nth + 1, projectId, place: { serverName, cwd } }));
+    }
+    onPlaceTaken();
+  }, [projectId, serverName, cwd, projectsLoaded]);
 
   // Read when the answer comes, which may be long after the send.
   const shown = useRef(isVisible);
@@ -129,7 +154,7 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
           <p className="chat-hint">{t('newThread.chooseAgain')}</p>
           <div className="chat-new-settings">
             <ProjectChoice variant="chip" value={null} onChange={(chosen) => choose({ projectId: chosen, cross: choice.cross })} />
-            <Button size="sm" onClick={onCancel}>{t('common:actions.cancel')}</Button>
+            <Button size="sm" onClick={cancel}>{t('common:actions.cancel')}</Button>
           </div>
         </div>
       </div>
@@ -137,21 +162,40 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
   }
   const current = { projectId: choice.projectId, cross: choice.cross };
 
+  // The title of the issue is the title of the thread: the two come and go together.
+  const reference = issue && { ...issue, title: boundedTitle(issue.title) };
+
+  /** How many requests had arrived when the person sent this: not counted anew when it is sent again by itself. */
+  let requestsAtSend: number | undefined;
   const create = async (input: NewSession): Promise<Created> => {
+    requestsAtSend ??= requestsReceived();
+    setSending(true);
     try {
-      return await createThread(current.cross ? null : input.projectId, input);
+      return await createThread(current.cross ? null : input.projectId, input, reference ? { title: reference.title, issueReference: reference } : {});
     } catch {
       return { refusal: { error: t('newThread.unknown') } };
+    } finally {
+      setSending(false);
     }
   };
 
   const created = async (session: MadeConversation, title: string | null) => {
+    // Another new thread has been asked for since: the screen is that one's now.
+    const superseded = requestsReceived() !== requestsAtSend;
     // Not over the choice of what has been written for the next one since.
-    if (loadDraft(DRAFT_KEY) === '') saveNewThreadChoice(current);
+    if (!superseded && loadDraft(DRAFT_KEY) === '') saveNewThreadChoice(current);
+    if (issue) dropSentIssueTarget(issueRequest);
     // A conversation made with its thread is in it.
     const thread = { threadId: session.taskId!, sessionId: session.id };
-    const away = !mounted.current || !shown.current;
-    if (mounted.current) onMade(thread, title);
+    const away = superseded || !mounted.current || !shown.current;
+    if (mounted.current && !superseded) onMade(thread, title);
+    if (mounted.current && superseded) {
+      // The send has cleared what was kept of the draft: the folder asked for since is kept again, and the form is made anew.
+      setAsked((previous) => {
+        if (previous.place && previous.projectId !== undefined) keepPlace(previous.projectId, previous.place.serverName, previous.place.cwd ?? '');
+        return { ...previous, nth: previous.nth + 1 };
+      });
+    }
     if (!away) return;
     // No view of the conversation is drawn to send its first message.
     const sent = await sendWithoutView(session.id, tChat);
@@ -178,18 +222,37 @@ function NewThreadForm({ projectId, isVisible, onProjectTaken, onMade, onCancel,
     </>
   );
 
+  const kind = current.cross ? 'cross' : 'project';
   return (
-    <div className="new-thread">
+    <div className="new-thread" ref={root}>
       <NewChatForm
+        key={asked.nth}
+        askedPlace={asked.place}
         projectId={current.projectId}
         draftKey={DRAFT_KEY}
         create={create}
-        createScope={current.cross ? 'cross' : 'project'}
-        place={place}
+        createScope={reference ? JSON.stringify([kind, reference.url ?? `${reference.provider}:${reference.ref}`, reference.title]) : kind}
+        place={(
+          <>
+            {reference && (
+              <div className="new-thread-issue" role="group" aria-label={t('newThread.issueReference')}>
+                <span>{t('newThread.issueReference')}: <VisibleText text={`${reference.ref ?? reference.url} · ${reference.title}`} /></span>
+                <Button type="button" size="sm" aria-label={t('newThread.removeIssueReference')} aria-disabled={sending || undefined} onClick={() => {
+                  if (sending) return;
+                  removeIssueTarget();
+                  // The button goes away: the keyboard goes to where one writes.
+                  root.current?.querySelector('textarea')?.focus();
+                }}>{t('common:actions.remove')}</Button>
+              </div>
+            )}
+            {place}
+          </>
+        )}
         earlierSend={wording}
         initialRefusal={initialRefusal}
         onCreated={(session, title) => void created(session, title)}
-        onCancel={onCancel}
+        onCancel={cancel}
+        onRemovedElsewhere={noteTextRemovedElsewhere}
       />
     </div>
   );

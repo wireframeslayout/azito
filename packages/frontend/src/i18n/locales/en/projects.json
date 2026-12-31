@@ -2,6 +2,10 @@
   "title": "Projects",
   "newProject": "+ New Project",
   "newProjectShort": "+ New",
+  "all": {
+    "title": "All",
+    "description": "Threads that belong to no project"
+  },
   "emptyState": {
     "title": "No projects yet",
     "description": "Create a project to group your servers and Units"

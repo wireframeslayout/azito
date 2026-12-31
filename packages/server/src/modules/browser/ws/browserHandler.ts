@@ -1,3 +1,4 @@
+import { getPlaywrightVersion } from '../../servers/agent-deploy/BrowserRuntimeInstaller';
 import type { WebSocket } from 'ws';
 import type { BrowserSessionManager } from '../BrowserSessionManager';
 import type { BrowserSession } from '../BrowserSession';
@@ -6,6 +7,7 @@ import type { BrowserInput, BrowserTabInput, BrowserTabsMessage } from '../Brows
 import { createBufferedMessageRelay, messageByteSize } from '../../../shared/utils/BufferedMessageRelay';
 
 const TAB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const BROWSER_CLOSED_CLOSE_CODE = 4001;
 
 // ホバーカーソル同期の getCursorAt 実行間隔と、共有カーソル座標の emit 間隔。
 // どちらも高頻度な mouseMoved に対する負荷軽減のためのスロットル。
@@ -64,6 +66,16 @@ function createThrottler(intervalMs: number, fn: () => void): { trigger: () => v
   return { trigger, cancel };
 }
 
+/**
+ * Why the browser could not be shown, for the screen. A missing Chromium is told apart so that the screen can say how to put it
+ * there (which differs by the OS of this machine); the words of playwright go along as they are.
+ */
+export function startFailureMessage(err: Error, hostPlatform: NodeJS.Platform, playwrightVersion: () => string): Record<string, string> {
+  const missing = err.message.includes("Executable doesn't exist");
+  // The Chromium to put there is the one of the playwright that looked for it.
+  return { type: 'error', message: err.message, ...(missing && { code: 'browser_runtime_missing', hostPlatform, playwrightVersion: playwrightVersion() }) };
+}
+
 export function handleBrowserConnection(
   ws: WebSocket,
   browserSessionManager: BrowserSessionManager,
@@ -76,6 +88,7 @@ export function handleBrowserConnection(
   const peerId = nextPeerId++;
   let closed = false;
   let cleanup: (() => void) | null = null;
+  let unsubscribeBrowserClosed: (() => void) | null = null;
   // Tracks whether the remote page currently has an unconfirmed IME
   // composition (preedit) pending, so cleanup() can clear it on disconnect —
   // otherwise a WS drop/tab-switch mid-composition would leave stray preedit
@@ -102,11 +115,24 @@ export function handleBrowserConnection(
   ws.on('close', () => {
     closed = true;
     messageRelay.clear();
+    unsubscribeBrowserClosed?.();
+    unsubscribeBrowserClosed = null;
     cleanup?.();
   });
 
   browserSessionManager.getOrCreate(serverName, { hubOrigin })
     .then(async (session): Promise<{ session: BrowserSession; page: BrowserPage | null }> => {
+      if (closed || ws.readyState !== ws.OPEN) {
+        return { session, page: null };
+      }
+      unsubscribeBrowserClosed = session.onBrowserClosed(() => {
+        if (closed) return;
+        closed = true;
+        unsubscribeBrowserClosed?.();
+        unsubscribeBrowserClosed = null;
+        if (ws.readyState === ws.OPEN) ws.close(BROWSER_CLOSED_CLOSE_CODE, 'browser_closed');
+        messageRelay.clear();
+      });
       const restore = browserSessionManager.restoreGroupIfEmpty(session, serverName, groupId);
       const wasInRestore = restore.hasTab(tabId);
       // Wait only for creation, never for navigation: a stalled goto on another
@@ -434,7 +460,7 @@ export function handleBrowserConnection(
     })
     .catch((err: Error) => {
       if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'error', message: err.message }));
+        ws.send(JSON.stringify(startFailureMessage(err, process.platform, getPlaywrightVersion)));
         ws.close();
       }
     });

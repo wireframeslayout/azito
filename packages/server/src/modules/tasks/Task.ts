@@ -1,7 +1,7 @@
 import { TaskStatus } from './TaskStatus';
 import type { SubagentConfig } from '../units/Unit';
 import type { ThreadOrigin } from '../threads/Thread';
-import type { RunEngine, RunPlacement, RunRef, RunSnapshot } from '../runs/Run';
+import type { RunEngine, RunPlacement, RunRef, RunSnapshot, StepsHold } from '../runs/Run';
 
 export interface Task {
   id: number;
@@ -367,6 +367,8 @@ export interface ITaskRepository {
   /** A task or cross-project thread by id, without the project condition `findById` has. */
   findThreadTask(id: number): ThreadTask | null;
   /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  /** What the workflow runs of the task hold; null when it has none. */
+  stepsHold(taskId: number): StepsHold | null;
   findOwnTitle(id: number): string | null;
   /** The task as one of its runs shows it. */
   findByRun(run: RunRef): Task | null;

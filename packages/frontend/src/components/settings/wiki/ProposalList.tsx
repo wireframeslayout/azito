@@ -1,7 +1,7 @@
 import { Mark } from './Mark';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useToastClearance } from '../../../hooks/useToast';
+import { useToastClearance } from '../../../hooks/useToastClearance';
 import { Button, EmptyState, SectionHeader } from '../../ui';
 import { ProposalCard } from './ProposalCard';
 import { useProvenanceText } from './provenance';
@@ -14,7 +14,11 @@ interface ProposalListProps {
   waiting: Proposal[];
   /** Can no longer be applied: the page changed, or applying failed. */
   stuck: Proposal[];
-  initialOpen: number | null;
+  /** The proposal that is unfolded. */
+  open: number | null;
+  onOpenChange: (proposalId: number | null) => void;
+  /** Applied or rejected here. */
+  onDecided: (proposalId: number) => void;
   onChanged: () => void;
 }
 
@@ -69,12 +73,11 @@ function Stuck({ proposals, busy, onDismiss }: { proposals: Proposal[]; busy: bo
   );
 }
 
-export function ProposalList({ scope, projects, waiting, stuck, initialOpen, onChanged }: ProposalListProps) {
+export function ProposalList({ scope, projects, waiting, stuck, open, onOpenChange, onDecided, onChanged }: ProposalListProps) {
   const { t } = useTranslation('wiki');
-  const [open, setOpen] = useState<number | null>(initialOpen);
   const shown = waiting.filter((p) => inScope(p.scope, scope));
   const lost = stuck.filter((p) => inScope(p.scope, scope));
-  const queue = useProposalQueue(shown, onChanged);
+  const queue = useProposalQueue(shown, onChanged, onDecided);
   const bar = useRef<HTMLDivElement>(null);
   useToastClearance(bar, queue.selected.length > 0);
 
@@ -93,7 +96,7 @@ export function ProposalList({ scope, projects, waiting, stuck, initialOpen, onC
               busy={queue.busy}
               selected={queue.isSelected(proposal)}
               samePageSelected={queue.samePageSelected(proposal)}
-              onToggle={() => setOpen((now) => (now === proposal.id ? null : proposal.id))}
+              onToggle={() => onOpenChange(open === proposal.id ? null : proposal.id)}
               onSelect={(on) => queue.select(proposal, on)}
               onApply={(confirmations) => void queue.apply(proposal, confirmations)}
               onReject={() => void queue.reject(proposal)}

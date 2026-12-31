@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useSeenAgain } from '../../hooks/useSeenAgain';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import type { StoredFile } from '../StoragePanel';
 import type { FileEntry } from '../files/backend/FilesBackend';
@@ -38,6 +39,7 @@ interface StorageBrowserProps {
   onFilePreview?: (file: StoredFile) => void;
   activeTabId?: string | null;
   onChange?: (change: FileChange) => void;
+  isSeen?: boolean;
 }
 
 type Editing = { kind: 'rename'; path: string } | { kind: 'create'; type: 'file' | 'directory' } | null;
@@ -48,7 +50,7 @@ function lastName(folderPath: string): string {
 }
 
 /** Puts the storage parts together: where the list is, what is selected, and which menu, field or dialog is open. */
-export function StorageBrowser({ projectId, onFilePreview, activeTabId, onChange }: StorageBrowserProps) {
+export function StorageBrowser({ projectId, onFilePreview, activeTabId, onChange, isSeen = false }: StorageBrowserProps) {
   const { t } = useTranslation('storage');
   const mobile = useIsMobile();
   const touch = useMediaQuery('(hover: none)') || mobile;
@@ -83,8 +85,10 @@ export function StorageBrowser({ projectId, onFilePreview, activeTabId, onChange
   /** The list focuses this row once it is there and nothing is running. */
   function requestFocus(row: string | null) { setFocusRequest({ path: row }); }
 
-  async function reload() {
-    const entries = await list.refresh();
+  useSeenAgain(isSeen, () => void reload({ keepPages: true }));
+
+  async function reload(options?: { keepPages: boolean }) {
+    const entries = await list.refresh(options);
     if (entries) selection.retain(entries);
     setRevision((value) => value + 1);
   }

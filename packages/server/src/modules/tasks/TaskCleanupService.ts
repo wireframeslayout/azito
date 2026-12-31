@@ -1,12 +1,15 @@
 import { readdirSync, unlinkSync } from 'fs';
 import { taskResourceName } from '../../shared/resourceNames';
 import * as path from 'path';
-import type { Task } from './Task';
+import type { StepsHold } from '../runs/Run';
+import type { ITaskRepository, Task } from './Task';
 import type { IExecutionLogRepository } from './ExecutionLog';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { recordedTempFilePaths, recordedTempFilePathsOnHost } from './recordedTempFiles';
 import type { IServerRepository, ServerConfig } from '../servers/Server';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
+import { keptFor, type KeptReason } from '../git/keptReason';
+import { putBackAside } from '../git/waitUntilFree';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import type { IProjectServerRepository } from '../projects/ProjectServer';
@@ -82,7 +85,15 @@ async function realpathIfExists(files: IFileOps, filePath: string): Promise<stri
   }
 }
 
+/** A workflow run's worktree a cleanup left where it is, and why. */
+export interface KeptWorktree extends KeptReason {
+  path: string;
+  /** Its place cannot be looked at (the server is not registered): a person may delete the task without it. */
+  unverifiable: boolean;
+}
+
 export interface TaskCleanupDeps {
+  taskRepo: Pick<ITaskRepository, 'stepsHold'>;
   serverRepo: IServerRepository;
   worktreeServiceFactory: WorktreeServiceFactory;
   transportFactory: TransportFactory;
@@ -186,15 +197,20 @@ export class TaskCleanupService {
     }
   }
 
-  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<void> {
+  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<{ kept: KeptWorktree | null }> {
     const { serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo } = this.deps;
 
     const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
     const server = resolvedServerName ? serverRepo.findByName(resolvedServerName) : null;
 
-    if (!server || !resolvedServerName) return;
+    // A workflow run's worktree is judged by what it holds, not by the path the current run happens to carry.
+    const made = this.deps.taskRepo.stepsHold(task.id)?.worktree ?? null;
+    const kept = made ? await this.removeStepsWorktree(task, made) : null;
+    if (kept) log.warn(`[task-cleanup] Keeping the worktree ${kept.path} of task ${task.id}: ${kept.reason}`);
 
-    if (task.worktreePath) {
+    if (!server || !resolvedServerName) return { kept };
+
+    if (!made && task.worktreePath) {
       const platform = platformOfProfile(transportFactory.hostProfileFor(server));
       if (taskIdOfWorktreePath(platform, task.worktreePath) !== task.id) {
         log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/${taskResourceName(task.id)}): ${task.worktreePath}`);
@@ -226,6 +242,37 @@ export class TaskCleanupService {
       removeTempFiles(task.id, this.deps.taskTempFiles, recordedTempFilePaths(this.deps.logRepo.findByTask(task.id), task.id), log);
     } else {
       await this.removeHostTempFiles(task, server, log);
+    }
+    return { kept };
+  }
+
+  /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
+  private async removeStepsWorktree(task: Task, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
+    const keep = (why: KeptReason, unverifiable = false): KeptWorktree => ({ path: worktreePath, ...why, unverifiable });
+    const server = this.deps.serverRepo.findByName(serverName);
+    if (!server) return keep(keptFor('server_missing', `its place cannot be checked: server ${serverName} is not registered`, serverName), true);
+    try {
+      const transport = this.deps.transportFactory.getTransport(server);
+      // Not taken for gone while it lies under the name of a check that was cut off.
+      await putBackAside(transport.files(), worktreePath);
+      if (await transport.files().stat(worktreePath) === null) return null;
+      // The host's own path rules: the ones its file operations follow.
+      const { platform } = transport.files();
+      const api = hostPathFor(platform);
+      const worktrees = api.dirname(worktreePath);
+      const unconfirmed = keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree');
+      if (taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
+      const service = this.deps.worktreeServiceFactory.create(transport);
+      if (branch === null) {
+        // The hub went away before it wrote down that the worktree was made: what git says is there is held to the plan.
+        if (plannedBranch === null) return keep(unconfirmed);
+        if (await service.takeUpPlanned(api.dirname(worktrees), worktreePath, plannedBranch) === 'absent') return null;
+      }
+      const reason = await service.removeIfClean(api.dirname(worktrees), worktreePath);
+      return reason === null ? null : keep(reason);
+    } catch (e) {
+      const { message } = e as Error;
+      return keep(keptFor('check_failed', message, message));
     }
   }
 }

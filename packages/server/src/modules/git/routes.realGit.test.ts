@@ -67,6 +67,7 @@ async function buildApp() {
   } as unknown as GitRouteOptions);
   const muxDriverRegistry = new MuxDriverRegistry();
   await app.register(serversRoutes, {
+    hasStepRunsAtWork: () => false,
     serverRepo,
     serverAliasRepo: { resolve: (name: string) => name, findAll: () => [] },
     agentHostRecorder: { recordIfUnknown: vi.fn(async () => null), record: vi.fn(async () => null), forget: vi.fn() },

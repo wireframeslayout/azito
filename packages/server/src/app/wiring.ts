@@ -33,6 +33,14 @@ import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
+import { conversationsOfOpenProjects } from './projectClosing';
+import { projectFolderRefusal } from './projectFolderRefusal';
+import { runAnnouncer } from '../modules/workflows/start/announceRun';
+import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { AutomationPreview } from '../modules/automations/AutomationPreview';
+import { AutomationService } from '../modules/automations/AutomationService';
+import { SqliteAutomationRepository } from '../modules/automations/SqliteAutomationRepository';
+import { SqliteRunStepRepository } from '../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
 import { ChatNoticeCarrier } from '../modules/messages/ChatNoticeCarrier';
 import { chatNoticeOutcome } from '../modules/messages/chatNoticeOutcome';
@@ -89,6 +97,7 @@ import { conversationFiles } from '../modules/sessions/conversationExists';
 import { claudeFolders } from '../modules/sessions/claudeFolder';
 import { remoteCliTarget, remoteHubEndpoint } from '../modules/sessions/remoteTools';
 import { readHubId } from '../modules/sessions/host/hubId';
+import { waitNumberOfTask } from '../modules/tasks/waitNumber';
 import { DEFAULT_RUNNER_TIMING } from '../modules/sessions/host/LocalRunnerHost';
 import { systemdProbe } from '../modules/sessions/host/posixLaunch';
 import { maxChatsOfServer } from '../modules/servers/maxChatsOfServer';
@@ -411,6 +420,9 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   /** Headless conversations (their runners are separate processes that outlive the hub). */
   sessions: Sessions;
   stepExecution: StepExecution;
+  workflowRunStarter: WorkflowRunStarter;
+  automationService: AutomationService;
+  automationPreview: AutomationPreview;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -426,6 +438,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   heldAnswers: HeldAnswerService;
   waitingItems: WaitingItems;
   waitingItemsWatcher: WaitingItemsWatcher;
+  /** The number of the wait a notice of a task's status tells of. */
+  waitNumberOfTask: (taskId: number, status: string) => number | undefined;
   mcp: McpModule;
   /** Messages between conversations: the routes, MCP tools and the dispatcher share them. */
   messages: MessagesModule;
@@ -1227,7 +1241,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     worktreeServiceFactory: infra.worktreeServiceFactory,
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
-    threads: repos.threadConversations,
+    threads: conversationsOfOpenProjects(appServices.threadGate, repos.threadConversations),
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     answerContinued: (from, to) => actionService.answerContinued(from, to),
@@ -1236,6 +1250,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     waiting: (event) => infra.notificationBus.emit({ type: 'agent-session:waiting', payload: event }),
     warn: (message) => console.warn(message),
   });
+  const announceRun = runAnnouncer(infra.notificationBus, repos.taskRepo);
   const stepExecution = createStepExecution({
     db,
     sessions,
@@ -1250,7 +1265,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
-    changed: () => waitingItemsWatcher?.touch(),
+    changed: (run, moved) => {
+      waitingItemsWatcher?.touch();
+      announceRun(run.taskId, moved);
+    },
   });
   const messageDispatcherInstance = new MessageDispatcher({
     repo: messageRepo,
@@ -1320,6 +1338,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const agentActivityMonitor = buildAgentActivityMonitor(infra, repos, executeTaskUseCase, appServices.sessionCaptureService, appServices.windowActivityStatusService, paneHandleResolver, infra.muxDriverRegistry, interactionMonitor, cliStarts);
   executeTaskUseCase.setActivitySource(agentActivityMonitor);
   const taskCleanupService = new TaskCleanupService({
+    taskRepo: repos.taskRepo,
     serverRepo: repos.serverRepo,
     worktreeServiceFactory: infra.worktreeServiceFactory,
     transportFactory: infra.transportFactory,
@@ -1339,6 +1358,54 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     logRepo: repos.logRepo,
     auditLog: repos.auditLogService,
     log: { warn: (message) => console.warn(message) },
+    stopStepRuns: (taskId) => stepExecution.runner.stopTask(taskId),
+  });
+  /** What a run of a workflow is made from: a start and an automation's preview read the same. */
+  const runSources = {
+    runs: repos.runRepo,
+    projectRepo: repos.projectRepo,
+    projectServerRepo: repos.projectServerRepo,
+    serverRepo: repos.serverRepo,
+    projectSecretRepo: repos.projectSecretRepo,
+    folderRefusal: projectFolderRefusal(new StartLocationPolicy({
+      serverRepo: repos.serverRepo, projectServerRepo: repos.projectServerRepo,
+      transportFactory: infra.transportFactory, worktreeServiceFactory: infra.worktreeServiceFactory,
+    }), repos.headlessConversations),
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    workflowLoader: infra.workflowLoader,
+    profiles: repos.executionProfileRepo,
+    sidekickLoader: infra.sidekickPackageLoader,
+  };
+  const workflowRunStarter = new WorkflowRunStarter({
+    ...runSources,
+    threads: repos.threadRepo,
+    tasks: repos.taskRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    runner: stepExecution.runner,
+    gate: appServices.threadGate,
+    resourceGuard,
+    isExecuting: (taskId) => executeTaskUseCase.isExecuting(taskId),
+    announce: announceRun,
+  });
+  const automationRepo = new SqliteAutomationRepository(db);
+  const automationService = new AutomationService({
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gate: appServices.threadGate,
+    projectRepo: repos.projectRepo,
+    workflowLoader: infra.workflowLoader,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
+    notificationBus: infra.notificationBus,
+  });
+  const automationPreview = new AutomationPreview({
+    ...runSources,
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
   });
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const answerSources = {
@@ -1410,6 +1477,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     heldAnswers,
     waitingItems,
     waitingItemsWatcher,
+    waitNumberOfTask: (taskId, status) => waitNumberOfTask(db, taskId, status),
     mcp,
     composeReferences,
     messages: { service: messageService, dispatcher: messageDispatcherInstance, repo: messageRepo, conversations: messageConversations },
@@ -1443,6 +1511,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     sessions,
     stepExecution,
+    workflowRunStarter,
+    automationService,
+    automationPreview,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

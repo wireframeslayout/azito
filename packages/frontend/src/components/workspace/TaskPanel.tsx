@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { api, apiWithStatus } from '../../api/client';
 import { callApiAt } from '../../api/contractClient';
 import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/operatorRequired';
+import type { KeptWorktreeView } from '@azito/contract';
+import Modal from '../Modal';
+import KeptWorktreeText from './KeptWorktreeText';
 import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
@@ -53,6 +56,7 @@ import { useGlobalFocus } from '../../hooks/useGlobalFocus';
 import { useToast } from '../../hooks/useToast';
 import type { TerminalRef as LibTerminalRef } from '../../lib/terminalRef';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirmWithAutomations } from '../../hooks/useConfirmWithAutomations';
 import {
   SUB_TAB_KEY, viewTabId, parseViewTabId, windowTabId, parseWindowTabId,
   browserTabId, parseBrowserTabId, listPersistedBrowserTabIds,
@@ -687,6 +691,7 @@ export default function TaskPanel({
   const { setFocus } = useGlobalFocus();
   const { showToast } = useToast();
   const confirm = useConfirm();
+  const confirmWithAutomations = useConfirmWithAutomations();
   useEffect(() => {
     if (!isVisible || !isPaneFocused) return;
     const displayed = focusedWindowTarget ?? resolveDisplayedTaskTerminal(taskId, windows);
@@ -721,7 +726,7 @@ export default function TaskPanel({
       }
       const failure = taskMutationFailure(status, body);
       if (!failure) return 'done';
-      if (failure.kind === 'conversations_active') return failure;
+      if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable' || failure.kind === 'worktree_kept') return failure;
       reportTaskMutationFailure(failure);
       return failure.kind === 'conversations_left' ? failure : 'failed';
     } catch (e) {
@@ -731,16 +736,33 @@ export default function TaskPanel({
     }
   }, [reportTaskMutationFailure, showToast, t]);
 
-  const handleDelete = useCallback(async () => {
-    const ok = await confirm({ title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true });
-    if (!ok) return;
-    if ((await requestTaskMutation(`/tasks/${taskId}`, 'DELETE')) !== 'done') return;
+  /** Why the last delete left the task: its worktree, and whether it may be deleted all the same. */
+  const [keptWorktree, setKeptWorktree] = useState<{ taskId: number; worktree: KeptWorktreeView; forgettable: boolean } | null>(null);
+
+  const deleteTask = useCallback(async (path: string) => {
+    const result = await requestTaskMutation(path, 'DELETE');
+    if (typeof result === 'object' && (result.kind === 'worktree_kept' || result.kind === 'worktree_unverifiable')) {
+      setKeptWorktree({ taskId, worktree: result.worktree, forgettable: result.kind === 'worktree_unverifiable' });
+      return;
+    }
+    if (result !== 'done') return;
     if (onDelete) onDelete(taskId);
     onRefresh();
-  }, [taskId, onDelete, onRefresh, confirm, requestTaskMutation]);
+  }, [taskId, onDelete, onRefresh, requestTaskMutation]);
+
+  const handleDelete = useCallback(async () => {
+    const ok = await confirmWithAutomations(
+      { title: t('actions.deleteTask'), message: t('actions.deleteConfirm'), danger: true },
+      { effect: 'deleted', threadId: taskId },
+    );
+    if (ok) await deleteTask(`/tasks/${taskId}`);
+  }, [taskId, confirmWithAutomations, deleteTask, t]);
 
   const handleArchive = useCallback(async () => {
-    const ok = await confirm({ title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true });
+    const ok = await confirmWithAutomations(
+      { title: t('actions.archiveTask'), message: t('actions.archiveConfirm'), danger: true },
+      { effect: 'off', threadId: taskId },
+    );
     if (!ok) return;
     const path = `/tasks/${taskId}/archive`;
     let result = await requestTaskMutation(path, 'POST');
@@ -759,7 +781,7 @@ export default function TaskPanel({
       onRefresh();
       fetchTaskData();
     }
-  }, [taskId, onRefresh, fetchTaskData, confirm, requestTaskMutation, t]);
+  }, [taskId, onRefresh, fetchTaskData, confirm, confirmWithAutomations, requestTaskMutation, t]);
 
   const handleRestore = useCallback(async () => {
     await callApiAt('POST /api/tasks/:id/restore', `/tasks/${taskId}/restore`);
@@ -2041,6 +2063,21 @@ export default function TaskPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {keptWorktree?.taskId === taskId && (
+        <Modal
+          title={t('workspace:workflow.kept.notDeleted')}
+          open
+          onClose={() => setKeptWorktree(null)}
+          actions={keptWorktree.forgettable && (
+            <Button variant="danger" onClick={() => { setKeptWorktree(null); void deleteTask(`/tasks/${taskId}?forgetWorktree=true`); }}>
+              {t('workspace:workflow.kept.deleteAnyway')}
+            </Button>
+          )}
+        >
+          <KeptWorktreeText worktree={keptWorktree.worktree} />
+        </Modal>
       )}
 
       <ResourceWarningDialog

@@ -49,6 +49,7 @@ import usageRoutes from '../modules/usage/routes';
 import webhookRoutes from '../modules/notifications/webhooks';
 import agentSignalRoutes from '../modules/tasks/turns/agentSignalRoutes';
 import windowsRoutes from '../modules/windows/routes';
+import { plainWindowFolder } from '../modules/windows/plainWindowFolder';
 import windowAttachmentRoutes from '../modules/windows/windowAttachmentRoutes';
 import windowFileRoutes from '../modules/windows/windowFileRoutes';
 import { WindowAttachmentService } from '../modules/windows/WindowAttachmentService';
@@ -102,6 +103,9 @@ import { handleTaskLogStream } from '../modules/tasks/ws/taskLogHandler';
 import { handleNotificationStream } from '../modules/notifications/ws/notificationHandler';
 import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
+import { closeProjectForDeletion } from './projectClosing';
+import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
+import automationRoutes from '../modules/automations/routes';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -510,7 +514,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   const localRepoCloneService = new LocalRepoCloneService(wiring.hubGitSupport);
   await app.register(serversRoutes, {
     firewallStatus: (server) => wiring.agentRecoveryWatchdog.firewallStatus(server),
-    serverRepo, serverAliasRepo, tmux: tmuxClient, transportFactory, conversations: wiring.sessions.servers, agentHostRecorder: wiring.agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken: wiring.uiToken, harnessPrefix, harnessHash: wiring.harnessUpdater.getHarnessHash(), harnessUpdater: wiring.harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery,
+    serverRepo, serverAliasRepo, tmux: tmuxClient, transportFactory, hasStepRunsAtWork: (name) => wiring.stepExecution.runner.atWorkOn(name), conversations: wiring.sessions.servers, agentHostRecorder: wiring.agentHostRecorder, agentInstaller, agentBundler, harnessInstaller, tmuxInstaller, projectRepo, projectServerRepo, windowRepo, webhookToken, uiToken: wiring.uiToken, harnessPrefix, harnessHash: wiring.harnessUpdater.getHarnessHash(), harnessUpdater: wiring.harnessUpdater, auditLogService, serverIsolationMutex, scopedAuthEnabled, muxDriverRegistry, repoDiscovery,
     misaoDaemonStatus: async (srv) => {
       if (srv.type === 'local') return describeMisaoDaemon(wiring.misao.connection);
       // An agent server's row also says whether this hub can install misao there, and when its daemon is another release.
@@ -578,6 +582,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(sessionsRoutes, {
     serverRepo, tmux: tmuxClient, uiToken: wiring.uiToken, muxDriverRegistry, windowRepo, notificationBus, resourceGuard, serverIsolationMutex,
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
+    hostFiles: (server) => transportFactory.getFileOps(server),
     planNewWindowProgram: async (server, request) => (
       workerStartsAsProgram(transportFactory.hostProfileFor(server))
         ? planNewWindowProgram(sessionStrategyFactory, () => transportFactory.getFileOps(server), (spec) => transportFactory.getTransport(server).run(spec), request)
@@ -628,7 +633,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
   registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
-  await app.register(projectsRoutes, { projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
+  await app.register(projectsRoutes, { closeProject: closeProjectForDeletion({ gate: threadGate, runner: wiring.stepExecution.runner, tasks: taskRepo, threads: threadRepo, executions: executeTaskUseCase }), projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
@@ -646,7 +651,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, threadArchiveService, threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
+    taskRepo, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.
@@ -662,6 +667,8 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(windowsRoutes, {
     windowRepo, projectRepo, taskRepo, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory,
     respawnService: windowRespawnService, sleepService: windowSleepService,
+    plainWindowFolder: (projectId, server, directory) =>
+      plainWindowFolder(transportFactory.getFileOps(server), projectServerRepo.find(projectId, server.name)?.workingDirectory || null, directory),
     sessionStrategyFactory, sessionCaptureService, supervisorRegistry,
     windowActivityStatusService, notificationBus, resourceGuard, harnessPrefix, invalidateSessionCache,
     uiToken: wiring.uiToken, buildSecondaryWindowEnv, serverIsolationMutex,
@@ -765,7 +772,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     threadViews,
     sessionService: wiring.sessions.service,
     notificationBus,
+    referenceRepo: wiring.threadReferenceRepo,
   });
+  await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
+  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -816,7 +826,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService: wiring.misaoService });
   await app.register(generationRoutes, { gate: confirmationGate, cliWrapper: wiring.cliWrapperState });
-  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers });
+  await app.register(agentUninstallRoutes, { serverRepo, agentInstaller, serverIsolationMutex, conversations: wiring.sessions.servers, hubId: wiring.sessions.hubId });
   await app.register(agentMisaoRoutes, {
     serverRepo,
     transportFactory,
@@ -1003,6 +1013,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   executeTaskUseCase.events.on('log', (entry: { taskId: number; type: string; content: { status?: string; reason?: string } }) => {
     if (entry.type !== 'status_change' || !entry.content.status) return;
     const task = taskRepo.findById(entry.taskId);
+    const waitNo = wiring.waitNumberOfTask(entry.taskId, entry.content.status);
     notificationBus.emit({
       type: 'task:status',
       payload: {
@@ -1013,6 +1024,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
         // Notification-only statuses (e.g. worker_launch_failed, #639) carry a short reason code (not shown in the
         // UI; the sentence comes from the frontend i18n); real status transitions have none and the field stays absent.
         ...(entry.content.reason ? { reason: entry.content.reason } : {}),
+        ...(waitNo !== undefined && { waitNo }),
       },
     });
   });

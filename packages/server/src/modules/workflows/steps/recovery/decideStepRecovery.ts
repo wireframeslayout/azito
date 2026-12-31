@@ -1,26 +1,14 @@
 import type { StepRow } from '../StepRow';
-import { REQUEST_QUESTION_PREFIX, type RestoredStep, type StepRecoveryFacts } from '../StepRuntime';
+import {
+  REQUEST_QUESTION_PREFIX, type RestoredStep, type StepRecoveryDecision, type StepRecoveryFacts, type StepRecoveryRow,
+} from '../StepRuntime';
 
 /** A reason written on a `running` row before it is called off: the row is being given up. */
 const GIVING_UP = /^(start|answer|resume|recovery)_failed: /;
 
-export interface StepRecoveryInput {
-  row: StepRow;
+export interface StepRecoveryInput extends StepRecoveryRow {
   facts: StepRecoveryFacts;
-  /** The question of this row the run was told of, or null. */
-  questionId: string | null;
-  snapshotTrusted: boolean;
 }
-
-export type StepRecoveryDecision =
-  | { type: 'none' }
-  /** The row is called off, and its conversation may still be at its work. */
-  | { type: 'stop' }
-  | { type: 'give_up'; reason: string }
-  /** Nothing was handed to a conversation: the row is asked again from the start. */
-  | { type: 'restart' }
-  /** The row goes on in its conversation; `send` says its message still has to reach it. */
-  | { type: 'resume'; send: boolean; restored: RestoredStep };
 
 function restoredState(row: StepRow, facts: StepRecoveryFacts, questionId: string | null): Pick<RestoredStep, 'told' | 'requestId'> {
   const request = questionId?.startsWith(REQUEST_QUESTION_PREFIX) ? Number(questionId.slice(REQUEST_QUESTION_PREFIX.length)) : null;

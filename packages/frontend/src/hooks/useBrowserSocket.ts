@@ -7,8 +7,11 @@ type BrowserConnectionState = 'connecting' | 'connected' | 'disconnected' | 'err
 
 export type BrowserSocketFailure =
   | { kind: 'refused' }
+  | { kind: 'browser_closed' }
   | { kind: 'server_not_found' }
-  | { kind: 'server_error'; message: string };
+  | { kind: 'server_error'; message: string }
+  /** There is no Chromium on the machine that runs the browser; `message` is what it said. */
+  | { kind: 'runtime_missing'; message: string; windows: boolean; version: string };
 
 interface UseBrowserSocketOptions {
   serverName: string;
@@ -40,6 +43,7 @@ const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 15000;
 const STABLE_CONNECTION_MS = 5000;
 const REFUSED_CLOSE_CODE = 1008;
+const BROWSER_CLOSED_CLOSE_CODE = 4001;
 const WATCHED_ATTRIBUTES = ['style', 'class', 'hidden', 'inert', 'aria-hidden'];
 
 function isElementShown(element: HTMLElement): boolean {
@@ -249,7 +253,10 @@ export function useBrowserSocket({
         if (parsed === null || typeof parsed !== 'object') return;
         const message = parsed as Record<string, unknown>;
         if (message.type === 'error') {
-          stopWith({ kind: 'server_error', message: typeof message.message === 'string' ? message.message : '' });
+          const text = typeof message.message === 'string' ? message.message : '';
+          stopWith(message.code === 'browser_runtime_missing' && typeof message.playwrightVersion === 'string'
+            ? { kind: 'runtime_missing', message: text, windows: message.hostPlatform === 'win32', version: message.playwrightVersion }
+            : { kind: 'server_error', message: text });
           return;
         }
         if (message.type === undefined && typeof message.error === 'string') {
@@ -282,6 +289,10 @@ export function useBrowserSocket({
         attemptActive = false;
         callbacksRef.current.onDisconnect();
         if (stopped) return;
+        if (event?.code === BROWSER_CLOSED_CLOSE_CODE) {
+          stopWith({ kind: 'browser_closed' });
+          return;
+        }
         if (event?.code === REFUSED_CLOSE_CODE) {
           stopWith({ kind: 'refused' });
           return;

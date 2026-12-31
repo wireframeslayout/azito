@@ -8,6 +8,7 @@ import ChangesSection from './ChangesSection';
 import HistoryList from './HistoryList';
 import ReferencesSection from './ReferencesSection';
 import RunningSection from './RunningSection';
+import WorkflowSection from './WorkflowSection';
 import { SteadyContext, useSteadyPanel } from './steadyRows';
 import type { ActivityHost } from './threadActivityContext';
 import './activity.css';
@@ -49,6 +50,7 @@ export default function ActivityPanel({ host, isVisible, variant, onOpened, onPi
           <ReferencesSection {...section} />
           <ChangesSection {...section} />
           <RunningSection host={host} onOpened={onOpened} />
+          <WorkflowSection {...section} />
           <HistoryList {...section} full={variant === 'tab' || allHistory} onShowAll={() => (pin ? pin(true) : setAllHistory(true))} />
         </SteadyContext.Provider>
       )}

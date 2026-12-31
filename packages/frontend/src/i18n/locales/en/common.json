@@ -202,6 +202,7 @@
     "launchingCodex": "Launching Codex…",
     "launchingAgent": "Launching agent…",
     "clipboardFailed": "Copy failed: Clipboard API is unavailable without HTTPS",
+    "pressToType": "Press to type",
     "connecting": "Connecting…",
     "launchTimeout": "Launch timed out",
     "supervisedMonitoring": "Monitoring agent launch…",
@@ -354,5 +355,11 @@
     "hint": "The app opens as soon as the hub answers.",
     "retry": "Try again",
     "otherKey": "Use another key"
+  },
+  "automationNotice": {
+      "off": "Its automation will be turned off:\n{{names}}",
+      "deleted": "These automations will be deleted too:\n{{names}}",
+      "unknown": "Could not check whether there is an automation.",
+    "checking": "Checking for automations…"
   }
 }

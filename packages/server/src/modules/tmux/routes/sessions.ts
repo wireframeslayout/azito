@@ -1,4 +1,6 @@
 import { describeUnavailable } from '../RoutingMuxClient';
+import type { IFileOps } from '../../../shared/fs/fileOps';
+import { resolveStartDirectory, type StartDirectory } from '../../../shared/os/startDirectory';
 import { tmuxErrorReason, tmuxFailureReason } from '../tmuxFailureReason';
 import { misaoFailureReason } from '../misao/misaoFailureReason';
 import { directionBody, nameBody, titleBody, keysBody, paneBody, refBody, workspaceRenameBody } from './actionBodies';
@@ -74,6 +76,8 @@ export interface SessionsRouteOptions {
    * file operations belong to upper layers `tmux` must not import.
    */
   planNewWindowProgram?: (server: ServerConfig, request: NewWindowLaunchRequest) => Promise<PlannedNewWindowProgram | null>;
+  /** The files of a server's host, to look at the folder a new window is asked to start in. A callback as above. */
+  hostFiles?: (server: ServerConfig) => IFileOps;
   windowRepo?: SqliteWindowRepository;
   notificationBus?: NotificationBus;
   resourceGuard?: ResourceGuard;
@@ -314,6 +318,15 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
     if (launch === undefined) return undefined;
     if (!opts.planNewWindowProgram) throw new Error('planNewWindowProgram is not wired');
     return (await opts.planNewWindowProgram(server, launch)) ?? 'unsupported';
+  }
+
+  /** The folder of a new window: `cwd`, or the `launch`'s own where the program is the window's first pane. They are one folder. */
+  async function planStartDirectory(server: ServerConfig, cwd: string | undefined, launch: NewWindowLaunchRequest | undefined): Promise<StartDirectory | { ok: true; directory: undefined }> {
+    if (cwd && launch && launch.workingDirectory !== cwd) return { ok: false, reason: 'cwd and launch.workingDirectory must name the same folder' };
+    const asked = launch?.workingDirectory ?? cwd;
+    if (!asked) return { ok: true, directory: undefined };
+    if (!opts.hostFiles) throw new Error('hostFiles is not wired');
+    return resolveStartDirectory(opts.hostFiles(server), asked);
   }
 
   function notifySessionsChanged(serverName: string): void {
@@ -1055,7 +1068,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
     async (request, reply) => {
       const parsedBody = parseStrictBody(createWorkspaceBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
-      const { name, windowName, force, kind: kindParam, launch: launchParam } = parsedBody.data;
+      const { name, windowName, force, kind: kindParam, cwd, launch: launchParam } = parsedBody.data;
       if (!name) return reply.status(400).send({ error: 'Workspace name required' });
       const launch = parseNewWindowLaunch(launchParam);
       if (launch === null) return reply.status(400).send({ error: 'launch must be { command: string, workerType?: string, workingDirectory?: string }' });
@@ -1074,9 +1087,11 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
           resourceSkipped = status.skipped;
         }
         try {
+          const start = await planStartDirectory(freshSrv, cwd, launch);
+          if (!start.ok) return reply.status(400).send({ error: start.reason });
           const planned = await planLaunch(launch, freshSrv);
           if (planned === 'unsupported') return reply.status(400).send(LAUNCH_NOT_SUPPORTED);
-          const { ref, result, windowName: createdName } = await driver.openWorkspace(freshSrv, name, { windowName, extraEnv: uiTokenEnvForServer(opts.uiToken, freshSrv), ...(kind ? { kind } : {}), ...(planned ? { program: planned.program } : {}) });
+          const { ref, result, windowName: createdName } = await driver.openWorkspace(freshSrv, name, { ...(start.directory !== undefined && !planned ? { cwd: start.directory } : {}), windowName, extraEnv: uiTokenEnvForServer(opts.uiToken, freshSrv), ...(kind ? { kind } : {}), ...(planned ? { program: planned.program } : {}) });
           if (result.code !== 0) {
             const failure = createResultFailure(kind ?? freshSrv.defaultMux, result, 'create workspace');
             return reply.status(failure.status).send(failure.body);
@@ -1097,7 +1112,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
     async (request, reply) => {
       const parsedBody = parseStrictBody(createMuxWindowBody, request.body);
       if (!parsedBody.ok) return reply.status(400).send(parsedBody.body);
-      const { name, force, kind: kindParam, launch: launchParam } = parsedBody.data;
+      const { name, force, kind: kindParam, cwd, launch: launchParam } = parsedBody.data;
       const launch = parseNewWindowLaunch(launchParam);
       if (launch === null) return reply.status(400).send({ error: 'launch must be { command: string, workerType?: string, workingDirectory?: string }' });
       return serverIsolationMutex.withLock(request.params.name, async () => {
@@ -1116,9 +1131,11 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
         }
         try {
           const workspace = decodeURIComponent(request.params.workspace);
+          const start = await planStartDirectory(freshSrv, cwd, launch);
+          if (!start.ok) return reply.status(400).send({ error: start.reason });
           const planned = await planLaunch(launch, freshSrv);
           if (planned === 'unsupported') return reply.status(400).send(LAUNCH_NOT_SUPPORTED);
-          const created = await driver.openWindow(freshSrv, workspace, name, { extraEnv: uiTokenEnvForServer(opts.uiToken, freshSrv), ...(kind ? { kind } : {}), ...(planned ? { program: planned.program } : {}) });
+          const created = await driver.openWindow(freshSrv, workspace, name, { ...(start.directory !== undefined && !planned ? { cwd: start.directory } : {}), extraEnv: uiTokenEnvForServer(opts.uiToken, freshSrv), ...(kind ? { kind } : {}), ...(planned ? { program: planned.program } : {}) });
           if (created.result.code !== 0) {
             const failure = createResultFailure(kind ?? freshSrv.defaultMux, created.result, 'create window');
             return reply.status(failure.status).send(failure.body);

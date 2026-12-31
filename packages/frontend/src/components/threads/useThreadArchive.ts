@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { RouteResponse, WorkflowRunProgress } from '@azito/contract';
 import { formatWindowId } from '@azito/shared';
 import type { TFunction } from 'i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useChatSessions } from '../../hooks/useChatSessions';
 import { useConfirm } from '../../hooks/useConfirm';
+import { useConfirmWithAutomations } from '../../hooks/useConfirmWithAutomations';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useToast } from '../../hooks/useToast';
 import { conversationLines, type ActiveConversation } from '../../lib/taskMutationResult';
@@ -43,12 +45,16 @@ function hasOpenConversations(thread: ThreadDetail): boolean {
 
 const nameOf = (thread: ThreadDetail): string => `#${thread.id} ${thread.title}`;
 
+export type KeptThreadWorktree = NonNullable<RouteResponse<'POST /api/threads/:id/archive'>['keptWorktrees']>[number];
+
 export interface ThreadArchive {
   /** What is under way, from the press on; null when nothing is. */
   busy: ThreadArchiveOperation | 'reading' | null;
   failure: SessionRefusal | null;
   /** No answer came back: whether it was done is read again. `checked`: it was read, and it was not done by then. */
   unknown: { threadId: number; operation: ThreadArchiveOperation; checked: boolean } | null;
+  /** The worktrees of workflow runs the last archiving left where they are. */
+  kept: KeptThreadWorktree[];
   archive: (threadId: number) => Promise<void>;
   unarchive: (threadId: number) => Promise<void>;
   /** Closes the notice of a refusal or of a request without an answer. */
@@ -73,8 +79,11 @@ function agreedTo(now: ActiveConversation[], agreed: ActiveConversation[]): bool
   });
 }
 
+/** A workflow run that archiving would stop. */
+type RunAtWork = { threadId: number; run: WorkflowRunProgress };
+
 /** What archiving the thread takes with it, asked about before anything is stopped. */
-function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSession[]): string {
+function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSession[], runs: readonly RunAtWork[]): string {
   const subthreads = thread.subthreads.filter((sub) => sub.archivedAt === null);
   const all = [thread, ...subthreads];
   const sum = (count: (of: ThreadDetail['subthreads'][number]) => number) => all.reduce((total, of) => total + count(of), 0);
@@ -90,7 +99,14 @@ function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSessi
   });
   const heldBelow = terminal.filter((c) => c.taskId !== thread.id).map((c) => line(c, [inTerminal]));
   const below = subthreads.reduce((total, sub) => total + sub.conversations.working + sub.conversations.waiting, 0);
-  const atWork = [...own, ...heldBelow, ...(below > 0 ? [t('thread.confirmArchive.inSubthreads', { count: below })] : [])];
+  // A step's conversation is not among the thread's: it is told by its run.
+  const ofSteps = runs.flatMap(({ run }) => run.steps.flatMap((step) => step.partners.flatMap((partner) => (
+    partner.state === 'running' && partner.sessionNumber !== null
+      ? [`${formatWindowId(partner.sessionNumber)} — ${t('thread.confirmArchive.step', { step: step.label })}`]
+      : []
+  ))));
+  const atWork = [...own, ...ofSteps, ...heldBelow, ...(below > 0 ? [t('thread.confirmArchive.inSubthreads', { count: below })] : [])];
+  const workflows = runs.map(({ threadId, run }) => `#${threadId} ${run.workflowLabel ?? ''} (${t('workflow.run.label', { number: run.number })})`);
   return [
     nameOf(thread),
     '',
@@ -98,6 +114,7 @@ function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSessi
     '',
     t('thread.confirmArchive.actions', { confirm: sum((of) => of.openActions.confirm), todo: sum((of) => of.openActions.todo) }),
     t('thread.confirmArchive.subthreads', { number: subthreads.length }),
+    ...(workflows.length > 0 ? [`${t('thread.confirmArchive.workflows')}\n${workflows.join('\n')}`] : []),
     atWork.length === 0 ? t('thread.confirmArchive.idle') : `${t('thread.confirmArchive.atWork')}\n${atWork.join('\n')}`,
   ].join('\n');
 }
@@ -109,18 +126,33 @@ function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSessi
 export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const { t } = useTranslation(['workspace', 'chat', 'tasks']);
   const confirm = useConfirm();
+  const confirmWithAutomations = useConfirmWithAutomations();
   const chats = useChatSessions();
   const { showToast } = useToast();
   const running = useRef(false);
   const [busy, setBusy] = useState<ThreadArchive['busy']>(null);
   const [failure, setFailure] = useState<ThreadArchive['failure']>(null);
   const [unknown, setUnknown] = useState<ThreadArchive['unknown']>(null);
+  const [kept, setKept] = useState<KeptThreadWorktree[]>([]);
 
   const read = async (threadId: number): Promise<ThreadDetail> => {
     const request = callApiWithStatus('GET /api/threads/:id', { params: { id: String(threadId) } });
     const answer = await within(READ_TIMEOUT_MS, request, t('thread.readTimedOut'));
     if (answer.status !== 200) throw refusalFor(answer);
     return answer.body as ThreadDetail;
+  };
+
+  /** Throws where it cannot be told: nothing is said to be at rest without having been read. */
+  const runsAtWork = async (thread: ThreadDetail): Promise<RunAtWork[]> => {
+    const ran = [thread, ...thread.subthreads.filter((sub) => sub.archivedAt === null)]
+      .flatMap(({ id, run }) => (run?.engine === 'steps' ? [{ threadId: id, runId: run.id }] : []));
+    const found = await Promise.all(ran.map(async ({ threadId, runId }) => {
+      const request = callApiWithStatus('GET /api/threads/:id/workflow-runs/:runId', { params: { id: String(threadId), runId: String(runId) } });
+      const answer = await within(READ_TIMEOUT_MS, request, t('thread.readTimedOut'));
+      if (answer.status !== 200) throw refusalFor(answer);
+      return { threadId, run: answer.body as WorkflowRunProgress };
+    }));
+    return found.filter(({ run }) => run.active || run.unstopped || run.stopping);
   };
 
   const done = (operation: ThreadArchiveOperation) => showToast(t(operation === 'archive' ? 'thread.archivedDone' : 'thread.restoredDone'));
@@ -156,7 +188,9 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
         : callApiWithStatus('POST /api/threads/:id/unarchive', { params });
       // Not called off when late: the hub may still be at it, and what became of it is read.
       const answer = await within(timeout, request, 'no answer');
-      return answer.status === 200 ? null : refusalFor(answer);
+      if (answer.status !== 200) return refusalFor(answer);
+      if (operation === 'archive') setKept((answer.body as RouteResponse<'POST /api/threads/:id/archive'>).keptWorktrees ?? []);
+      return null;
     } catch {
       const pending = { threadId, operation, checked: false };
       setUnknown(pending);
@@ -193,6 +227,7 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     running.current = true;
     setFailure(null);
     setUnknown(null);
+    setKept([]);
     setBusy(operation === 'archive' ? 'reading' : operation);
     try {
       const outcome = await work();
@@ -211,7 +246,11 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
     const thread = await read(threadId);
     // Archived elsewhere meanwhile: what was wanted is so.
     if (thread.archivedAt !== null) return null;
-    const ok = await confirm({ title: t('thread.archive'), message: summaryOf(t, thread, chats), confirmLabel: t('thread.archive') });
+    const runs = await runsAtWork(thread);
+    const ok = await confirmWithAutomations(
+      { title: t('thread.archive'), message: summaryOf(t, thread, chats, runs), confirmLabel: t('thread.archive') },
+      { effect: 'off', threadId: thread.id },
+    );
     if (!ok) return 'declined';
     setBusy('archive');
     return stopAndArchive(thread);
@@ -227,7 +266,8 @@ export function useThreadArchive(onChanged: () => void): ThreadArchive {
   const dismiss = () => {
     setFailure(null);
     setUnknown(null);
+    setKept([]);
   };
 
-  return { busy, failure, unknown, archive, unarchive, dismiss };
+  return { busy, failure, unknown, kept, archive, unarchive, dismiss };
 }

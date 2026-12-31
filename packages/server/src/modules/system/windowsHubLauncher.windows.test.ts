@@ -113,26 +113,32 @@ describe.skipIf(process.platform !== 'win32')('the hub launcher (Windows PowerSh
   it('ends instead of starting the hub again once the process it runs under is gone (a /End that left the launcher behind)', async () => {
     installFakeRun([1]);
     const args = launcher();
-    // The "conhost.exe": starts the launcher as its child, lives a few seconds, and ends.
+    // The "conhost.exe": starts the launcher as its child, lives until the hub has been started twice, and ends.
+    // How long PowerShell takes to get there varies with the machine, so it is the count that is waited for.
     const parentScript = [
       '$b = Start-Process -FilePath $env:LAUNCHER_POWERSHELL -ArgumentList (ConvertFrom-Json $env:LAUNCHER_ARGS) -PassThru -WindowStyle Hidden',
       '$b.Id',
-      'Start-Sleep -Seconds 8',
+      '$until = (Get-Date).AddSeconds(60)',
+      'while ((Get-Date) -lt $until) {',
+      '  $n = Get-Content -LiteralPath $env:LAUNCHER_COUNTER -ErrorAction SilentlyContinue',
+      '  if ([int]$n -ge 2) { break }',
+      '  Start-Sleep -Milliseconds 100',
+      '}',
     ].join('\n');
     const parent = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', parentScript], {
       encoding: 'utf-8',
-      timeout: 60_000,
-      env: { ...process.env, LAUNCHER_POWERSHELL: POWERSHELL, LAUNCHER_ARGS: JSON.stringify(args) },
+      timeout: 90_000,
+      env: { ...process.env, LAUNCHER_POWERSHELL: POWERSHELL, LAUNCHER_ARGS: JSON.stringify(args), LAUNCHER_COUNTER: counter },
     });
     const pid = Number(parent.stdout.trim().split(/\r?\n/)[0]);
     if (pid > 0) strayPids.push(pid);
     expect(pid, `${parent.stdout}${parent.stderr}`).toBeGreaterThan(0);
     const runsAtEnd = runs();
-    expect(runsAtEnd).toBeGreaterThanOrEqual(2); // it did keep starting the hub while its parent lived
+    expect(runsAtEnd, hubLog()).toBeGreaterThanOrEqual(2); // it did keep starting the hub while its parent lived
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline && alive(pid)) await sleep(500);
     expect(alive(pid), hubLog()).toBe(false);
     expect(hubLog()).toMatch(/task ended: not restarting/);
     expect(runs()).toBeLessThanOrEqual(runsAtEnd + 1);
-  }, 120_000);
+  }, 150_000);
 });

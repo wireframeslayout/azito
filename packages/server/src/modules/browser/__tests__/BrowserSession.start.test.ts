@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { BrowserSession, buildDefaultUserAgent } from '../BrowserSession';
 
 const mockLaunchPersistentContext = vi.fn();
+let contextCloseListener: (() => void) | null = null;
+let contextClose: ReturnType<typeof vi.fn>;
 
 vi.mock('playwright', () => ({
   chromium: {
@@ -25,10 +27,13 @@ vi.mock('../BrowserPage', async () => {
 describe('BrowserSession.start – userAgent option', () => {
   beforeEach(() => {
     mockLaunchPersistentContext.mockReset();
+    contextCloseListener = null;
+    contextClose = vi.fn(async () => { contextCloseListener?.(); });
     mockLaunchPersistentContext.mockResolvedValue({
       pages: () => [],
       newPage: vi.fn(async () => ({})),
-      close: vi.fn(async () => {}),
+      close: contextClose,
+      on: vi.fn((event: string, listener: () => void) => { if (event === 'close') contextCloseListener = listener; }),
     });
     delete process.env.AZITO_BROWSER_UA;
   });
@@ -84,5 +89,26 @@ describe('BrowserSession.start – userAgent option', () => {
     expect(opts.ignoreHTTPSErrors).toBe(true);
 
     await session.stop();
+  });
+
+  it('reports an unexpected context close but not the close performed by stop', async () => {
+    const crashed = new BrowserSession({ profileDir: '/tmp/test-profile' });
+    const onCrash = vi.fn();
+    await crashed.start();
+    crashed.onBrowserClosed(onCrash);
+    contextCloseListener?.();
+    await vi.waitFor(() => expect(crashed.running).toBe(false));
+    expect(onCrash).toHaveBeenCalledOnce();
+    const onLateCrash = vi.fn();
+    crashed.onBrowserClosed(onLateCrash);
+    expect(onLateCrash).toHaveBeenCalledOnce();
+
+    const stopped = new BrowserSession({ profileDir: '/tmp/test-profile' });
+    const onStopped = vi.fn();
+    await stopped.start();
+    stopped.onBrowserClosed(onStopped);
+    await stopped.stop();
+    expect(onStopped).not.toHaveBeenCalled();
+    expect(contextClose).toHaveBeenCalledTimes(2);
   });
 });

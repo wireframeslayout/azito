@@ -11,6 +11,7 @@ test.afterAll(async () => { await hub.stop(); });
 const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
 const thread = (title: string) => post<{ id: number }>('/threads', { title, projectId: hub.projectId });
 const tree = (page: Page) => page.getByRole('tree', { name: 'スレッド' });
+const bottom = (page: Page, name: RegExp) => page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name });
 const row = (page: Page, name: string) => tree(page).getByRole('treeitem', { name: new RegExp(name) });
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 const signIn = (page: Page, openThreads: number[] = []) => page.addInitScript(([token, open]) => {
@@ -59,9 +60,8 @@ test('keeps the menu and the archiving on the row whose "⋯" a finger is on alt
   await thread('指の下の仕事');
   await signIn(page);
   await page.goto(hub.harness.baseUrl);
-  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  await bottom(page, /^スレッド/).tap();
   const more = row(page, '指の下の仕事').locator('.thread-row-more');
-  // Waits for the sheet to stop sliding in: the finger is put where the row stays.
   await more.tap({ trial: true });
   const box = (await more.boundingBox())!;
   const touch = await context.newCDPSession(page);
@@ -95,7 +95,7 @@ test('restores only the thread a finger is on although the archive grows meanwhi
   await archive('指で戻す仕事');
   await signIn(page);
   await page.goto(hub.harness.baseUrl);
-  await page.getByRole('button', { name: 'メニュー', exact: true }).tap();
+  await bottom(page, /^スレッド/).tap();
   await page.getByRole('button', { name: 'スレッドの一覧のメニュー' }).tap();
   await page.getByRole('button', { name: 'アーカイブを見る' }).tap();
   const item = (title: string) => page.getByRole('tabpanel').getByRole('listitem').filter({ hasText: title });

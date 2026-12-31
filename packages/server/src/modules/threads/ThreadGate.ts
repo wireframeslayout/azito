@@ -20,10 +20,38 @@ type LockOutcome<T> = { rekey: true } | { rekey: false; value: T };
  * and takes the current key before running `work` (a bounded number of times).
  */
 export class ThreadGate {
+  /** Projects being deleted: nothing is started in them. */
+  private readonly closing = new Set<number>();
+
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly mutex: KeyedMutex,
   ) {}
+
+  assertProjectOpen(projectId: number | null): void {
+    if (projectId !== null && this.closing.has(projectId)) {
+      throw new ThreadError('project_closing', `Project ${projectId} is being deleted`);
+    }
+  }
+
+  /**
+   * Refuses every start in the project from now on, and resolves with the call that opens it again, once what had already
+   * begun in the threads `waitsFor` names has let go of their locks.
+   */
+  async closeProject(projectId: number, waitsFor: (threadId: number) => boolean): Promise<() => void> {
+    this.assertProjectOpen(projectId);
+    this.closing.add(projectId);
+    const reopen = () => { this.closing.delete(projectId); };
+    try {
+      for (const thread of this.threads.list({ projectId })) {
+        if (waitsFor(thread.id)) await this.mutex.withLock(lockKeyOf(thread), async () => undefined);
+      }
+    } catch (err) {
+      reopen();
+      throw err;
+    }
+    return reopen;
+  }
 
   /** Runs `work` in the lock of the thread's parent (the thread's own lock for a thread without a parent). */
   async withActive<T>(threadId: number, work: () => Promise<T> | T): Promise<T> {
@@ -35,6 +63,8 @@ export class ThreadGate {
         const current = this.threads.find(threadId);
         if (!current) return { rekey: false, value: await work() };
         if (lockKeyOf(current) !== key) return { rekey: true };
+        // Looked at in the lock: what was waiting for it when the project began to be deleted is refused.
+        this.assertProjectOpen(current.projectId);
         if (current.parentId !== null) {
           const parent = this.threads.find(current.parentId);
           if (parent && parent.archivedAt !== null) {

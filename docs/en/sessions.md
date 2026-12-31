@@ -233,6 +233,54 @@ The `claude` of a step's conversation is not given the hub's operator key (`AZIT
 - A fork of a step's conversation is an ordinary conversation, and is given the key.
 - This is not a complete boundary: a process of the same OS user can read the files that hold the hub's keys (`data/ui-token`, `~/.azito/operator.env`, the MCP token in the Claude Code settings). Guarding against that needs isolated execution.
 
+## Starting and stopping a workflow
+
+The execution profiles that steps use are added, edited and deleted in Settings → Execution profiles (operating devices only). Extra argument values may hold secrets, so the list shows only how many there are; the values are shown only in the editor.
+
+The API that makes a `steps` run on a thread. Operator only (conversation keys, step keys, task keys and read-only devices are refused). The `claude` of an ordinary chat holds the UI token (current behaviour), so it can call this API too.
+
+| Route | What it does |
+|---|---|
+| `POST /api/threads/:id/workflow-runs/preview` | What would run (steps, profiles, place, branches) and why it cannot be started. A `fingerprint` is given only when it can |
+| `POST /api/threads/:id/workflow-runs` | Starts it, with the `fingerprint` that was shown and a `requestId` (UUID). If anything changed: 409 `workflow_changed` with the new preview. The same `requestId` again answers with the run it started |
+| `POST /api/threads/:id/workflow-runs/withdraw` | Gives up a start that had no answer (`{ requestId }`). `{ run }` if it started, else `{ run: null }`, and the start is refused with 409 `start_withdrawn` when it arrives. Waits for a start under way. Remembered in memory for an hour (a hub that stops drops requests still on their way) |
+| `GET /api/threads/:id/workflow-runs/:runId` | Where each step of the run stands (waiting, running, needs a person, done, failed, skipped, stopped, not run), its attempt, who was asked and in which conversation, and the item to decide. No extra arguments and no repository details |
+| `POST /api/threads/:id/workflow-runs/:runId/stop` | Stops the run and the conversations of its steps. The worktree and branch stay. A run that has ended answers `ok` |
+
+- A preview may leave out `request` and `workspace` (to show the steps, and the worktree of the run before as `previousWorktree`, before anything is written). A `fingerprint` is given only when both are there and there is no problem. A start needs both.
+- A person starts what was shown, so starting is the approval (there is no approval wait). The request is the `request` of the body only; a thread's title or the text it points at never becomes the request.
+- For a thread made from text someone outside wrote (`untrusted`), `externalText` of the preview holds all of the title and description, and the fingerprint covers it. A server whose input policy is `deny` refuses it.
+- `workspace` is required. With `new` the run makes its own worktree. With `continue` it goes on in the worktree and branch of the run before (a Unit run's too); the preview shows the number of files not committed. Neither removes or remakes anything.
+- Workflows run on the hub's own server only (isolated and agent servers are refused). A profile whose harness is not `claude`, one with extra arguments, and a skill with an unknown variable are refused before the start.
+- A thread with a run of either kind at work or waiting, or one still being stopped, is refused.
+- A hub that stops right after writing the run goes on with it after the start.
+- Archiving a thread stops its run before closing its conversations.
+- A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
+
+Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
+
+#### Carrying out several sub-threads (cannot be started yet)
+
+A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`) has its definition and preview only. **This version does not start it** (409 `batch_not_available`).
+
+- Definition: `workflow` (the workflow each sub-thread is run with) is required, and a `target.many = true` workflow has exactly one such step. That workflow takes `input.kind = "request"` and has no `threads` step. `on_fail` cannot go back to a `threads` step or before it.
+- A conflicting merge is put right by the built-in `merge-fix` (`standalone = false`: other workflows use it and it cannot be started by itself, 409 `workflow_not_standalone`).
+- The preview and start bodies take `items` (`threadId`, `request`, and `after`, what has to be done first) and `maxParallel` (1 to 3). The preview answers `batch` with each item's request and outside text, and the workflows run for an item and for a conflict (with the layer each comes from). A problem of one sub-thread carries its `threadId`.
+
+#### What a workflow run leaves
+
+- The worktree a `steps` run made (or went on in) is **not removed or made again while it holds changes that are not committed (untracked files included), or while that cannot be told**. It is also kept when it is on no branch. A branch is never removed automatically.
+  - It is kept too when it has an ignored (`.gitignore`) file of its own, such as `.env`, or a file marked `assume-unchanged` / `skip-worktree` (sparse checkouts included). Folders ignored as a whole (`node_modules/`, `dist/`) are taken to be what can be made again, and are removed with it. The worktree is kept when one of them holds another worktree (at any depth) or another git repository (the ignored folder itself or directly in it; deeper repositories are not looked for). Deleting a task first ends the idle processes of its step conversations (the conversations stay). On Windows a folder some process has open is waited for a few seconds, then kept with the reason. When the hub went away before it wrote down that a worktree was made, the worktree counts as the thread's if git lists it on the branch that was planned.
+  - A branch left by an earlier run that holds no commit is moved up to where the base branch is now and used (a work branch you name is used as it is). One with commits is reported before the start (choose another work branch name to start).
+  - A task whose server is no longer registered, so that its worktree cannot be checked, is answered 409 `worktree_unverifiable` and can then be deleted after confirming (`?forgetWorktree=true`; whatever is there is not touched).
+  - A server with a `steps` run at work cannot be removed. While a project is being deleted nothing is started in it (409 `project_closing`).
+  - Archiving a thread (subthreads too): a clean worktree alone is removed. What is kept is listed with its reason in `keptWorktrees` of the answer; after restoring the thread, go on in it with `continue`.
+  - Deleting a task: with changes it answers 409 `worktree_has_changes` and the task stays.
+  - A Unit execution (execute, approval, follow-up, retry, restore): 409 `steps_worktree_kept` while the worktree is there. After it is gone, a Unit run takes over neither the place nor the branch, and does not make a workflow branch again.
+- A conversation that is not seen to have stopped counts as at work. `stop` answers 409 `steps_still_running` with what is left, and another `stop` asks again. Meanwhile new runs of either kind, deleting the task or project and archiving are refused, also after a restart of the hub.
+- Before anything is said to a step's conversation, the worktree's place, repository and branch are checked to be those of the start. If not, nothing is said and the reason waits for a person. **The same holds when a step of the run itself changed the branch**: the next step stops for a person.
+- One branch is never given to two runs (`git worktree add --force` is not used). The later one shows `branch_in_use` at its first step.
+
 ## Background work
 
 A `run_in_background` command and the like keeps running after its turn is completed, and when it ends `claude` starts a turn of its own. While any runs, the process is not ended for being idle. One that never ends (a dev server) is not ended behind the user's back: it is listed in `background` with an operation to stop it. A conversation with background work cannot be archived, and after a settings change a message is refused until the work is stopped. The exception: with no hub for 24 hours the runner ends once the current turn is over, background tasks included, and the next hub puts a `background_ended` notice on the turn.

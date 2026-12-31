@@ -11,6 +11,7 @@ const withCommand: StartsWork = (body) => body.command !== undefined;
 /** The routes that start an agent or a run, or end one to start it again. A new such route belongs here. */
 export const EXECUTION_ROUTES: Readonly<Record<string, StartsWork>> = {
   'POST /api/units/:id/execute': always,
+  'POST /api/threads/:id/workflow-runs': always,
   'POST /api/units/:id/follow-up': always,
   'POST /api/units/:id/approve-plan': always,
   'POST /api/tasks/:id/approve-execution': always,

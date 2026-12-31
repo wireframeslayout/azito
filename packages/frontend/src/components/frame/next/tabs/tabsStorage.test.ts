@@ -20,15 +20,20 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   conversations: { threadId: 612 },
   'thread-archive': {},
   activity: { threadId: 612 },
+  workflow: { threadId: 612, runId: 4 },
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },
+  project: { projectId: 1, section: 'git', files: { source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts' }, git: { serverName: 'local', path: '/work' } },
   'new-chat': { threadId: 612 },
   browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
+  terminal: { serverName: 'local', pane: 2, windowId: 7, projectId: 1 },
   files: { id: 'a1', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts', listWidth: 300 },
 };
 /** Kinds whose data may be empty. */
 const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
+/** What a project's tab cannot read is left out field by field, not the whole tab (its own tests). */
+const READ_WHOLE = KINDS.filter((kind) => kind !== 'project');
 const EMPTY = emptyState();
 const idOf = (kind: TabKindName) => kindFor({ kind }).idOf(SAMPLES[kind]);
 const stored = () => JSON.parse(localStorage.getItem(TABS_KEY)!);
@@ -38,6 +43,15 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe('the table of kinds', () => {
+  it('takes a terminal by its number or by its ref, not both and not neither', () => {
+    const { parse, idOf } = kindFor({ kind: 'terminal' });
+    const ref = '{"kind":"tmux","workspace":"main","window":"w"}';
+    expect(parse({ serverName: 'local', pane: 1, windowId: 7, ref })).toBeNull();
+    expect(parse({ serverName: 'local', pane: 1 })).toBeNull();
+    expect(parse({ serverName: 'local', pane: 1, ref: 'main:w' })).toBeNull();
+    expect(idOf(parse({ serverName: 'local', pane: 1, ref }) as never)).toBe(`terminal:local::ref:${encodeURIComponent(ref)}.1`);
+  });
+
   it.each(KINDS)('brings a %s tab back as it was saved, in order and with the selection', (kind) => {
     const state = openTab(openTab(EMPTY, { key: idOf(kind), kind, data: SAMPLES[kind], title: 'T' } as never), { key: 'chat:9', kind: 'chat', data: { projectId: 1, sessionId: 9 }, title: null });
     saveTabs(TABS_KEY, { state: selectTab(state, idOf(kind)), envelope: {} });
@@ -50,7 +64,7 @@ describe('the table of kinds', () => {
     expect(loaded.tabs).toMatchObject([...added, { status: 'ok', kind, data: SAMPLES[kind], title: 'T' }, { key: 'chat:9', openerId: idOf(kind) }]);
   });
 
-  it.each(KINDS)('reads no %s data with a missing field, a wrong type, or null', (kind) => {
+  it.each(READ_WHOLE)('reads no %s data with a missing field, a wrong type, or null', (kind) => {
     const { parse } = kindFor({ kind });
     const sample = SAMPLES[kind] as unknown as Record<string, unknown>;
     expect(parse(null)).toBeNull();
@@ -109,14 +123,14 @@ describe('what this version cannot read', () => {
     save([entry], entry.id);
     const state = openTab(loadTabs(TABS_KEY).state, { key: entry.id, kind: 'file', data: { serverName: 'local', path: '/a', line: 4 }, title: 'a' });
     saveTabs(TABS_KEY, { state, envelope: {} });
-    expect(stored().tabs).toEqual([{ ...entry, data: { ...entry.data, line: 4 } }]);
+    expect(stored().tabs).toEqual([{ ...entry, no: expect.any(Number), data: { ...entry.data, line: 4 } }]);
   });
 });
 
 describe('the tab of a browser', () => {
   it('is named by its page, or "Browser" when the page has no title', () => {
     const { title } = kindFor({ kind: 'browser' });
-    const context = { t: ((key: string) => key) as never, chats: [], threads: [] };
+    const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [] };
     expect(title(SAMPLES.browser as never, 'Docs', context)).toBe('Docs');
     expect(title(SAMPLES.browser as never, '', context)).toBe('workspace:frame.next.browser.title');
   });
@@ -224,5 +238,91 @@ describe('where the kinds are told apart', () => {
     const others = readdirSync(__dirname).filter((name) => /\.tsx?$/.test(name) && !/\.test\.|^tabKinds|^tabTypes/.test(name));
     expect(others.length).toBeGreaterThan(5);
     expect(others.filter((name) => named.test(readFileSync(join(__dirname, name), 'utf8')))).toEqual([]);
+  });
+});
+
+describe('the tab of a project', () => {
+  it('round-trips the selected repository in a project tab', () => {
+    const project = kindFor({ kind: 'project' });
+    expect(project.parse({ projectId: 1, section: 'repositories', repositories: { repositoryId: 19 } })).toEqual({
+      projectId: 1, section: 'repositories', repositories: { repositoryId: 19 },
+    });
+  });
+  const { parse, idOf, renameServer, title, listed } = kindFor({ kind: 'project' });
+  const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }] };
+
+  it('is one for each project and one for all of them', () => {
+    expect(idOf({ projectId: 1 } as never)).toBe('project:1');
+    expect(idOf({} as never)).toBe('project:all');
+    expect(parse({})).toEqual({});
+    expect(parse({ projectId: 'a' })).toBeNull();
+  });
+
+  it('leaves out only what cannot be read, so that the tab stays', () => {
+    expect(parse({ projectId: 1, section: 'nowhere', files: { source: 'nowhere' }, git: { path: 3 } })).toEqual({ projectId: 1 });
+    expect(parse(SAMPLES.project)).toEqual(SAMPLES.project);
+  });
+
+  it('keeps what its wiki, workflows and skills looked at, and leaves out only a part that cannot be read', () => {
+    const looked = {
+      projectId: 1, section: 'wiki',
+      wiki: { view: 'proposals', scope: '1', page: { projectId: 1, pageId: 'ports' }, proposalId: 3 },
+      workflows: { name: 'dev-standard' }, skills: { name: 'planning-default' },
+    };
+    expect(parse(looked)).toEqual(looked);
+    expect(parse({ ...looked, wiki: { view: 'settings' }, workflows: { name: 3 } }))
+      .toEqual({ projectId: 1, section: 'wiki', skills: looked.skills });
+    expect(parse({ projectId: 1, wiki: { scope: 'x' } })).toEqual({ projectId: 1 });
+    expect(parse({ projectId: 1, wiki: { page: { projectId: 1 } } })).toEqual({ projectId: 1 });
+  });
+
+  it('keeps no folder of another project, nor the file chosen in it', () => {
+    const files = { source: 'folder', place: { projectId: 2, serverName: 'local', root: '/b' }, path: '/b/x', listWidth: 300 };
+    expect(parse({ projectId: 1, files })).toEqual({ projectId: 1, files: { source: 'folder', listWidth: 300 } });
+  });
+
+  it('follows a renamed server in both places', () => {
+    const renamed = renameServer(SAMPLES.project as never, (name: string) => `${name}-new`) as TabData['project'];
+    expect(renamed.files!.place!.serverName).toBe('local-new');
+    expect(renamed.git!.serverName).toBe('local-new');
+  });
+
+  it('is named by the project, then by what was saved once it is gone', () => {
+    expect(title({ projectId: 1 } as never, 'old', context)).toBe('alpha');
+    expect(listed!.name({ projectId: 1 } as never, context)).toBe('alpha');
+    expect(title({ projectId: 9 } as never, 'old', context)).toBe('old');
+    expect(listed!.name({ projectId: 9 } as never, context)).toBeNull();
+  });
+});
+
+describe('the numbers of the tabs', () => {
+  const file = (name: string, no?: number) => ({ id: `storage-file:1:${name}`, ...(no !== undefined && { no }), kind: 'storage-file', title: name, openerId: null, data: { projectId: 1, filename: name, originalName: name } });
+  const numbers = () => loadTabs(TABS_KEY).state.tabs.map((t) => t.no);
+
+  it('are kept over a reload', () => {
+    save([file('a'), file('b')]);
+    const first = loadTabs(TABS_KEY);
+    expect(first.renumbered).toBe(true);
+    saveTabs(TABS_KEY, first);
+    const again = loadTabs(TABS_KEY);
+    expect(again.renumbered).toBe(false);
+    expect(again.state.tabs.map((t) => t.no)).toEqual(first.state.tabs.map((t) => t.no));
+  });
+
+  // An earlier version writes back what it read, `no` included, and saves the tabs it opens without one.
+  it('stay unique, and no tab is lost, over tabs an earlier version saved in between', () => {
+    const later = Date.now() + 10_000_000;
+    save([file('new'), file('kept', later), file('twice', later)]);
+    const found = numbers();
+    expect(found).toHaveLength(3);
+    expect(new Set(found).size).toBe(3);
+    expect(found[1]).toBe(later);
+    expect(Math.min(found[0], found[2])).toBeGreaterThan(later);
+  });
+
+  it('gives the tab that is always there the same number without saving it', () => {
+    const rules = threadRules(612);
+    expect(loadTabs('none', rules).state.tabs.map((t) => t.no)).toEqual([-612]);
+    expect(loadTabs('none', rules).renumbered).toBe(false);
   });
 });

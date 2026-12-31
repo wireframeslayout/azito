@@ -42,6 +42,10 @@ export default function RunningSection({ host, onOpened }: SectionProps) {
       return () => openFrom(onOpened, () => host.selectConversation(item.id), panelId);
     }
     if (item.kind === 'subthread') return () => openFrom(onOpened, () => openThread({ threadId: item.id, title: item.title, focus: true }));
+    if (data?.run?.engine === 'steps') {
+      const run = { threadId: host.threadId, runId: item.id };
+      return () => openFrom(onOpened, () => host.open('workflow', run), host.panelId('workflow', run));
+    }
     // It opens in the current screen, which takes the focus by itself.
     return onOpenTask && typeof projectId === 'number' ? () => openFrom(onOpened, () => onOpenTask(host.threadId, projectId)) : undefined;
   };

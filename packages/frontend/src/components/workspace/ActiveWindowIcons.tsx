@@ -118,7 +118,7 @@ export default function ActiveWindowIcons({ titleData, connectPane, openTask, ta
             background: 'transparent',
             cursor: 'pointer',
             color: 'var(--text-dim)',
-            fontFamily: 'var(--mono, ui-monospace, monospace)',
+            fontFamily: 'var(--font-mono, ui-monospace, monospace)',
             fontSize: 'var(--font-md)',
             letterSpacing: '0.05em',
             margin: '2px 0',
@@ -279,7 +279,7 @@ function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItem
           <>
             <span
               style={{
-                fontFamily: 'var(--mono, ui-monospace, monospace)',
+                fontFamily: 'var(--font-mono, ui-monospace, monospace)',
                 fontSize: 'var(--font-lg)',
                 color: 'var(--text-dim)',
               }}
@@ -293,7 +293,7 @@ function ActiveWindowIconItem({ row, onOpen, taskWindows }: ActiveWindowIconItem
       {taskId != null && (
         <span
           style={{
-            fontFamily: 'var(--mono, ui-monospace, monospace)',
+            fontFamily: 'var(--font-mono, ui-monospace, monospace)',
             fontSize: 'var(--font-2xs)',
             letterSpacing: '0.04em',
             color: 'var(--text-dim)',

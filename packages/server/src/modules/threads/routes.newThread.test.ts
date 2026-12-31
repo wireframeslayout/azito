@@ -15,6 +15,7 @@ import { ThreadArchiveService } from './ThreadArchiveService';
 import { ThreadGate } from './ThreadGate';
 import { ThreadViews } from './ThreadViews';
 import threadRoutes from './routes';
+import { SqliteThreadReferenceRepository } from './references/SqliteThreadReferenceRepository';
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
@@ -34,7 +35,7 @@ beforeEach(async () => {
   notificationBus = new NotificationBus();
   updated = [];
   notificationBus.on((event) => { if (event.type === 'thread:updated') updated.push(event.payload.threadId); });
-  const archive = new ThreadArchiveService(threadRepo, { assertCloseable: vi.fn(), close: vi.fn(), reopen: vi.fn() },
+  const archive = new ThreadArchiveService(threadRepo, { assertCloseable: vi.fn(), stopSteps: vi.fn(async () => []), close: vi.fn(), reopen: vi.fn() },
     NO_CONVERSATIONS, new ThreadGate(threadRepo, new KeyedMutex()));
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
@@ -44,6 +45,7 @@ beforeEach(async () => {
     threadViews: new ThreadViews(new SqliteThreadViewRepository(hub.db), (ids) => new Map(ids.map((id) => [id, 'idle' as const]))),
     sessionService: hub.sessions.service,
     notificationBus,
+    referenceRepo: new SqliteThreadReferenceRepository(hub.db),
   });
 });
 
@@ -99,6 +101,54 @@ describe('POST /api/threads with a conversation', () => {
     const other = await post({ ...payload, projectId: 1 });
     expect(other.json()).toMatchObject({ code: 'id_reused' });
     expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+  });
+
+  it('saves the issue reference with the thread and conversation, and rolls all three back if the reference write fails', async () => {
+    const payload = {
+      projectId: 1,
+      issueReference: { provider: 'github', ref: 'owner/repo#12', title: 'Issue title' },
+      conversation: conversation({ requestId: randomUUID() }),
+    };
+    const made = await post(payload);
+    expect(made.statusCode).toBe(201);
+    const thread = made.json();
+    expect(new SqliteThreadReferenceRepository(hub.db).list(thread.id)).toMatchObject([
+      { kind: 'issue', title: 'Issue title', automatic: false, target: { provider: 'github', ref: 'owner/repo#12' } },
+    ]);
+    expect((await app.inject({ method: 'GET', url: `/api/threads/by-issue?url=${encodeURIComponent('https://github.com/owner/repo/issues/12')}` })).json().threads).toContainEqual({ id: thread.id, title: 'Issue title', archived: false });
+
+    hub.db.exec("CREATE TRIGGER refuse_issue_reference BEFORE INSERT ON thread_references BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    const failed = await post({ ...payload, conversation: conversation({ requestId: randomUUID() }) });
+    expect(failed.statusCode).toBe(500);
+    expect([count('tasks'), count('sessions')]).toEqual([1, 1]);
+    expect(hub.db.prepare('SELECT COUNT(*) AS n FROM thread_references').get()).toEqual({ n: 1 });
+  });
+
+  it.each([
+    'https://github.com/owner/repo/issues/12',
+    'https://git.example.test/group/sub/repo/-/issues/12',
+  ])('keeps a URL that reads as an issue as an issue reference (%s)', async (url) => {
+    const made = await post({ projectId: 1, issueReference: { url, title: 'Issue' }, conversation: conversation({ requestId: randomUUID() }) });
+    expect(made.statusCode).toBe(201);
+    expect(new SqliteThreadReferenceRepository(hub.db).list(made.json().id)).toMatchObject([{ kind: 'issue', target: { url } }]);
+  });
+
+  it('keeps the request without an issue in the form an earlier version wrote, so that a send again is taken as the same', async () => {
+    const payload = { projectId: 1, conversation: conversation({ requestId: randomUUID() }) };
+    expect((await post(payload)).statusCode).toBe(201);
+    const { asked } = hub.db.prepare('SELECT create_request AS asked FROM sessions').get() as { asked: string };
+    // Project, server, folder, task, the thread's project and title.
+    expect(JSON.parse(asked)).toHaveLength(6);
+    expect((await post(payload)).statusCode).toBe(201);
+  });
+
+  it('keeps a nonstandard GitLab work item URL as a URL reference', async () => {
+    const url = 'https://gitlab.example.test/acme/repo/-/work_items/12';
+    const made = await post({ projectId: 1, issueReference: { url, title: 'Work item' }, conversation: conversation({ requestId: randomUUID() }) });
+    expect(made.statusCode).toBe(201);
+    expect(new SqliteThreadReferenceRepository(hub.db).list(made.json().id)).toMatchObject([
+      { kind: 'url', target: { url }, title: 'Work item', automatic: false },
+    ]);
   });
 
   it('names the conversation the request made, also once another is the first of the thread', async () => {

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   setWatchedThreadId: vi.fn(),
   threads: [] as { id: number; title: string }[],
   readOnly: false,
+  projects: [] as { id: number; name: string }[],
 }));
 
 vi.mock('../../../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false }), useIsReadOnly: () => mocks.readOnly }));
@@ -27,6 +28,9 @@ vi.mock('../../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => mocks.servers }));
 vi.mock('../../../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ setActiveTabId: mocks.setActiveTabId, setWatchedThreadId: mocks.setWatchedThreadId }) }));
 vi.mock('../../../../hooks/useThreads', () => ({ useThreads: () => ({ threads: mocks.threads }) }));
+vi.mock('../../../../hooks/useWorkspaceCatalog', () => ({
+  useWorkspaceCatalog: () => ({ allProjects: mocks.projects, allTasks: [], projectsLoaded: true, error: null }),
+}));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
 vi.mock('../../../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../../../hooks/useServerPath', async () => {
@@ -78,6 +82,7 @@ beforeEach(async () => {
   mocks.setActiveTabId.mockClear();
   mocks.readOnly = false;
   mocks.threads = [];
+  mocks.projects = [];
   mocks.setWatchedThreadId.mockClear();
   Element.prototype.scrollIntoView = () => {};
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -268,6 +273,17 @@ describe('the tabs on screen', () => {
   });
 });
 
+describe('a tab of a project', () => {
+  it('follows a rename of the project, also when it is not drawn', () => {
+    const project = { id: 'project:1', kind: 'project', title: 'alpha', openerId: null, data: { projectId: 1 } };
+    mocks.projects = [{ id: 1, name: 'renamed' }];
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [project, entry('a.md')], activeId: 'storage-file:1:a.md' }));
+    render(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(screen.getByRole('tab', { name: /^renamed/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(TABS_KEY)!).tabs[0].title).toBe('renamed');
+  });
+});
+
 describe('a tab of a thread', () => {
   const thread = { id: 'thread:612', kind: 'thread', title: 'Secret plan', openerId: null, data: { threadId: 612, sessionId: 34 } };
   const show = () => {
@@ -321,6 +337,15 @@ describe('a tab of a thread', () => {
     mocks.threads = [{ id: 612, title: 'Renamed' }];
     show();
     expect(screen.getByRole('tab', { name: 'Renamed' })).toBeInTheDocument();
+  });
+
+  it('keeps a newer name of the thread when only the projects are read anew', () => {
+    mocks.threads = [{ id: 612, title: 'Listed' }];
+    const view = show();
+    act(() => tabs.setTitle(thread.id, 'Newer'));
+    mocks.projects = [{ id: 1, name: 'alpha' }];
+    view.rerender(<HotkeyProvider><ConfirmProvider><Screen /></ConfirmProvider></HotkeyProvider>);
+    expect(saved().tabs[0].title).toBe('Newer');
   });
 
   it('is named by its number while the thread has no name', () => {

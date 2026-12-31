@@ -292,6 +292,8 @@
         "processes": "エージェントのプロセス",
         "firewall": "ファイアウォールの規則",
         "folder": "エージェントのフォルダー",
+        "agentSessions": "会話の記録のフォルダー",
+        "browserProfile": "ブラウザーのプロファイル",
         "misaoTask": "misao のタスク",
         "misaoProcesses": "misao のプロセス",
         "claudeHarnessMcp": "Claude の azt-mcp 登録",

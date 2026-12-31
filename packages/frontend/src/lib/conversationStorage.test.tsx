@@ -59,6 +59,23 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('applyStorageScope', () => {
+  it('keeps no window name of a terminal tab: one opened by its ref goes, with the panes that list it', () => {
+    const ref = `{"kind":"tmux","workspace":"main","window":"${MARK}"}`;
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({
+      v: 1,
+      activeId: MARK,
+      layout: { root: { type: 'pane', id: 'p1', tabIds: [MARK], activeTabId: MARK }, focusedPaneId: 'p1' },
+      tabs: [
+        { id: MARK, kind: 'terminal', title: MARK, openerId: null, data: { serverName: 'local', pane: 1, ref } },
+        { id: 'terminal:local::w7.1', kind: 'terminal', title: MARK, openerId: MARK, data: { serverName: 'local', pane: 1, windowId: 7 } },
+      ],
+    }));
+    applyStorageScope('read');
+    const saved = localStorage.getItem('azito.frame.next.tabs')!;
+    expect(saved).not.toContain(MARK);
+    expect(JSON.parse(saved).tabs).toMatchObject([{ id: 'terminal:local::w7.1', title: null, openerId: null }]);
+  });
+
   it('leaves nothing made from a conversation when the key becomes a read-only one', () => {
     useAsOperator();
     becomeReadOnly();
@@ -86,6 +103,30 @@ describe('applyStorageScope', () => {
     becomeReadOnly();
     expect(everything()).not.toContain(MARK);
     expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.612')!).tabs[0].data).toEqual({ id: 'a', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local' } });
+  });
+
+  it('leaves no folder or file in a tab of a project, or of the form asked for from one', () => {
+    useAsOperator();
+    const place = { projectId: 1, serverName: 'local', root: `/${MARK}` };
+    const tabs = [
+      { id: 'project:1', kind: 'project', title: 'alpha', data: { projectId: 1, section: 'git', files: { source: 'folder', place, path: `/${MARK}/a`, storageKey: MARK, storageName: MARK }, git: { serverName: 'local', path: `/${MARK}` } } },
+      { id: 'new-thread', kind: 'new-thread', title: null, data: { projectId: 1, serverName: 'local', cwd: `/${MARK}` } },
+    ];
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs }));
+    becomeReadOnly();
+    expect(everything()).not.toContain(MARK);
+    const [project, form] = JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs;
+    expect(project).toMatchObject({ title: 'alpha', data: { projectId: 1, section: 'git', files: { source: 'folder', place: { projectId: 1, serverName: 'local' } } } });
+    expect(project.data).not.toHaveProperty('git');
+    expect(form.data).toEqual({ projectId: 1 });
+  });
+
+  it('leaves no page, definition or skill that the tab of a project looked at', () => {
+    setUiToken(READ_TOKEN);
+    const data = { projectId: 1, section: 'wiki', wiki: { page: { pageId: MARK } }, workflows: { name: MARK }, skills: { name: MARK } };
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs: [{ id: 'project:1', kind: 'project', title: 'alpha', data }] }));
+    becomeReadOnly();
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs[0].data).toEqual({ projectId: 1, section: 'wiki' });
   });
 
   it('deletes saved tabs that cannot be read', () => {

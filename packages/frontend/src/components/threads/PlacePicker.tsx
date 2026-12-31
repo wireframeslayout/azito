@@ -10,15 +10,15 @@ interface PlacePartProps {
   onChange: (place: Place) => void;
 }
 
-/** Which project: the thread's own first, then any other. */
+/** Which project: the thread's own first, then any other. Not offered where the project is fixed. */
 export function PlaceProject({ place, context, onChange }: PlacePartProps) {
   return (
     <ProjectChoice
       variant="field"
       value={place?.projectId ?? null}
-      threadProjects={context.threadProjectIds}
+      threadProjects={context.ownerProjectIds}
       missing={context.project === 'missing'}
-      onChange={(projectId) => onChange(context.threadProjectIds.includes(projectId) ? { projectId } : { projectId, outside: true })}
+      onChange={(projectId) => onChange(context.ownerProjectIds.includes(projectId) ? { projectId } : { projectId, outside: true })}
     />
   );
 }

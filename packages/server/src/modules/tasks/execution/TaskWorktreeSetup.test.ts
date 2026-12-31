@@ -36,7 +36,7 @@ const request = (workerType: string): TaskWorktreeRequest => ({
   allowedRoot: null,
   baseBranch: 'main',
   distStatus: null,
-  slug: 'slug',
+  slug: 'slug', rules: { keptBranches: [], exclusive: false },
 });
 
 describe('createTaskWorktree — host trust for the worker', () => {

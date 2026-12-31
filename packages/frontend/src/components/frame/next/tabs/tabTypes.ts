@@ -3,8 +3,34 @@ import type { TFunction } from 'i18next';
 import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
 import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
+import type { ScopeFilter, WikiView } from '../../../settings/wiki/wikiTypes';
 import type { Place } from '../../../threads/useThreadPlace';
 import type { IconName } from '../../../ui/Icon';
+
+/** What a list of files has chosen: a folder of a server or the storage, the file in it, and the list's size. */
+export interface FilesData {
+  source: 'folder' | 'storage';
+  /** Absent until the owner says where to start, or one is chosen. */
+  place?: Place;
+  /** The chosen file of the folder. */
+  path?: string;
+  /** The chosen file of the storage, and what it is called. */
+  storageKey?: string;
+  storageName?: string;
+  listHidden?: boolean;
+  listWidth?: number;
+}
+
+export type ProjectSectionId = 'wiki' | 'skills' | 'workflows' | 'files' | 'git' | 'threads' | 'repositories' | 'settings';
+
+/** What the wiki of a project's tab is looking at: numbers, never a title or what was written. */
+export interface ProjectWikiData {
+  view?: Exclude<WikiView, 'settings'>;
+  scope?: ScopeFilter;
+  /** Without `projectId`, a page of the whole. */
+  page?: { projectId?: number; pageId: string };
+  proposalId?: number;
+}
 
 /** What each kind of tab keeps. A kind added here does not type-check until the table has its entry. */
 export interface TabData {
@@ -29,6 +55,10 @@ export interface TabData {
     request?: { at: number; file?: string; untracked?: boolean };
     /** The project was chosen among those that are not the thread's. */
     outside?: boolean;
+    /** Opened from a project's Git view: the files git does not track are listed too. */
+    untracked?: boolean;
+    /** With it, whether the folder is a working tree beside the project's working folder. */
+    worktree?: boolean;
   };
   /** The branch, pull request, changes and commits of a folder, inside a thread's own tabs only. */
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
@@ -44,24 +74,33 @@ export interface TabData {
   references: { threadId: number };
   /** What a thread made, used, changed and did, inside its own tabs only. */
   activity: { threadId: number };
+  /** A workflow run of a thread, inside its own tabs only; without `runId`, the newest. */
+  workflow: { threadId: number; runId?: number };
   /** The files of a folder or of the storage, inside a thread: the list and the chosen file. */
-  files: {
+  files: FilesData & {
     /** Made when opened: the tab stays the same tab whatever is chosen in it. */
     id: string;
     threadId: number;
-    source: 'folder' | 'storage';
-    /** Absent until the thread says where to start, or one is chosen. */
-    place?: Place;
-    /** The chosen file of the folder. */
-    path?: string;
-    /** The chosen file of the storage, and what it is called. */
-    storageKey?: string;
-    storageName?: string;
-    listHidden?: boolean;
-    listWidth?: number;
   };
-  /** The form for a new thread. `projectId`: the project it was asked for from, until the form has taken it. */
-  'new-thread': { projectId?: number };
+  /**
+   * The form for a new thread. The project, and the folder of one of its servers, that it was asked for from: kept until
+   * the form has taken them.
+   */
+  'new-thread': { projectId?: number; serverName?: string; cwd?: string };
+  /** A project's own screen; without `projectId`, what is of no project. */
+  project: {
+    projectId?: number;
+    /** Absent: the first one. */
+    section?: ProjectSectionId;
+    files?: FilesData;
+    git?: { serverName?: string; path?: string };
+    repositories?: { repositoryId?: number };
+    wiki?: ProjectWikiData;
+    workflows?: { name?: string };
+    skills?: { name?: string };
+  };
+  /** A pane of a window on a server, by the window's number or (not registered) by its ref: exactly one of the two. */
+  terminal: { serverName: string; pane: number; windowId?: number; ref?: string; projectId?: number };
   /** A browser on a server, with the page last looked at in it. */
   browser: { serverName: string; groupId: string; pageId?: string };
 }
@@ -100,6 +139,8 @@ export interface TabBodyProps<D> {
   setTitle(title: string): void;
   /** `names`: what would be lost, where the tab's own title does not say it. */
   setDirty(dirty: boolean, names?: readonly string[]): void;
+  /** On a narrow screen: the content has its own way to the list of tabs, and the row of tabs is left out. */
+  setHidesRow(hides: boolean): void;
   /** What counts as watched while the tab is selected, in place of what its saved value says; null for that again. */
   setWatched(id: string | null): void;
 }
@@ -110,6 +151,7 @@ export interface TabTitleContext {
   chats: readonly ChatSession[];
   /** The listed threads, likewise. */
   threads: readonly ThreadSummary[];
+  projects: readonly { id: number; name: string }[];
 }
 
 /** Where a kind of tab may be: among the screen's own tabs only, inside a thread only, or both. */
@@ -128,7 +170,7 @@ export interface TabKind<D> {
   renameServer(data: D, currentName: (name: string) => string): D;
   title(data: D, savedTitle: string | null, context: TabTitleContext): string;
   /** The name a list gives it now, to be saved too: the list may stop naming it. Null when none does. */
-  listedName?(data: D, context: TabTitleContext): string | null;
+  listed?: { in: 'threads' | 'projects'; name(data: D, context: TabTitleContext): string | null };
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;
@@ -142,6 +184,8 @@ export interface TabKind<D> {
 interface TabCommon {
   /** Unique among the tabs; a readable tab's is the `idOf` of its data. */
   key: string;
+  /** Unique too, and the only thing of a tab that goes into the history. */
+  no: number;
   title: string | null;
   openerId: string | null;
 }

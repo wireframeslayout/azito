@@ -2,6 +2,8 @@ import { generateTaskSlug } from './execution/generateTaskSlug';
 import { RunReplacedError } from '../../shared/runReplaced';
 import type { RunRef } from '../runs/Run';
 import { assertLegacyContinuation } from '../runs/runEngine';
+import { assertUnitMayWork } from '../runs/stepsWork';
+import { unitWorktreeRules } from './execution/TaskWorktreeSetup';
 import type { ITaskRepository, Task } from './Task';
 import { taskResourceName } from '../../shared/resourceNames';
 import type { TaskStatus } from './TaskStatus';
@@ -150,6 +152,8 @@ export class TaskRestoreService {
     if (!task) throw new Error(`Task ${taskId} not found`);
     if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
     assertLegacyContinuation(task);
+    const hold = taskRepo.stepsHold(taskId);
+    if (hold) await assertUnitMayWork(taskId, hold, { serverRepo, transportFactory });
     if (task.status !== 'archived') {
       throw new Error(`Task ${taskId} status '${task.status}' is not restorable`);
     }
@@ -589,7 +593,7 @@ export class TaskRestoreService {
 
           const transport = transportFactory.getTransport(server);
           const worktreeService = worktreeServiceFactory.create(transport);
-          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch });
+          const wt = await worktreeService.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branch, { path: task.worktreePath, branch: task.worktreeBranch }, unitWorktreeRules(hold));
           if (wt.keptAside !== undefined && unitId !== null) appendLogAndEmit(logRepo, events, run, unitId, 'command', { type: 'worktree_kept_aside', path: wt.keptAside });
           worktreePath = wt.path;
           worktreeBranch = wt.branch;

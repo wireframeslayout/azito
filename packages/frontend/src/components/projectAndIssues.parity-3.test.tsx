@@ -106,6 +106,72 @@ const issue = { number: 12, title: 'broken thing', state: 'open', labels: [], us
 const repo = { id: 3, owner: 'o', repoName: 'r', provider: 'github' };
 
 describe('issues', () => {
+  it('shows a returned API error for issue and detail requests without rendering their success fields', async () => {
+    mocks.api.mockResolvedValue({ error: 'provider rejected token' });
+    const list = render(<IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider rejected token');
+    list.unmount();
+    mocks.api.mockResolvedValue({ error: 'upstream unavailable' });
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('issues.loadFailed');
+    expect(screen.getByRole('button', { name: 'common:actions.retry' })).toBeInTheDocument();
+  });
+
+  it('shows a returned continuation error at the bottom and keeps load more available', async () => {
+    mocks.api.mockImplementation(async (path: string) => path.includes('page=1') ? { issues: [issue], hasMore: true } : { error: 'provider rejected token' });
+    render(<IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} />);
+    await screen.findByText('broken thing');
+    await click(screen.getByText('issues.loadMore'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider rejected token');
+    expect(screen.getByRole('button', { name: 'issues.loadMore' })).toBeInTheDocument();
+    await click(screen.getByRole('button', { name: 'common:actions.retry' }));
+    expect(mocks.api).toHaveBeenCalledWith(expect.stringContaining('page=2'));
+  });
+
+  it('silently hides linked-thread buttons when lookup returns an API error body', async () => {
+    mocks.api.mockImplementation(async (path: string) => path.includes('/threads/by-issue') ? { error: 'upstream unavailable' } : issue);
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onViewThread={vi.fn()} />);
+    await screen.findByText('broken thing');
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /issues.viewThread/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+  it('keeps the keyboard on the way back while the issue arrives', async () => {
+    let arrive!: (value: unknown) => void;
+    mocks.api.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+    render(<IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onBackToList={vi.fn()} />);
+    const back = screen.getByTitle('issues.backToList');
+    back.focus();
+    await act(async () => { arrive(issue); });
+    expect(screen.getByText('broken thing')).toBeInTheDocument();
+    expect(document.activeElement).toBe(back);
+  });
+
+  it('reads again what is shown, keeping the pages read and the search', async () => {
+    let title = 'before';
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path.includes('/search?')) return { issues: [{ ...issue, number: 40, title: `found ${title}` }] };
+      const second = path.includes('&page=2&');
+      return { issues: [{ ...issue, number: second ? 31 : 30, title: `${second ? 'second' : 'first'} ${title}` }], hasMore: !second };
+    });
+    const list = (refreshKey: number) => <IssueListPanel projectId={1} repository={repo as never} onOpenIssue={vi.fn()} refreshKey={refreshKey} />;
+    const view = render(list(0));
+    await act(async () => {});
+    await click(screen.getByText('issues.loadMore'));
+    title = 'after';
+    await act(async () => { view.rerender(list(1)); });
+    expect(screen.getByText('first after')).toBeInTheDocument();
+    expect(screen.getByText('second after')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText('issues.searchPlaceholder'), { target: { value: 'found' } });
+    await click(screen.getByRole('button', { name: 'common:actions.search' }));
+    title = 'later';
+    await act(async () => { view.rerender(list(2)); });
+    expect(screen.getByText('found later')).toBeInTheDocument();
+    expect(screen.queryByText('first later')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('issues.searchPlaceholder')).toHaveValue('found');
+  });
+
   it('P0779: 一覧の行のボタンでイシューからタスクを作り、作成済みなら開く', async () => {
     mocks.api.mockResolvedValue({ issues: [issue], hasMore: false, items: [issue] });
     mocks.api.mockImplementation(async (path: string) => (path.includes('remote-issues') ? { issues: [issue], hasMore: false } : []));
@@ -126,11 +192,11 @@ describe('issues', () => {
   });
 
   it('P0784: 詳細からタスクを作り、紐づくタスクがあれば開く', async () => {
-    mocks.api.mockResolvedValue(issue);
+    mocks.api.mockImplementation(async (path: string) => path.includes('/threads/by-issue') ? { threads: [] } : issue);
     const imported = vi.fn();
     const opened = vi.fn();
     const detail = (linked?: { id: number; title: string }) => (
-      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
+      <IssueDetailPanel projectId={1} repoId={3} issueNumber={12} owner="o" repo="r" onViewThread={vi.fn()} onImportAsTask={imported} onOpenTask={opened} linkedTask={linked as never} />
     );
     const view = render(detail());
     await act(async () => {});

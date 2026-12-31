@@ -4,6 +4,7 @@ import { useApi } from '../../hooks/useApi';
 import { paths } from '../../paths';
 import { LoadingState, EmptyState, PageContainer, PageHeader, PageBody, Chip } from '../ui';
 import { ListRow, ListRowGroup } from '../ui/ListRow';
+import { Icon } from '../ui/Icon';
 
 interface Project {
   id: number;
@@ -19,9 +20,13 @@ interface Project {
 
 interface ProjectsPanelProps {
   onCreateProject?: () => void;
+  /** Absent: the project's workspace is gone to. */
+  onSelectProject?: (projectId: number) => void;
+  /** With it, the list starts with the row of all projects. */
+  onSelectAll?: () => void;
 }
 
-export default function ProjectsPanel({ onCreateProject }: ProjectsPanelProps) {
+export default function ProjectsPanel({ onCreateProject, onSelectProject, onSelectAll }: ProjectsPanelProps) {
   const { t } = useTranslation('projects');
   const navigate = useNavigate();
   const { data: projects, loading } = useApi<Project[]>('/projects');
@@ -40,11 +45,12 @@ export default function ProjectsPanel({ onCreateProject }: ProjectsPanelProps) {
         }}
       />
       <PageBody>
-      {!projects?.length ? (
-        <EmptyState title={t('emptyState.title')} description={t('emptyState.description')} />
-      ) : (
+      {(onSelectAll || !!projects?.length) && (
         <ListRowGroup>
-          {projects.map((p) => {
+          {onSelectAll && (
+            <ListRow icon={<Icon name="projects" size={16} />} title={t('all.title')} description={t('all.description')} onClick={onSelectAll} />
+          )}
+          {projects?.map((p) => {
             const iconContent = p.icon && p.icon.startsWith('data:') ? (
               <img src={p.icon} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : p.icon ? (
@@ -68,12 +74,13 @@ export default function ProjectsPanel({ onCreateProject }: ProjectsPanelProps) {
                     {p.workingDirectory && <Chip>{p.workingDirectory}</Chip>}
                   </>
                 }
-                onClick={() => navigate(paths.workspace(p.id))}
+                onClick={() => (onSelectProject ? onSelectProject(p.id) : navigate(paths.workspace(p.id)))}
               />
             );
           })}
         </ListRowGroup>
       )}
+      {!projects?.length && <EmptyState title={t('emptyState.title')} description={t('emptyState.description')} />}
       </PageBody>
     </PageContainer>
   );

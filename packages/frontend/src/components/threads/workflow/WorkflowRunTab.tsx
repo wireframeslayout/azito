@@ -1,0 +1,114 @@
+import { useContext, useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useIsReadOnly } from '../../../hooks/useAuthSelf';
+import { hubTime } from '../../../lib/hubTime';
+import QuoteCard from '../../actions/detail/QuoteCard';
+import { useActionStore } from '../../actions/useWaitingItems';
+import { useOpenActions } from '../../frame/next/useOpenActions';
+import { Button, CopyableCommand, EmptyState, FormSelect, LoadingState, Notice, VisibleText } from '../../ui';
+import { ThreadActivityContext, type ActivityHost } from '../activity/threadActivityContext';
+import RunSteps from './RunSteps';
+import { useStopRun } from './useStopRun';
+import { useWorkflowRun, useWorkflowRuns, type WorkflowRunSummary } from './useWorkflowRun';
+import './workflow.css';
+
+interface WorkflowRunTabProps {
+  /** Absent: the newest. */
+  runId?: number;
+  isVisible: boolean;
+  onSelectRun: (runId: number) => void;
+}
+
+/** A workflow run of the thread the tab is in: how far it is, and stopping it. */
+export default function WorkflowRunTab(props: WorkflowRunTabProps) {
+  const host = useContext(ThreadActivityContext);
+  if (!host) throw new Error('A workflow tab outside a thread');
+  // A tab not seen yet reads nothing.
+  const [seen, setSeen] = useState(props.isVisible);
+  if (props.isVisible && !seen) setSeen(true);
+  return <div className="workflow-tab">{seen && <Runs host={host} {...props} />}</div>;
+}
+
+function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { host: ActivityHost }) {
+  const { t, i18n } = useTranslation('workspace');
+  const { runs, error, refresh } = useWorkflowRuns(host, isVisible);
+  const selectId = useId();
+  if (!runs) {
+    return error
+      ? <div role="alert"><EmptyState title={t('workflow.loadFailed')} description={error.error} action={<Button onClick={refresh}>{t('workflow.retry')}</Button>} /></div>
+      : <LoadingState />;
+  }
+  // One just started may not be listed yet.
+  const selected = runId ?? runs[0]?.id;
+  if (selected === undefined) return <EmptyState title={t('workflow.run.none')} />;
+  const name = (run: WorkflowRunSummary) => t('workflow.run.option', { number: run.number, date: new Date(hubTime(run.startedAt)).toLocaleString(i18n.language) });
+  return (
+    <>
+      {runs.length > 1 && (
+        <div className="workflow-runs">
+          <label htmlFor={selectId}>{t('workflow.run.which')}</label>
+          <FormSelect id={selectId} value={selected} onChange={(event) => onSelectRun(Number(event.target.value))}>
+            {runs.map((run) => <option key={run.id} value={run.id}>{name(run)}</option>)}
+          </FormSelect>
+        </div>
+      )}
+      <Run key={selected} host={host} runId={selected} isVisible={isVisible} />
+    </>
+  );
+}
+
+function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; isVisible: boolean }) {
+  const { t } = useTranslation('workspace');
+  const readOnly = useIsReadOnly();
+  const store = useActionStore();
+  const openActions = useOpenActions();
+  const { data, error, refresh, request } = useWorkflowRun(host, runId, isVisible);
+  const { waiting, failure, stop } = useStopRun(host.threadId, runId, request);
+  const retry = <Button size="sm" onClick={refresh}>{t('workflow.retry')}</Button>;
+  if (!data) {
+    return error
+      ? <div role="alert"><EmptyState title={t('workflow.loadFailed')} description={error.error} action={retry} /></div>
+      : <LoadingState />;
+  }
+  const stopping = waiting || data.stopping;
+  const projectId = host.detail.data?.projectId;
+  // Not said to be over while a partner of it may still be at work.
+  const atWork = data.active || stopping || data.unstopped;
+  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : 'ended';
+  return (
+    <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
+      <header className="workflow-run-head">
+        <div className="workflow-run-title">
+          <h3><VisibleText text={data.workflowLabel ?? t('workflow.run.label', { number: data.number })} oneLine /></h3>
+          <p className="workflow-meta" role="status">{t(`workflow.outcome.${outcome}`, { defaultValue: data.status })}</p>
+        </div>
+        {!readOnly && atWork && (
+          <Button size="sm" variant="danger" onClick={() => void stop(stopping)}>
+            {t(stopping ? 'workflow.run.stopping' : 'workflow.run.stop')}
+          </Button>
+        )}
+      </header>
+      {error && <Notice tone="danger" role="alert" sub={error.error} action={retry}>{t('workflow.loadFailed')}</Notice>}
+      {failure && <Notice tone="warning" role="alert"><VisibleText text={failure} /></Notice>}
+      {data.unstopped && !failure && <Notice tone="warning">{t('workflow.problem.steps_still_running')}</Notice>}
+      {data.held && <Notice tone="warning">{t('workflow.run.held')}</Notice>}
+      {data.worktreePath !== null && (
+        <div className="workflow-place">
+          <p className="workflow-meta">
+            <VisibleText text={t(atWork ? 'workflow.run.worktree' : 'workflow.run.worktreeLeft', { branch: data.branch })} />
+          </p>
+          <CopyableCommand command={data.worktreePath} />
+        </div>
+      )}
+      {data.request !== null && <QuoteCard label={t('workflow.start.request')} content={data.request} />}
+      <RunSteps
+        steps={data.steps}
+        onOpenChat={(sessionId) => host.open('chat', { projectId: projectId!, sessionId })}
+        onOpenItem={(item) => {
+          store.requestOpen(item, host.threadId);
+          openActions({ threadId: host.threadId });
+        }}
+      />
+    </section>
+  );
+}

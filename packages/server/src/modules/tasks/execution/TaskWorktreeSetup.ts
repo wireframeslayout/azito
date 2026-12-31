@@ -6,7 +6,8 @@ import type { ServerConfig } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { IContentExtractor } from '../../llm/ContentExtractor';
-import type { WorktreeInfo } from '../../git/IWorktreeService';
+import type { WorktreeInfo, WorktreeRules } from '../../git/IWorktreeService';
+import type { StepsHold } from '../../runs/Run';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import { normalizeBranchRef } from '../../git/assertSafeGitArgs';
 import { ensureGitIdentity, type GitIdentity } from '../../git/ensureGitIdentity';
@@ -40,9 +41,17 @@ export interface TaskWorktreeRequest {
   /** The project's configured working directory: the boundary the worktree must stay inside; null when there is none. */
   allowedRoot: string | null;
   baseBranch: string;
+  /** Where a new branch starts when not at `baseBranch`, which stays the name the task is given. */
+  baseCommit?: string;
   distStatus: 'distributed' | 'already_current' | null;
   /** The slug of the branch name, made before this step by a caller that must not wait for the LLM inside a lock; null: made here. */
   slug: string | null;
+  rules: WorktreeRules;
+}
+
+/** A Unit's run keeps the branches of workflow runs, and is otherwise made as it always was. */
+export function unitWorktreeRules(hold: StepsHold | null): WorktreeRules {
+  return { keptBranches: hold?.branches ?? [], exclusive: false };
 }
 
 /**
@@ -75,7 +84,7 @@ export async function createTaskWorktree(
   const { server, task, unitId, workingDir, allowedRoot, baseBranch, distStatus } = request;
   const { taskRepo, transportFactory } = deps;
   const worktrees = deps.worktreeServiceFactory.create(transportFactory.getTransport(server));
-  const worktreeCreateBaseBranch = resolveWorktreeCreateBaseBranch(baseBranch, distStatus);
+  const startPoint = request.baseCommit ?? resolveWorktreeCreateBaseBranch(baseBranch, distStatus);
 
   let wt: WorktreeInfo;
   try {
@@ -83,7 +92,7 @@ export async function createTaskWorktree(
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
     const branchName = task.branch ? normalizeBranchRef(task.branch) : undefined;
-    wt = await worktrees.create(workingDir, task.id, slug, worktreeCreateBaseBranch, branchName, { path: task.worktreePath, branch: task.worktreeBranch });
+    wt = await worktrees.create(workingDir, task.id, slug, startPoint, branchName, { path: task.worktreePath, branch: task.worktreeBranch }, request.rules);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     deps.appendLog(request.run, unitId, 'command', { type: 'worktree_failed', message });

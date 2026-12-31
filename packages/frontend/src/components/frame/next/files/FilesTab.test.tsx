@@ -39,7 +39,7 @@ vi.mock('../../../../hooks/useWorkspaceCatalog', () => {
 });
 vi.mock('../../../../hooks/useToast', () => {
   const value = { showToast: () => {} };
-  return { useToast: () => value, useToastClearance: () => {} };
+  return { useToast: () => value };
 });
 vi.mock('../../../editor/CodeEditorView', () => ({
   default: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => <textarea aria-label="editor" value={value} onChange={(e) => onChange(e.target.value)} />,
@@ -152,7 +152,7 @@ function Tab({ initial }: { initial: TabData['files'] }) {
   const [value, setValue] = useState(initial);
   data = value;
   setData = setValue;
-  return <FilesTab data={value} isVisible open={open} setData={setValue} setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} />;
+  return <FilesTab data={value} isVisible open={open} setData={setValue} setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} setHidesRow={() => {}} />;
 }
 
 const NEW: TabData['files'] = { id: 'x', threadId: 7, source: 'folder' };

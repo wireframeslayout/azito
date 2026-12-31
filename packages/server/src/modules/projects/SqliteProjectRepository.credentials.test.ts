@@ -58,6 +58,32 @@ describe('SqliteProjectRepository.findRepositoryCredentialsByIds', () => {
     expect(row).toMatchObject({ id: 1, url: 'https://github.com/acme/widgets.git', provider: 'github', owner: 'acme', repoName: 'widgets', credentialStatus: 'ok', token: 'ghp_secret' });
   });
 
+  it('edits repository identity fields without changing its encrypted credential', () => {
+    insertRepo(1, seal('ghp_secret'));
+    repo.updateRepository(1, 1, { url: 'https://github.com/acme/renamed', name: 'Renamed', provider: 'github', owner: 'acme', repoName: 'renamed' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ url: 'https://github.com/acme/renamed', name: 'Renamed', token: 'ghp_secret' });
+  });
+
+  it('rolls back metadata when updating its credential fails', () => {
+    insertRepo(1, seal('ghp_secret'));
+    db.exec("CREATE TRIGGER reject_token BEFORE UPDATE OF token ON project_repositories BEGIN SELECT RAISE(ABORT, 'token refused'); END;");
+    expect(() => repo.updateRepository(1, 1, { name: 'Renamed', url: 'https://gitlab.com/acme/widgets', token: 'new-secret' })).toThrow('token refused');
+    expect(repo.findRepositoryById(1)).toMatchObject({ name: 'widgets', url: 'https://github.com/acme/widgets.git', token: 'ghp_secret' });
+  });
+
+  it('leaves an embedded credentialed URL untouched when only visible metadata is edited', () => {
+    const secretUrl = 'https://user:token@github.com/acme/widgets.git';
+    insertRepo(1, null, secretUrl);
+    repo.updateRepository(1, 1, { name: 'Renamed' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ url: secretUrl, name: 'Renamed', provider: 'github', owner: 'acme', repoName: 'widgets' });
+  });
+
+  it('clears explicitly emptied visible metadata fields', () => {
+    insertRepo(1, null);
+    repo.updateRepository(1, 1, { name: '', owner: '', repoName: '' });
+    expect(repo.findRepositoryById(1)).toMatchObject({ name: null, owner: null, repoName: null, provider: 'github' });
+  });
+
   it('returns credentialStatus "absent" (never a throw) when no token is stored', () => {
     insertRepo(1, null);
     expect(repo.findRepositoryCredentialsByIds([1])[0]).toMatchObject({ credentialStatus: 'absent', token: null });
