@@ -30,6 +30,8 @@ export interface RunTargetDeps extends WorkspaceDeps {
 export interface ResolvedRunTarget {
   target: RunTarget;
   uncommittedFiles: number | null;
+  /** The names `target.secrets` is the digest of. */
+  secretNames: string[];
   problems: StartProblem[];
 }
 
@@ -135,6 +137,7 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
 
   return {
     uncommittedFiles: continues?.uncommittedFiles ?? null,
+    secretNames,
     problems: [...problems, ...workspace.problems],
     target: {
       server: {

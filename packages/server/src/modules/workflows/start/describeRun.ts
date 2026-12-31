@@ -10,6 +10,7 @@ import { unsupportedProblems } from './unsupportedProblems';
 export interface DescribedRun {
   target: RunTarget;
   uncommittedFiles: number | null;
+  secretNames: string[];
   /** Why it cannot work where it was asked to. */
   placeProblems: StartProblem[];
   /** Why what it would be made of cannot be run there. */
@@ -25,7 +26,7 @@ export async function describeRun(
   task: RunSubject, request: WorkflowRunRequest, deps: RunTargetDeps & SnapshotSourceDeps,
 ): Promise<DescribedRun> {
   const sources = snapshotSources(deps);
-  const { target, uncommittedFiles, problems: placeProblems } = await resolveRunTarget(task, request, deps);
+  const { target, uncommittedFiles, secretNames, problems: placeProblems } = await resolveRunTarget(task, request, deps);
   const result = buildRunSnapshot(
     { workflowName: request.workflow, projectId: task.projectId, defaultProfile: request.defaultProfile, target }, sources,
   );
@@ -41,6 +42,7 @@ export async function describeRun(
   return {
     target,
     uncommittedFiles,
+    secretNames,
     placeProblems,
     contentProblems,
     snapshot: result.ok ? result.snapshot : null,

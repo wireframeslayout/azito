@@ -1,15 +1,16 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../i18n';
 import { setReadableRoutes } from '../api/readScope';
 import { ConfirmProvider } from './useConfirm';
 import { HotkeyProvider } from './useHotkeys';
-import { useConfirmWithAutomations, type AutomationsAffected } from './useConfirmWithAutomations';
+import { AUTOMATIONS_TIMEOUT_MS, useConfirmWithAutomations, type AutomationsAffected } from './useConfirmWithAutomations';
 
 const fetched = vi.fn<typeof fetch>();
 vi.stubGlobal('fetch', fetched);
 
 afterEach(() => {
+  vi.useRealTimers();
   fetched.mockReset();
   setReadableRoutes(null);
 });
@@ -25,7 +26,12 @@ const ask = (affected: AutomationsAffected = { effect: 'deleted', projectId: 3 }
   render(<HotkeyProvider><ConfirmProvider><Ask affected={affected} /></ConfirmProvider></HotkeyProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'ask' }));
 };
-const dialogText = async () => (await screen.findByRole('alertdialog')).textContent;
+const dialog = () => screen.getByRole('alertdialog');
+/** The dialog's text once it has stopped looking. */
+const dialogText = async () => {
+  await waitFor(() => expect(dialog().textContent).not.toMatch(/Checking|確かめています/));
+  return dialog().textContent;
+};
 
 describe('useConfirmWithAutomations', () => {
   it('names what goes with it, and asks once for two presses', async () => {
@@ -52,10 +58,22 @@ describe('useConfirmWithAutomations', () => {
     expect(await dialogText()).toMatch(/Could not check|確かめられません/);
   });
 
+  it('opens at once, lets the person answer while looking, and gives up looking after a while', async () => {
+    vi.useFakeTimers();
+    fetched.mockImplementation(() => new Promise(() => {}));
+    ask();
+    await act(async () => {});
+    expect(dialog().textContent).toMatch(/Checking|確かめています/);
+    expect(screen.getByRole('button', { name: /^(Confirm|確認)$/ })).toBeEnabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTOMATIONS_TIMEOUT_MS); });
+    expect(dialog().textContent).toMatch(/Could not check|確かめられません/);
+    expect(dialog().textContent).not.toMatch(/Checking|確かめています/);
+  });
+
   it('does not ask the hub on a device that only reads', async () => {
     setReadableRoutes(['/api/tasks']);
     ask();
-    await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
+    expect(await dialogText()).toContain('Base text');
     expect(fetched).not.toHaveBeenCalled();
   });
 });

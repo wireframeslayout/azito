@@ -27,7 +27,7 @@ vi.mock('../../hooks/useAuthSelf', () => ({ useAuthSelf: () => ({ loading: false
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => ({ onOpenTask: vi.fn() }) }));
 vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../../hooks/useConfirm', () => ({
-  useConfirm: () => async (options: { title: string; message?: string }) => { mocks.confirms.push(options); return mocks.confirm; },
+  useConfirm: () => async (options: { title: string; message?: string; later?: Promise<string> }) => { mocks.confirms.push(options); return mocks.confirm; },
 }));
 vi.mock('../../hooks/useWorkspaceCatalog', () => ({
   useWorkspaceCatalog: () => ({ allProjects: [{ id: 1, name: 'one' }, { id: 2, name: 'two' }], projectsLoaded: true, error: null, refresh: vi.fn() }),
@@ -133,7 +133,7 @@ it('says which automation archiving would turn off', async () => {
   answers['GET /api/automations'] = [{ status: 200, body: { automations: [{ name: 'Nightly' }] } }];
   await mount();
   await choose('Archive');
-  expect(mocks.confirms[0].message).toContain('Its automation will be turned off:\nNightly');
+  await expect((mocks.confirms[0] as { later?: Promise<string> }).later).resolves.toContain('Its automation will be turned off:\nNightly');
   expect(vi.mocked(callApiWithStatus).mock.calls).toContainEqual(['GET /api/automations', { query: { threadId: '612' } }, expect.anything()]);
 });
 

@@ -25,8 +25,12 @@ function without(content: Record<string, unknown>, path: string): void {
   delete holder[last];
 }
 
+/**
+ * The layer the workflow comes from is added: a run's fingerprint does not hold it, and the same text in another layer is
+ * another person's to change.
+ */
 export function hashAutomationSettings(snapshot: WorkflowRunSnapshot, automation: AutomationFingerprintSettings): string {
   const run = structuredClone(runFingerprintContent(snapshot));
   for (const path of VARIES_BY_RUN) without(run, path);
-  return createHash('sha256').update(canonicalJson({ format: 'automation-settings/1', run, automation })).digest('hex');
+  return createHash('sha256').update(canonicalJson({ format: 'automation-settings/1', run, layer: snapshot.workflow.layer, automation })).digest('hex');
 }

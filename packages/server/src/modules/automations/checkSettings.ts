@@ -16,6 +16,20 @@ export type CheckedSettings = Pick<AutomationSettings, 'workflow' | 'baseBranch'
 
 const field = (name: string, code: string, message: string): FieldProblem => ({ field: name, code, message });
 
+/** GitLab's list reads these as "no label" and "any label", whatever their case: issues anyone may write would be taken. */
+const GITLAB_RESERVED_LABELS: readonly string[] = ['none', 'any'];
+/** Spaces, format and control characters, and what else is drawn as nothing (U+200B, U+3164, U+2800, …). */
+const INVISIBLE = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+function labelProblems(provider: string, labels: string[]): FieldProblem[] {
+  if (labels.some((label) => label.replace(INVISIBLE, '') === '')) {
+    return [field('target.labels', 'invisible_label', 'A label cannot be of characters that are not seen only')];
+  }
+  const reserved = provider === 'gitlab' ? labels.find((label) => GITLAB_RESERVED_LABELS.includes(label.toLowerCase())) : undefined;
+  return reserved === undefined ? []
+    : [field('target.labels', 'reserved_label', `GitLab does not take "${reserved}" as the name of a label`)];
+}
+
 /** Whether the workflow takes what starts it and what it is given. */
 function workflowProblems(workflow: Workflow, { trigger, target }: CheckedSettings): FieldProblem[] {
   const problems: FieldProblem[] = [];
@@ -41,7 +55,7 @@ async function issueTargetProblems(projectId: number, { target }: CheckedSetting
   const registered = deps.projectRepo.findById(projectId)?.repositories.some((repo) => repo.id === target.repositoryId);
   const repository = registered ? deps.projectRepo.findRepositoryById(target.repositoryId) : null;
   if (!repository) return [field('target.repositoryId', 'repository_not_found', 'The repository is not one of the project')];
-  if (target.labels.length > 0) return [];
+  if (target.labels.length > 0) return labelProblems(repository.provider, target.labels);
   let isPublic: boolean;
   try {
     isPublic = await deps.gitProvider.isPublicRepository(repository);
@@ -56,7 +70,8 @@ async function issueTargetProblems(projectId: number, { target }: CheckedSetting
 
 /**
  * Why these settings cannot be an automation of the project, field by field. Whether a repository is public is as of now:
- * one made public later has to be looked at again just before a run (C5-4).
+ * one made public later has to be looked at again just before a run (C5-4). C5-4 also matches the labels of each issue it
+ * reads against these on the hub, and does not leave it to the provider's filter.
  */
 export async function checkSettings(projectId: number, settings: CheckedSettings, deps: SettingsCheckDeps): Promise<FieldProblem[]> {
   const problems: FieldProblem[] = [];

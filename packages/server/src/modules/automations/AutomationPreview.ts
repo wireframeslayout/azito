@@ -1,6 +1,5 @@
 import type { AutomationPreviewView } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
-import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { describeRepository, type RepositoryIdentity } from '../tasks/execution/targetDigests';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { checkRepository } from '../workflows/start/checkWorkspace';
@@ -11,6 +10,7 @@ import type { RunSubject, RunTargetDeps } from '../workflows/start/resolveRunTar
 import type { SnapshotSourceDeps } from '../workflows/start/snapshotSources';
 import { auditAutomation, automationNotFound, automationView, type Automation, type AutomationAudit } from './Automation';
 import { checkSettings, type SettingsCheckDeps } from './checkSettings';
+import { previewContents, repositoryView } from './previewContents';
 import { hashAutomationSettings } from './settingsFingerprint';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -67,12 +67,8 @@ export class AutomationPreview {
       workflow: described.workflow,
       steps: described.steps,
       target: targetView(described.target, described.uncommittedFiles),
-      issueRepository: issueRepository && {
-        provider: issueRepository.provider,
-        url: sanitizeDiscoveredRemoteUrl(issueRepository.url),
-        owner: issueRepository.owner,
-        repoName: issueRepository.repoName,
-      },
+      issueRepository: issueRepository && repositoryView(issueRepository),
+      contents: described.snapshot && previewContents(described.snapshot, described.secretNames),
       problems,
     };
   }

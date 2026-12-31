@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { runFingerprintContent } from '../workflows/snapshot/fingerprint';
-import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
+import type {
+  SnapshotAgentStep, SnapshotEvaluateStep, SnapshotProfile, SnapshotSkill, WorkflowRunSnapshot,
+} from '../workflows/snapshot/RunSnapshotContent';
+import { targetView } from '../workflows/start/previewView';
+import { previewContents, repositoryView } from './previewContents';
 import { hashAutomationSettings, VARIES_BY_RUN, type AutomationFingerprintSettings } from './settingsFingerprint';
 
 /** Every field, also an optional one: one added to the target of a run stops the type check here, to be decided on. */
@@ -22,12 +26,27 @@ const target: DeepRequired<WorkflowRunSnapshot['target']> = {
   secrets: { namesDigest: 'n' },
 };
 
+const agentStep: DeepRequired<SnapshotAgentStep> = {
+  id: 'a', label: 'A', kind: 'agent', skill: 's', after: ['b'], confirm: false, writes: true, conversation: 'run', verify: 'push',
+  when: { b: 'yes' }, profiles: ['std'], onFail: 'b', maxRetries: 1,
+};
+const evaluateStep: DeepRequired<SnapshotEvaluateStep> = {
+  id: 'b', label: 'B', kind: 'evaluate', question: 'q', choices: ['yes'], after: ['c'], confirm: false, when: { c: 'no' },
+  profiles: ['std'], onFail: 'c', maxRetries: 1,
+};
+const profile: DeepRequired<SnapshotProfile> = {
+  harness: 'claude', model: 'm', effort: 'high', permissionMode: 'default', extraArgs: ['x'], id: 1, rev: 1,
+};
+const skill: DeepRequired<SnapshotSkill> = {
+  layer: 'builtin', body: 'b', files: [{ path: 'scripts/a', content: 'c', executable: true, sha256: 'h' }],
+};
+
 const snapshot: WorkflowRunSnapshot = {
   format: 'steps/1',
   workflow: { name: 'flow', layer: 'builtin', version: 'v', label: 'Flow' },
-  steps: [{ id: 'a', label: 'A', skill: 's', after: [], confirm: false, writes: true, conversation: 'run', profiles: ['std'] }],
-  profiles: { std: { harness: 'claude', model: 'm', effort: 'high', permissionMode: 'default', extraArgs: ['x'], id: 1, rev: 1 } },
-  skills: { s: { layer: 'builtin', body: 'b', files: [{ path: 'scripts/a', content: 'c', executable: true, sha256: 'h' }] } },
+  steps: [agentStep, evaluateStep],
+  profiles: { std: profile },
+  skills: { s: skill },
   modules: { m: 'text' },
   target,
 };
@@ -57,17 +76,12 @@ function changed<T>(value: T, path: Path): T {
   return copy;
 }
 
-/** Where the content of a run's fingerprint is taken from, so that a change there is a change of the content. */
-function snapshotPath(path: Path): Path {
-  return path[0] === 'steps' && path[2] === 'kind' ? [] : path;
-}
-
 describe('hashAutomationSettings', () => {
   const base = hashAutomationSettings(snapshot, automation);
 
   it('changes with everything a run is made of, but what differs from run to run', () => {
     const paths = leaves(runFingerprintContent(snapshot)).filter((path) => path[0] !== 'format');
-    const unchanged = paths.filter((path) => hashAutomationSettings(changed(snapshot, snapshotPath(path)), automation) === base);
+    const unchanged = paths.filter((path) => hashAutomationSettings(changed(snapshot, path), automation) === base);
     expect(unchanged.map((path) => path.join('.')).sort()).toEqual([
       'target.branches.work', 'target.task.description', 'target.task.external.description', 'target.task.external.title',
       'target.task.title',
@@ -91,8 +105,41 @@ describe('hashAutomationSettings', () => {
     }
   });
 
+  it('changes with the layer the workflow comes from', () => {
+    const moved = { ...snapshot, workflow: { ...snapshot.workflow, layer: 'project' as const } };
+    expect(hashAutomationSettings(moved, automation)).not.toBe(base);
+  });
+
   it('does not change what it is given', () => {
     hashAutomationSettings(snapshot, automation);
     expect(snapshot.target.task.title).toBe('t');
+  });
+});
+
+/** What the fingerprint holds and the preview does not show, and why. */
+const NOT_SHOWN: Record<string, string> = {
+  format: 'the form of the snapshot, the same for every run of this version',
+  'profiles.std.extraArgs.0': 'may hold a key: only how many there are is shown',
+  'target.secrets.namesDigest': 'shown as the names it is made of',
+  'target.continues.path': 'a run of an automation makes its own worktree and continues none',
+  'target.continues.branch': 'a run of an automation makes its own worktree and continues none',
+};
+
+describe('the preview of what the fingerprint is made of', () => {
+  const shown = (of: WorkflowRunSnapshot) => JSON.stringify({ contents: previewContents(of, ['TOKEN']), target: targetView(of.target, null) });
+
+  it('changes with everything of a run that the fingerprint changes with, but what is listed with a reason', () => {
+    const hidden = leaves(runFingerprintContent(snapshot))
+      .filter((path) => !VARIES_BY_RUN.some((excluded) => `${path.join('.')}.`.startsWith(`${excluded}.`)))
+      .filter((path) => shown(changed(snapshot, path)) === shown(snapshot))
+      .map((path) => path.join('.'));
+    expect(hidden.sort()).toEqual(Object.keys(NOT_SHOWN).sort());
+  });
+
+  it('shows everything of the repository whose issues are read', () => {
+    const repository = automation.issueRepository!;
+    for (const path of leaves(repository)) {
+      expect([path.join('.'), repositoryView(changed(repository, path))]).not.toEqual([path.join('.'), repositoryView(repository)]);
+    }
   });
 });

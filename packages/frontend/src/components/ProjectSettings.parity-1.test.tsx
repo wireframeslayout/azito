@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { SettingsContent, useProjectSettings } from './ProjectSettings';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn(), confirm: vi.fn(async (_options: { message?: string }) => false), data: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn(), confirm: vi.fn(async (_options: { message?: string; later?: Promise<string> }) => false), data: {} as Record<string, unknown> }));
 vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus }));
 vi.mock('react-router-dom', async (importOriginal) => ({ ...await importOriginal<typeof import('react-router-dom')>(), useNavigate: () => vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => {
@@ -45,6 +45,6 @@ it('names the automations that deleting the project would delete, and deletes no
   await act(async () => { render(<Screen section="danger" />); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'settings.danger.deleteProject' })); });
   expect(mocks.apiWithStatus.mock.calls[0][0]).toBe('/automations?projectId=1');
-  expect(mocks.confirm.mock.calls[0][0].message).toBe('settings.danger.deleteConfirmMessage\n\nautomationNotice.deleted');
+  await expect(mocks.confirm.mock.calls[0][0].later).resolves.toBe('settings.danger.deleteConfirmMessage\n\nautomationNotice.deleted');
   expect(mocks.api.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toEqual([]);
 });

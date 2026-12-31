@@ -359,6 +359,7 @@
   "automationNotice": {
       "off": "Its automation will be turned off:\n{{names}}",
       "deleted": "These automations will be deleted too:\n{{names}}",
-      "unknown": "Could not check whether there is an automation."
+      "unknown": "Could not check whether there is an automation.",
+    "checking": "Checking for automations…"
   }
 }

@@ -51,6 +51,7 @@ let app: FastifyInstance;
 let repositoryId: number;
 let recorded: { event: string; detail: unknown }[];
 let isPublic: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+let secrets: string[];
 let sidekickLoader: SidekickPackageLoader;
 let sources: ConstructorParameters<typeof AutomationPreview>[0];
 
@@ -68,12 +69,13 @@ beforeEach(async () => {
   sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
   recorded = [];
   isPublic = vi.fn(async () => false);
+  secrets = [];
   const repo = new SqliteAutomationRepository(db);
   const auditLog = { record: (entry: { event: string; detail?: unknown }) => { recorded.push({ event: entry.event, detail: entry.detail }); return recorded.length; } };
   const workflowLoader = new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') });
   const gitProvider = { isPublicRepository: isPublic };
   sources = {
-    repo, threads, runs, projectRepo, projectServerRepo, serverRepo: harness.serverRepo, projectSecretRepo: { findByProject: () => [] },
+    repo, threads, runs, projectRepo, projectServerRepo, serverRepo: harness.serverRepo, projectSecretRepo: { findByProject: () => secrets.map((name) => ({ name })) as never },
     folderRefusal: projectFolderRefusal(new StartLocationPolicy({
       serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
     }), new SqliteSessionRepository(db)),
@@ -253,6 +255,34 @@ describe('automations', { timeout: 120_000 }, () => {
     seen.add((await previewOf(automation.id)).fingerprint);
     expect(seen.size).toBe(4);
     expect(seen.has(null)).toBe(false);
+  });
+
+  it('returns what the fingerprint is made of, without the values of secrets and extra arguments', async () => {
+    const automation = await created();
+    harness.db.prepare("UPDATE projects SET sidekick_prompt = 'Keep it short' WHERE id = 1").run();
+    harness.db.prepare("UPDATE project_servers SET branch = 'main' WHERE project_id = 1").run();
+    secrets = ['DEPLOY_KEY'];
+    const preview = await previewOf(automation.id);
+    expect(preview.contents).toMatchObject({
+      workflow: { name: 'auto', layer: 'builtin' },
+      steps: [{ id: 'plan', skill: 'plan-skill' }],
+      skills: [{ name: 'plan-skill', body: expect.stringContaining('{{task.description}}'), files: [] }],
+      profiles: [{ name: 'std', extraArgsCount: 0 }],
+      projectInstructions: 'Keep it short',
+      secretNames: ['DEPLOY_KEY'],
+      server: { name: 'local', branch: 'main' },
+      repository: { owner: 'owner', tokenSummary: 'no_token' },
+    });
+  });
+
+  it('refuses the labels GitLab reads as no label or any label, and labels nothing is seen of', async () => {
+    const refused = async (labels: string[]) => (await post(issues(labels))).json().fields?.map((found: { code: string }) => found.code);
+    expect(await refused(['\u200B\u2800'])).toEqual(['invisible_label']);
+    await created(issues(['None']));
+    harness.db.prepare("UPDATE project_repositories SET provider = 'gitlab' WHERE id = ?").run(repositoryId);
+    for (const label of ['None', 'none', 'ANY']) expect(await refused(['ready', label])).toEqual(['reserved_label']);
+    expect(await refused(['\u3164'])).toEqual(['invisible_label']);
+    await created(issues(['none-of-these']));
   });
 
   it('keeps what lost its workflow, profile or server readable, and says why it would not run', async () => {
