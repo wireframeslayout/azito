@@ -87,6 +87,11 @@ export interface TabData {
    * the form has taken them.
    */
   'new-thread': { projectId?: number; serverName?: string; cwd?: string };
+  /**
+   * The form of an automation: of the one being changed, or of a new one of a project, with the workflow it was asked for
+   * with (kept until the form has taken it). Numbers and a name of a workflow only; what is written is a draft.
+   */
+  automation: { automationId?: number; projectId?: number; workflow?: string };
   /** A project's own screen; without `projectId`, what is of no project. */
   project: {
     projectId?: number;

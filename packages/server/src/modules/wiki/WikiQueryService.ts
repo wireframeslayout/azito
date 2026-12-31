@@ -1,5 +1,5 @@
 // Every read of the wiki (and its settings). Access is checked here, at the entrance.
-import { annotatedDiff, changedLines } from './lineDiff';
+import { annotatedDiff, changedLines } from '@azito/shared';
 import { isValidPageId, parsePage, serializePage, versionOf } from './pageFormat';
 import { seenAfterPersonChange } from './pageSeen';
 import { readEach, unreadableWarner, type Unreadable } from '../../shared/readEach';

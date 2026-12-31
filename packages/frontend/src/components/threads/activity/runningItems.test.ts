@@ -11,7 +11,7 @@ const conversation = (id: number) => ({
   id, number: id, title: `Talk ${id}`, projectId: 1, activity: 'idle' as const, archivedAt: null, updatedAt: '2027-01-01 00:00:00',
 });
 const detail = (over: Partial<ThreadDetail> = {}): ThreadDetail => ({
-  ...aThread(1), parent: null, subthreads: [], conversationList: [conversation(2), conversation(3)], ...over,
+  ...aThread(1), parent: null, subthreads: [], conversationList: [conversation(2), conversation(3)], hasAutomation: false, ...over,
 });
 
 describe('runningItems', () => {

@@ -5,6 +5,7 @@ import { useProjectRail } from '../../hooks/useProjectRail';
 import { useToast } from '../../hooks/useToast';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { isGlobalPagePath, paths } from '../../paths';
+import NewKindToggle from '../automations/NewKindToggle';
 import AfterEarlierSend, { type EarlierSendWording } from '../chat/AfterEarlierSend';
 import { createThread, type Created, type MadeConversation, type NewSession } from '../chat/createSession';
 import NewChatForm from '../chat/NewChatForm';
@@ -35,6 +36,8 @@ interface NewThreadProps {
   /** The thread and its conversation are made; not called once the form is gone. */
   onMade: (thread: { threadId: number; sessionId: number }, title: string | null) => void;
   onCancel: () => void;
+  /** An automation is to be made instead, of the project chosen here. */
+  onAutomation: (projectId: number | undefined) => void;
 }
 
 /** A title is one line, shows what cannot be seen, and is cut between characters at what the hub takes. */
@@ -69,7 +72,7 @@ export default function NewThread(props: NewThreadProps) {
   );
 }
 
-function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, onMade, onCancel, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
+function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, onMade, onCancel, onAutomation, wording, initialRefusal }: NewThreadProps & { wording: EarlierSendWording; initialRefusal: SessionRefusal | null }) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { allProjects, projectsLoaded, error, refresh } = useWorkspaceCatalog();
   const { recentIds } = useProjectRail();
@@ -225,6 +228,7 @@ function NewThreadForm({ projectId, serverName, cwd, isVisible, onPlaceTaken, on
   const kind = current.cross ? 'cross' : 'project';
   return (
     <div className="new-thread" ref={root}>
+      <NewKindToggle value="thread" onChange={() => { if (!sending) onAutomation(current.projectId); }} />
       <NewChatForm
         key={asked.nth}
         askedPlace={asked.place}

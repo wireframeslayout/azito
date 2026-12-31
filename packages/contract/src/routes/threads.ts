@@ -48,6 +48,8 @@ export const threadDetailSchema = threadSchema.extend({
   parent: z.object({ id: z.number().int().positive(), title: z.string() }).nullable(),
   subthreads: z.array(threadSchema),
   conversationList: z.array(conversationListItemSchema),
+  /** Whether the thread has an automation: a screen asks about it only then. */
+  hasAutomation: z.boolean(),
 });
 
 const threadErrorSchema = apiErrorSchema.extend({ code: z.string() });

@@ -19,7 +19,8 @@ import type { IssueBaseline } from './issues/enableBaseline';
 import { baselineTargetOf } from './issues/issueInput';
 import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
-import { nextRunAt } from './nextRunAt';
+import { isTimeZone, nextRunAt } from './nextRunAt';
+import { READ_REQUEST_MS, readFailure } from './issues/readOpenIssues';
 import { recordDueTime } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -93,6 +94,32 @@ export class AutomationService {
     return automationView(this.require(id), new Date());
   }
 
+  /** The coming three times, for a form to show. */
+  nextRuns(trigger: Extract<AutomationTrigger, { kind: 'schedule' }>): string[] {
+    if (!isTimeZone(trigger.timeZone)) {
+      throw new AutomationError(400, 'unknown_time_zone', `Unknown time zone: ${trigger.timeZone}`);
+    }
+    const times: string[] = [];
+    for (let after = new Date(this.deps.now()); times.length < 3;) {
+      after = nextRunAt(trigger, after);
+      times.push(after.toISOString());
+    }
+    return times;
+  }
+
+  /** Null when the provider does not say: saving asks again. */
+  async isRepositoryPublic(projectId: number, repositoryId: number): Promise<boolean | null> {
+    const registered = this.deps.projectRepo.findById(projectId)?.repositories.some((repo) => repo.id === repositoryId);
+    const repository = registered ? this.deps.projectRepo.findRepositoryById(repositoryId) : null;
+    if (!repository) throw new AutomationError(404, 'repository_not_found', 'The repository is not one of the project');
+    try {
+      return await this.deps.gitProvider.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
+    } catch (err) {
+      console.warn(`[automations] whether repository ${repository.id} is public cannot be read (${readFailure(err)})`);
+      return null;
+    }
+  }
+
   async create(body: AutomationCreate, actor: Principal): Promise<AutomationView> {
     const { projectId } = body;
     if (!this.deps.projectRepo.findById(projectId)) throw new AutomationError(404, 'project_not_found', `Project ${projectId} does not exist`);
@@ -136,6 +163,7 @@ export class AutomationService {
     }
     await this.deps.runner.discard(calledOff);
     auditAutomation(this.deps.auditLog, actor, 'automation.updated', automation);
+    this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
     return automationView(automation, new Date());
   }
 
@@ -283,7 +311,7 @@ export class AutomationService {
    * waited for. Runs at work are left to go on unless `stop` is said; it stays off when one is then not seen to have
    * stopped.
    */
-  async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView> {
+  async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView & { running: number }> {
     const automation = this.require(id);
     // Turning off cancels these at once (a trigger): what was made for them is put away below.
     const ofIssues = this.deps.fires.unstartedDue(id).filter((fire) => fire.input.issue);
@@ -292,7 +320,7 @@ export class AutomationService {
     this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
     await this.deps.runner.discard(ofIssues);
     await this.onceOutOfTheWay(id, running, async () => undefined);
-    return this.get(id);
+    return { ...this.get(id), running: this.deps.runner.atWork(id).length };
   }
 
   private changed(current: AutomationPreviewView): AutomationError {

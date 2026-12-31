@@ -141,7 +141,8 @@ describe('turning an automation off', { timeout: 120_000 }, () => {
       fingerprint: (await post('/trial/preview', {})).json().fingerprint, requestId: randomUUID(),
     })).json().fire;
     const answered = await post('/disable', {});
-    expect(answered.json()).toMatchObject({ enabled: false, nextRunAt: expect.any(String) });
+    // The one at work; what had no run yet is called off.
+    expect(answered.json()).toMatchObject({ enabled: false, nextRunAt: expect.any(String), running: 1 });
     expect(fires().map((fire) => fire.state)).toEqual(['started', 'cancelled', 'cancelled']);
     expect(tried.state).toBe('reserved');
     expect(statusOf(fires()[0].runId!)).toBe('running');
@@ -160,6 +161,7 @@ describe('turning an automation off', { timeout: 120_000 }, () => {
     expect(enabled()).toBe(0);
     const answered = await post('/disable', { running: 'stop' });
     expect(answered.statusCode, answered.body).toBe(200);
+    expect(answered.json().running).toBe(0);
     expect(fires()[0]).toMatchObject({ state: 'ended', outcome: 'stopped', reason: 'stopped_by_user' });
     expect(runCount(fires()[0].childThreadId!)).toBe(1);
   });

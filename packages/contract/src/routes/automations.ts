@@ -273,7 +273,7 @@ const fireParams = z.object({ id: idText, fireId: idText });
 /** `code` of each field says why in a way a screen can put into its own words. */
 const errorSchema = apiErrorSchema.extend({
   code: z.string().optional(),
-  fields: z.array(z.object({ field: z.string(), code: z.string(), message: z.string() })).optional(),
+  fields: z.array(z.object({ field: z.string(), code: z.string(), message: z.string(), value: z.string().optional() })).optional(),
 });
 const errors = { 400: z.union([invalidRequestSchema, errorSchema]), 404: errorSchema, 409: errorSchema };
 
@@ -291,6 +291,20 @@ export const automationRouteContract = {
     status: 201,
     response: automationSchema,
     errors,
+    validateInput: true,
+  },
+  'POST /api/automations/next-runs': {
+    summary: 'The next three times a schedule would come, as the hub reckons them in its time zone.',
+    body: scheduleTrigger.strict(),
+    response: z.object({ times: z.array(z.string()) }),
+    errors: { 400: z.union([invalidRequestSchema, errorSchema]) },
+    validateInput: true,
+  },
+  'GET /api/automations/repository-check': {
+    summary: 'Whether a repository of a project is public, which an automation that names no label cannot read. Null: it cannot be read.',
+    query: z.object({ projectId: idText, repositoryId: idText }),
+    response: z.object({ public: z.boolean().nullable() }),
+    errors: { 400: invalidRequestSchema, 404: errorSchema },
     validateInput: true,
   },
   'GET /api/automations/:id': {
@@ -370,7 +384,8 @@ export const automationRouteContract = {
     summary: 'Turn off. Fires with no run never start; runs at work go on unless `running` is `stop`. 409 `steps_still_running` leaves it off.',
     params,
     body: z.object({ running: z.enum(['stop', 'keep']).optional() }).strict(),
-    response: automationSchema,
+    // With how many runs are still at work once it is off.
+    response: automationSchema.extend({ running: z.number().int().nonnegative() }),
     errors: { ...errors, 503: errorSchema },
     validateInput: true,
   },

@@ -14,6 +14,8 @@ interface TagChipInputProps {
   placeholder?: string;
   disabled?: boolean;
   'aria-label'?: string;
+  /** What is typed narrows the suggestions, and taking one drops it instead of adding it too. */
+  filterSuggestions?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ interface TagChipInputProps {
  * as quick-add buttons for tags not yet applied. Reusable base component (components/ui).
  */
 export function TagChipInput({
-  value, onChange, suggestions = [], validate, onInvalid, placeholder, disabled, 'aria-label': ariaLabel,
+  value, onChange, suggestions = [], validate, onInvalid, placeholder, disabled, 'aria-label': ariaLabel, filterSuggestions,
 }: TagChipInputProps) {
   const { t } = useTranslation('common');
   const [draft, setDraft] = useState('');
@@ -51,7 +53,8 @@ export function TagChipInput({
     onChange(value.filter((t) => t !== tag));
   }, [value, onChange]);
 
-  const pendingSuggestions = suggestions.filter((s) => !value.includes(s));
+  const typed = filterSuggestions ? draft.trim().toLowerCase() : '';
+  const pendingSuggestions = suggestions.filter((s) => !value.includes(s) && s.toLowerCase().includes(typed));
 
   return (
     <div>
@@ -99,7 +102,8 @@ export function TagChipInput({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
-          onBlur={() => commit(draft)}
+          // Leaving for a suggestion does not add what was typed to find it.
+          onBlur={(e) => { if (!(filterSuggestions && e.relatedTarget?.hasAttribute('data-tag-suggestion'))) commit(draft); }}
           disabled={disabled}
           placeholder={value.length === 0 ? placeholder : undefined}
           aria-label={ariaLabel ? `${ariaLabel} input` : t('tagChip.addTag')}
@@ -116,6 +120,9 @@ export function TagChipInput({
             <button
               key={s}
               type="button"
+              data-tag-suggestion=""
+              // The field keeps the focus, so that the press does not end the typing first.
+              onMouseDown={filterSuggestions ? (e) => e.preventDefault() : undefined}
               onClick={() => commit(s)}
               style={{
                 fontSize: 'var(--font-xs)', color: 'var(--text-dim)', background: 'var(--bg-card)',
