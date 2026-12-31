@@ -125,7 +125,7 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
           {view && (
             <>
               <ReviewSummary view={view} />
-              <ReviewProblems problems={view.problems} onGo={onGo} onTrust={(path) => void trust(path)} />
+              <ReviewProblems problems={view.problems} steps={view.steps} onGo={onGo} onTrust={(path) => void trust(path)} />
               {outdated && (
                 <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => setOutdated(null)}>{t('review.seen')}</Button>}>
                   {t(sinceShown.length > 0 ? 'review.changedMeanwhile' : 'review.changedUnseen')}

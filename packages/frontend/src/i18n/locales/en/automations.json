@@ -266,7 +266,8 @@
     "noAnswer": "No answer came. Check the current state.",
     "noneFound": "No difference from what you last turned on is found.",
     "asks": "It asks for your confirmation at: {{steps}}",
-    "wholeRequest": "The whole request"
+    "wholeRequest": "The whole request",
+    "problemSteps": "Steps: {{steps}}"
   },
   "code": {
     "workflow_not_standalone": "Only other workflows use this one",

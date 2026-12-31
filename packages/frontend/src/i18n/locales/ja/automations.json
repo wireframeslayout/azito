@@ -266,7 +266,8 @@
     "noAnswer": "返事が分かりません。いまの状態を確かめてください。",
     "noneFound": "前に入れたときとの違いは見つかりません。",
     "asks": "途中で確認を求めます: {{steps}}",
-    "wholeRequest": "依頼文の全文"
+    "wholeRequest": "依頼文の全文",
+    "problemSteps": "ステップ: {{steps}}"
   },
   "code": {
     "workflow_not_standalone": "ほかのワークフローだけが使うものです",

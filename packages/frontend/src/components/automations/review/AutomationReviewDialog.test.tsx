@@ -164,3 +164,13 @@ it('says nothing of waiting where no step does', async () => {
   await show();
   expect(screen.queryByText(/It asks for your confirmation/)).toBeNull();
 });
+
+it('says a problem of several steps once, naming them', async () => {
+  const view = previewOf();
+  const steps = [view.steps[0], { ...view.steps[0], id: 'test', label: 'Test' }];
+  const problem = (stepId: string) => ({ stepId, code: 'profile_not_found', message: 'x', detail: 'gone' });
+  previews = [read({ ...view, steps, fingerprint: null, problems: [problem('plan'), problem('test')] })];
+  await show();
+  expect(screen.getAllByRole('button', { name: 'Execution profiles' })).toHaveLength(1);
+  expect(screen.getByText('Steps: Plan, Test')).toBeTruthy();
+});
