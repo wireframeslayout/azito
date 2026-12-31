@@ -256,7 +256,7 @@ export class SystemUpdateService {
 
     const runningTasks = this.countRunningTasks();
     if (runningTasks > 0) {
-      return { started: false, error: `実行中のタスクが ${runningTasks} 件あります。完了してから更新してください` };
+      return { started: false, error: `実行中または確認待ちのタスク・ワークフローが ${runningTasks} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）` };
     }
 
     const existing = this.stateManager.read();

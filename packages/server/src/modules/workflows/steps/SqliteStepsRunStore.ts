@@ -37,6 +37,11 @@ export interface WaitingRun {
 /** A run in one of these goes on; any other has finished or was stopped. */
 const ACTIVE_STATUSES: readonly TaskStatus[] = ['open', 'running', 'waiting_input', 'phase_review'];
 
+/** A run `r` of the thread `t` that may have something for a person; its parameters are the active statuses. */
+const waitsForPerson = (marks: string): string => `r.engine = 'steps' AND r.status IN (${marks}) AND t.archived_at IS NULL
+  AND NOT ${runReplacedSql('r.id')} AND (r.pending_questions IS NOT NULL OR r.current_phase = 'snapshot_mismatch'
+  OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'confirm'))`;
+
 /** What a `steps` run holds on its own row and in its snapshot. */
 export class SqliteStepsRunStore {
   private runs: SqliteRunRepository;
@@ -113,9 +118,7 @@ export class SqliteStepsRunStore {
     const rows = this.db.prepare(`
       SELECT r.id AS runId, r.task_id AS taskId, t.project_id AS projectId, r.pending_questions AS questions
       FROM runs r JOIN tasks t ON t.id = r.task_id
-      WHERE r.engine = 'steps' AND r.status IN (${marks}) AND t.archived_at IS NULL AND NOT ${runReplacedSql('r.id')}
-        AND (r.pending_questions IS NOT NULL OR r.current_phase = 'snapshot_mismatch'
-          OR EXISTS (SELECT 1 FROM run_steps s WHERE s.run_id = r.id AND s.state = 'confirm'))
+      WHERE ${waitsForPerson(marks)}
       ORDER BY r.id
     `).all(...ACTIVE_STATUSES) as Array<Omit<WaitingRun, 'questions'> & { questions: string | null }>;
     return rows.flatMap((row) => {
@@ -126,6 +129,13 @@ export class SqliteStepsRunStore {
         return [];
       }
     });
+  }
+
+  /** Whether this run is one of `waiting()`. */
+  isWaitingForPerson(run: RunRef): boolean {
+    const marks = ACTIVE_STATUSES.map(() => '?').join(', ');
+    return this.db.prepare(`SELECT 1 FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ? AND ${waitsForPerson(marks)}`)
+      .get(run.runId, ...ACTIVE_STATUSES) !== undefined;
   }
 
   /** The run of a row, and the thread and project it is in. Null for a row that is gone. */

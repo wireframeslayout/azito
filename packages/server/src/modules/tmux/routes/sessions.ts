@@ -81,6 +81,8 @@ export interface SessionsRouteOptions {
   windowRepo?: SqliteWindowRepository;
   notificationBus?: NotificationBus;
   resourceGuard?: ResourceGuard;
+  /** Whether Windows refuses to run misao on the server (an application control setting): asked only of a refusal. */
+  appControlBlocksMisao?: AppControlProbe;
   /**
    * Issue #28 third-party review finding: kill-window here must revoke a
    * task-owned window's token generation the same way the task-execution
@@ -219,20 +221,38 @@ function requestedMuxKind(value: unknown, srv: ServerConfig): MuxDriverKind | un
  * `kind` means "not given": an empty string is a 400. The kind that will run the call (the given one, else the
  * server's default) must be usable now, or the answer is a 409 with the reason.
  */
+type AppControlProbe = (server: ServerConfig) => Promise<boolean>;
+
 type CreationKind =
   | { ok: true; kind: MuxDriverKind | undefined }
-  | { ok: false; status: 400 | 409; body: { error: string; kind?: MuxDriverKind; reason?: string } };
+  | { ok: false; status: 400 | 409; body: { error: string; kind?: MuxDriverKind; reason?: string; created?: false } };
 
 function unavailableBody(kind: MuxDriverKind, reason: string): { error: string; kind: MuxDriverKind; reason: string } {
   return { error: 'mux_kind_unavailable', kind, reason };
 }
 
-function creationMuxKind(value: unknown, srv: ServerConfig, registry: MuxDriverRegistry | undefined): CreationKind {
+/**
+ * Why the kind cannot be used, asked for a reason that may be told: that Windows refuses to run misao is often known only by
+ * asking, as a daemon that does not answer says the same whatever stopped it.
+ */
+async function refusalReason(kind: MuxDriverKind, reason: string, srv: ServerConfig, appControlBlocksMisao: AppControlProbe | undefined): Promise<string> {
+  if (kind !== 'misao' || reason !== 'daemon_unreachable' || !appControlBlocksMisao) return reason;
+  try {
+    return await appControlBlocksMisao(srv) ? 'app_control_blocked' : reason;
+  } catch (err) {
+    console.warn(`[sessions] whether Windows refuses to run misao on ${srv.name} could not be told: ${err instanceof Error ? err.message : String(err)}`);
+    return reason;
+  }
+}
+
+async function creationMuxKind(value: unknown, srv: ServerConfig, registry: MuxDriverRegistry | undefined, appControlBlocksMisao: AppControlProbe | undefined): Promise<CreationKind> {
   if (value !== undefined && value !== 'tmux' && value !== 'misao') return { ok: false, status: 400, body: { error: 'Invalid kind' } };
   const effectiveKind: MuxDriverKind = value ?? srv.defaultMux;
   const availability = registry?.availabilityFor(effectiveKind, srv);
   if (availability && !availability.available) {
-    return { ok: false, status: 409, body: unavailableBody(effectiveKind, availability.reason) };
+    const reason = await refusalReason(effectiveKind, availability.reason, srv, appControlBlocksMisao);
+    // Refused before anything was asked of the mux: the screen need not wonder whether a window was made.
+    return { ok: false, status: 409, body: { ...unavailableBody(effectiveKind, reason), created: false } };
   }
   return { ok: true as const, kind: value };
 }
@@ -1075,7 +1095,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       return serverIsolationMutex.withLock(request.params.name, async () => {
         const freshSrv = serverRepo.findByName(request.params.name);
         if (!freshSrv) return reply.status(404).send({ error: 'Server not found' });
-        const requested = creationMuxKind(kindParam, freshSrv, opts.muxDriverRegistry);
+        const requested = await creationMuxKind(kindParam, freshSrv, opts.muxDriverRegistry, opts.appControlBlocksMisao);
         if (!requested.ok) return reply.status(requested.status).send(requested.body);
         const kind = requested.kind;
         const driver: IMuxClient = opts.muxDriverRegistry?.resolve(freshSrv) ?? tmux;
@@ -1118,7 +1138,7 @@ const sessionsRoutes: FastifyPluginCallback<SessionsRouteOptions> = (fastify, op
       return serverIsolationMutex.withLock(request.params.name, async () => {
         const freshSrv = serverRepo.findByName(request.params.name);
         if (!freshSrv) return reply.status(404).send({ error: 'Server not found' });
-        const requested = creationMuxKind(kindParam, freshSrv, opts.muxDriverRegistry);
+        const requested = await creationMuxKind(kindParam, freshSrv, opts.muxDriverRegistry, opts.appControlBlocksMisao);
         if (!requested.ok) return reply.status(requested.status).send(requested.body);
         const kind = requested.kind;
         const driver: IMuxClient = opts.muxDriverRegistry?.resolve(freshSrv) ?? tmux;

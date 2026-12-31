@@ -21,6 +21,7 @@ import type { AnnounceRun } from './announceRun';
 import { describeRun } from './describeRun';
 import { targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
+import { pushNotices } from './pushNotices';
 import { problem, type StartProblem } from './problems';
 import { resolveBatch } from './resolveBatch';
 import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
@@ -28,6 +29,7 @@ import type { SnapshotSourceDeps } from './snapshotSources';
 import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
+import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
@@ -220,6 +222,7 @@ export class WorkflowRunStarter {
       runId,
       number: summary.number,
       status: summary.status,
+      stoppedByPerson: isRunStoppedByPerson(summary.status, rows),
       active,
       stopping,
       unstopped: !stopping && this.deps.rows.stopPending(runId).length > 0,
@@ -279,6 +282,8 @@ export class WorkflowRunStarter {
     const described = await describeRun(task, request, this.deps, askedItems);
     const { target, snapshot } = described;
     const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
+    // A folder that was refused is not looked into.
+    const notices = snapshot && described.placeProblems.length === 0 ? await pushNotices(snapshot, this.deps) : [];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
@@ -298,6 +303,7 @@ export class WorkflowRunStarter {
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,
+        notices,
       },
     };
   }

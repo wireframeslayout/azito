@@ -3,6 +3,7 @@
 
 import type { WaitingItem } from '../actionTypes';
 import { actionKind } from './kinds/action';
+import { automationFireKind } from './kinds/automationFire';
 import { executionApprovalKind } from './kinds/executionApproval';
 import { runDecisionKind } from './kinds/runDecision';
 import { runItemKind } from './kinds/runItem';
@@ -20,6 +21,7 @@ const KINDS: Record<WaitingItem['source'], AnyDetailKind> = {
   execution_approval: executionApprovalKind,
   run_step: runStepKind,
   run_item: runItemKind,
+  automation_fire: automationFireKind,
 };
 
 /** Null: a source of a newer hub, which this screen cannot answer. */

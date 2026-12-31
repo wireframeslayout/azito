@@ -24,6 +24,9 @@ import { AutomationTrial } from './AutomationTrial';
 import automationRoutes from './routes';
 import { hashAutomationSettings } from './settingsFingerprint';
 import { SqliteAutomationRepository } from './SqliteAutomationRepository';
+import { IssueBaseline } from './issues/enableBaseline';
+import { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
+import { FakeIssues } from './testing/fakeIssues';
 import { fireParts, newWorld } from './testing/fireParts';
 
 const AUTO = `
@@ -55,7 +58,7 @@ let recorded: { event: string; detail: unknown }[];
 let isPublic: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
 let secrets: string[];
 let sidekickLoader: SidekickPackageLoader;
-let sources: ConstructorParameters<typeof AutomationPreview>[0];
+let sources: Omit<ConstructorParameters<typeof AutomationPreview>[0], 'baseline'>;
 
 const workflowFile = (name: string) => path.join(fixture.root, 'workflows', `${name}.toml`);
 
@@ -86,9 +89,14 @@ beforeEach(async () => {
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
-  const { fires, runner } = fireParts(newWorld());
+  const baseline = new IssueBaseline({
+    reader: new FakeIssues(), projectRepo, issues: new SqliteAutomationIssueRepository(db), warn: () => undefined,
+  });
+  const preview = new AutomationPreview({ ...sources, baseline });
+  const { fires, runner, issues } = fireParts(newWorld(), preview);
   const service = new AutomationService({
     repo, fires, runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    preview, issues, baseline, now: () => Date.now(),
   });
   app = Fastify();
   app.addHook('onRequest', async (request) => {
@@ -96,7 +104,7 @@ beforeEach(async () => {
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
   const trial = new AutomationTrial({ ...sources, runs, fires, runner, gate, now: () => 0 });
-  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources), trial });
+  await app.register(automationRoutes, { service, preview, trial });
 });
 
 afterEach(async () => {
@@ -208,7 +216,8 @@ describe('automations', { timeout: 120_000 }, () => {
     isPublic.mockResolvedValue(true);
     expect((await post(issues([]))).json().fields).toMatchObject([{ field: 'target.labels', code: 'public_repository_needs_label' }]);
     isPublic.mockRejectedValue(new Error('GitHub API 404'));
-    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'public_repository_needs_label' }]);
+    // Not read is refused as that, not as public.
+    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'repository_unreadable' }]);
     await created(issues(['ready']));
   });
 
@@ -224,15 +233,16 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(second.json()).toMatchObject({ code: 'rev_conflict', automation: { name: 'First', rev: 2 } });
   });
 
-  it('does not turn anything on yet, and deletes the automation without its thread', async () => {
+  it('deletes the automation without its thread, and turns on only what was shown', async () => {
     const automation = await created();
-    const enable = await app.inject({ method: 'POST', url: `/api/automations/${automation.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
+    const watching = await created(issues(['ready']));
+    const enable = await app.inject({ method: 'POST', url: `/api/automations/${watching.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
     expect(enable.statusCode).toBe(409);
-    expect(enable.json()).toMatchObject({ code: 'automations_not_available' });
+    expect(enable.json()).toMatchObject({ code: 'settings_changed' });
     expect((await app.inject({ method: 'DELETE', url: `/api/automations/${automation.id}` })).statusCode).toBe(200);
     expect((await app.inject(`/api/automations/${automation.id}`)).statusCode).toBe(404);
     expect(threads.find(automation.threadId)).not.toBeNull();
-    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.deleted']);
+    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.created', 'automation.deleted']);
   });
 
   it('shows what would run, with a fingerprint that a run of a new subthread would have too', async () => {
@@ -348,6 +358,7 @@ describe('automations', { timeout: 120_000 }, () => {
       ['GET', '/api/automations'], ['POST', '/api/automations'], ['GET', `/api/automations/${automation.id}`],
       ['PUT', `/api/automations/${automation.id}`], ['DELETE', `/api/automations/${automation.id}`],
       ['POST', `/api/automations/${automation.id}/preview`], ['POST', `/api/automations/${automation.id}/enable`],
+      ['POST', `/api/automations/${automation.id}/disable`],
       ['POST', `/api/automations/${automation.id}/trial/preview`], ['POST', `/api/automations/${automation.id}/trial`],
       ['GET', `/api/automations/${automation.id}/fires`], ['POST', `/api/automations/${automation.id}/fires/1/cancel`],
     ] as const;

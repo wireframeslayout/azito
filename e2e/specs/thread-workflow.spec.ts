@@ -48,6 +48,8 @@ test('starts a workflow, keeps a pressed row in place while the run changes, and
   await openDialog(page);
   await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('一覧を日付で絞り込みたい');
   await expect(dialog(page).getByText('計画', { exact: true })).toBeVisible();
+  // The repository has no remote: said before the start, which it does not refuse.
+  await expect(dialog(page).getByText('このリポジトリにはリモート origin がありません。', { exact: false })).toBeVisible();
   // Nothing runs off to the side.
   expect(await dialog(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
@@ -81,7 +83,7 @@ test('starts a workflow, keeps a pressed row in place while the run changes, and
 
   await page.getByRole('button', { name: '止める', exact: true }).tap();
   await page.getByRole('alertdialog').getByRole('button', { name: '止める' }).tap();
-  await expect(page.getByText('終わりました（止めたか、失敗しました）')).toBeVisible();
+  await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('止めました');
 });
 
 test('opens the permission request a step waits with from the step', async ({ page }) => {

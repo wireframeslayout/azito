@@ -20,6 +20,8 @@ export interface NewThread {
   title: string;
   projectId: number | null;
   parentId?: number | null;
+  /** The title was written by someone outside: the thread is `untrusted`. */
+  outside?: boolean;
 }
 
 /** Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality. */

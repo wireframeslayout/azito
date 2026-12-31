@@ -1075,7 +1075,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       function heldAnswers(): void {
         source = runStepSource({ waiting: new WaitingSteps(harness.db, () => {}), runner: execution.runner });
         held = new HeldAnswerService({
-          repo: new SqliteHeldAnswerRepository(harness.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, run_item: source, execution_approval: source },
+          repo: new SqliteHeldAnswerRepository(harness.db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, run_item: source, automation_fire: source, execution_approval: source },
           blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: (message) => warnings.push(message),
         });
       }

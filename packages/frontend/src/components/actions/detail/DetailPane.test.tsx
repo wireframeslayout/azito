@@ -547,6 +547,27 @@ describe('each source', () => {
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
   });
 
+  it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {
+    const choices = [
+      { id: 'start', label: 'start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } },
+      { id: 'decline', label: 'decline', labelKey: 'decline' as const, recommended: false, answer: { action: 'decline' } },
+    ];
+    const issue = {
+      automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+      issue: { repository: 'o/r', number: 7, title: 'Broken', author: 'someone', url: 'https://example.test/o/r/issues/7' },
+      text: '#7 Broken\n\n<b>not markup</b> zero\u200bwidth', bodyChanged: true, settings: 'changed',
+    };
+    const post = await answering(sourced(1, 'automation_fire', { choices }), issue, async () => {
+      expect(detail()).toHaveTextContent('<b>not markup</b>');
+      expect(detail()).toHaveTextContent('U+200B');
+      expect(detail()).toHaveTextContent('The issue text has changed');
+      expect(detail()).toHaveTextContent('Starting turns the automation off');
+      expect(sendable()).toBe(false);
+      await choose('Start');
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'start' } });
+  });
+
   it('a step: an evaluation is approved with an answer where a partner gave none', async () => {
     const post = await answering(sourced(1, 'run_step'), step({ choices: ['pass', 'fail'] }), async () => {
       expect(detail()).toHaveTextContent('It is done');

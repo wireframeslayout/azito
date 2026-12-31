@@ -57,10 +57,10 @@ it('checks and stops everything it looks at in a database v0.14.0-rc.6 left', { 
 
   const accepted = new Set(['away']);
   expect(await activeWork(paths, host, guard, accepted)).toEqual([
-    'task 1 (running): left running',
+    'task 1 "left running" is running: choose "Stop operation" from the menu of its window',
     `server local, window W-${local} (local:w:1): could not be checked (its mux cannot be reached).`
       + ' To go on without checking server local: --accept-unreachable local',
-    `conversation ${here} has a message that has not ended`,
+    `conversation ${here} has a message that has not ended: stop it in the chat`,
   ]);
   await stopIdleRunners(paths, host, guard, accepted);
 });

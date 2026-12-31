@@ -731,6 +731,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -745,7 +774,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     }
@@ -8823,6 +8853,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -8837,7 +8896,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     }
@@ -15887,6 +15947,35 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "issue": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "number": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "author": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "number",
+                                  "title",
+                                  "author"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -15901,7 +15990,8 @@
                           "runId",
                           "cancelRequested",
                           "createdAt",
-                          "endedAt"
+                          "endedAt",
+                          "issue"
                         ]
                       }
                     },
@@ -18306,7 +18396,8 @@
                           "run_decision",
                           "execution_approval",
                           "run_step",
-                          "run_item"
+                          "run_item",
+                          "automation_fire"
                         ]
                       },
                       "itemId": {
@@ -19069,6 +19160,55 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "automation_fire"
+                      },
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "start",
+                              "decline"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -19095,7 +19235,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -19186,7 +19327,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -19392,7 +19534,8 @@
                             "run_decision",
                             "execution_approval",
                             "run_step",
-                            "run_item"
+                            "run_item",
+                            "automation_fire"
                           ]
                         },
                         "itemId": {
@@ -19470,7 +19613,9 @@
                                   "skip",
                                   "skip_dependents",
                                   "skip_unlink",
-                                  "stop_batch"
+                                  "stop_batch",
+                                  "start",
+                                  "decline"
                                 ]
                               },
                               "recommended": {
@@ -35919,6 +36064,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -50953,12 +51102,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -51407,12 +51560,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -51591,12 +51748,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -52717,12 +52878,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -52901,12 +53066,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -53343,12 +53512,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -53527,12 +53700,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -54177,6 +54354,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "stoppedByPerson": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -54186,7 +54366,8 @@
                               "runId",
                               "number",
                               "status",
-                              "endReason"
+                              "endReason",
+                              "stoppedByPerson"
                             ]
                           },
                           {
@@ -60875,6 +61056,9 @@
                     "status": {
                       "type": "string"
                     },
+                    "stoppedByPerson": {
+                      "type": "boolean"
+                    },
                     "active": {
                       "type": "boolean"
                     },
@@ -61084,6 +61268,7 @@
                     "runId",
                     "number",
                     "status",
+                    "stoppedByPerson",
                     "active",
                     "stopping",
                     "unstopped",
@@ -66010,7 +66195,8 @@
                               "run_decision",
                               "execution_approval",
                               "run_step",
-                              "run_item"
+                              "run_item",
+                              "automation_fire"
                             ]
                           },
                           "itemId": {
@@ -66088,7 +66274,9 @@
                                     "skip",
                                     "skip_dependents",
                                     "skip_unlink",
-                                    "stop_batch"
+                                    "stop_batch",
+                                    "start",
+                                    "decline"
                                   ]
                                 },
                                 "recommended": {
@@ -66235,7 +66423,8 @@
                               "run_decision",
                               "execution_approval",
                               "run_step",
-                              "run_item"
+                              "run_item",
+                              "automation_fire"
                             ]
                           },
                           "itemId": {
@@ -66316,7 +66505,8 @@
                           "run_decision",
                           "execution_approval",
                           "run_step",
-                          "run_item"
+                          "run_item",
+                          "automation_fire"
                         ]
                       }
                     },
@@ -66427,7 +66617,8 @@
                 "run_decision",
                 "execution_approval",
                 "run_step",
-                "run_item"
+                "run_item",
+                "automation_fire"
               ]
             }
           },
@@ -66532,7 +66723,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67019,7 +67212,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67413,7 +67608,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -67883,7 +68080,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -68185,7 +68384,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -68682,7 +68883,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -69035,7 +69238,9 @@
                                       "skip",
                                       "skip_dependents",
                                       "skip_unlink",
-                                      "stop_batch"
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
                                     ]
                                   },
                                   "recommended": {
@@ -69230,6 +69435,313 @@
                             "attempt",
                             "dependents",
                             "retry"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "automation_fire"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "titleKey": {
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan",
+                                "execution"
+                              ]
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch",
+                                      "start",
+                                      "decline"
+                                    ]
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "commentable",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "automationId": {
+                              "type": "number"
+                            },
+                            "automationName": {
+                              "type": "string"
+                            },
+                            "workflow": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "label"
+                              ]
+                            },
+                            "issue": {
+                              "type": "object",
+                              "properties": {
+                                "repository": {
+                                  "type": "string"
+                                },
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "repository",
+                                "number",
+                                "title",
+                                "author",
+                                "url"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "bodyChanged": {
+                              "type": "boolean"
+                            },
+                            "settings": {
+                              "type": "string",
+                              "enum": [
+                                "same",
+                                "changed",
+                                "unknown"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "automationId",
+                            "automationName",
+                            "workflow",
+                            "issue",
+                            "text",
+                            "bodyChanged",
+                            "settings"
                           ]
                         }
                       },
@@ -78048,9 +78560,9 @@
         }
       }
     },
-    "/api/automations/{id}/enable": {
+    "/api/automations/{id}/disable": {
       "post": {
-        "summary": "Turn on what was shown. Not offered yet: 409 `automations_not_available`.",
+        "summary": "Turn off. Fires with no run never start; runs at work go on unless `running` is `stop`. 409 `steps_still_running` leaves it off.",
         "parameters": [
           {
             "name": "id",
@@ -78069,14 +78581,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "fingerprint": {
+                  "running": {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{64}$"
+                    "enum": [
+                      "stop",
+                      "keep"
+                    ]
                   }
                 },
-                "required": [
-                  "fingerprint"
-                ],
                 "additionalProperties": false
               }
             }
@@ -78555,6 +79067,2263 @@
               }
             }
           },
+          "503": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "code",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations/{id}/enable": {
+      "post": {
+        "summary": "Turn on what was shown. 409 `settings_changed` carries what would run now. Over issues, those open now are left out unless `includeExisting` is true.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "includeExisting": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "fingerprint"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "number"
+                    },
+                    "threadId": {
+                      "type": "number"
+                    },
+                    "projectId": {
+                      "type": "number"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "workflow": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "defaultProfile": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "serverName": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "baseBranch": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "trigger": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "schedule"
+                            },
+                            "days": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "const": "daily"
+                                },
+                                {
+                                  "type": "string",
+                                  "const": "weekdays"
+                                },
+                                {
+                                  "minItems": 1,
+                                  "maxItems": 7,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 6
+                                  }
+                                }
+                              ]
+                            },
+                            "times": {
+                              "minItems": 1,
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "timeZone": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "days",
+                            "times",
+                            "timeZone"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "issue"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        }
+                      ]
+                    },
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "fixed"
+                            },
+                            "request": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "request"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "issues"
+                            },
+                            "repositoryId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "labels": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "^[^,]+$"
+                              }
+                            },
+                            "allowedAuthors": {
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "repositoryId",
+                            "labels",
+                            "allowedAuthors"
+                          ]
+                        }
+                      ]
+                    },
+                    "maxParallel": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "pausedReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "rev": {
+                      "type": "number"
+                    },
+                    "nextRunAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "threadId",
+                    "projectId",
+                    "name",
+                    "workflow",
+                    "defaultProfile",
+                    "serverName",
+                    "baseBranch",
+                    "trigger",
+                    "target",
+                    "maxParallel",
+                    "enabled",
+                    "pausedReason",
+                    "rev",
+                    "nextRunAt",
+                    "createdAt",
+                    "updatedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "fields": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "code",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "code",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "code",
+                          "message"
+                        ]
+                      }
+                    },
+                    "current": {
+                      "type": "object",
+                      "properties": {
+                        "automation": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "threadId": {
+                              "type": "number"
+                            },
+                            "projectId": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "workflow": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "defaultProfile": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "serverName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "baseBranch": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trigger": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedule"
+                                    },
+                                    "days": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "const": "daily"
+                                        },
+                                        {
+                                          "type": "string",
+                                          "const": "weekdays"
+                                        },
+                                        {
+                                          "minItems": 1,
+                                          "maxItems": 7,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 6
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    "times": {
+                                      "minItems": 1,
+                                      "maxItems": 4,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                                      }
+                                    },
+                                    "timeZone": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "days",
+                                    "times",
+                                    "timeZone"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "issue"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                }
+                              ]
+                            },
+                            "target": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "fixed"
+                                    },
+                                    "request": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100000
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "request"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "issues"
+                                    },
+                                    "repositoryId": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "labels": {
+                                      "maxItems": 20,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100,
+                                        "pattern": "^[^,]+$"
+                                      }
+                                    },
+                                    "allowedAuthors": {
+                                      "maxItems": 100,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "repositoryId",
+                                    "labels",
+                                    "allowedAuthors"
+                                  ]
+                                }
+                              ]
+                            },
+                            "maxParallel": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3
+                            },
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rev": {
+                              "type": "number"
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "threadId",
+                            "projectId",
+                            "name",
+                            "workflow",
+                            "defaultProfile",
+                            "serverName",
+                            "baseBranch",
+                            "trigger",
+                            "target",
+                            "maxParallel",
+                            "enabled",
+                            "pausedReason",
+                            "rev",
+                            "nextRunAt",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        },
+                        "fingerprint": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "workflow": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "layer": {
+                                  "type": "string",
+                                  "enum": [
+                                    "builtin",
+                                    "global",
+                                    "project"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "label",
+                                "layer"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "agent",
+                                  "evaluate",
+                                  "threads"
+                                ]
+                              },
+                              "after": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "when": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "skill": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "question": {
+                                "type": "string"
+                              },
+                              "choices": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "workflow": {
+                                "type": "string"
+                              },
+                              "profiles": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "harness": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "claude",
+                                            "codex"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "model": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "effort": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "low",
+                                            "medium",
+                                            "high",
+                                            "xhigh",
+                                            "max"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "permissionMode": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "bypassPermissions",
+                                            "default"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "harness",
+                                    "model",
+                                    "effort",
+                                    "permissionMode"
+                                  ]
+                                }
+                              },
+                              "writes": {
+                                "type": "boolean"
+                              },
+                              "confirm": {
+                                "type": "boolean"
+                              },
+                              "conversation": {
+                                "type": "string",
+                                "enum": [
+                                  "run",
+                                  "new"
+                                ]
+                              },
+                              "onFail": {
+                                "type": "string"
+                              },
+                              "maxRetries": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "kind",
+                              "after",
+                              "skill",
+                              "profiles",
+                              "writes",
+                              "confirm",
+                              "conversation"
+                            ]
+                          }
+                        },
+                        "target": {
+                          "type": "object",
+                          "properties": {
+                            "serverName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "workingDirectory": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "baseBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "targetBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "workBranch": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "skipPr": {
+                              "type": "boolean"
+                            },
+                            "continues": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "branch": {
+                                      "type": "string"
+                                    },
+                                    "uncommittedFiles": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "path",
+                                    "branch",
+                                    "uncommittedFiles"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "repository": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "provider": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "owner": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "repoName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "provider",
+                                    "url",
+                                    "owner",
+                                    "repoName"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "serverName",
+                            "workingDirectory",
+                            "baseBranch",
+                            "targetBranch",
+                            "workBranch",
+                            "skipPr",
+                            "continues",
+                            "repository"
+                          ]
+                        },
+                        "issueRepository": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "owner": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "repoName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "tokenSummary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "provider",
+                                "url",
+                                "owner",
+                                "repoName",
+                                "tokenSummary"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "contents": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "workflow": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "layer": {
+                                      "type": "string",
+                                      "enum": [
+                                        "builtin",
+                                        "global",
+                                        "project"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "label",
+                                    "layer"
+                                  ]
+                                },
+                                "steps": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "skills": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "layer": {
+                                        "type": "string"
+                                      },
+                                      "body": {
+                                        "type": "string"
+                                      },
+                                      "files": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "path": {
+                                              "type": "string"
+                                            },
+                                            "bytes": {
+                                              "type": "number"
+                                            },
+                                            "sha256": {
+                                              "type": "string"
+                                            },
+                                            "executable": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "path",
+                                            "bytes",
+                                            "sha256",
+                                            "executable"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "layer",
+                                      "body",
+                                      "files"
+                                    ]
+                                  }
+                                },
+                                "modules": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "body": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "body"
+                                    ]
+                                  }
+                                },
+                                "profiles": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "harness": {
+                                        "type": "string",
+                                        "enum": [
+                                          "claude",
+                                          "codex"
+                                        ]
+                                      },
+                                      "model": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "effort": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "low",
+                                              "medium",
+                                              "high",
+                                              "xhigh",
+                                              "max"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "permissionMode": {
+                                        "type": "string",
+                                        "enum": [
+                                          "bypassPermissions",
+                                          "default"
+                                        ]
+                                      },
+                                      "extraArgsCount": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "name",
+                                      "harness",
+                                      "model",
+                                      "effort",
+                                      "permissionMode",
+                                      "extraArgsCount"
+                                    ]
+                                  }
+                                },
+                                "projectInstructions": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "secretNames": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "server": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "workingDirectory": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "branch": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "type": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "host": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "agentPort": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "sshHost": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "isolationIntent": {
+                                      "type": "boolean"
+                                    },
+                                    "distributeCode": {
+                                      "type": "boolean"
+                                    },
+                                    "distributionRepositoryId": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "workingDirectory",
+                                    "branch",
+                                    "type",
+                                    "host",
+                                    "agentPort",
+                                    "sshHost",
+                                    "isolationIntent",
+                                    "distributeCode",
+                                    "distributionRepositoryId"
+                                  ]
+                                },
+                                "selfReviewMaxAttempts": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "repository": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "number"
+                                        },
+                                        "provider": {
+                                          "type": "string"
+                                        },
+                                        "url": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "owner": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "repoName": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "tokenSummary": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "provider",
+                                        "url",
+                                        "owner",
+                                        "repoName",
+                                        "tokenSummary"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "workflow",
+                                "steps",
+                                "skills",
+                                "modules",
+                                "profiles",
+                                "projectInstructions",
+                                "secretNames",
+                                "server",
+                                "selfReviewMaxAttempts",
+                                "repository"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "issues": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "matching": {
+                                  "type": "number"
+                                },
+                                "unhandled": {
+                                  "type": "number"
+                                },
+                                "overLimit": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "matching",
+                                "unhandled",
+                                "overLimit"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "approved": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "at": {
+                                  "type": "string"
+                                },
+                                "workflow": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "layer": {
+                                          "type": "string",
+                                          "enum": [
+                                            "builtin",
+                                            "global",
+                                            "project"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "label",
+                                        "layer"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "steps": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "agent",
+                                          "evaluate",
+                                          "threads"
+                                        ]
+                                      },
+                                      "after": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "when": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "skill": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "question": {
+                                        "type": "string"
+                                      },
+                                      "choices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "workflow": {
+                                        "type": "string"
+                                      },
+                                      "profiles": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "harness": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "claude",
+                                                    "codex"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "model": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "effort": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "low",
+                                                    "medium",
+                                                    "high",
+                                                    "xhigh",
+                                                    "max"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "permissionMode": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "bypassPermissions",
+                                                    "default"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "harness",
+                                            "model",
+                                            "effort",
+                                            "permissionMode"
+                                          ]
+                                        }
+                                      },
+                                      "writes": {
+                                        "type": "boolean"
+                                      },
+                                      "confirm": {
+                                        "type": "boolean"
+                                      },
+                                      "conversation": {
+                                        "type": "string",
+                                        "enum": [
+                                          "run",
+                                          "new"
+                                        ]
+                                      },
+                                      "onFail": {
+                                        "type": "string"
+                                      },
+                                      "maxRetries": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "kind",
+                                      "after",
+                                      "skill",
+                                      "profiles",
+                                      "writes",
+                                      "confirm",
+                                      "conversation"
+                                    ]
+                                  }
+                                },
+                                "target": {
+                                  "type": "object",
+                                  "properties": {
+                                    "serverName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "workingDirectory": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "baseBranch": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "targetBranch": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "workBranch": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "skipPr": {
+                                      "type": "boolean"
+                                    },
+                                    "continues": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "path": {
+                                              "type": "string"
+                                            },
+                                            "branch": {
+                                              "type": "string"
+                                            },
+                                            "uncommittedFiles": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "path",
+                                            "branch",
+                                            "uncommittedFiles"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "repository": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "provider": {
+                                              "type": "string"
+                                            },
+                                            "url": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "owner": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "repoName": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "provider",
+                                            "url",
+                                            "owner",
+                                            "repoName"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "serverName",
+                                    "workingDirectory",
+                                    "baseBranch",
+                                    "targetBranch",
+                                    "workBranch",
+                                    "skipPr",
+                                    "continues",
+                                    "repository"
+                                  ]
+                                },
+                                "issueRepository": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "number"
+                                        },
+                                        "provider": {
+                                          "type": "string"
+                                        },
+                                        "url": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "owner": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "repoName": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "tokenSummary": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "provider",
+                                        "url",
+                                        "owner",
+                                        "repoName",
+                                        "tokenSummary"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "contents": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "workflow": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "layer": {
+                                              "type": "string",
+                                              "enum": [
+                                                "builtin",
+                                                "global",
+                                                "project"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "label",
+                                            "layer"
+                                          ]
+                                        },
+                                        "steps": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {}
+                                          }
+                                        },
+                                        "skills": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string"
+                                              },
+                                              "layer": {
+                                                "type": "string"
+                                              },
+                                              "body": {
+                                                "type": "string"
+                                              },
+                                              "files": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "bytes": {
+                                                      "type": "number"
+                                                    },
+                                                    "sha256": {
+                                                      "type": "string"
+                                                    },
+                                                    "executable": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "bytes",
+                                                    "sha256",
+                                                    "executable"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "layer",
+                                              "body",
+                                              "files"
+                                            ]
+                                          }
+                                        },
+                                        "modules": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string"
+                                              },
+                                              "body": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "body"
+                                            ]
+                                          }
+                                        },
+                                        "profiles": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string"
+                                              },
+                                              "harness": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "claude",
+                                                  "codex"
+                                                ]
+                                              },
+                                              "model": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              },
+                                              "effort": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "low",
+                                                      "medium",
+                                                      "high",
+                                                      "xhigh",
+                                                      "max"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "permissionMode": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "bypassPermissions",
+                                                  "default"
+                                                ]
+                                              },
+                                              "extraArgsCount": {
+                                                "type": "number"
+                                              }
+                                            },
+                                            "required": [
+                                              "name",
+                                              "harness",
+                                              "model",
+                                              "effort",
+                                              "permissionMode",
+                                              "extraArgsCount"
+                                            ]
+                                          }
+                                        },
+                                        "projectInstructions": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "secretNames": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "server": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "workingDirectory": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "branch": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "type": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "host": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "agentPort": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "sshHost": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "isolationIntent": {
+                                              "type": "boolean"
+                                            },
+                                            "distributeCode": {
+                                              "type": "boolean"
+                                            },
+                                            "distributionRepositoryId": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "workingDirectory",
+                                            "branch",
+                                            "type",
+                                            "host",
+                                            "agentPort",
+                                            "sshHost",
+                                            "isolationIntent",
+                                            "distributeCode",
+                                            "distributionRepositoryId"
+                                          ]
+                                        },
+                                        "selfReviewMaxAttempts": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "repository": {
+                                          "anyOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "id": {
+                                                  "type": "number"
+                                                },
+                                                "provider": {
+                                                  "type": "string"
+                                                },
+                                                "url": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "owner": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "repoName": {
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "tokenSummary": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "id",
+                                                "provider",
+                                                "url",
+                                                "owner",
+                                                "repoName",
+                                                "tokenSummary"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "workflow",
+                                        "steps",
+                                        "skills",
+                                        "modules",
+                                        "profiles",
+                                        "projectInstructions",
+                                        "secretNames",
+                                        "server",
+                                        "selfReviewMaxAttempts",
+                                        "repository"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "at",
+                                "workflow",
+                                "steps",
+                                "target",
+                                "issueRepository",
+                                "contents"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "problems": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "stepId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "stepId",
+                              "code",
+                              "message"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "automation",
+                        "fingerprint",
+                        "workflow",
+                        "steps",
+                        "target",
+                        "issueRepository",
+                        "contents",
+                        "approved",
+                        "problems"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "default": {
             "description": "Error from a layer above the route (401, 403, 500, ...)",
             "content": {
@@ -78696,6 +81465,35 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -78710,7 +81508,8 @@
                         "runId",
                         "cancelRequested",
                         "createdAt",
-                        "endedAt"
+                        "endedAt",
+                        "issue"
                       ]
                     }
                   },
@@ -79970,6 +82769,722 @@
                         }
                       ]
                     },
+                    "issues": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "matching": {
+                              "type": "number"
+                            },
+                            "unhandled": {
+                              "type": "number"
+                            },
+                            "overLimit": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "matching",
+                            "unhandled",
+                            "overLimit"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "approved": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "at": {
+                              "type": "string"
+                            },
+                            "workflow": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "layer": {
+                                      "type": "string",
+                                      "enum": [
+                                        "builtin",
+                                        "global",
+                                        "project"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "label",
+                                    "layer"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "steps": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agent",
+                                      "evaluate",
+                                      "threads"
+                                    ]
+                                  },
+                                  "after": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "when": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "skill": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "question": {
+                                    "type": "string"
+                                  },
+                                  "choices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "workflow": {
+                                    "type": "string"
+                                  },
+                                  "profiles": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "harness": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "claude",
+                                                "codex"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "model": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "effort": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "low",
+                                                "medium",
+                                                "high",
+                                                "xhigh",
+                                                "max"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "permissionMode": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "bypassPermissions",
+                                                "default"
+                                              ]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "harness",
+                                        "model",
+                                        "effort",
+                                        "permissionMode"
+                                      ]
+                                    }
+                                  },
+                                  "writes": {
+                                    "type": "boolean"
+                                  },
+                                  "confirm": {
+                                    "type": "boolean"
+                                  },
+                                  "conversation": {
+                                    "type": "string",
+                                    "enum": [
+                                      "run",
+                                      "new"
+                                    ]
+                                  },
+                                  "onFail": {
+                                    "type": "string"
+                                  },
+                                  "maxRetries": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "kind",
+                                  "after",
+                                  "skill",
+                                  "profiles",
+                                  "writes",
+                                  "confirm",
+                                  "conversation"
+                                ]
+                              }
+                            },
+                            "target": {
+                              "type": "object",
+                              "properties": {
+                                "serverName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "workingDirectory": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "baseBranch": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "targetBranch": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "workBranch": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "skipPr": {
+                                  "type": "boolean"
+                                },
+                                "continues": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "branch": {
+                                          "type": "string"
+                                        },
+                                        "uncommittedFiles": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "branch",
+                                        "uncommittedFiles"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "repository": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "type": "string"
+                                        },
+                                        "url": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "owner": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "repoName": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "url",
+                                        "owner",
+                                        "repoName"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "serverName",
+                                "workingDirectory",
+                                "baseBranch",
+                                "targetBranch",
+                                "workBranch",
+                                "skipPr",
+                                "continues",
+                                "repository"
+                              ]
+                            },
+                            "issueRepository": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "provider": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "owner": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "repoName": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "tokenSummary": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "provider",
+                                    "url",
+                                    "owner",
+                                    "repoName",
+                                    "tokenSummary"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "contents": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "workflow": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "layer": {
+                                          "type": "string",
+                                          "enum": [
+                                            "builtin",
+                                            "global",
+                                            "project"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "label",
+                                        "layer"
+                                      ]
+                                    },
+                                    "steps": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      }
+                                    },
+                                    "skills": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "layer": {
+                                            "type": "string"
+                                          },
+                                          "body": {
+                                            "type": "string"
+                                          },
+                                          "files": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "path": {
+                                                  "type": "string"
+                                                },
+                                                "bytes": {
+                                                  "type": "number"
+                                                },
+                                                "sha256": {
+                                                  "type": "string"
+                                                },
+                                                "executable": {
+                                                  "type": "boolean"
+                                                }
+                                              },
+                                              "required": [
+                                                "path",
+                                                "bytes",
+                                                "sha256",
+                                                "executable"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "layer",
+                                          "body",
+                                          "files"
+                                        ]
+                                      }
+                                    },
+                                    "modules": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "body": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "body"
+                                        ]
+                                      }
+                                    },
+                                    "profiles": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "harness": {
+                                            "type": "string",
+                                            "enum": [
+                                              "claude",
+                                              "codex"
+                                            ]
+                                          },
+                                          "model": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "effort": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "low",
+                                                  "medium",
+                                                  "high",
+                                                  "xhigh",
+                                                  "max"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "permissionMode": {
+                                            "type": "string",
+                                            "enum": [
+                                              "bypassPermissions",
+                                              "default"
+                                            ]
+                                          },
+                                          "extraArgsCount": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "harness",
+                                          "model",
+                                          "effort",
+                                          "permissionMode",
+                                          "extraArgsCount"
+                                        ]
+                                      }
+                                    },
+                                    "projectInstructions": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "secretNames": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "server": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "workingDirectory": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "branch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "type": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "host": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "agentPort": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "sshHost": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "isolationIntent": {
+                                          "type": "boolean"
+                                        },
+                                        "distributeCode": {
+                                          "type": "boolean"
+                                        },
+                                        "distributionRepositoryId": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "workingDirectory",
+                                        "branch",
+                                        "type",
+                                        "host",
+                                        "agentPort",
+                                        "sshHost",
+                                        "isolationIntent",
+                                        "distributeCode",
+                                        "distributionRepositoryId"
+                                      ]
+                                    },
+                                    "selfReviewMaxAttempts": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "repository": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "provider": {
+                                              "type": "string"
+                                            },
+                                            "url": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "owner": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "repoName": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "tokenSummary": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "provider",
+                                            "url",
+                                            "owner",
+                                            "repoName",
+                                            "tokenSummary"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "workflow",
+                                    "steps",
+                                    "skills",
+                                    "modules",
+                                    "profiles",
+                                    "projectInstructions",
+                                    "secretNames",
+                                    "server",
+                                    "selfReviewMaxAttempts",
+                                    "repository"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "at",
+                            "workflow",
+                            "steps",
+                            "target",
+                            "issueRepository",
+                            "contents"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "problems": {
                       "type": "array",
                       "items": {
@@ -80007,6 +83522,7 @@
                     "target",
                     "issueRepository",
                     "contents",
+                    "approved",
                     "problems"
                   ]
                 }
@@ -80412,6 +83928,35 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -80426,7 +83971,8 @@
                         "runId",
                         "cancelRequested",
                         "createdAt",
-                        "endedAt"
+                        "endedAt",
+                        "issue"
                       ]
                     }
                   },
@@ -83391,7 +86937,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -83632,7 +87179,8 @@
                         "run_decision",
                         "execution_approval",
                         "run_step",
-                        "run_item"
+                        "run_item",
+                        "automation_fire"
                       ]
                     },
                     "itemId": {
@@ -92207,6 +95755,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -92545,6 +96097,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -93537,6 +97093,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -107851,12 +111411,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -108035,12 +111599,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -109891,12 +113459,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -110075,12 +113647,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -110589,12 +114165,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -110773,12 +114353,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -112386,6 +115970,29 @@
                               "message"
                             ]
                           }
+                        },
+                        "notices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "push_no_remote",
+                                  "pr_not_possible",
+                                  "pr_uncertain"
+                                ]
+                              },
+                              "stepId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "stepId"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -112395,7 +116002,8 @@
                         "target",
                         "previousWorktree",
                         "externalText",
-                        "problems"
+                        "problems",
+                        "notices"
                       ]
                     },
                     "parentThreadId": {
@@ -113656,6 +117264,29 @@
                           "message"
                         ]
                       }
+                    },
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "push_no_remote",
+                              "pr_not_possible",
+                              "pr_uncertain"
+                            ]
+                          },
+                          "stepId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "stepId"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -113665,7 +117296,8 @@
                     "target",
                     "previousWorktree",
                     "externalText",
-                    "problems"
+                    "problems",
+                    "notices"
                   ]
                 }
               }
@@ -123727,6 +127359,117 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "automation:paused"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "automationId": {
+                    "type": "number"
+                  },
+                  "threadId": {
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "changed",
+                      "failures"
+                    ]
+                  }
+                },
+                "required": [
+                  "automationId",
+                  "threadId",
+                  "projectId",
+                  "reason"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "automation:approval_waiting"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "automationId": {
+                    "type": "number"
+                  },
+                  "threadId": {
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  },
+                  "numbers": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "required": [
+                  "automationId",
+                  "threadId",
+                  "projectId",
+                  "numbers"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "automation:issues_unreadable"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "automationId": {
+                    "type": "number"
+                  },
+                  "threadId": {
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "automationId",
+                  "threadId",
+                  "projectId"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "payload"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "thread-references:updated"
               },
               "payload": {
@@ -124392,7 +128135,8 @@
                       "run_decision",
                       "execution_approval",
                       "run_step",
-                      "run_item"
+                      "run_item",
+                      "automation_fire"
                     ]
                   },
                   "itemId": {

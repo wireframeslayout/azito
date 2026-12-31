@@ -533,6 +533,29 @@ describe('MisaoAgentInstaller on a Windows agent', () => {
     });
   });
 
+  describe('asked whether Windows refuses to run misao (a terminal that could not be made)', () => {
+    it.each([
+      ['the installed release is blocked', { blocked: true }, VERSION, true],
+      ['the installed release runs', { blocked: false }, VERSION, false],
+      ['no release was switched to, and the bundled one is blocked', { blocked: true }, undefined, true],
+    ])('%s', async (_name, options, installed, expected) => {
+      const agent = new FakeWindowsAgent(bundle, options);
+      if (installed) agent.seedInstalled(installed, false);
+      else {
+        // The release was sent and then refused: its folder is there, `current` is not.
+        agent.seedInstalled(VERSION, false);
+        agent.current = undefined;
+      }
+      expect(await installer().isBlockedByAppControl(agent.asTarget())).toBe(expected);
+      expect(agent.events).toEqual([]);
+    });
+
+    it('asks nothing of a host that is not Windows', async () => {
+      const agent = new FakeWindowsAgent(bundle, { blocked: true });
+      expect(await installer().isBlockedByAppControl(agent.asTarget(null))).toBe(false);
+    });
+  });
+
   describe('a Windows agent on the hub\'s own machine (same misao folder) shares the hub\'s cross-process slot', () => {
     const endpoint = (): string => (process.platform === 'win32' ? `\\\\.\\pipe\\azito-lock-test-${process.pid}-${Math.random().toString(16).slice(2)}` : path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'azslot-')), 'l.sock'));
     const sharing = (lock: ProcessLock, root: string) => new MisaoAgentInstaller(bundle, { windowsTaskName: TASK, readyTimeoutMs: 400, pollIntervalMs: 10, taskIdleTimeoutMs: 60, localMisao: { root, lock } });

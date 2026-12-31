@@ -118,7 +118,9 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
     run_started: (e) => ({ icon: 'play', title: t('threadActivity.run', { number: e.number }), kind: event(e.kind), target: run() }),
     run_ended: (e) => ({
       icon: 'stop', title: t('threadActivity.run', { number: e.number }),
-      kind: `${event(e.kind)}: ${t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
+      kind: `${event(e.kind)}: ${e.stoppedByPerson
+        ? t('workflow.outcome.stopped')
+        : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
       target: run(),
     }),
     step_ended: (e) => ({ icon: 'check', title: e.summary || e.stepId, kind: event(e.kind), target: run() }),

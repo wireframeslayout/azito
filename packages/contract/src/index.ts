@@ -47,7 +47,7 @@ import { wikiRouteContract } from './routes/wiki';
 import { actionRouteContract } from './routes/actions';
 import { heldAnswerRouteContract } from './routes/heldAnswers';
 import { waitingItemRouteContract } from './routes/waitingItems';
-export { wikiProposalAnswerSchema, runDecisionAnswerSchema, runStepAnswerSchema, runItemAnswerSchema, titleKeySchema, choiceLabelKeySchema, STEP_TEXT_MAX } from './routes/heldAnswers';
+export { wikiProposalAnswerSchema, runDecisionAnswerSchema, runStepAnswerSchema, runItemAnswerSchema, automationFireAnswerSchema, titleKeySchema, choiceLabelKeySchema, STEP_TEXT_MAX } from './routes/heldAnswers';
 export { actionAnswerSchema, actionContentSchema, actionWithdrawReasonSchema } from './routes/actions';
 import { mcpRouteContract } from './routes/mcp';
 import { messageRouteContract } from './routes/messages';
@@ -90,7 +90,60 @@ export const API_VERSION = 1;
 /** Names of optional capabilities a client may look for in `GET /api/health`. A feature adds its name here when it ships. */
 export const API_FEATURES: readonly string[] = [];
 
-export const contract = {
+/** Written out, so that the declaration names each part: inferred, it is longer than the compiler writes out (TS7056). */
+type Contract =
+  & typeof healthRouteContract
+  & typeof inputCandidateRouteContract
+  & typeof fileRouteContract
+  & typeof fileUploadRouteContract
+  & typeof gitRouteContract
+  & typeof projectRemoteRouteContract
+  & typeof projectRouteContract
+  & typeof storageRouteContract
+  & typeof agentRouteContract
+  & typeof auditRouteContract
+  & typeof operationRouteContract
+  & typeof runRouteContract
+  & typeof threadReferenceRouteContract
+  & typeof threadActivityRouteContract
+  & typeof threadArtifactRouteContract
+  & typeof sidekickRouteContract
+  & typeof supervisorRouteContract
+  & typeof systemRouteContract
+  & typeof taskRouteContract
+  & typeof transcriptRouteContract
+  & typeof unitRouteContract
+  & typeof usageRouteContract
+  & typeof webhookRouteContract
+  & typeof clientRouteContract
+  & typeof databaseGenerationRouteContract
+  & typeof mediaRouteContract
+  & typeof notificationRouteContract
+  & typeof phasePromptRouteContract
+  & typeof agentSessionRouteContract
+  & typeof sessionBrowseRouteContract
+  & typeof browserRouteContract
+  & typeof serverOpsRouteContract
+  & typeof serverRouteContract
+  & typeof sessionRouteContract
+  & typeof wikiRouteContract
+  & typeof actionRouteContract
+  & typeof heldAnswerRouteContract
+  & typeof waitingItemRouteContract
+  & typeof mcpRouteContract
+  & typeof messageRouteContract
+  & typeof windowAttachmentRouteContract
+  & typeof windowFileRouteContract
+  & typeof windowRouteContract
+  & typeof workflowRouteContract
+  & typeof automationRouteContract
+  & typeof profileRouteContract
+  & typeof threadRouteContract
+  & typeof workflowRunRouteContract
+  & typeof threadNoteRouteContract
+  & typeof threadChangeRouteContract;
+
+export const contract: Contract = {
   ...healthRouteContract,
   ...inputCandidateRouteContract,
   ...fileRouteContract,

@@ -188,7 +188,7 @@
     "window": "ウィンドウ",
     "sessionWindowCount_one": "{{name}} ({{count}} ウィンドウ)",
     "sessionWindowCount_other": "{{name}} ({{count}} ウィンドウ)",
-    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
+    "muxKindUnavailable": "{{kind}} では作れませんでした（{{reason}}）。",
     "addFailed": "ウィンドウを追加できませんでした: {{error}}",
     "incompleteTitle": "ウィンドウの追加が完了していません",
     "createUnknown": "ウィンドウを作成できたか確認できません（{{error}}）。サーバー画面のウィンドウ一覧を確認してください。作成されていて使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録できます。",
@@ -407,6 +407,12 @@
       "tmuxMissing": "tmux が入っていません",
       "unavailable": "利用できません",
       "misaoNotInstalled": "このサーバーには misao が入っていません"
+    },
+    "next": {
+      "misaoUnreachable": "サーバーの設定の「セットアップ」で、misao の状態を確かめてください（そのマシンの端末では misao status）。",
+      "misaoIncompatible": "サーバーの設定の「セットアップ」で、misao を更新してください。",
+      "misaoNotInstalled": "サーバーの設定の「セットアップ」から入れられます。",
+      "tmuxMissing": "サーバーの設定の「セットアップ」から入れられます。"
     }
   },
   "misaoInstall": {
@@ -449,7 +455,8 @@
           "stopped": "止まっています",
           "mine": "自分の番が {{count}} 件",
           "working": "動いています",
-          "fresh": "新しい返事があります"
+          "fresh": "新しい返事があります",
+          "halted": "止めました"
         }
       },
       "addEnvironment": "環境を追加",
@@ -699,7 +706,9 @@
       "skip": "とばして先へ",
       "skipDependents": "頼っているものも一緒にとばす",
       "skipUnlink": "頼りを外して始める",
-      "stopBatch": "まとめ全体を止める"
+      "stopBatch": "まとめ全体を止める",
+      "start": "始める",
+      "decline": "見送る"
     },
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -780,7 +789,8 @@
       "execution_approval": "実行の承認",
       "run_decision": "実行の計画と質問",
       "run_step": "ワークフローの確認と質問",
-      "run_item": "まとめて進めるの確認"
+      "run_item": "まとめて進めるの確認",
+      "automation_fire": "オートメーションのイシュー"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",
@@ -884,6 +894,15 @@
         "uncommitted_one": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
         "uncommitted_other": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
         "uncommittedUnknown": "前の続きから。コミットしていない変更は調べられませんでした"
+      },
+      "issue": {
+        "text": "エージェントに渡す文（全文）",
+        "author": "作者: {{author}}",
+        "bodyChanged": "本文が変わりました。新しい文を確かめてください。",
+        "settings": {
+          "changed": "入れたときから、動かす設定が変わっています。始めると、オートメーションは切れます。",
+          "unknown": "入れたときから設定が変わっていないかを、確かめられませんでした。"
+        }
       },
       "step": {
         "attempt": "{{attempt}} 回目",
@@ -1395,11 +1414,18 @@
       "failed": "失敗",
       "cancelled": "止めた"
     },
+    "pushNotice": {
+      "push_no_remote": "このリポジトリにはリモート origin がありません。push と PR 作成は「{{step}}」のステップで止まります。",
+      "push_only_no_remote": "このリポジトリにはリモート origin がありません。push は「{{step}}」のステップで止まります。",
+      "pr_not_possible": "origin はこのマシンのフォルダーです。「{{step}}」のステップは push まで行います。PR は作れません。",
+      "pr_uncertain": "origin に PR を作れるかを確かめられません。「{{step}}」のステップで push はしますが、PR は作れないことがあります。"
+    },
     "outcome": {
       "running": "動いています",
       "waiting_input": "質問の答えを待っています",
       "phase_review": "確認を待っています",
       "finished": "終わりました",
+      "stopped": "止めました",
       "ended": "終わりました（止めたか、失敗しました）",
       "stopping": "止めています",
       "unstopped": "止まったことを確かめられていません"

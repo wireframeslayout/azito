@@ -98,3 +98,8 @@ it('P0654: 題名が #番号 でも会話 ID と違えばその題名を渡す',
   act(() => center.openNotification(center.notifications[0]));
   expect(m.openChat).toHaveBeenCalledWith(3, 7, '#899');
 });
+
+it('adds nothing to the list for a workflow run that failed or was stopped', () => {
+  task('failed');
+  expect(kinds).toEqual([]);
+});

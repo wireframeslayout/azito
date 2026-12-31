@@ -54,6 +54,20 @@ const runItemDetailSchema = z.object({
   }),
 });
 
+const automationFireDetailSchema = z.object({
+  automationId: z.number(),
+  automationName: z.string(),
+  /** `label` is null where the workflow cannot be read now. */
+  workflow: z.object({ name: z.string(), label: z.string().nullable() }),
+  issue: z.object({ repository: z.string(), number: z.number(), title: z.string(), author: z.string().nullable(), url: z.string().nullable() }),
+  /** What the run is given, character for character: the number, the title and the body. */
+  text: z.string(),
+  /** The issue read differently when it was about to be started. */
+  bodyChanged: z.boolean(),
+  /** Whether what would run is still what was approved when the automation was turned on. */
+  settings: z.enum(['same', 'changed', 'unknown']),
+});
+
 const detailSchema = z.union([
   z.object({ item: itemOf('action'), detail: actionSchema }),
   z.object({
@@ -85,6 +99,7 @@ const detailSchema = z.union([
   }),
   z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
   z.object({ item: itemOf('run_item'), detail: runItemDetailSchema }),
+  z.object({ item: itemOf('automation_fire'), detail: automationFireDetailSchema }),
 ]);
 
 export const waitingItemRouteContract = {
