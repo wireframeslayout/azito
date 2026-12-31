@@ -875,6 +875,7 @@
         "reason": "理由",
         "dependents": "これに頼っているサブスレッド",
         "retry": "もう一度のときの作業フォルダー",
+        "takenFolder": "前の作業フォルダー（{{path}}）が残っているため、このままでは始められません",
         "newWorktree": "新しく作ります",
         "uncommitted_one": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
         "uncommitted_other": "前の続きから。コミットしていない変更が {{count}} ファイルあります",

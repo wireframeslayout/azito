@@ -35,8 +35,9 @@ export class TaskThreadRunCloser implements ThreadRunCloser {
     return this.deps.taskRepo.holdsBatch(threadId);
   }
 
-  assertCloseable(threadId: number): void {
-    assertNotOwnedByBatch(threadId, this.deps.taskRepo.batchOwner(threadId));
+  assertCloseable(threadId: number, stoppingBatch?: number): void {
+    const owner = this.deps.taskRepo.batchOwner(threadId);
+    assertNotOwnedByBatch(threadId, owner === stoppingBatch ? null : owner);
     const task = this.projectTask(this.deps.taskRepo.findThreadTask(threadId));
     if (task) this.deps.taskCleanupService.assertWindowCloseable(task);
   }

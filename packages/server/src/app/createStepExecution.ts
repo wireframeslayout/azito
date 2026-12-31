@@ -118,7 +118,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
   const coordinator: BatchCoordinator | null = deps.batch ? new BatchCoordinator({
     db,
     gate: deps.batch.gate,
-    workspace: createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory),
+    workspace: createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory, deps.worktreeServiceFactory),
     merge: deps.batch.merge,
     runner: () => runner,
     starter: deps.batch.starter,

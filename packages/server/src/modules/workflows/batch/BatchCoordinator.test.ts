@@ -1,19 +1,23 @@
 // The coordinator of a batch: real database and git, the steps' partners told by the test.
 import { randomUUID } from 'crypto';
+import fs from 'fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assemble, childRow, childRuns, finish, item, itemOf, itemsOf, merge, parentIs, parentRow, setUpBatch, startBatch, started,
   stateIs, states, stubborn, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import {
-  asked, execution, gate, harness, newThread, starter, threads, whileResourcesAreMeasured, worktreeOf,
+  asked, execution, fixture, gate, harness, newThread, starter, threads, whileResourcesAreMeasured, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { closeProjectForDeletion } from '../../../app/projectClosing';
 import { until } from '../../sessions/testing/sessionHarness';
+import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { OwnedByBatchError, assertNotOwnedByBatch } from '../../runs/runEngine';
+import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
+import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
 import { WaitingBatchItems } from './waitingBatchItems';
@@ -247,7 +251,10 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     const runs = new SqliteRunRepository(harness.db);
     const archive = new ThreadArchiveService(threads, {
       holdsBatch: (id) => runs.holdsBatch(id),
-      assertCloseable: (id) => assertNotOwnedByBatch(id, runs.batchOwner(id)),
+      // The hub's own judgement of who may be closed.
+      assertCloseable: (id, stoppingBatch) => new TaskThreadRunCloser({
+        taskRepo: new SqliteTaskRepository(harness.db, null as never), taskCleanupService: { assertWindowCloseable: () => {} },
+      } as never).assertCloseable(id, stoppingBatch),
       stopSteps: (id) => execution.runner.stopTask(id),
       close: async () => {},
       reopen: () => {},
@@ -258,6 +265,55 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
 
     expect([threads.find(parent)!.archivedAt, threads.find(a)!.archivedAt, threads.find(b)!.archivedAt]).not.toContain(null);
     expect(childRuns(a)[0].status).toBe('failed');
+  });
+
+  it('is not stopped for an archive that a sub-thread\'s window would refuse', async () => {
+    const { parent, a, b } = threeOf();
+    await startBatch(parent, [item(a), item(b)]);
+    await started(a);
+    const runs = new SqliteRunRepository(harness.db);
+    const stopSteps = vi.fn(async () => []);
+    const archive = new ThreadArchiveService(threads, {
+      holdsBatch: (id) => runs.holdsBatch(id),
+      assertCloseable: (id) => { if (id === b) throw new Error('window cannot be closed'); },
+      stopSteps,
+      close: async () => {},
+      reopen: () => {},
+    }, { assertIdle: () => {}, close: async () => {}, reopened: () => {} }, gate);
+
+    await expect(archive.archive(parent, OPERATOR_PRINCIPAL, { endConversations: true })).rejects.toThrow('window cannot be closed');
+    expect(stopSteps).not.toHaveBeenCalled();
+    expect(owner(a)).toBe(parent);
+  });
+
+  it('says of an item that a folder is in the way of a new attempt', async () => {
+    const { parent, a } = threeOf();
+    const transport = harness.transportFactory.getTransport(harness.serverRepo.findByName('local')!);
+    const taken = await new WorktreeServiceFactory().create(transport).plannedPath(fixture.project, a);
+    fs.mkdirSync(taken, { recursive: true });
+    const run = await startBatch(parent, [item(a)]);
+    await stateIs(run, a, 'confirm');
+
+    expect(await source().detail(String(itemOf(run, a).id))).toMatchObject({ retry: { continues: false, takenPath: taken } });
+  });
+
+  it('ends the step later when its end could not be written', async () => {
+    const { parent, a } = threeOf();
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    const real = execution.runner.onEnd.bind(execution.runner);
+    let failed = false;
+    vi.spyOn(execution.runner, 'onEnd').mockImplementation(async (rowId, end) => {
+      if (rowId === parentRow(run).id && !failed) {
+        failed = true;
+        throw new Error('the database is busy');
+      }
+      return real(rowId, end);
+    });
+    await finish(a);
+
+    await parentIs(run, 'done');
+    expect(failed).toBe(true);
   });
 
   it('starts nothing in the family while the thread is being archived or deleted', async () => {

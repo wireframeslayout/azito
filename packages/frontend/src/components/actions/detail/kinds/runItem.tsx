@@ -29,7 +29,9 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
       <section className="action-section">
         <h4>{t('actions.detail.item.retry')}</h4>
         <p className="action-meta-line">
-          {!retry.continues && t('actions.detail.item.newWorktree')}
+          {!retry.continues && (retry.takenPath === null
+            ? t('actions.detail.item.newWorktree')
+            : <VisibleText text={t('actions.detail.item.takenFolder', { path: retry.takenPath })} />)}
           {retry.continues && (retry.uncommittedFiles === null
             ? t('actions.detail.item.uncommittedUnknown')
             : t('actions.detail.item.uncommitted', { count: retry.uncommittedFiles }))}

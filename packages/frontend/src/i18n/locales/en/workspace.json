@@ -875,6 +875,7 @@
         "reason": "Reason",
         "dependents": "Sub-threads that wait for this one",
         "retry": "Folder of a new attempt",
+        "takenFolder": "A folder is left at {{path}}: a new attempt cannot start while it is there",
         "newWorktree": "A new worktree",
         "uncommitted_one": "Goes on in the worktree of the last attempt, with {{count}} file not committed",
         "uncommitted_other": "Goes on in the worktree of the last attempt, with {{count}} files not committed",

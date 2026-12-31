@@ -68506,11 +68506,18 @@
                                     "number",
                                     "null"
                                   ]
+                                },
+                                "takenPath": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
                                 "continues",
-                                "uncommittedFiles"
+                                "uncommittedFiles",
+                                "takenPath"
                               ]
                             }
                           },

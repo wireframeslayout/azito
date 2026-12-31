@@ -49,6 +49,8 @@ const runItemDetailSchema = z.object({
     continues: z.boolean(),
     /** The files there that are not committed; null for a new worktree, or where they cannot be read. */
     uncommittedFiles: z.number().nullable(),
+    /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */
+    takenPath: z.string().nullable(),
   }),
 });
 

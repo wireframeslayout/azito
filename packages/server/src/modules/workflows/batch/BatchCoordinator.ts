@@ -24,6 +24,8 @@ export interface BatchTiming {
 export interface RetryPlace {
   continues: boolean;
   uncommittedFiles: number | null;
+  /** A folder that is not this item's, where the new worktree would be: a new attempt is refused while it is there. */
+  takenPath: string | null;
 }
 
 export const DEFAULT_BATCH_TIMING: BatchTiming = { retryMs: 60_000, stopAnswerMs: 30_000 };
@@ -134,12 +136,17 @@ export class BatchCoordinator {
    */
   async retryPlace(item: RunItem): Promise<RetryPlace> {
     const previous = await this.launcher.previousPlace(item);
-    if (!previous) return { continues: false, uncommittedFiles: null };
+    if (!previous) {
+      const { snapshot } = this.state.parent(item.runStepId)!;
+      const takenPath = snapshot ? await this.deps.workspace.takenPlace(snapshot.target, item.threadId) : null;
+      return { continues: false, uncommittedFiles: null, takenPath };
+    }
     try {
-      return { continues: true, uncommittedFiles: await this.deps.workspace.uncommittedFiles(previous.serverName, previous.path) };
+      const uncommittedFiles = await this.deps.workspace.uncommittedFiles(previous.serverName, previous.path);
+      return { continues: true, uncommittedFiles, takenPath: null };
     } catch (err) {
       this.deps.warn(`[batch] the worktree of item ${item.id} could not be read: ${messageOf(err)}`);
-      return { continues: true, uncommittedFiles: null };
+      return { continues: true, uncommittedFiles: null, takenPath: null };
     }
   }
 

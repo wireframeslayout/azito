@@ -8,8 +8,11 @@ import type { ThreadGate } from './ThreadGate';
 export interface ThreadRunCloser {
   /** Whether a batch of the thread still holds sub-threads, which has to be stopped before anything waits in the lock. */
   holdsBatch(threadId: number): boolean;
-  /** Throws when a run of the thread cannot have its window closed here and now, or its thread is a batch's; changes nothing. */
-  assertCloseable(threadId: number): void;
+  /**
+   * Throws when a run of the thread cannot have its window closed here and now, or its thread is a batch's (other than
+   * `stoppingBatch`, the one about to be stopped); changes nothing.
+   */
+  assertCloseable(threadId: number, stoppingBatch?: number): void;
   /**
    * Stops a workflow run of the thread. Asked before its conversations are closed: a step that saw its conversation end
    * would start the next one.
@@ -107,6 +110,8 @@ export class ThreadArchiveService {
         if (!thread) return;
         this.assertMayStop(thread, principal, options);
         this.runs.assertCloseable(id);
+        // Looked at now: a stopped batch is not brought back when the archive is refused afterwards.
+        for (const child of this.threads.list({ parentId: id, archived: false })) this.runs.assertCloseable(child.id, id);
       },
       stop: () => this.runs.stopSteps(id),
       work: () => this.archiveLocked(id, principal, options),
