@@ -228,12 +228,20 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
 
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const draft = detail(page).getByRole('textbox');
+  await draft.fill('書きかけ');
+  await keyboardUp(page, 420);
+  const beforeExternal = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
   const waiting = await hub.harness.api<{ items: { source: string; itemId: string; rev: string; title: string }[] }>('/waiting-items');
   const item = waiting.items.find((candidate) => candidate.title === 'またぎ 1')!;
   await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
   await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeInViewport();
+  await expect(draft).toHaveValue('書きかけ');
+  const afterExternal = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  expect(Math.abs(afterExternal - beforeExternal)).toBeLessThan(40);
   await back(page);
   await expectList(page);
 

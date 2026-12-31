@@ -140,6 +140,26 @@ describe('"back" and "forward" over the tabs', () => {
     expect(shown()).toBe('a');
   });
 
+  it('returns to the mobile list after a wide tab selection (390 -> 1000 -> two tabs -> 390 -> back)', async () => {
+    narrow.value = true;
+    const router = await mount();
+    await open('a');
+    await open('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'b')!.no] } }));
+
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await select('a');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
+
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await back();
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
+  });
+
   it.each([false, true])('keeps the mobile list through a wide replacement and back on mobile (split panes: %s)', async (split) => {
     const router = await mount();
     for (const name of ['a', 'b', 'c']) await open(name);
