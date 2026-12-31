@@ -56,6 +56,7 @@
 .next-tab-list:focus { outline: none; }
 .next-tab-list-title { margin: 0; padding: 0 var(--space-2); font-size: var(--font-md); }
 .next-tab-list .list-row-main, .next-tab-list .icon-btn { min-height: var(--touch-target); }
+.next-tab-list-menu { display: inline-flex; }
 .next-tab-list .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); border: none; background: none; color: var(--text-dim); cursor: pointer; }
 .next-tab-list-foot { display: flex; }
 .next-tab-list-foot .btn { flex: 1; justify-content: center; min-height: var(--touch-target); }

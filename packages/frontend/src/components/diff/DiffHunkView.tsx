@@ -71,7 +71,7 @@ interface DiffHunkViewProps {
 
 export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
   return (
-    <div>
+    <div className="diff-hunk">
       <div
         className="raised-surface"
         style={{
@@ -91,7 +91,7 @@ export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
         return (
           <div
             key={i}
-            className={line.type === 'context' ? undefined : 'raised-surface'}
+            className={line.type === 'context' ? 'diff-line' : 'diff-line raised-surface'}
             style={{
               display: 'flex',
               alignItems: 'stretch',
@@ -107,6 +107,7 @@ export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
               {line.newLine ?? ''}
             </span>
             <span
+              className="diff-code"
               style={{
                 flex: 1,
                 padding: '0 8px',
@@ -114,8 +115,6 @@ export default function DiffHunkView({ hunk, language }: DiffHunkViewProps) {
                 fontSize: 'var(--font-sm)',
                 lineHeight: '20px',
                 whiteSpace: 'pre',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
               }}
               dangerouslySetInnerHTML={{ __html: highlightLine(line.content, language) }}
             />

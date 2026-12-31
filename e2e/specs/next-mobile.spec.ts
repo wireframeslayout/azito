@@ -19,6 +19,8 @@ const bottom = (page: Page) => page.getByRole('navigation', { name: '下のメ�
 const place = (page: Page, name: string) => bottom(page).getByRole('button', { name: new RegExp(`^${name}`) });
 const list = (page: Page) => page.getByRole('region', { name: 'スレッドの一覧' });
 const row = (page: Page, name: string) => list(page).getByRole('treeitem', { name: new RegExp(name) });
+// The one tab of a phone has no row: the thread's heading says which thread is shown.
+const threadHeading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name: new RegExp(name) });
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 const shot = async (page: Page, name: string) => {
   if (!process.env.SHOTS_DIR) return;
@@ -72,7 +74,7 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
   expect(scrolled).toBeGreaterThan(0);
   await row(page, '見本の仕事 03').tap();
   await expect(list(page)).toBeHidden();
-  await expect(page.getByRole('tab', { name: /見本の仕事 03/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(threadHeading(page, '見本の仕事 03')).toBeVisible();
   await expect(place(page, 'スレッド')).toHaveAttribute('aria-current', 'page');
 
   // With the keyboard open the menu is gone, and what is being written in sits on the keyboard.
@@ -104,6 +106,8 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
   await place(page, 'スレッド').tap();
   await row(page, '見本の仕事 04').tap();
   await expect(list(page)).toBeHidden();
+  // Once the thread is there: a person has seen it before "back" is pressed.
+  await expect(threadHeading(page, '見本の仕事 04')).toBeVisible();
   await page.goBack();
   await expect(list(page)).toBeVisible();
 
@@ -139,7 +143,7 @@ test('closes the sheets with "back", those of a thread too', async ({ browser })
   await expect(page).toHaveURL(/\/settings\//);
   await page.goBack();
   await expect(menu).toBeHidden();
-  await expect(page.getByRole('tab', { name: /シートを開く仕事/ })).toBeVisible();
+  await expect(threadHeading(page, 'シートを開く仕事')).toBeVisible();
 
   // The "+" of the thread is open: "back" closes it, and nothing else changes.
   await page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).tap();
@@ -148,7 +152,7 @@ test('closes the sheets with "back", those of a thread too', async ({ browser })
   await page.goBack();
   await expect(plus).toBeHidden();
   await expect(list(page)).toBeHidden();
-  await expect(page.getByRole('tab', { name: /シートを開く仕事/ })).toBeVisible();
+  await expect(threadHeading(page, 'シートを開く仕事')).toBeVisible();
   await context.close();
 });
 

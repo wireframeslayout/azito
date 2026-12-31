@@ -6,6 +6,7 @@ import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
+import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ThreadView from './ThreadView';
 import { RELOAD_DELAY_MS } from './useThreadDetail';
 import type { ThreadConversation, ThreadDetail } from './threadTypes';
@@ -86,7 +87,7 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
         <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
         <output>{sessionId ?? 'none'}</output>
         <ThreadView
-          open={() => {}} setDirty={() => {}} setWatched={() => {}}
+          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
           threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
           onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
         />
@@ -352,4 +353,62 @@ it('asks nothing of the hub on a read-only device', async () => {
   expect(callApiWithStatus).not.toHaveBeenCalled();
   expect(onTitle).not.toHaveBeenCalled();
   expect(container.innerHTML).not.toContain('Secret plan');
+});
+
+/** The view on a narrow screen, among `screenTabs` tabs of the screen. */
+async function mountNarrow(screenTabs: number) {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('768px'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  const openList = vi.fn();
+  const setHidesRow = vi.fn();
+  render(
+    <MemoryRouter>
+      <HotkeyProvider>
+        <TabSwitcherContext.Provider value={openList}>
+          <TabCountContext.Provider value={screenTabs}>
+            <ThreadView
+              open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={setHidesRow}
+              threadId={612} sessionId={1} isVisible onTitle={onTitle} onClose={onClose} onSelectSession={onSelect}
+            />
+          </TabCountContext.Provider>
+        </TabSwitcherContext.Provider>
+      </HotkeyProvider>
+    </MemoryRouter>,
+  );
+  await act(async () => {});
+  return { openList, setHidesRow };
+}
+
+it('has "+" and the list of tabs in its header on a narrow screen with one conversation, and no other row', async () => {
+  answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
+  const { openList, setHidesRow } = await mountNarrow(1);
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(setHidesRow).toHaveBeenLastCalledWith(true);
+  expect(screen.getByRole('button', { name: 'Add a tab' }).closest('header')).not.toBeNull();
+  await click(screen.getByRole('button', { name: 'List of tabs' }));
+  expect(openList).toHaveBeenCalled();
+});
+
+it('does without the row of the screen\'s tabs once the thread has a second row of its own', async () => {
+  const { setHidesRow } = await mountNarrow(2);
+  // Two conversations: their row is there.
+  expect(screen.getByRole('tablist')).toBeInTheDocument();
+  expect(setHidesRow).toHaveBeenLastCalledWith(true);
+});
+
+it('takes no click on the header that another button of it was pressed for', async () => {
+  answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
+  await mountNarrow(1);
+  const menu = screen.getByRole('button', { name: 'Thread menu' });
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Add a tab' }), { pointerId: 1, isPrimary: true });
+  await click(menu);
+  expect(screen.queryByRole('menu')).toBeNull();
+  await click(menu);
+  expect(screen.getByRole('menu')).toBeInTheDocument();
+});
+
+it('leaves the row of two tabs of the screen where the thread has no other row', async () => {
+  answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
+  const { setHidesRow } = await mountNarrow(2);
+  expect(setHidesRow).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByRole('button', { name: 'List of tabs' })).toBeNull();
 });

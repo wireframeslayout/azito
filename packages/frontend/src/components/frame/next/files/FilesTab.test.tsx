@@ -152,7 +152,7 @@ function Tab({ initial }: { initial: TabData['files'] }) {
   const [value, setValue] = useState(initial);
   data = value;
   setData = setValue;
-  return <FilesTab data={value} isVisible open={open} setData={setValue} setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} />;
+  return <FilesTab data={value} isVisible open={open} setData={setValue} setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} setHidesRow={() => {}} />;
 }
 
 const NEW: TabData['files'] = { id: 'x', threadId: 7, source: 'folder' };

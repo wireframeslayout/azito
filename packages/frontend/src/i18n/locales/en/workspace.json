@@ -534,6 +534,10 @@
         "usage": "Usage",
         "tabs": {
           "open": "List of tabs",
+          "menu": "Reorder {{name}}",
+          "movePrevious": "Move earlier",
+          "moveNext": "Move later",
+          "moved": "{{name}}: {{at}} of {{total}}",
           "title": "Open tabs",
           "threadList": "Thread list"
         }

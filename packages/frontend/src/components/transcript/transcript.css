@@ -82,6 +82,24 @@
 @media (max-width: 768px) {
   .transcript-thread { padding: var(--space-4); }
   .thread-composer { padding: var(--space-2) var(--space-4); }
+  /* The new screen: at least twenty full-width characters to a line at 390px. */
+  .next-frame .thread-group, .next-frame .thread-group .md-content, .next-frame .thread-group .md-content :is(h3, h4) { font-size: var(--font-reading); }
+  .next-frame .thread-bubble { max-width: 92%; padding: var(--space-3); }
+  .next-frame .thread-input .file-pick-btn, .next-frame .thread-tool, .next-frame .thread-send { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .next-frame .thread-textarea { min-height: var(--touch-target); padding: calc((var(--touch-target) - var(--space-5)) / 2) 0; }
+}
+/* Twice the size on a phone: the buttons take a line under the input, which would otherwise have no width. */
+@media (max-width: 280px) {
+  .next-frame .thread-input { flex-wrap: wrap; }
+  .next-frame .thread-textarea { order: -1; flex-basis: 100%; }
+  .next-frame .thread-send { margin-left: auto; }
+}
+/* A phone on its side: where it runs stands beside the input, and the conversation keeps half of the height. */
+@media (max-width: 768px) and (min-width: 480px) and (max-height: 420px) {
+  .next-frame .thread-composer { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); padding-block: var(--space-1); }
+  .next-frame .thread-composer > * { flex: 1 1 100%; order: 1; }
+  .next-frame .thread-composer > .thread-input { flex: 1 1 55%; min-width: 0; order: 0; }
+  .next-frame .thread-composer > .chat-status-row { flex: 0 1 40%; order: 0; }
 }
 
 /* A subagent's conversation lies over the parent's, which stays laid out (its scroll position with it) and out of reach. */
