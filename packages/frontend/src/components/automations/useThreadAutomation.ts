@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AutomationView } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useLoaded } from '../../hooks/useLoaded';
 import type { SessionRefusal } from '../chat/sessionErrors';
+import { useSeenReload } from './useSeenReload';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 
-/** Notices that come in a row are read for once, no more often than this. */
-export const AUTOMATION_RELOAD_MS = 1000;
 /** After the time of the next run, the hub has had a moment to move it on. */
 const PAST_NEXT_RUN_MS = 2000;
 /** The longest a timer can wait. */
@@ -33,28 +32,7 @@ export function useThreadAutomation(threadId: number, has: boolean, isVisible: b
     : { status: 200, body: { automations: [] } }));
   const { data, dataSeq, refresh } = loaded;
   const [said, setSaid] = useState<{ seq: number; automation: AutomationView } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const missed = useRef(false);
-  const visible = useRef(isVisible);
-  visible.current = isVisible;
-
-  // Not put off by further notices, so the last one is always followed by a read.
-  const reload = useCallback(() => {
-    timer.current ??= setTimeout(() => {
-      timer.current = undefined;
-      if (visible.current) refresh();
-      else missed.current = true;
-    }, AUTOMATION_RELOAD_MS);
-  }, [refresh]);
-  useEffect(() => () => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
-  }, [reload]);
-  useEffect(() => {
-    if (!isVisible || !missed.current) return;
-    missed.current = false;
-    refresh();
-  }, [isVisible]);
+  const reload = useSeenReload(refresh, isVisible);
   useNotificationChannel({
     onThreadUpdated: (id) => { if (id === threadId) reload(); },
     onAutomationPaused: (id) => { if (id === threadId) reload(); },

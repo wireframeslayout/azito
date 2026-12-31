@@ -188,7 +188,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           headerSlot={headerSlot}
         />
         {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
-          ? <LastRun automationId={automation.automation.id} threadId={threadId} />
+          ? <LastRun automationId={automation.automation.id} threadId={threadId} isVisible={isVisible} />
           : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (

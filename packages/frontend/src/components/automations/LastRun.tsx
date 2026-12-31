@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AutomationFireView } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -6,23 +5,16 @@ import { useLoaded } from '../../hooks/useLoaded';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { Button, EmptyState } from '../ui';
-import { AUTOMATION_RELOAD_MS } from './useThreadAutomation';
+import { useSeenReload } from './useSeenReload';
 import './automations.css';
 
 /** In place of the conversations of an automation's thread: how its last run stands, and the way to it. */
-export default function LastRun({ automationId, threadId }: { automationId: number; threadId: number }) {
+export default function LastRun({ automationId, threadId, isVisible }: { automationId: number; threadId: number; isVisible: boolean }) {
   const { t } = useTranslation(['automations', 'workspace']);
   const openThread = useOpenThread();
   const { data, error, refresh } = useLoaded<{ fires: AutomationFireView[] }>(`last-run:${automationId}`,
     () => callApiWithStatus('GET /api/automations/:id/fires', { params: { id: String(automationId) }, query: { limit: '1' } }));
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const reload = () => {
-    timer.current ??= setTimeout(() => {
-      timer.current = undefined;
-      refresh();
-    }, AUTOMATION_RELOAD_MS);
-  };
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const reload = useSeenReload(refresh, isVisible);
   useNotificationChannel({ onThreadUpdated: (id) => { if (id === threadId) reload(); }, onConnected: reload });
 
   const fire = data?.fires[0];

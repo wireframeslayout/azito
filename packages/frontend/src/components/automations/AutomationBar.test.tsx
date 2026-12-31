@@ -7,7 +7,8 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import AutomationBar from './AutomationBar';
 import { automation } from './testAutomations';
-import { AUTOMATION_RELOAD_MS, useThreadAutomation } from './useThreadAutomation';
+import { AUTOMATION_RELOAD_MS } from './useSeenReload';
+import { useThreadAutomation } from './useThreadAutomation';
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), confirm: vi.fn(), updated: (_id: number): void => {}, paused: (_id: number): void => {} }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
