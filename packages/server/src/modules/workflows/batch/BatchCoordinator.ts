@@ -90,14 +90,14 @@ export class BatchCoordinator {
   record({ stepRowId, batch }: BatchStart): void {
     if (this.heldBack(batch.items.map((item) => item.threadId)) !== null) return;
     const parent = this.state.parent(stepRowId)!;
-    this.state.items.create(stepRowId, batch.items.map(({ threadId, after }, seq) => {
-      const resume = this.state.resumeOf(parent, threadId);
-      const base = { seq, threadId, after };
+    this.state.items.create(stepRowId, batch.items.map((item, seq) => {
+      const resume = this.state.resumeOf(parent, item.threadId);
+      const base = { seq, threadId: item.threadId, after: item.after };
       // Done before and in the parent's branch: it keeps what it was done with, so that a change is seen next time too.
       if (resume?.kind === 'carry') {
         return { ...base, state: 'done', reason: 'carried', fingerprint: resume.fingerprint, carriedFrom: resume.fromItemId };
       }
-      return { ...base, state: 'waiting', reason: null, fingerprint: itemFingerprint(parent.snapshot!, batch.items[seq]), carriedFrom: null };
+      return { ...base, state: 'waiting', reason: null, fingerprint: itemFingerprint(parent.snapshot!, item), carriedFrom: null };
     }));
   }
 
