@@ -101,6 +101,57 @@ describe('a working tree that was removed and left its folder', () => {
 });
 
 describe('the files git does not track yet', () => {
+  it('leaves a task worktree under a nested working folder out of diff, counts and tree state', async () => {
+    const repo = makeRepo();
+    const workingFolder = join(repo, 'project');
+    mkdirSync(workingFolder);
+    const worktree = join(workingFolder, '.worktrees', 'g2-712');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/712', worktree);
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(diff).toMatchObject({ files: [], truncated: false });
+    await expect(service.countChanges(server, repo)).resolves.toBe(0);
+    expect(Object.keys((await service.getTreeState(server, repo)).files)).toEqual([]);
+  });
+
+  it('keeps changes visible when the requested repository is itself a task worktree', async () => {
+    const repo = makeRepo();
+    const worktree = join(repo, '.worktrees', 'g2-713');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/713', worktree);
+    write(worktree, 'changed.txt', 'change inside the requested worktree\n');
+
+    const diff = await service.getDiff(server, worktree, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toContain('A changed.txt ?');
+    await expect(service.countChanges(server, worktree)).resolves.toBe(1);
+    expect(Object.keys((await service.getTreeState(server, worktree)).files)).toEqual(['changed.txt']);
+  });
+
+  it('shows a nested repository folder as one untracked entry without a truncation notice', async () => {
+    const repo = makeRepo();
+    const nested = join(repo, 'vendor', 'independent');
+    mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q', '-b', 'main');
+    write(nested, 'one.txt', 'one\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'nested');
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toEqual(['A vendor/independent/ ?']);
+    expect(diff.truncated).toBe(false);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+  });
+
+  it('still shows a tracked file named .worktrees', async () => {
+    const repo = makeRepo();
+    write(repo, '.worktrees', 'tracked\n');
+    git(repo, 'add', '.worktrees');
+    git(repo, 'commit', '-q', '-m', 'track worktrees name');
+    write(repo, '.worktrees', 'changed\n');
+
+    expect(listed(await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }))).toEqual(['M .worktrees']);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+  });
+
   it('are in the diff against a base when asked, beside a removal of the same path', async () => {
     const repo = makeRepo();
     write(repo, 'new.txt', 'n\n');

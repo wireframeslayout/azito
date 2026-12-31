@@ -6,7 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
-import { normalizeGitPath, resolveGitPath, type GitTransport } from './gitPath';
+import { isTaskWorktreePathOrChild, isTaskWorktreeStatusPath, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
@@ -186,11 +186,24 @@ export class GitDiffService {
     const status = await git('status', '--porcelain', '-z', '-unormal', '--ignore-submodules=dirty');
     assertGitSucceeded(status, 'git status');
     const { heads, complete } = await this.dirtySubmodules(transport, dirPath);
-    return complete ? new Set([...parsePorcelainEntries(status.stdout).keys(), ...heads.keys()]).size : null;
+    const top = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(top, 'git rev-parse');
+    const root = normalizeGitPath(transport.files().platform, top.stdout);
+    const worktrees = await this.taskWorktreePaths(transport, git);
+    const entries = [...parsePorcelainEntries(status.stdout)].filter(([path, state]) =>
+      !state.untracked || !isTaskWorktreeStatusPath(transport.files().platform, root, path, worktrees));
+    return complete ? new Set([...entries.map(([path]) => path), ...heads.keys()]).size : null;
   }
 
   private dirtySubmodules(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string) {
     return findDirtySubmodules({ ops: transport.files(), dirPath, gitFor: (path, timeoutMs) => this.readGit(transport, path, timeoutMs) });
+  }
+
+  private async taskWorktreePaths(transport: ReturnType<TransportFactory['getTransport']>, git: ReadGit): Promise<string[]> {
+    const listed = await git('worktree', 'list', '--porcelain');
+    assertGitSucceeded(listed, 'git worktree list');
+    return parseWorktreePorcelain(listed.stdout, transport.files().platform).map((entry) => entry.path)
+      .filter((path) => taskIdOfWorktreePath(transport.files().platform, path) !== null);
   }
 
   /**
@@ -297,7 +310,18 @@ export class GitDiffService {
     assertGitSucceeded(status, 'git status');
 
     const tracked = parseNumstat(diff.stdout);
-    const { untracked, changed } = parseStatus(status.stdout);
+    const rootResult = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(rootResult, 'git rev-parse');
+    const rootPath = normalizeGitPath(transport.files().platform, rootResult.stdout);
+    const worktrees = await this.taskWorktreePaths(transport, git);
+    const statusSummary = parseStatus(status.stdout, (path) =>
+      isTaskWorktreeStatusPath(transport.files().platform, rootPath, path, worktrees));
+    const { untracked, changed } = statusSummary;
+    let nestedRepositories = 0;
+    for (const path of statusSummary.untrackedDirectories) {
+      const directory = pathApiFor(transport.files().platform).join(rootPath, path);
+      if (await transport.files().stat(pathApiFor(transport.files().platform).join(directory, '.git'), { followLinks: false })) nestedRepositories++;
+    }
     // Without a refresh of the index, `diff` also lists a binary file of which only the time changed. A binary entry is
     // real when `status`, which compares the content, lists it, or when a commit since the merge-base changed it.
     let unconfirmed = tracked.binary.filter((path) => !changed.has(path));
@@ -308,7 +332,8 @@ export class GitDiffService {
       unconfirmed = unconfirmed.filter((path) => !names.has(path));
     }
     const { additions, deletions } = tracked;
-    return { problem: null, branch, files: tracked.files - unconfirmed.length + untracked, additions, deletions, untracked };
+    const untrackedCount = untracked + nestedRepositories;
+    return { problem: null, branch, files: tracked.files - unconfirmed.length + untrackedCount, additions, deletions, untracked: untrackedCount };
   }
 
   async getTreeState(srv: ServerConfig, requestedDirPath: string, calledOff?: AbortSignal): Promise<TreeState> {
@@ -455,13 +480,16 @@ export class GitDiffService {
   private async untrackedDiffs(
     transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, entries: Map<string, PorcelainState>,
   ): Promise<{ files: FileDiff[]; truncated: boolean }> {
-    const paths = [...entries].filter(([, state]) => state.untracked).map(([file]) => file);
+    const platform = transport.files().platform;
+    const top = await git('rev-parse', '--show-toplevel');
+    assertGitSucceeded(top, 'git rev-parse');
+    const root = normalizeGitPath(platform, top.stdout);
+    const worktrees = await this.taskWorktreePaths(transport, git);
+    const paths = [...entries].filter(([file, state]) => state.untracked
+      && !isTaskWorktreeStatusPath(platform, root, file, worktrees)).map(([file]) => file);
     const files: FileDiff[] = [];
     let truncated = paths.length > MAX_UNTRACKED_FILES;
     if (paths.length === 0) return { files, truncated };
-    const top = await git('rev-parse', '--show-toplevel');
-    assertGitSucceeded(top, 'git rev-parse');
-    const root = normalizeGitPath(transport.files().platform, top.stdout);
     for (const filePath of paths.slice(0, MAX_UNTRACKED_FILES)) {
       const diff = await this.synthesizeUntrackedDiff(transport, root, filePath);
       if (diff) files.push(diff);
@@ -497,6 +525,10 @@ export class GitDiffService {
 
     // A path that is not a readable regular file (gone since `git status`, a directory) has no diff to show.
     const stat = await ops.stat(target);
+    if (stat?.kind === 'directory') {
+      const nestedGit = await ops.stat(pathApiFor(ops.platform).join(target, '.git'), { followLinks: false });
+      return nestedGit === null ? null : { file: filePath, status: 'A', additions: 0, deletions: 0, hunks: [], isBinary: false, group: 'untracked' };
+    }
     if (stat?.kind !== 'file') return null;
     if (stat.size > MAX_UNTRACKED_FILE_SIZE) {
       return { file: filePath, status: 'A', additions: 0, deletions: 0, hunks: [], isBinary: false, group: 'untracked' };
