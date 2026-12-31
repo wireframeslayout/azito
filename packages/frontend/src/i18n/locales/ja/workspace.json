@@ -838,6 +838,8 @@
       "label": "詳細",
       "note": "詳細の補足",
       "none": "行を選ぶと、ここに詳細が出ます",
+      "next": "次の項目へ",
+      "done": "済みました",
       "back": "一覧に戻る",
       "askedAt": "{{at}} に聞かれました",
       "openConversation": "会話 W-{{number}} を開く",

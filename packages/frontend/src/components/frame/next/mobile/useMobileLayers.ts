@@ -8,6 +8,8 @@ export interface MobileLayerActions extends MobileLayers {
   showList: () => void;
   openSheet: (sheet: string) => void;
   closeSheet: () => void;
+  /** Back to the list from the item shown over it, as "back" does. */
+  closeDetail: () => void;
   /** Closes the sheet, and then does `action`: what it opens does not leave the sheet behind in the history. */
   closeSheetThen: (action: () => void) => void;
 }
@@ -29,19 +31,21 @@ export function useMobileLayers(): MobileLayerActions {
     const { pathname, search, state } = current.current;
     if (readLayers(state).list) return;
     const to = isGlobalPagePath(pathname) ? paths.root() : `${pathname}${search}`;
-    navigate(to, { state: layerState(null, { list: true, unprompted: false, sheet: null }) });
+    navigate(to, { state: layerState(null, { list: true, unprompted: false, sheet: null, detail: null }) });
   }, [navigate]);
   const openSheet = useCallback((sheet: string) => {
     const { pathname, search, state } = current.current;
     if (readLayers(state).sheet === sheet) return;
     navigate(`${pathname}${search}`, { state: layerState(state, { ...readLayers(state), sheet }) });
   }, [navigate]);
-  const closeSheet = useCallback(() => {
+  const leave = useCallback((layer: 'sheet' | 'detail') => {
     const { key, state } = current.current;
-    if (readLayers(state).sheet === null || leaving.current === key) return;
+    if (readLayers(state)[layer] === null || leaving.current === key) return;
     leaving.current = key;
     navigate(-1);
   }, [navigate]);
+  const closeSheet = useCallback(() => leave('sheet'), [leave]);
+  const closeDetail = useCallback(() => leave('detail'), [leave]);
   const closeSheetThen = useCallback((action: () => void) => {
     pending.current = action;
     closeSheet();
@@ -55,5 +59,5 @@ export function useMobileLayers(): MobileLayerActions {
     setTimeout(action);
   }, [location.key, layers.sheet]);
 
-  return { ...layers, showList, openSheet, closeSheet, closeSheetThen };
+  return { ...layers, showList, openSheet, closeSheet, closeDetail, closeSheetThen };
 }

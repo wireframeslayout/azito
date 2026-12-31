@@ -15,6 +15,7 @@ import { saysNothing } from './draftAnswer';
 import { confirmation, FakeHub } from './testing';
 import { GATHER_MS, useActionStore, WaitingItemsProvider } from './useWaitingItems';
 import { SETTLE_MS } from './detail/useItemDetail';
+import { MemoryRouter } from 'react-router-dom';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -63,7 +64,7 @@ const notify = async (name = 'onWaitingItemsUpdated', ...args: unknown[]) => {
 
 async function mount(threadId?: number) {
   const view = render(
-    <HotkeyProvider><WaitingItemsProvider enabled><ActionsTab threadId={threadId} /></WaitingItemsProvider></HotkeyProvider>,
+    <MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><ActionsTab threadId={threadId} isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>,
   );
   await settle();
   return view;
@@ -103,7 +104,7 @@ describe('an item another screen asks for', () => {
   }
   async function ask(before: () => void) {
     hub.items = [confirmation(1)];
-    render(<HotkeyProvider><WaitingItemsProvider enabled><Ask /><ActionsTab threadId={1} /></WaitingItemsProvider></HotkeyProvider>);
+    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Ask /><ActionsTab threadId={1} isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
     await settle();
     before();
     await press('ask');

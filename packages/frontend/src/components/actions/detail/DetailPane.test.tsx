@@ -10,6 +10,7 @@ import type { WaitingItem } from '../actionTypes';
 import { actionDetail, confirmation, FakeHub } from '../testing';
 import { GATHER_MS, WaitingItemsProvider } from '../useWaitingItems';
 import { REREAD_GAP_MS, SETTLE_MS } from './useItemDetail';
+import { MemoryRouter } from 'react-router-dom';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -52,11 +53,11 @@ const notify = async () => {
 
 async function mount(tabs = 1) {
   const view = render(
-    <HotkeyProvider>
+    <MemoryRouter><HotkeyProvider>
       <WaitingItemsProvider enabled>
-        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab /></div>)}
+        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab isVisible /></div>)}
       </WaitingItemsProvider>
-    </HotkeyProvider>,
+    </HotkeyProvider></MemoryRouter>,
   );
   await settle();
   return view;

@@ -6,6 +6,15 @@ export interface MobileLayers {
   unprompted: boolean;
   /** The sheet that is open: `menu`, or the list of one set of tabs. */
   sheet: string | null;
+  /** The item shown over a list: numbers and kinds only, never a title or what was written (the history outlives the sign-in). */
+  detail: DetailLayer | null;
+}
+
+export interface DetailLayer {
+  /** The list it is of, as its tab is told apart: `actions`, or `actions:<thread>`. */
+  list: string;
+  /** `<source>:<number>`. */
+  item: string;
 }
 
 export const MENU_SHEET = 'menu';
@@ -16,19 +25,21 @@ interface LayerState {
   mobileList?: boolean;
   mobileListUnprompted?: boolean;
   mobileSheet?: string;
+  mobileDetail?: DetailLayer;
 }
 
 export function readLayers(state: unknown): MobileLayers {
   const kept = state as LayerState | null;
-  return { list: kept?.mobileList === true, unprompted: kept?.mobileListUnprompted === true, sheet: kept?.mobileSheet ?? null };
+  return { list: kept?.mobileList === true, unprompted: kept?.mobileListUnprompted === true, sheet: kept?.mobileSheet ?? null, detail: kept?.mobileDetail ?? null };
 }
 
 /** The state of an entry with these layers, keeping what else it holds. */
-export function layerState(state: unknown, { list, unprompted, sheet }: MobileLayers): object {
+export function layerState(state: unknown, { list, unprompted, sheet, detail }: MobileLayers): object {
   return {
     ...(state as object | null),
     mobileList: list || undefined,
     mobileListUnprompted: unprompted || undefined,
     mobileSheet: sheet ?? undefined,
+    mobileDetail: detail ?? undefined,
   };
 }

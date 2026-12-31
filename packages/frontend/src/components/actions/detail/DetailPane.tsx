@@ -35,9 +35,11 @@ interface DetailPaneProps {
   store: ActionStore;
   answers: SendAnswers;
   selection: ReturnType<typeof useDetailSelection>;
+  /** The item to go on to once this one is gone; null where none waits. */
+  next: string | null;
 }
 
-export default function DetailPane({ itemKey: key, store, answers, selection }: DetailPaneProps) {
+export default function DetailPane({ itemKey: key, store, answers, selection, next }: DetailPaneProps) {
   const { t } = useTranslation('workspace');
   const { request, visible } = selection;
   useItemDetail(store, key, visible);
@@ -115,10 +117,26 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
   const fixed = item ? kind?.fixedAnswer?.(item) ?? null : null;
   // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
   let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
+  if (outcome === 'sent' && selection.covering) goneText = t('actions.detail.done');
   if (outcome !== 'sent' && item?.kind === 'todo') {
     if (entry?.closedState === 'withdrawn') goneText = t('actions.gone.withdrawn');
     else if (entry?.closedState) goneText = t('actions.gone.doneElsewhere');
   }
+
+  // Over the list there is no row beside it to press next: the way on is at the foot, where the send button was.
+  const onward = gone && selection.covering && (
+    <footer className="action-detail-foot">
+      <div className="action-detail-send">
+        <div className="action-detail-buttons">
+          <Button size="sm" variant={next === null ? 'default' : 'primary'} data-press={pressValue('onward', key, next)}
+            onClick={() => (next === null ? selection.back() : selection.open(next))}
+          >
+            {t(next === null ? 'actions.detail.back' : 'actions.detail.next')}
+          </Button>
+        </div>
+      </div>
+    </footer>
+  );
 
   if (!item || (!read && !gone)) {
     return (
@@ -130,6 +148,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
         </div>
+        {onward && <div className="action-detail-guard" {...guard.handlers}>{onward}</div>}
       </section>
     );
   }
@@ -218,6 +237,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection }: 
           {!gone && <KeptText draft={draft} />}
           {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
         </div>
+        {onward}
         {!gone && (
           <footer className="action-detail-foot" onFocus={(event) => { focused.current = event.target; }}>
             {/* What is added goes above: the foot stands at the bottom, so nothing below it moves. */}

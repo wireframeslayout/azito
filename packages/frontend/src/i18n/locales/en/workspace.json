@@ -838,6 +838,8 @@
       "label": "Detail",
       "note": "Note in the detail",
       "none": "Choose a row to see its detail here",
+      "next": "Next item",
+      "done": "Done",
       "back": "Back to the list",
       "askedAt": "Asked at {{at}}",
       "openConversation": "Open conversation W-{{number}}",
