@@ -1,6 +1,6 @@
 import type { IconName } from '../ui/Icon';
 
-export type SettingsSectionId = 'appearance' | 'keyboard' | 'providers' | 'storage' | 'resources' | 'notifications' | 'wiki' | 'devices' | 'security' | 'system';
+export type SettingsSectionId = 'appearance' | 'keyboard' | 'providers' | 'execution-profiles' | 'storage' | 'resources' | 'notifications' | 'wiki' | 'devices' | 'security' | 'system';
 
 export interface SettingsSectionMeta {
   id: SettingsSectionId;
@@ -12,6 +12,7 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
   { id: 'appearance', labelKey: 'settings:sections.appearance', icon: 'palette' },
   { id: 'keyboard', labelKey: 'settings:sections.keyboard', icon: 'keyboard' },
   { id: 'providers', labelKey: 'settings:sections.providers', icon: 'chip' },
+  { id: 'execution-profiles', labelKey: 'settings:sections.executionProfiles', icon: 'operations' },
   { id: 'storage', labelKey: 'settings:sections.storage', icon: 'storage' },
   { id: 'resources', labelKey: 'settings:sections.resources', icon: 'servers' },
   { id: 'notifications', labelKey: 'settings:sections.notifications', icon: 'bell' },

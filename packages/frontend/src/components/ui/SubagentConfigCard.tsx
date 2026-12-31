@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { callApiAt } from '../../api/contractClient';
+import { useAgentDefinitions } from '../../hooks/useAgentDefinitions';
 import FormField from '../FormField';
 import { FormSelect } from './FormInput';
 import { ModelSelect } from './ModelSelect';
@@ -9,17 +8,6 @@ export interface SubagentConfig {
   enabled: boolean;
   provider: string;
   model: string;
-}
-
-interface AgentModel {
-  id: string;
-  label: string;
-}
-
-interface AgentDefinition {
-  type: string;
-  label: string;
-  models: AgentModel[];
 }
 
 interface SubagentConfigCardProps {
@@ -33,11 +21,7 @@ interface SubagentConfigCardProps {
 
 export default function SubagentConfigCard({ title, description, value, onChange, workerType, onModelValidityChange }: SubagentConfigCardProps) {
   const { t } = useTranslation('common');
-  const [agents, setAgents] = useState<AgentDefinition[]>([]);
-
-  useEffect(() => {
-    callApiAt('GET /api/agents', '/agents?context=subagent').then(setAgents);
-  }, []);
+  const { agents, error } = useAgentDefinitions('subagent');
 
   const isEnabled = value?.enabled === true;
   const models = agents.find((a) => a.type === value?.provider)?.models ?? [];
@@ -72,7 +56,7 @@ export default function SubagentConfigCard({ title, description, value, onChange
       <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginTop: 4 }}>{description}</div>
       {isEnabled && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 14 }}>
-          <FormField label={t('subagentConfig.agent')}>
+          <FormField label={t('subagentConfig.agent')} error={error ?? undefined}>
             <FormSelect value={value?.provider ?? ''} onChange={(e) => handleAgentChange(e.target.value)}>
               <option value="">{t('subagentConfig.selectAgent')}</option>
               {agents.map((a) => (

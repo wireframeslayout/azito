@@ -18,6 +18,8 @@ interface OverlayProps {
   dismissOnBackdrop?: boolean;
   closeDisabled?: boolean;
   busy?: boolean;
+  /** `onClose` asks before it closes, so "back" leaves this in place (and keeps its history entry) until it is closed. */
+  holdOnBack?: boolean;
   toggleAction?: HotkeyAction;
   fallbackFocusTo?: HTMLElement | null | (() => HTMLElement | null);
   maxWidth?: number | string;
@@ -25,7 +27,7 @@ interface OverlayProps {
   style?: CSSProperties;
 }
 
-export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog', surface = 'elevated', initialFocusRef, dismissOnBackdrop = true, closeDisabled = false, busy = false, toggleAction, fallbackFocusTo, maxWidth = 500, maxHeight = '90vh', style }: OverlayProps) {
+export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog', surface = 'elevated', initialFocusRef, dismissOnBackdrop = true, closeDisabled = false, busy = false, holdOnBack = false, toggleAction, fallbackFocusTo, maxWidth = 500, maxHeight = '90vh', style }: OverlayProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { id, isTop } = useOverlayStack(open, ref, true, fallbackFocusTo);
   const { bindings } = useHotkeyBindings();
@@ -36,6 +38,7 @@ export function Overlay({ open, onClose, labelledBy, children, variant = 'dialog
   useCloseOnBack(open, () => {
     if (closeDisabled || busy) return false;
     onClose();
+    if (holdOnBack) return false;
   });
 
   useEffect(() => {

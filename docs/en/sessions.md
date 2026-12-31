@@ -235,6 +235,8 @@ The `claude` of a step's conversation is not given the hub's operator key (`AZIT
 
 ## Starting and stopping a workflow
 
+The execution profiles that steps use are added, edited and deleted in Settings → Execution profiles (operating devices only). Extra argument values may hold secrets, so the list shows only how many there are; the values are shown only in the editor.
+
 The API that makes a `steps` run on a thread. Operator only (conversation keys, step keys, task keys and read-only devices are refused). The `claude` of an ordinary chat holds the UI token (current behaviour), so it can call this API too.
 
 | Route | What it does |
