@@ -107,8 +107,11 @@ export class AutomationFireRunner {
   async advance(fireId: number): Promise<void> {
     const fire = this.deps.fires.find(fireId);
     if (this.closed || !fire) return;
-    if (fire.state === 'reserved' && this.runOf(fire)) this.deps.fires.setStarted(fire.id, this.runOf(fire)!.runId);
-    else if (fire.state === 'reserved') return this.startReserved(fire);
+    if (fire.state === 'reserved') {
+      const run = this.runOf(fire);
+      if (!run) return this.startReserved(fire);
+      this.deps.fires.setStarted(fire.id, run.runId);
+    }
     if (fire.cancelRequested) await this.stopRun(fire);
     this.settle(fire.id);
   }
