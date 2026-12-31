@@ -24,6 +24,12 @@ function closesSomething(state: unknown): boolean {
   return marker !== null && (takeDropped(marker) || isAnythingOpen());
 }
 
+/** Whether the history is no longer at the entry this draw is of. */
+const isStale = (key: string): boolean => {
+  const at = (window.history.state as { key?: string } | null)?.key;
+  return at !== undefined && at !== key;
+};
+
 const drawnStates = (): Map<string, TabsState> => new Map([...drawnSets()].map(([key, set]) => [key, set.state]));
 const select = ({ selections }: RestorePlan): void => selections.forEach(({ set, key }) => drawnSets().get(set)!.select(key));
 
@@ -84,8 +90,9 @@ export function useTabHistory(opening: boolean): void {
         return;
       }
       m.passing = null;
-      // A replaced entry stands where the one before did, also where the history has gone on since.
-      Object.assign(m, { key, index: type === 'REPLACE' ? from : historyIndex(), state });
+      // Where the history has gone on since this draw, its index is of another entry: this one's is told from the step here.
+      const index = isStale(key) ? from + (type === 'PUSH' ? 1 : 0) : historyIndex();
+      Object.assign(m, { key, index, state });
       if (type === 'PUSH' && asksToOpen(pathname, search, state)) m.from = m.screen;
       const covered = (narrow && readLayers(state).list) || isGlobalPagePath(pathname);
       const target = covered ? null : recordedOf(state);
@@ -120,8 +127,7 @@ export function useTabHistory(opening: boolean): void {
     if (opening || asksToOpen(pathname, search, state)) return;
     // The history has moved on and this draw has not yet: nothing is written, but what is on screen is still noted, so
     // that the entry come to is not taken for one that would change nothing.
-    const at = (window.history.state as { key?: string } | null)?.key;
-    const moved = at !== undefined && at !== key;
+    const moved = isStale(key);
     const sets = restored ?? drawnStates();
     let prev = m.view;
     if (m.wanted.length > 0 && m.reached && upperLookOf(viewOf(sets, narrow)) !== m.wantedUpper) m.wanted = [];

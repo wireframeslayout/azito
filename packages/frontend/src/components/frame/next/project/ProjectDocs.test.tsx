@@ -72,7 +72,7 @@ function Tab({ initial, isVisible }: { initial: TabData['project']; isVisible: b
   path = useLocation().pathname;
   return (
     <ProjectTab data={value} isVisible={isVisible} open={vi.fn()} setData={(next) => setValue((current) => ({ ...current, ...next }))}
-      setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} />
+      setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} setHidesRow={() => {}} />
   );
 }
 
