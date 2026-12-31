@@ -31,6 +31,7 @@ const preview = (body: { request?: string; workspace?: string }, more: object = 
   target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, skipPr: false, continues: null, repository: null },
   previousWorktree: null,
   externalText: null,
+  notices: [],
   problems: [
     ...(body.workspace ? [] : [{ stepId: null, code: 'workspace_required', message: 'choose' }]),
     ...(body.request ? [] : [{ stepId: null, code: 'request_required', message: 'write it' }]),
@@ -412,4 +413,20 @@ it('leads to the settings when there is no execution profile', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open settings' })); });
   expect(close).toHaveBeenCalled();
   expect(mocks.navigate).toHaveBeenCalledWith('/settings/execution-profiles');
+});
+
+it.each([
+  ['push_no_remote', false, 'Pushing and opening the PR will stop at the step “Plan it”.'],
+  ['push_no_remote', true, 'Pushing will stop at the step “Plan it”.'],
+  ['pr_not_possible', false, 'The step “Plan it” can push, but no PR can be opened.'],
+  ['pr_uncertain', false, 'pushes, but may not be able to open the PR.'],
+])('says %s before the start and lets it start', async (code, skipPr, said) => {
+  previewMore = {
+    notices: [{ code, stepId: 'plan' }],
+    target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, skipPr, continues: null, repository: null },
+  };
+  await mount();
+  await write('Do it');
+  expect(screen.getByText(said, { exact: false })).toBeInTheDocument();
+  expect(submit()).toBeEnabled();
 });

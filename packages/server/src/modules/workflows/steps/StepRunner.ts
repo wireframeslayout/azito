@@ -4,6 +4,7 @@ import type { TaskStatus } from '../../tasks/TaskStatus';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
+import { STOPPED_BY_PERSON } from '../../../shared/db/stoppedByPerson';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { applyDecision, type SendBack } from './applyDecision';
 import { approval, type ConfirmDecision } from './approval';
@@ -377,7 +378,7 @@ export class StepRunner {
       const active = this.store.isActive(run);
       for (const row of this.rows.list(run.runId)) {
         if (row.state !== 'running' && !(active && row.state === 'confirm')) continue;
-        const reason = row.reason === null ? 'stopped_by_user' : `stopped_by_user; ${row.reason}`;
+        const reason = row.reason === null ? STOPPED_BY_PERSON : `${STOPPED_BY_PERSON}; ${row.reason}`;
         this.rows.update(row.id, { state: 'cancelled', reason });
         // With the row, so that a hub that goes away before the partner has stopped does not take it to have.
         if (row.state === 'running') this.rows.setStopPending(row.id, true);

@@ -31,7 +31,7 @@ export const threadSchema = z.object({
   openSubthreads: z.number().int().nonnegative(),
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
-  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']) }).nullable(),
+  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean() }).nullable(),
 });
 
 const conversationListItemSchema = z.object({
