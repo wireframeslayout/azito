@@ -218,6 +218,53 @@ describe('an issue of an allowed author', { timeout: 180_000 }, () => {
   });
 });
 
+describe('the watch over allowed authors', { timeout: 180_000 }, () => {
+  it('takes the oldest at a scheduled time without a person', async () => {
+    automationId = (await hub.service.create({
+      ...settings([{ login: 'friend' }]),
+      trigger: { kind: 'schedule', days: 'daily', times: ['09:00'], timeZone: 'Asia/Tokyo' },
+    }, OPERATOR_PRINCIPAL)).id;
+    await enable();
+    issues().put(5, { title: 'Five', body: '', author: 'friend' });
+    issues().put(4, { title: 'Four', body: '', author: 'friend' });
+    world.now += 24 * 60 * MINUTE;
+    await hub.parts.watch.look();
+    await reaches(4, 'started');
+    expect(fires()).toHaveLength(1);
+  });
+
+  it('reads no record again for one that found no room to be asked about', async () => {
+    await on();
+    for (let number = 1; number <= 25; number += 1) issues().put(number, { title: `${number}`, body: '', author: 'friend', editors: [999] });
+    await look();
+    expect(inState('waiting_approval')).toHaveLength(20);
+    const read = issues().reads.record;
+    await look();
+    expect(issues().reads.record).toBe(read);
+  });
+
+  it('stops reading records and holds the reads once the provider asks to be left alone', async () => {
+    await on();
+    for (let number = 1; number <= 3; number += 1) issues().put(number, { title: `${number}`, body: '', author: 'friend' });
+    issues().recordFailure = new GitProviderHttpError('GraphQL refused', 429, 60 * MINUTE);
+    await look();
+    expect(issues().reads.record).toBe(1);
+    expect(fires().map((fire) => [fire.input.issue!.number, fire.reason])).toEqual([[1, 'history_unreadable']]);
+    expect(hub.parts.issues.readState(automationId).retryAt).toBe(new Date(world.now + 60 * MINUTE).toISOString());
+    issues().recordFailure = null;
+    world.now += 61 * MINUTE;
+    await hub.parts.watch.look();
+    await until(() => inState('started').length === 2, 'the rest to start', 60_000);
+  });
+
+  it('is refused over every issue of a public repository, whoever is allowed', async () => {
+    issues().isPublic = true;
+    const body = settings([{ login: 'friend' }]);
+    await expect(hub.service.create({ ...body, target: { ...body.target, labels: [] } }, OPERATOR_PRINCIPAL))
+      .rejects.toMatchObject({ details: { fields: [{ code: 'public_repository_needs_label' }] } });
+  });
+});
+
 const tryPreview = async (subject: object): Promise<AutomationTrialPreview> => (await post('/trial/preview', subject)).json();
 async function tryIssue(subject: { issue: number } | { rerunOf: number }) {
   const { fingerprint, problems } = await tryPreview(subject);
