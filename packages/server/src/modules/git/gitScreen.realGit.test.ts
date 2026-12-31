@@ -111,8 +111,37 @@ describe('the files git does not track yet', () => {
     const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
     expect(diff).toMatchObject({ files: [], truncated: false });
     await expect(service.countChanges(server, repo)).resolves.toBe(0);
-    expect(Object.keys((await service.getTreeState(server, repo)).files)).toEqual([]);
+    expect(Object.keys((await service.getTreeState(server, repo)).files)).toContain('project/.worktrees/g2-712');
   });
+
+  it('keeps user files beside a registered task worktree in the diff, count, and tree listing', async () => {
+    const repo = makeRepo();
+    const worktrees = join(repo, '.worktrees');
+    const registered = join(worktrees, 'g2-714');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/714', registered);
+    write(worktrees, 'note.txt', 'a user file beside the worktree\n');
+    mkdirSync(join(worktrees, 'sub'));
+    write(join(worktrees, 'sub'), 'user.txt', 'a user file below sub\n');
+    mkdirSync(join(worktrees, 'g2-999'));
+    write(join(worktrees, 'g2-999'), 'lookalike.txt', 'not a registered task worktree\n');
+    write(registered, 'private-to-worktree.txt', 'belongs to the registered worktree\n');
+
+    const diff = await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' });
+    expect(listed(diff)).toEqual([
+      'A .worktrees/g2-999/lookalike.txt ?',
+      'A .worktrees/note.txt ?',
+      'A .worktrees/sub/user.txt ?',
+    ]);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
+    const state = (await service.getTreeState(server, repo)).files;
+    expect(Object.keys(state)).toEqual(expect.arrayContaining([
+      '.worktrees/g2-714',
+      '.worktrees/g2-999/lookalike.txt',
+      '.worktrees/note.txt',
+      '.worktrees/sub/user.txt',
+    ]));
+    expect(Object.keys(state)).toContain('.worktrees/g2-714/private-to-worktree.txt');
+  }, 30_000);
 
   it('keeps changes visible when the requested repository is itself a task worktree', async () => {
     const repo = makeRepo();

@@ -3,8 +3,7 @@ import type { FileStat, IFileOps } from '../../shared/fs/fileOps';
 import { isHostPathContained, pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import { submodulePaths, type ProtectedGit } from './dirtySubmodules';
-import { isTaskWorktreeStatusPath, normalizeGitPath, taskIdOfWorktreePath } from './gitPath';
-import { parseWorktreePorcelain } from './parseWorktreePorcelain';
+import { normalizeGitPath } from './gitPath';
 import { unquoteGitPath, type GitName } from './unquoteGitPath';
 
 /** More changed and new files than this are not looked through: the state counts as unreadable. */
@@ -196,12 +195,8 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
   const status = await output(
     git.git(...QUOTED, 'status', '--porcelain=v2', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
   );
-  const worktrees = parseWorktreePorcelain(await output(git.git('worktree', 'list', '--porcelain'), 'git worktree list'), reader.ops.platform)
-    .map((entry) => entry.path).filter((path) => taskIdOfWorktreePath(reader.ops.platform, path) !== null);
   const flagged = await flaggedFiles(reader, git, dirPath);
-  const listed = new Map<string, Listed>(lines(status).map(parseStatusLine)
-    .filter((entry) => !isTaskWorktreeStatusPath(reader.ops.platform, reader.root, pathIn(reader.ops, dirPath, entry.name.text), worktrees))
-    .map((entry) => [entry.name.text, entry]));
+  const listed = new Map<string, Listed>(lines(status).map(parseStatusLine).map((entry) => [entry.name.text, entry]));
   for (const { name, said } of flagged.present) {
     const known = listed.get(name.text);
     listed.set(name.text, { name, said: known ? `${known.said} ${said}` : said });
@@ -219,7 +214,6 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
   for (const folder of new Set([...folders, ...modules])) {
     reader.checkTime();
     const child = pathIn(reader.ops, dirPath, folder);
-    if (isTaskWorktreeStatusPath(reader.ops.platform, reader.root, child, worktrees)) continue;
     if ((await reader.ops.stat(child, { followLinks: false }))?.kind !== 'directory' || !await isRepository(reader, child)) continue;
     if (++walk.repositories > MAX_REPOSITORIES) throw new Error(`More than ${MAX_REPOSITORIES} repositories are inside the working tree`);
     const inside = `${prefix}${folder}/`;

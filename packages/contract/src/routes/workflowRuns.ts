@@ -86,6 +86,8 @@ export const targetViewSchema = z.object({
   targetBranch: z.string().nullable(),
   /** Null: the branch is named when the run makes its worktree. */
   workBranch: z.string().nullable(),
+  /** The task's own preference, before a continued run's choice is applied. */
+  taskSkipPr: z.boolean(),
   skipPr: z.boolean(),
   /** The worktree the run goes on in, with the number of files in it that are not committed. */
   continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),

@@ -57,7 +57,7 @@ interface TerminalContainerProps {
   projectId?: number;
   taskId?: number;
   /** The registered window this terminal shows, for callers that cannot pass project / allTasks to resolve it. */
-  registeredWindow?: { id: number; taskId?: number | null };
+  registeredWindow?: { id: number; taskId?: number | null; windowType?: string };
   project?: Project | null;
   allTasks?: Task[];
   sessions?: Session[];
@@ -185,7 +185,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
   const canResume = resumableWindowId(dbWindow ?? registeredWindow) !== null;
 
   const isMobile = useIsMobile();
-  const hasAgent = isAgent ?? currentWindow?.windowType === 'agent';
+  const hasAgent = isAgent ?? (currentWindow ?? registeredWindow)?.windowType === 'agent';
   const [internalViewMode, selectViewMode] = useWindowViewMode(windowId, isMobile, hasAgent);
   /** The hub says which windows "chat" moves into a chat; for the others it only changes what is shown. */
   const moveTarget = windowId !== null && dbWindow?.projectId != null && dbWindow.movableToChat

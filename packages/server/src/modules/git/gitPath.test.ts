@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTaskWorktreePathOrChild, isTaskWorktreeStatusPath, normalizeGitPath } from './gitPath';
+import { containsTaskWorktreeStatusPath, isTaskWorktreeStatusPath, normalizeGitPath } from './gitPath';
 
 describe('normalizeGitPath', () => {
   it('turns what git for Windows prints into the host spelling', () => {
@@ -30,21 +30,6 @@ describe('normalizeGitPath', () => {
   });
 });
 
-describe('isTaskWorktreePathOrChild', () => {
-  it('recognizes the AZITO task worktree convention at any depth and on Windows', () => {
-    expect(isTaskWorktreePathOrChild('linux', '/repo/project/.worktrees/g2-12')).toBe(true);
-    expect(isTaskWorktreePathOrChild('linux', '/repo/project/.worktrees/task-12/src/file.ts')).toBe(true);
-    expect(isTaskWorktreePathOrChild('win32', 'C:\\repo\\project\\.worktrees\\g3-12\\src\\file.ts')).toBe(true);
-    expect(isTaskWorktreePathOrChild('win32', 'C:/repo/.worktrees/g3-12/file')).toBe(true);
-  });
-
-  it('does not classify a tracked .worktrees file or unrelated worktree names', () => {
-    expect(isTaskWorktreePathOrChild('linux', '/repo/.worktrees')).toBe(false);
-    expect(isTaskWorktreePathOrChild('linux', '/repo/.worktrees/notes.txt')).toBe(false);
-    expect(isTaskWorktreePathOrChild('linux', '/repo/.worktrees/custom')).toBe(false);
-  });
-});
-
 describe('isTaskWorktreeStatusPath', () => {
   it('does not hide changes when the repository being read is itself a task worktree', () => {
     const root = '/repo/.worktrees/g2-12';
@@ -52,5 +37,16 @@ describe('isTaskWorktreeStatusPath', () => {
     expect(isTaskWorktreeStatusPath('linux', root, 'changed.ts', registered)).toBe(false);
     expect(isTaskWorktreeStatusPath('linux', root, 'src/changed.ts', registered)).toBe(false);
     expect(isTaskWorktreeStatusPath('win32', 'C:\\repo\\.worktrees\\g2-12', 'src\\changed.ts', ['C:\\repo\\.worktrees\\g2-12'])).toBe(false);
+  });
+
+  it('hides only registered worktree paths and recognizes their summarized parent', () => {
+    const root = '/repo';
+    const registered = ['/repo/.worktrees/g2-12'];
+    expect(isTaskWorktreeStatusPath('linux', root, '.worktrees/g2-12/file.ts', registered)).toBe(true);
+    expect(isTaskWorktreeStatusPath('linux', root, '.worktrees/notes.txt', registered)).toBe(false);
+    expect(isTaskWorktreeStatusPath('linux', root, '.worktrees/custom/file.ts', registered)).toBe(false);
+    expect(isTaskWorktreeStatusPath('linux', root, '.worktrees', registered)).toBe(false);
+    expect(containsTaskWorktreeStatusPath('linux', root, '.worktrees', registered)).toBe(true);
+    expect(containsTaskWorktreeStatusPath('linux', root, '.worktrees/g2-12', registered)).toBe(false);
   });
 });

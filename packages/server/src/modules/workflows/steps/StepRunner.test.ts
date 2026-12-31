@@ -138,6 +138,20 @@ describe('StepRunner', () => {
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not end idle process'));
   });
 
+  it('releases a conversation after a person approves a waiting step', async () => {
+    const run = makeRun([step('a', [], { confirm: true })]);
+    await runner.begin(run);
+    const rowId = idOf('a');
+    await runner.onEnd(rowId, done);
+    expect(rows()[0].state).toBe('confirm');
+    expect(runtime.released).not.toContain(rowId);
+
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    await Promise.resolve();
+    expect(rows()[0].state).toBe('done');
+    expect(runtime.released).toContain(rowId);
+  });
+
   it('hands what every partner of a step returned to the next one', async () => {
     const run = makeRun([step('a', [], { profiles: ['p1', 'p1'] }), step('b', ['a'])]);
     await runner.begin(run);
@@ -951,10 +965,13 @@ describe('StepRunner: a read-only step that changed files', () => {
   it('is compared with the same state again when the person sends it back', async () => {
     const run = makeRun([step('a'), step('b', ['a'])]);
     await runner.begin(run);
+    const firstAttempt = idOf('a');
     take(run);
     changed();
-    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(firstAttempt, done);
     await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'undo' });
+    await Promise.resolve();
+    expect(runtime.released).toContain(firstAttempt);
     expect(runtime.asked()).toEqual(['a#1.0', 'a#2.0']);
     expect(flagged(run)).toHaveLength(1);
 

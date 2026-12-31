@@ -28,7 +28,7 @@ const preview = (body: { request?: string; workspace?: string }, more: object = 
   fingerprint: body.request && body.workspace ? 'a'.repeat(64) : null,
   workflow: { name: 'flow', label: 'Flow', layer: 'global' },
   steps: [{ id: 'plan', label: 'Plan it', kind: 'agent', after: [], skill: 'plan-skill', profiles: [{ name: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'default' }], writes: false, confirm: true, conversation: 'new' }],
-  target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, skipPr: Boolean((body as { skipPr?: boolean }).skipPr), continues: null, repository: null },
+  target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: Boolean((body as { skipPr?: boolean }).skipPr), continues: null, repository: null },
   previousWorktree: null,
   externalText: null,
   problems: [
@@ -431,6 +431,21 @@ it('asks to choose between going on and starting fresh only after an earlier run
   expect(submit()).toBeEnabled();
   expect(vi.mocked(callApiWithStatus).mock.calls.some(([route, input]) =>
     route === 'POST /api/threads/:id/workflow-runs/preview' && (input as { body?: { skipPr?: boolean } }).body?.skipPr === true)).toBe(true);
+});
+
+it('uses the previous run choice only while continuing and returns to the task default for a fresh start', async () => {
+  previewMore = { previousWorktree: { path: '/p/.worktrees/g2-612', branch: 'task/g2-612', serverName: 'here', skipPr: true } };
+  await mount();
+  const skipPr = screen.getByRole('checkbox', { name: /do not create a pr/i });
+  await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /continue/i })); });
+  await wait();
+  await wait();
+  expect(skipPr).toBeChecked();
+
+  await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /start fresh/i })); });
+  await wait();
+  await wait();
+  expect(skipPr).not.toBeChecked();
 });
 
 it('leads to the settings when there is no execution profile', async () => {

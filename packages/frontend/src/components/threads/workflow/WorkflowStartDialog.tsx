@@ -68,7 +68,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const draftKey = workflowDraftKey(thread.id);
   const [request, setRequest] = useState(() => loadDraft(draftKey));
   const [skipPrChoice, setSkipPrChoice] = useState<boolean | null>(() => loadWorkflowSkipPrDraft(thread.id));
-  const [skipPrDefault, setSkipPrDefault] = useState<boolean>();
+  const [skipPrDefault, setSkipPrDefault] = useState<{ workspace: WorkspaceMode; value: boolean } | null>(null);
   const [workflow, setWorkflow] = useState('');
   const [profile, setProfile] = useState('');
   const [server, setServer] = useState('');
@@ -101,7 +101,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   // Without an earlier worktree there is nothing to choose.
   const workspace = hasPrevious === false ? 'new' : mode;
   const text = request.trim();
-  const skipPr = skipPrChoice ?? skipPrDefault;
+  // A default belongs to a start mode. `body` is a resolved copy for this start only.
+  const skipPr = skipPrChoice ?? (skipPrDefault && skipPrDefault.workspace === workspace ? skipPrDefault.value : undefined);
   const body: WorkflowRunRequest | null = workflowName === '' || profileName === '' || serverName === '' ? null : {
     workflow: workflowName,
     defaultProfile: profileName,
@@ -114,9 +115,9 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   };
   const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
   useEffect(() => {
-    if (skipPrChoice !== null || !preview) return;
-    const continued = workspace === 'continue' ? preview.previousWorktree?.skipPr : null;
-    setSkipPrDefault(continued ?? preview.target.skipPr);
+    if (skipPrChoice !== null || !preview || !workspace) return;
+    const value = workspace === 'continue' ? preview.previousWorktree?.skipPr ?? preview.target.taskSkipPr : preview.target.taskSkipPr;
+    setSkipPrDefault((current) => current?.workspace === workspace && current.value === value ? current : { workspace, value });
   }, [skipPrChoice, preview, workspace]);
   if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
 
@@ -164,8 +165,6 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     setBaseBranch(sent.baseBranch ?? '');
     setWorkBranch(sent.workBranch ?? '');
     setMode(sent.workspace);
-    setSkipPrChoice(sent.skipPr ?? null);
-    saveWorkflowSkipPrDraft(thread.id, sent.skipPr ?? null);
     // What has been written since it was sent stays.
     const written = loadDraft(draftKey);
     if (written === '' || written.trim() === sent.request) {

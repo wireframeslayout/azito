@@ -151,7 +151,7 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
       const turn = this.deps.conversations.look(sessionId, row.commandId);
       if (turn.working || turn.background || turn.scheduled || turn.requestId !== null) return;
     }
-    await this.deps.conversations.release(sessionId);
+    await this.deps.conversations.releaseAfterStep(sessionId);
   }
 
   async cancel(stepRowId: number): Promise<void> {

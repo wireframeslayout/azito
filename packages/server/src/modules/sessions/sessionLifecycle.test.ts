@@ -653,6 +653,16 @@ describe('what a subagent schedules', () => {
   });
 });
 
+describe('releasing an idle conversation', () => {
+  it('still ends a conversation with a schedule when its task is being removed', async () => {
+    await send('cron:3600000');
+    await finished();
+    const { pid } = runnerRecord(fixture, session);
+    await service().release(session);
+    await until(() => !isAlive(pid), 'the released conversation process to end');
+  });
+});
+
 describe('settings that need a new start which cannot be made', () => {
   it('leaves the running agent and its schedules alone', async () => {
     await send('cron:3600000');

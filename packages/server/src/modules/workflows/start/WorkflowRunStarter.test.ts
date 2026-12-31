@@ -67,6 +67,12 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(statusOf(run.id)).toBe('review');
   });
 
+  it('keeps the task PR setting separate from the value requested for this preview', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked({ skipPr: true }));
+    expect(preview.target).toMatchObject({ taskSkipPr: false, skipPr: true });
+  });
+
   it('refuses a start when what was shown has changed', async () => {
     const threadId = newThread();
     const changes: Array<() => void> = [

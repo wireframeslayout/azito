@@ -250,9 +250,20 @@ export class SessionService {
   async release(id: number): Promise<void> {
     if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
     await this.deps.delivery.exclusive(id, async () => {
-      if (this.isBusy(id) || hasSchedules(this.deps.runners.work(id)) || this.deps.requests.list(id).some((request) => request.state === 'open')) return;
+      if (this.isBusy(id)) return;
       await this.deps.runners.endForRestart(id);
       // Its process is gone: what it wrote is taken in now. Until then it counts as lost, which is taken to be at work.
+      await this.deps.delivery.catchUp(this.require(id));
+    });
+  }
+
+  /** Releases a completed step's idle conversation only when no scheduled work or open request needs it. */
+  async releaseAfterStep(id: number): Promise<void> {
+    if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
+    await this.deps.delivery.exclusive(id, async () => {
+      const work = this.deps.runners.work(id);
+      if (this.isBusy(id) || hasSchedules(work) || this.deps.requests.list(id).some((request) => request.state === 'open')) return;
+      await this.deps.runners.endForRestart(id);
       await this.deps.delivery.catchUp(this.require(id));
     });
   }

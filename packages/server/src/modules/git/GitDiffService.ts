@@ -6,7 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
-import { isTaskWorktreePathOrChild, isTaskWorktreeStatusPath, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
+import { containsTaskWorktreeStatusPath, isTaskWorktreeStatusPath, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
@@ -190,8 +190,23 @@ export class GitDiffService {
     assertGitSucceeded(top, 'git rev-parse');
     const root = normalizeGitPath(transport.files().platform, top.stdout);
     const worktrees = await this.taskWorktreePaths(transport, git);
-    const entries = [...parsePorcelainEntries(status.stdout)].filter(([path, state]) =>
-      !state.untracked || !isTaskWorktreeStatusPath(transport.files().platform, root, path, worktrees));
+    const platform = transport.files().platform;
+    const reported = [...parsePorcelainEntries(status.stdout)].filter(([path, state]) =>
+      !state.untracked || !isTaskWorktreeStatusPath(platform, root, path, worktrees));
+    // `-unormal` represents an untracked parent directory with one row. If that row contains a registered task worktree,
+    // look through only that directory so user files beside the worktree still count.
+    const entries: Array<[string, PorcelainState]> = [];
+    for (const [path, state] of reported) {
+      if (!state.untracked || !containsTaskWorktreeStatusPath(platform, root, path, worktrees)) {
+        entries.push([path, state]);
+        continue;
+      }
+      const expanded = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty', '--', `:(literal)${path}`);
+      assertGitSucceeded(expanded, 'git status');
+      const leftovers = [...parsePorcelainEntries(expanded.stdout)].some(([child, childState]) =>
+        childState.untracked && !isTaskWorktreeStatusPath(platform, root, child, worktrees));
+      if (leftovers) entries.push([path, state]);
+    }
     return complete ? new Set([...entries.map(([path]) => path), ...heads.keys()]).size : null;
   }
 
@@ -210,21 +225,22 @@ export class GitDiffService {
    * A place beside the project's working folder: the top of a working tree, or a folder of one that holds tracked files.
    * Anything else under a repository is not read as that repository.
    */
-  private async assertWorktreePlace(transport: ReturnType<TransportFactory['getTransport']>, requestedDirPath: string): Promise<void> {
+  private async assertWorktreePlace(transport: ReturnType<TransportFactory['getTransport']>, requestedDirPath: string): Promise<string[] | undefined> {
     const dirPath = await existingDirectory(transport, requestedDirPath);
     if (dirPath === null) throw new WorktreeError('worktree_gone');
     const { git } = this.readGit(transport, dirPath);
     const prefixed = await git('rev-parse', '--show-prefix');
     assertGitSucceeded(prefixed, 'git rev-parse');
     const prefix = prefixed.stdout.replace(/\r?\n$/, '');
-    if (prefix === '') return;
+    if (prefix === '') return undefined;
 
     const ops = transport.files();
     const listed = await git('worktree', 'list', '--porcelain');
     assertGitSucceeded(listed, 'git worktree list');
     const real = await ops.realpath(dirPath);
     const api = pathApiFor(ops.platform);
-    if (parseWorktreePorcelain(listed.stdout, ops.platform).some((entry) => api.relative(entry.path, real) === '')) {
+    const listedWorktrees = parseWorktreePorcelain(listed.stdout, ops.platform);
+    if (listedWorktrees.some((entry) => api.relative(entry.path, real) === '')) {
       throw new WorktreeError('worktree_gone');
     }
 
@@ -234,6 +250,7 @@ export class GitDiffService {
     assertGitSucceeded(tracked, 'git ls-files');
     // A working tree recorded by mistake is one entry of mode 160000: nothing of the folder itself is tracked by it.
     if (!tracked.stdout.split('\0').some((entry) => entry !== '' && !entry.startsWith('160000 '))) throw new WorktreeError('worktree_unverified');
+    return listedWorktrees.map((entry) => entry.path).filter((path) => taskIdOfWorktreePath(ops.platform, path) !== null);
   }
 
   async getCommits(srv: ServerConfig, requestedDirPath: string, base?: string, { worktree }: { worktree?: boolean } = {}): Promise<GitCommit[]> {
@@ -379,7 +396,7 @@ export class GitDiffService {
    */
   async getDiff(srv: ServerConfig, requestedDirPath: string, base: string, commit?: string, options?: GetDiffOptions): Promise<GitDiffResult> {
     const transport = this.transportFactory.getTransport(srv);
-    if (options?.worktree) await this.assertWorktreePlace(transport, requestedDirPath);
+    const registeredWorktrees = options?.worktree ? await this.assertWorktreePlace(transport, requestedDirPath) : undefined;
     const dirPath = await resolveGitPath(transport, requestedDirPath);
     const scope = options?.scope;
     if (scope === 'commit' && !commit) throw new Error('commit hash is required for commit scope');
@@ -393,7 +410,7 @@ export class GitDiffService {
     if (scope === 'uncommitted') {
       const statusCheck = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
       assertGitSucceeded(statusCheck, 'git status');
-      return this.addDirtySubmodules(transport, dirPath, await this.getUncommittedDiff(transport, dirPath, git, statusCheck), 'unstaged');
+      return this.addDirtySubmodules(transport, dirPath, await this.getUncommittedDiff(transport, dirPath, git, statusCheck, registeredWorktrees), 'unstaged');
     }
 
     const gitDir = await git('rev-parse', '--git-dir');
@@ -404,7 +421,7 @@ export class GitDiffService {
       const { result, includesWorktree } = await this.getBaseDiff(dirPath, base, includeUncommitted, git);
       if (!includesWorktree) return result;
       const marked = await this.addDirtySubmodules(transport, dirPath, result);
-      return options?.untracked ? this.addUntracked(transport, dirPath, git, marked) : marked;
+      return options?.untracked ? this.addUntracked(transport, dirPath, git, marked, registeredWorktrees) : marked;
     }
 
     if (scope === 'commit') {
@@ -446,7 +463,9 @@ export class GitDiffService {
     return { baseBranch: base || 'HEAD', headBranch, files, truncated };
   }
 
-  private async getUncommittedDiff(transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, statusResult: CommandResult): Promise<GitDiffResult> {
+  private async getUncommittedDiff(
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, statusResult: CommandResult, worktrees?: readonly string[],
+  ): Promise<GitDiffResult> {
     // The status preflight is reused; diff and branch reads can run in parallel.
     const [diffResult, headResult] = await Promise.all([
       git('diff', '--unified=3', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--submodule=short', 'HEAD'),
@@ -468,7 +487,7 @@ export class GitDiffService {
       return { ...f, group: state?.staged && !state.unstaged ? 'staged' : 'unstaged' };
     });
 
-    const untracked = await this.untrackedDiffs(transport, dirPath, git, statusEntries);
+    const untracked = await this.untrackedDiffs(transport, dirPath, git, statusEntries, worktrees);
     files.push(...untracked.files);
     truncated ||= untracked.truncated;
 
@@ -478,15 +497,15 @@ export class GitDiffService {
 
   /** A diff of each untracked file, within the limits. Their paths are from the top of the repository, as git prints them. */
   private async untrackedDiffs(
-    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, entries: Map<string, PorcelainState>,
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, entries: Map<string, PorcelainState>, worktrees?: readonly string[],
   ): Promise<{ files: FileDiff[]; truncated: boolean }> {
     const platform = transport.files().platform;
     const top = await git('rev-parse', '--show-toplevel');
     assertGitSucceeded(top, 'git rev-parse');
     const root = normalizeGitPath(platform, top.stdout);
-    const worktrees = await this.taskWorktreePaths(transport, git);
+    const registered = worktrees ?? await this.taskWorktreePaths(transport, git);
     const paths = [...entries].filter(([file, state]) => state.untracked
-      && !isTaskWorktreeStatusPath(platform, root, file, worktrees)).map(([file]) => file);
+      && !isTaskWorktreeStatusPath(platform, root, file, registered)).map(([file]) => file);
     const files: FileDiff[] = [];
     let truncated = paths.length > MAX_UNTRACKED_FILES;
     if (paths.length === 0) return { files, truncated };
@@ -499,11 +518,11 @@ export class GitDiffService {
   }
 
   private async addUntracked(
-    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult,
+    transport: ReturnType<TransportFactory['getTransport']>, dirPath: string, git: ReadGit, result: GitDiffResult, worktrees?: readonly string[],
   ): Promise<GitDiffResult> {
     const status = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty');
     assertGitSucceeded(status, 'git status');
-    const untracked = await this.untrackedDiffs(transport, dirPath, git, parsePorcelainEntries(status.stdout));
+    const untracked = await this.untrackedDiffs(transport, dirPath, git, parsePorcelainEntries(status.stdout), worktrees);
     return { ...result, files: [...result.files, ...untracked.files], truncated: result.truncated || untracked.truncated };
   }
 

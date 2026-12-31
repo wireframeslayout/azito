@@ -38,30 +38,31 @@ export function taskIdOfWorktreePath(platform: HostPlatform, worktreePath: strin
   return isWorktreesDir ? named.taskId : null;
 }
 
-/** Whether a repository-relative or absolute path is inside an AZITO-named task worktree. */
-export function isTaskWorktreePathOrChild(platform: HostPlatform, worktreePath: string): boolean {
-  const api = hostPathFor(platform);
-  const normalized = api.normalize(normalizeGitPath(platform, worktreePath));
-  const parts = normalized.split(api.sep).filter(Boolean);
-  for (let index = 0; index < parts.length - 1; index++) {
-    const parent = platform === 'linux' ? parts[index] : parts[index].toLowerCase();
-    if (parent !== '.worktrees') continue;
-    if (parseTaskResourceName(parts[index + 1]) !== null) return true;
-  }
-  return false;
-}
-
-/** A porcelain untracked directory can stand for the parent of a registered task worktree. */
+/** Only a registered task worktree and paths inside it are hidden from the parent repository. */
 export function isTaskWorktreeStatusPath(platform: HostPlatform, repositoryRoot: string, statusPath: string, registered: readonly string[] = []): boolean {
   const api = hostPathFor(platform);
   const root = api.normalize(repositoryRoot);
   const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
   const fromRoot = api.relative(root, candidate);
   if (fromRoot === '..' || fromRoot.startsWith(`..${api.sep}`) || api.isAbsolute(fromRoot)) return false;
-  if (isTaskWorktreePathOrChild(platform, fromRoot)) return true;
   return registered.some((worktree) => {
-    const relative = api.relative(candidate, worktree);
+    const tree = api.normalize(worktree);
+    if (api.relative(root, tree) === '') return false;
+    const relative = api.relative(tree, candidate);
     return relative === '' || (relative !== '..' && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative));
+  });
+}
+
+/** Whether an untracked directory row can be hiding a registered task worktree below it. */
+export function containsTaskWorktreeStatusPath(platform: HostPlatform, repositoryRoot: string, statusPath: string, registered: readonly string[] = []): boolean {
+  const api = hostPathFor(platform);
+  const root = api.normalize(repositoryRoot);
+  const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
+  const fromRoot = api.relative(root, candidate);
+  if (fromRoot === '..' || fromRoot.startsWith(`..${api.sep}`) || api.isAbsolute(fromRoot)) return false;
+  return registered.some((worktree) => {
+    const relative = api.relative(candidate, api.normalize(worktree));
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative);
   });
 }
 

@@ -294,7 +294,7 @@ export class WorkflowRunStarter {
         workflow: described.workflow,
         steps: described.steps,
         ...(described.batch && { batch: described.batch }),
-        target: targetView(target, described.uncommittedFiles),
+        target: targetView(target, described.uncommittedFiles, task.skipPr),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,

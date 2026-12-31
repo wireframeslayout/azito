@@ -138,11 +138,11 @@ export class SqliteRunRepository {
   lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null; skipPr: boolean | null } | null {
     const row = this.db.prepare(
       `SELECT r.worktree_path AS path, r.worktree_branch AS branch, r.server_name AS serverName,
-        (SELECT CASE WHEN json_valid(s.content) THEN
+        CASE WHEN json_valid(s.content) THEN
             CASE json_extract(s.content, '$.target.task.skipPr') WHEN 1 THEN 1 WHEN 0 THEN 0 ELSE NULL END
-          ELSE NULL END
-          FROM run_snapshots s WHERE s.run_id = r.id AND s.kind = 'execution' ORDER BY s.id DESC LIMIT 1) AS skipPr
-       FROM runs r WHERE r.id = ${lastWorktreeRunSql('?')}`,
+          ELSE NULL END AS skipPr
+       FROM runs r LEFT JOIN run_snapshots s ON s.id = r.approved_snapshot_id AND s.kind = 'execution'
+       WHERE r.id = ${lastWorktreeRunSql('?')}`,
     ).get(taskId) as { path: string; branch: string; serverName: string | null; skipPr: number | null } | undefined;
     return row ? { ...row, skipPr: row.skipPr === null ? null : row.skipPr === 1 } : null;
   }
