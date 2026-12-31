@@ -211,8 +211,12 @@ describe('a merge made with nobody looking', { timeout: 120_000 }, () => {
     git(made.dir, 'commit', '-q', '-m', 'untrack');
     const into = git(made.dir, 'rev-parse', 'HEAD').trim();
 
+    // As it is on the disk: git may have checked it out with other line ends.
+    const before = read(made.dir, 'kept.txt');
+
+    expect(before).not.toBeNull();
     expect(await takeIn({ ...made, into })).toBe('merged');
-    expect(read(made.dir, 'kept.txt')).toBe(LINES);
+    expect(read(made.dir, 'kept.txt')).toBe(before);
   });
 });
 
