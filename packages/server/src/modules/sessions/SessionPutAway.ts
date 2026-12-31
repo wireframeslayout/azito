@@ -3,6 +3,7 @@ import { hasSchedules } from '../../shared/sessionRunner/protocol';
 import { mapWithConcurrency } from '../../shared/utils/mapWithConcurrency';
 import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import type { IServerRepository } from '../servers/Server';
+import type { IWindowRepository } from '../windows/Window';
 import type { ArchiveOptions, ThreadConversationCloser } from '../threads/ThreadArchiveService';
 import { removeStopped, type RemoveStoppedDeps } from './removeStopped';
 import { HubStoppingError } from './stopGate';
@@ -28,23 +29,13 @@ export interface SessionPutAwayDeps extends RemoveStoppedDeps {
   service: Pick<SessionService, 'halt'>;
   handoff: Pick<SessionHandoff, 'toChat'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
+  windows: Pick<IWindowRepository, 'findById'>;
 }
 
 type Running = 'responding' | 'background' | 'scheduled' | 'in_terminal';
 
 /** Why a command that has not ended is cut off: `archived` only where it is certain that `claude` never had it. */
 type Cut = 'archived' | 'delivery_unknown';
-
-const unended = (session: Session, reason: UnendedConversationView['reason'], detail: string): UnendedConversationView => ({
-  sessionId: session.id,
-  number: session.number,
-  title: session.title,
-  threadId: session.taskId,
-  serverName: session.serverName,
-  windowId: session.owner === 'cli' ? session.windowId : null,
-  reason,
-  detail,
-});
 
 const atWork = (session: Session, running: Running[]) => ({ number: session.number, title: session.title, running });
 
@@ -109,7 +100,22 @@ export class SessionPutAway implements ThreadConversationCloser {
   heldByTerminals(projectId: number): UnendedConversationView[] {
     return this.deps.sessions.openOfProject(projectId)
       .filter((session) => session.owner === 'cli' && this.inTerminal(session).length > 0)
-      .map((session) => unended(session, 'in_terminal', 'open in a terminal'));
+      .map((session) => this.unended(session, 'in_terminal', 'open in a terminal'));
+  }
+
+  private unended(session: Session, reason: UnendedConversationView['reason'], detail: string): UnendedConversationView {
+    const windowId = session.owner === 'cli' ? session.windowId : null;
+    return {
+      sessionId: session.id,
+      number: session.number,
+      title: session.title,
+      threadId: session.taskId,
+      serverName: session.serverName,
+      windowId,
+      windowName: windowId === null ? null : this.deps.windows.findById(windowId)?.label ?? null,
+      reason,
+      detail,
+    };
   }
 
   /** Null once nothing of the conversation runs. */
@@ -127,13 +133,13 @@ export class SessionPutAway implements ThreadConversationCloser {
         this.cutOff(id);
         this.deps.requests.expireAll(id, 'archived');
       });
-      return ended ? null : unended(session, 'not_stopped', 'it began something again while it was being stopped');
+      return ended ? null : this.unended(session, 'not_stopped', 'it began something again while it was being stopped');
     } catch (err) {
       if (err instanceof HubStoppingError) throw err;
       const detail = err instanceof Error ? err.message : String(err);
-      if (err instanceof AgentUnreachableError) return unended(session, 'unreachable', detail);
+      if (err instanceof AgentUnreachableError) return this.unended(session, 'unreachable', detail);
       const held = err instanceof SessionError && err.code === 'conversations_active';
-      return unended(this.deps.sessions.find(id)!, held ? 'in_terminal' : 'not_stopped', detail);
+      return this.unended(this.deps.sessions.find(id)!, held ? 'in_terminal' : 'not_stopped', detail);
     }
   }
 

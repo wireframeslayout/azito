@@ -319,7 +319,30 @@
       "description": "Deleting a project will remove all associated windows and server configurations. Tasks will remain but will no longer be linked to this project.",
       "deleteProject": "Delete Project",
       "deleteConfirm": "Delete Project",
-      "deleteConfirmMessage": "Delete this project? This cannot be undone."
+      "deleteConfirmMessage": "Delete this project? Its conversations and runs are stopped. Work folders with changes are kept. This cannot be undone.",
+      "deleting": "Deleting…",
+      "refused": {
+        "title": "The project was not deleted",
+        "intro": "Something has not stopped. Stop it, then delete again.",
+        "unreachableIntro": "A server holding conversations cannot be reached. Delete again once it can be reached, or delete without checking.",
+        "in_terminal": "Conversation W-{{number}} “{{title}}” of thread #{{thread}} is open in a terminal, window “{{window}}” on {{server}}. Close the terminal or take it back into the chat.",
+        "unreachable": "Conversation W-{{number}} “{{title}}” of thread #{{thread}} cannot be stopped: server {{server}} cannot be reached.",
+        "not_stopped": "Conversation W-{{number}} “{{title}}” of thread #{{thread}} ({{server}}) does not stop.",
+        "untitled": "Untitled",
+        "openChat": "Open conversation",
+        "openTerminal": "Open terminal",
+        "deleteWithoutChecking": "Delete without checking"
+      },
+      "leftBehind": {
+        "title": "Project deleted: what is left",
+        "worktrees": "Work folders kept",
+        "unitPlaces": "Work folders and windows of Units (not removed)",
+        "worktree": "Work folder on {{server}}",
+        "window": "Window on {{server}}",
+        "unchecked": "(could not check that it is still there)",
+        "conversations": "Conversations not stopped",
+        "conversation": "W-{{number}} on {{server}} is not stopped. It is ended when this hub is next started and reaches the server."
+      }
     },
     "resourceWarning": {
       "title": "Server resources are running low",

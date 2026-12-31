@@ -282,7 +282,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     hasPendingQuestion: deps.hasPendingQuestion,
   });
   const putAway = new SessionPutAway({
-    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, changed,
+    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, windows: deps.windows, changed,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);

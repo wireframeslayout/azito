@@ -11,6 +11,7 @@ export const unendedConversationSchema = z.object({
   serverName: z.string(),
   /** The window a CLI has it in. */
   windowId: z.number().int().positive().nullable(),
+  windowName: z.string().nullable(),
   reason: z.enum(['in_terminal', 'unreachable', 'not_stopped']),
   /** In English: what the host or the hub said. */
   detail: z.string(),

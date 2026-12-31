@@ -3328,6 +3328,12 @@
                                   }
                                 ]
                               },
+                              "windowName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
                               "reason": {
                                 "type": "string",
                                 "enum": [
@@ -3347,6 +3353,7 @@
                               "threadId",
                               "serverName",
                               "windowId",
+                              "windowName",
                               "reason",
                               "detail"
                             ]
@@ -3467,6 +3474,12 @@
                               }
                             ]
                           },
+                          "windowName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "reason": {
                             "type": "string",
                             "enum": [
@@ -3486,6 +3499,7 @@
                           "threadId",
                           "serverName",
                           "windowId",
+                          "windowName",
                           "reason",
                           "detail"
                         ]

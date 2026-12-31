@@ -21,7 +21,7 @@ import { buildEnvironmentRowChips, needsDistributionSetup, type DistributionPrer
 import { formatRelativeTime } from '../utils/time';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
-import { useConfirmWithAutomations } from '../hooks/useConfirmWithAutomations';
+import { useProjectDeletion } from '../hooks/useProjectDeletion';
 import RepoDiscoveryDialog from './RepoDiscoveryDialog';
 import { AddEnvironmentModal, EditEnvironmentModal } from './settings/EnvironmentModals';
 import { AddRepositoryModal } from './settings/RepositoryModals';
@@ -135,7 +135,6 @@ export function useProjectSettings(
   const [color, setColor] = useState('');
   const { showToast } = useToast();
   const confirm = useConfirm();
-  const confirmWithAutomations = useConfirmWithAutomations();
   const { t } = useTranslation(['projects', 'common']);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [discoverSuggestion, setDiscoverSuggestion] = useState<{ serverName: string; count: number } | null>(null);
@@ -283,18 +282,6 @@ export function useProjectSettings(
     }
   }, [projectId, name, slug, description, projectRepoUrl, defaultBranch, sidekickPrompt, icon, color, defaultUnitId, refresh, showToast, t]);
 
-  const handleDelete = useCallback(async () => {
-    const ok = await confirmWithAutomations(
-      { title: t('settings.danger.deleteConfirm'), message: t('settings.danger.deleteConfirmMessage'), danger: true },
-      { effect: 'deleted', projectId: Number(projectId) },
-    );
-    if (!ok) return;
-    const failure = await failureOf(callApiAt('DELETE /api/projects/:id', `/projects/${projectId}`));
-    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
-    notifyProjectsChanged();
-    navigate('/', { replace: true });
-  }, [projectId, navigate, confirmWithAutomations, showToast, t]);
-
   const handleRemoveRepo = useCallback(async (rid: number) => {
     // design-lint rule 1 forbids window.confirm — useConfirm() is the
     // project-wide replacement (see RepoSidebar.tsx's own remove handler).
@@ -433,8 +420,6 @@ export function useProjectSettings(
     psInputPolicy, setPsInputPolicy, psDistributeCode, setPsDistributeCode: handleSetPsDistributeCode,
     psDistributionRepositoryId, setPsDistributionRepositoryId: handleSetPsDistributionRepositoryId,
     handleSaveServer, handleRemoveServer, handleOpenServerForm,
-    // Danger
-    handleDelete,
   };
 }
 
@@ -537,7 +522,7 @@ export function SettingsContent({ settings, alwaysShowSectionPicker = false }: S
           {s.section === 'servers' && <ServersSection settings={s} />}
           {s.section === 'windows' && <WindowsSection settings={s} addWindowModal={addWindowModal} />}
           {s.section === 'secrets' && s.project && <SecretsSection projectId={s.project.id} />}
-          {s.section === 'danger' && <DangerSection settings={s} />}
+          {s.section === 'danger' && s.project && <DangerSection projectId={s.project.id} />}
         </div>
       </div>
 
@@ -938,14 +923,17 @@ function WindowsSection({ settings: s, addWindowModal }: { settings: ReturnType<
   );
 }
 
-function DangerSection({ settings: s }: { settings: ReturnType<typeof useProjectSettings> }) {
+function DangerSection({ projectId }: { projectId: number }) {
   const { t } = useTranslation(['projects', 'common']);
+  const { deleteProject, deletingId } = useProjectDeletion();
   return (
     <div>
       <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginBottom: 16, lineHeight: 1.5 }}>
         {t('settings.danger.description')}
       </p>
-      <Button variant="danger" onClick={s.handleDelete}>{t('settings.danger.deleteProject')}</Button>
+      <Button variant="danger" loading={deletingId === projectId} loadingLabel={t('settings.danger.deleting')} onClick={() => void deleteProject(projectId)}>
+        {t('settings.danger.deleteProject')}
+      </Button>
     </div>
   );
 }
