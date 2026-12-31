@@ -57,6 +57,18 @@ export class BatchState {
     return { run, row, snapshot: this.store.snapshot(run) };
   }
 
+  /** The commit the batch left the parent's branch at; null before it was first looked at. */
+  knownHead(rowId: number): string | null {
+    const row = this.db.prepare('SELECT batch_head AS head FROM run_steps WHERE id = ?').get(rowId) as { head: string | null } | undefined;
+    return row?.head ?? null;
+  }
+
+  /** Written in the transaction of what moved the branch, or of the answer that accepts where it is. */
+  setKnownHead(rowId: number, head: string): void {
+    const { run } = this.parent(rowId)!;
+    writeStepsRun(this.db, run, () => this.db.prepare('UPDATE run_steps SET batch_head = ? WHERE id = ?').run(head, rowId));
+  }
+
   /** A person asked for the whole batch to be stopped, which a restart of the hub must not forget. */
   stopRequested(rowId: number): boolean {
     return this.db.prepare('SELECT 1 FROM run_steps WHERE id = ? AND stop_requested = 1').get(rowId) !== undefined;

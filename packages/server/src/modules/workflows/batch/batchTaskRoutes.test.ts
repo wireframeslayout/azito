@@ -15,6 +15,7 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { SqliteExecutionLogRepository } from '../../tasks/SqliteExecutionLogRepository';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
+import { TaskCleanupService } from '../../tasks/TaskCleanupService';
 import tasksRoutes, { type TasksRouteOptions } from '../../tasks/routes';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
 import { ThreadConversations } from '../../threads/ThreadConversations';
@@ -85,6 +86,20 @@ describe('the task routes beside a batch', { timeout: 120_000 }, () => {
     await app.close();
     expect(exists(a)).toBe(true);
     expect(childRuns(a)[0].status).toBe('running');
+  });
+
+  it('does not delete a sub-thread a batch took while it was being deleted', async () => {
+    const parent = newThread();
+    const a = sub(parent, 'a');
+    const cleanup = TaskCleanupService.prototype.cleanup;
+    vi.spyOn(TaskCleanupService.prototype, 'cleanup').mockImplementationOnce(async function during(this: TaskCleanupService, ...args) {
+      await startBatch(parent, [item(a)]);
+      return cleanup.apply(this, args);
+    });
+
+    expect(await request('DELETE', a)).toMatchObject({ statusCode: 409, body: { code: 'owned_by_batch', parentThreadId: parent } });
+    expect(exists(a)).toBe(true);
+    await started(a);
   });
 
   it('stops the batch before it deletes the parent, and lets go of the sub-threads', async () => {

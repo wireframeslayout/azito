@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { hashRunSnapshot } from '../snapshot/fingerprint';
+import type { SnapshotBatch, SnapshotBatchItem, SnapshotWorkflowCopy } from '../snapshot/RunSnapshotContent';
 import { problem, type StartProblem } from '../start/problems';
 import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
 import type { BatchParent, BatchState } from './BatchState';
 import type { BatchWorkspace } from './batchWorkspace';
 import { childSnapshot, type ChildPlace } from './childSnapshot';
+import { fixRequest } from './fixRequest';
 import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
 
 /** How many times in a row an item may be refused before a person is asked. */
@@ -76,7 +78,7 @@ export class ItemLauncher {
     const attempt = await state.write(rowId, () => {
       if (!state.wanted(rowId) || state.items.get(item.id)?.state !== 'waiting') return null;
       state.items.setState(item.id, 'running', null);
-      return state.items.insertAttempt(item.id, { startRequestId: randomUUID(), baseCommit });
+      return state.items.insertAttempt(item.id, { kind: 'work', startRequestId: randomUUID(), baseCommit });
     });
     if (attempt) await this.launch(rowId, item, attempt);
   }
@@ -98,7 +100,11 @@ export class ItemLauncher {
     }
     // The hub is stopping: the request ID finds the run again.
     if (!made) return;
-    await state.write(rowId, () => state.items.linkAttempt(attempt.id, made.runId));
+    await state.write(rowId, () => {
+      state.items.linkAttempt(attempt.id, made.runId);
+      // A run that was refused a moment ago left its reason on the item.
+      if (state.items.get(item.id)?.state === 'running') state.items.setState(item.id, 'running', null);
+    });
     this.forget(item.id);
   }
 
@@ -117,11 +123,19 @@ export class ItemLauncher {
       if (!previous) throw new Error('worktree_missing: the worktree the attempt was to go on in is not there any more');
       place = { base: branch, continues: { path: previous.path, branch: previous.branch } };
     }
-    const made = childSnapshot(snapshot, asked, place);
+    const made = childSnapshot(snapshot, asked, place, this.askedOf(snapshot.batch!, asked, attempt));
     const { projectId } = state.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id = ?').get(parent.run.taskId) as { projectId: number };
     await starter().startFromSnapshot(item.threadId, {
       snapshot: made, projectId, fingerprint: hashRunSnapshot(made), serverName: made.target.server.name!, requestId: attempt.startRequestId,
     }, beforeCreate);
+  }
+
+  /** Which workflow the attempt's run follows, and what it is asked to do. */
+  private askedOf(batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt): { copy: SnapshotWorkflowCopy; request: string } {
+    if (attempt.kind === 'work') return { copy: batch.child, request: asked.request };
+    const conflicted = this.deps.state.items.attempts(attempt.itemId)[attempt.number - 2];
+    const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request });
+    return { copy: batch.fix, request };
   }
 
   /** Why no run is to be made after all, asked right where it would be written. */
@@ -132,14 +146,20 @@ export class ItemLauncher {
     return stands ? null : problem('batch_called_off', 'The batch does not ask for this run any more');
   }
 
-  /** No run was made: the item waits and is tried again, or is put to a person when the refusal stays. */
+  /**
+   * No run was made: the item waits and is tried again, or is put to a person when the refusal stays. The reservation of a
+   * fix is kept and asked again as it is: without it the item would be started as a work run.
+   */
   private async refused(rowId: number, itemId: number, attempt: RunAttempt | null, err: unknown): Promise<void> {
     const { state } = this.deps;
     await state.write(rowId, () => {
       const item = state.items.get(itemId)!;
       // Decided or taken up meanwhile.
       if (item.state !== (attempt ? 'running' : 'waiting')) return;
+      const fix = attempt?.kind === 'fix';
       if (!state.wanted(rowId)) {
+        // What stops the step ends the reservation of a fix.
+        if (fix) return;
         if (attempt) state.items.deleteAttempt(attempt.id);
         state.items.setState(itemId, 'waiting', null);
         return;
@@ -152,8 +172,8 @@ export class ItemLauncher {
         state.items.setState(itemId, 'confirm', `start_refused: ${messageOf(err)}`);
         return;
       }
-      if (attempt) state.items.deleteAttempt(attempt.id);
-      state.items.setState(itemId, 'waiting', busy ? 'insufficient_resources' : `start_refused: ${messageOf(err)}`);
+      if (attempt && !fix) state.items.deleteAttempt(attempt.id);
+      state.items.setState(itemId, fix ? 'running' : 'waiting', busy ? 'insufficient_resources' : `start_refused: ${messageOf(err)}`);
       this.delay(rowId, itemId);
     });
   }

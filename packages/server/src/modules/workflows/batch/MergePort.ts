@@ -7,14 +7,18 @@ export interface MergeSubject {
 }
 
 export type MergeResult =
-  | { type: 'merged'; commit: string }
-  | { type: 'conflict' }
-  /** Something is not as it has to be: a person looks, and nothing was touched. */
-  | { type: 'check'; reason: string };
+  /** `no_changes`: the parent had it all already. `by_hand`: a person had taken it in. */
+  | { type: 'merged'; commit: string; note?: 'no_changes' | 'by_hand' }
+  /** The merge was taken back; `files` are the ones that conflicted. */
+  | { type: 'conflict'; files: string[] }
+  /** Something is not as it has to be: a person looks. `head` is where the parent is, when it is not where it was left. */
+  | { type: 'check'; reason: string; head?: string };
 
 /** Takes the work of a sub-thread's run into the parent's work branch. */
 export interface MergePort {
   merge(subject: MergeSubject): Promise<MergeResult>;
   /** What became of a merge the hub stopped in the middle of; `not_merged` has left nothing and may be asked again. */
   inspect(subject: MergeSubject): Promise<MergeResult | { type: 'not_merged' }>;
+  /** Whether git is in the middle of something in the parent's folder. */
+  parentInOperation(parentRunId: number): Promise<boolean>;
 }

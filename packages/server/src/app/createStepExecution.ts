@@ -46,7 +46,7 @@ export const DEFAULT_STEP_TIMING: StepExecutionTiming = { quietMs: 5_000, schedu
 
 /** What carrying out a batch of sub-threads needs beyond the steps. */
 export interface BatchExecutionDeps {
-  /** How a sub-thread's work is taken into the parent's branch. There is none yet, so the hub is put together without. */
+  /** How a sub-thread's work is taken into the parent's branch (`BatchMerge`). The hub is not put together with it yet. */
   merge: MergePort;
   gate: ThreadGate;
   /** Made after this, from the runner made here. */

@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import { dependentsOf } from './decideBatch';
+import { runPlace } from './mergePlaces';
 import { SqliteRunItemRepository, type RunAttempt, type RunItem } from './SqliteRunItemRepository';
 
 /** An item as it is shown to the person who is asked about it, or was. */
@@ -21,8 +22,17 @@ export interface WaitingBatchItem {
 
 /** What an answer is bound to: the attempt, the reason it failed with, and what else a choice would take with it. */
 function revOf(item: RunItem, attempt: RunAttempt | null, dependents: readonly RunItem[]): string {
-  const asked = JSON.stringify([item.reason, dependents.map((each) => each.threadId)]);
+  const asked = JSON.stringify([item.reason, item.seenHead, dependents.map((each) => each.threadId)]);
   return `${attempt?.id ?? 0}:${createHash('sha256').update(asked).digest('hex').slice(0, 16)}`;
+}
+
+/** The folders and commits a person is shown about a merge that stopped. */
+export interface WaitingMerge {
+  parent: { path: string | null; branch: string | null };
+  sub: { path: string | null; branch: string | null };
+  /** The commit the batch takes the parent's branch to be at, and the one it was found at instead. */
+  knownHead: string | null;
+  seenHead: string | null;
 }
 
 /** The items of the batches that wait for a person. */
@@ -38,6 +48,19 @@ export class WaitingBatchItems {
   list(): WaitingBatchItem[] {
     const ids = this.db.prepare("SELECT id FROM run_items WHERE state = 'confirm' AND ended_at IS NULL ORDER BY id").all() as Array<{ id: number }>;
     return ids.map(({ id }) => this.find(id)!).filter((entry) => entry.open);
+  }
+
+  /** Null for an item that did not stop at its merge. */
+  merge({ item, attempt }: WaitingBatchItem): WaitingMerge | null {
+    const childRunId = attempt?.childRunId;
+    if (!item.reason?.startsWith('merge_') || !childRunId) return null;
+    const row = this.db.prepare('SELECT run_id AS runId, batch_head AS head FROM run_steps WHERE id = ?')
+      .get(item.runStepId) as { runId: number; head: string | null };
+    const folderOf = (runId: number) => {
+      const { path, branch } = runPlace(this.db, runId);
+      return { path, branch };
+    };
+    return { parent: folderOf(row.runId), sub: folderOf(childRunId), knownHead: row.head, seenHead: item.seenHead };
   }
 
   find(itemId: number): WaitingBatchItem | null {

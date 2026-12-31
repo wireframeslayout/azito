@@ -10,7 +10,7 @@ type ItemDraft = { action: string };
 
 function Content({ detail }: DetailProps<Detail, ItemDraft>) {
   const { t } = useTranslation('workspace');
-  const { retry } = detail;
+  const { retry, merge } = detail;
   return (
     <>
       {detail.attempt > 0 && <p className="action-meta-line">{t('actions.detail.step.attempt', { attempt: detail.attempt })}</p>}
@@ -18,6 +18,21 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
         <h4>{t('actions.detail.item.reason')}</h4>
         <p className="action-meta-line"><VisibleText text={detail.reason} /></p>
       </section>
+      {merge && (
+        <section className="action-section">
+          <h4>{t('actions.detail.item.merge')}</h4>
+          {([['parentFolder', merge.parent], ['subFolder', merge.sub]] as const).map(([name, { path, branch }]) => (
+            <p key={name} className="action-meta-line">
+              <VisibleText text={t(`actions.detail.item.${name}`, { path: path ?? '—', branch: branch ?? '—' })} />
+            </p>
+          ))}
+          {merge.seenHead !== null && (
+            <p className="action-meta-line">
+              <VisibleText text={t('actions.detail.item.headMoved', { known: merge.knownHead?.slice(0, 12) ?? '—', seen: merge.seenHead.slice(0, 12) })} />
+            </p>
+          )}
+        </section>
+      )}
       {detail.dependents.length > 0 && (
         <section className="action-section">
           <h4>{t('actions.detail.item.dependents')}</h4>
@@ -62,8 +77,9 @@ export const runItemKind = defineKind<Detail, ItemDraft>({
   parts: (_detail, item) => ({ decision: contentKey(item.rev) }),
   used: () => ['decision'],
   missing: (_detail, draft) => (draft ? null : 'choose'),
-  contentOf: ({ reason, attempt, dependents, retry }) => ({
+  contentOf: ({ reason, attempt, dependents, retry, merge }) => ({
     reason,
+    merge: JSON.stringify(merge),
     attempt: String(attempt),
     dependents: JSON.stringify(dependents),
     retry: JSON.stringify(retry),

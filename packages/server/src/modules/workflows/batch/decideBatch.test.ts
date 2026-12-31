@@ -3,7 +3,7 @@ import { batchSummary, dependentsOf, startableItems } from './decideBatch';
 import type { RunItem, RunItemState } from './SqliteRunItemRepository';
 
 const item = (threadId: number, state: RunItemState, after: number[] = []): RunItem => ({
-  id: threadId, runStepId: 1, seq: threadId, threadId, after, state, reason: null, decisionAnswerId: null, endedAt: null,
+  id: threadId, runStepId: 1, seq: threadId, threadId, after, state, reason: null, seenHead: null, decisionAnswerId: null, endedAt: null,
   createdAt: '2026-01-01',
 });
 const none = (): boolean => false;

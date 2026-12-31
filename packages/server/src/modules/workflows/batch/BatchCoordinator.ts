@@ -1,9 +1,12 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
+import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { RunRef } from '../../runs/Run';
 import type { ThreadGate } from '../../threads/ThreadGate';
 import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
+import { StepRequestOutdatedError } from '../steps/errors';
 import type { BatchStart } from '../steps/StepRuntime';
 import type { StepRunner } from '../steps/StepRunner';
+import { applyMerge } from './applyMerge';
 import { BatchState, type BatchParent } from './BatchState';
 import type { BatchWorkspace } from './batchWorkspace';
 import { childOutcome } from './childOutcome';
@@ -12,7 +15,7 @@ import { itemFingerprint } from './childSnapshot';
 import { batchSummary, isSettledItem, startableItems } from './decideBatch';
 import { ItemLauncher } from './ItemLauncher';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
-import type { RunItem } from './SqliteRunItemRepository';
+import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
 
 export interface BatchTiming {
   /** How often the items are looked at again, and how long a refused start waits. */
@@ -87,7 +90,8 @@ export class BatchCoordinator {
     if (this.state.items.list(stepRowId).length === 0) {
       throw new Error(this.heldBack(batch.items.map((item) => item.threadId)) ?? 'The sub-threads of the step were not written down');
     }
-    await this.deps.workspace.head({ taskId, runId }, target);
+    const { commit } = await this.deps.workspace.head({ taskId, runId }, target);
+    await this.keepHead(stepRowId, commit);
     this.resume(stepRowId);
   }
 
@@ -156,6 +160,16 @@ export class BatchCoordinator {
     }
   }
 
+  /** Refuses to go on without an item while the parent's folder is in the middle of a merge. */
+  async assertSkippable(rowId: number): Promise<void> {
+    // A merge of another item is let end first.
+    await this.passes.get(rowId);
+    const parent = this.state.parent(rowId);
+    if (parent && await this.deps.merge.parentInOperation(parent.run.runId)) {
+      throw new StepRequestOutdatedError('merge_in_progress', 'The parent\'s folder is in the middle of a git operation: finish it first');
+    }
+  }
+
   /** A person has decided about an item of the step. */
   decided(rowId: number, itemId: number): void {
     this.launcher.forget(itemId);
@@ -168,6 +182,7 @@ export class BatchCoordinator {
   }
 
   private tick(): void {
+    if (this.state.isClosed) return;
     this.ticking ??= setInterval(() => {
       for (const open of this.state.items.openRows()) this.schedule(open);
     }, this.deps.timing.retryMs).unref();
@@ -176,6 +191,13 @@ export class BatchCoordinator {
   private async stopRow(rowId: number): Promise<number[]> {
     // What is being started or merged is let finish: it is then stopped, or taken in.
     await this.passes.get(rowId);
+    // A merge the hub went away in is read, and what became of it written down; nothing new is begun.
+    const parent = this.state.parent(rowId);
+    for (const item of this.state.items.list(rowId)) {
+      if (parent && item.state === 'merging' && item.endedAt === null) {
+        await this.merge(rowId, item, this.state.items.latestAttempt(item.id)!, parent.run);
+      }
+    }
     const open = this.state.items.list(rowId).filter((item) => item.endedAt === null);
     const stopped = await Promise.all(open.map(async (item) => ((await this.childStops.stop(rowId, item)) ? null : item.threadId)));
     const left = stopped.filter((threadId) => threadId !== null);
@@ -268,6 +290,13 @@ export class BatchCoordinator {
     if (this.state.stopPending(rowId) || (parent.row.state === 'running' && this.state.stopRequested(rowId))) return this.stopRun(parent);
     if (!this.state.wanted(rowId)) return;
     const items = this.state.items.list(rowId);
+    if (await this.askAboutGone(rowId, items)) {
+      this.again.add(rowId);
+      return;
+    }
+    if (items.length > 0 && this.state.knownHead(rowId) === null) {
+      await this.keepHead(rowId, (await this.deps.workspace.head(parent.run, parent.snapshot!.target)).commit);
+    }
     const unstopped = await this.awaitStopped(rowId, items);
     if (items.length > 0 && items.every(isSettledItem)) {
       if (unstopped.size === 0) await this.finish(parent, items);
@@ -280,35 +309,58 @@ export class BatchCoordinator {
     if (await this.takeUp(parent, items, unstopped) || await this.startNext(parent, items, unstopped)) this.again.add(rowId);
   }
 
+  private async keepHead(rowId: number, commit: string): Promise<void> {
+    await this.state.write(rowId, () => {
+      if (this.state.knownHead(rowId) === null) this.state.setKnownHead(rowId, commit);
+    });
+  }
+
+  /** An item that waits for a sub-thread that was deleted would wait for ever: a person is asked. */
+  private async askAboutGone(rowId: number, items: RunItem[]): Promise<boolean> {
+    const present = new Set(items.map((item) => item.threadId));
+    for (const item of items) {
+      const gone = item.state === 'waiting' ? item.after.filter((threadId) => !present.has(threadId)) : [];
+      if (gone.length === 0) continue;
+      const reason = `dependency_gone: ${gone.map((id) => `#${id}`).join(', ')}`;
+      await this.state.write(rowId, () => this.state.items.setState(item.id, 'confirm', reason));
+      return true;
+    }
+    return false;
+  }
+
   /** Looks at what runs: makes the run of an attempt that has none, and takes in or puts to a person what has ended. */
   private async takeUp(parent: BatchParent, items: RunItem[], unstopped: ReadonlySet<number>): Promise<boolean> {
     const rowId = parent.row.id;
     for (const item of items) {
       if (item.state !== 'running' && item.state !== 'merging') continue;
       const attempt = this.state.items.latestAttempt(item.id)!;
-      if (attempt.childRunId === null) {
-        await this.launcher.launch(rowId, item, attempt);
-        return true;
+      if (item.state === 'running') {
+        if (attempt.childRunId === null) {
+          // A fix that was refused a moment ago waits out the interval; the others go on.
+          if (this.launcher.isDelayed(item.id)) continue;
+          await this.launcher.launch(rowId, item, attempt);
+          return true;
+        }
+        const outcome = childOutcome(this.state, item.threadId, attempt.childRunId);
+        // What has ended is not merged while something may still write to its folder.
+        if (outcome === 'working' || (outcome === 'done' && unstopped.has(item.id))) continue;
+        if (outcome !== 'done') {
+          await this.state.write(rowId, () => {
+            this.state.items.endAttempt(attempt.id);
+            this.state.items.setState(item.id, 'confirm', outcome);
+          });
+          return true;
+        }
       }
-      const outcome = childOutcome(this.state, item.threadId, attempt.childRunId);
-      // What has ended is not merged while something may still write to its folder.
-      if (outcome === 'working' || (outcome === 'done' && unstopped.has(item.id))) continue;
-      if (outcome !== 'done') {
-        await this.state.write(rowId, () => {
-          this.state.items.endAttempt(attempt.id);
-          this.state.items.setState(item.id, 'confirm', outcome);
-        });
-        return true;
-      }
-      await this.merge(rowId, item, attempt.id, {
-        itemId: item.id, threadId: item.threadId, parentRunId: parent.run.runId, childRunId: attempt.childRunId,
-      });
+      await this.merge(rowId, item, attempt, parent.run);
       return true;
     }
     return false;
   }
 
-  private async merge(rowId: number, item: RunItem, attemptId: number, subject: MergeSubject): Promise<void> {
+  /** Asks for the item's merge, or, for one that was asked already, what became of it. */
+  private async merge(rowId: number, item: RunItem, attempt: RunAttempt, run: RunRef): Promise<void> {
+    const subject: MergeSubject = { itemId: item.id, threadId: item.threadId, parentRunId: run.runId, childRunId: attempt.childRunId! };
     let result: MergeResult | { type: 'not_merged' };
     try {
       if (item.state === 'merging') {
@@ -317,25 +369,19 @@ export class BatchCoordinator {
         const asked = await this.state.write(rowId, () => {
           if (!this.state.wanted(rowId)) return false;
           this.state.items.setState(item.id, 'merging', null);
+          this.state.items.setMergeRefs(attempt.id, null, null);
           return true;
         });
         if (!asked) return;
         result = await this.deps.merge.merge(subject);
       }
     } catch (err) {
-      result = { type: 'check', reason: `merge_failed: ${messageOf(err)}` };
+      // What git said may hold the address of a remote: it goes to the log, not to the reason.
+      this.deps.warn(`[batch] item ${item.id} could not be merged: ${redactGitUrlCredentials(messageOf(err))}`);
+      result = { type: 'check', reason: 'merge_failed' };
     }
     // Written also when the step was called off meanwhile: what is merged is merged.
-    await this.state.write(rowId, () => {
-      if (result.type === 'not_merged') return this.state.items.setState(item.id, 'running', null);
-      this.state.items.endAttempt(attemptId);
-      if (result.type === 'merged') {
-        this.state.items.setMerged(attemptId, result.commit);
-        this.state.items.setState(item.id, 'done', null);
-      } else {
-        this.state.items.setState(item.id, 'confirm', result.type === 'conflict' ? 'merge_conflict' : `merge_check: ${result.reason}`);
-      }
-    });
+    await this.state.write(rowId, () => applyMerge(this.state, rowId, item, attempt, result));
   }
 
   private async startNext(parent: BatchParent, items: RunItem[], unstopped: ReadonlySet<number>): Promise<boolean> {

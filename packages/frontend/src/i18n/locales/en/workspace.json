@@ -699,7 +699,8 @@
       "skip": "Skip and go on",
       "skipDependents": "Skip what waits for it too",
       "skipUnlink": "Start what waits for it anyway",
-      "stopBatch": "Stop the whole batch"
+      "stopBatch": "Stop the whole batch",
+      "remerge": "Merge again"
     },
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -883,7 +884,11 @@
         "newWorktree": "A new worktree",
         "uncommitted_one": "Goes on in the worktree of the last attempt, with {{count}} file not committed",
         "uncommitted_other": "Goes on in the worktree of the last attempt, with {{count}} files not committed",
-        "uncommittedUnknown": "Goes on in the worktree of the last attempt. The files not committed could not be read"
+        "uncommittedUnknown": "Goes on in the worktree of the last attempt. The files not committed could not be read",
+        "merge": "Where it is merged",
+        "parentFolder": "Parent: {{path}} (branch {{branch}})",
+        "subFolder": "Sub-thread: {{path}} (branch {{branch}})",
+        "headMoved": "The parent's head moved from {{known}} to {{seen}}. Merging again accepts this head"
       },
       "step": {
         "attempt": "Attempt {{attempt}}",

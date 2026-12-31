@@ -737,6 +737,8 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         return null;
       };
       const forget = () => {
+        // Asked with nothing awaited before the deletion: a batch may have taken the task since this began.
+        assertNotOwnedByBatch(id, taskRepo.batchOwner(id));
         taskRepo.delete(id);
         // Its conversations stay: each goes into a thread of its own.
         threadConversations.adoptLoose();

@@ -699,7 +699,8 @@
       "skip": "とばして先へ",
       "skipDependents": "頼っているものも一緒にとばす",
       "skipUnlink": "頼りを外して始める",
-      "stopBatch": "まとめ全体を止める"
+      "stopBatch": "まとめ全体を止める",
+      "remerge": "もう一度取り込む"
     },
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -883,7 +884,11 @@
         "newWorktree": "新しく作ります",
         "uncommitted_one": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
         "uncommitted_other": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
-        "uncommittedUnknown": "前の続きから。コミットしていない変更は調べられませんでした"
+        "uncommittedUnknown": "前の続きから。コミットしていない変更は調べられませんでした",
+        "merge": "取り込みの場所",
+        "parentFolder": "親: {{path}}（枝 {{branch}}）",
+        "subFolder": "サブスレッド: {{path}}（枝 {{branch}}）",
+        "headMoved": "親の先頭が {{known}} から {{seen}} に動いています。もう一度取り込むと、この先頭を受け入れます"
       },
       "step": {
         "attempt": "{{attempt}} 回目",
