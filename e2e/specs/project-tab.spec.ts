@@ -1,6 +1,6 @@
 // The tab of a project on the new screen: from the list of projects to a file, to Git and its diff, and to a new thread.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
@@ -78,6 +78,73 @@ for (const [label, viewport] of [['wide', { width: 1440, height: 800 }], ['phone
   });
 }
 
+const workflowFile = (name: string, label: string) => {
+  const dir = path.join(hub.harness.dataDir, 'workflows');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${name}.toml`), `name = "${name}"\nlabel = "${label}"\n\n[[steps]]\nid = "plan"\nskill = "planning-default"\n`);
+};
+
+const propose = (pageId: string, title: string, body: string, version?: string) => hub.harness.api<{ proposalId: number }>('/wiki/proposals', {
+  method: 'POST',
+  body: JSON.stringify({
+    scope: { type: 'project', projectId: hub.projectId }, pageId, title, body, kind: 'fact', source: 'e2e', conflict: 'none', autoApply: false,
+    provenance: { by: 'Claude', source: 'e2e' }, ...(version !== undefined && { baseVersion: version }),
+  }),
+});
+
+for (const [label, viewport] of [['wide', { width: 1440, height: 800 }], ['phone', { width: 390, height: 720 }]] as const) {
+  test(`the wiki is edited, a proposal applied and a workflow looked at (${label})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const title = `Ports ${label}`;
+    const { proposalId } = await propose(`ports-${label}`, title, 'listen on 3001');
+    await hub.harness.api(`/wiki/proposals/${proposalId}/apply`, { method: 'POST', body: JSON.stringify({ revision: 1 }) });
+    await openProject(page);
+    await section(page, 'Wiki').click();
+    const wiki = page.locator('.project-wiki').filter({ visible: true });
+    await wiki.getByRole('button', { name: new RegExp(title) }).click();
+    await wiki.getByRole('button', { name: '編集' }).click();
+    await wiki.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' and 5173');
+    await section(page, 'ファイル').click();
+    await section(page, 'Wiki').click();
+    await expect(wiki.locator('.cm-content')).toContainText('and 5173');
+    await wiki.getByRole('button', { name: '保存' }).click();
+    await expect(wiki.locator('article')).toContainText('and 5173');
+    expect(await noSideScroll(page)).toBe(true);
+    await shot(page, `project-wiki-${label}`);
+
+    const { version } = await hub.harness.api<{ version: string }>(`/wiki/pages/ports-${label}?projectId=${hub.projectId}`);
+    await propose(`ports-${label}`, title, 'listen on 3001 and 9000', version);
+    // Read again when seen again.
+    await section(page, 'ファイル').click();
+    await section(page, 'Wiki').click();
+    await wiki.getByRole('tab', { name: '提案 1' }).click();
+    await wiki.locator('[data-card-head]').click();
+    await page.reload();
+    await expect(wiki.getByRole('list', { name: '差分' })).toBeVisible();
+    await wiki.getByRole('button', { name: '反映', exact: true }).click();
+    await expect(wiki.getByText('判断待ちはありません')).toBeVisible();
+
+    await section(page, 'ワークフロー').click();
+    const shown = page.locator('.list-detail').filter({ visible: true });
+    await shown.getByRole('button', { name: /開発の標準/ }).click();
+    await expect(shown.getByRole('list', { name: 'ステップ' })).toContainText('planning-default');
+    await expect(shown.getByLabel('定義の文（TOML）')).toContainText('dev-standard');
+    expect(await noSideScroll(page)).toBe(true);
+    await shot(page, `project-workflow-${label}`);
+    if (label === 'phone') {
+      await shown.getByRole('button', { name: /に戻る|へ戻る/ }).click();
+      await expect(shown.getByRole('button', { name: /開発の標準/ })).toBeFocused();
+    }
+    await section(page, 'スキル').click();
+    await shown.getByRole('button', { name: /planning-default/ }).click();
+    await expect(shown.getByRole('heading', { name: '使っているワークフロー' })).toBeVisible();
+    expect(await noSideScroll(page)).toBe(true);
+    await shot(page, `project-skill-${label}`);
+  });
+}
+
 test.describe('by touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 720 } });
 
@@ -110,5 +177,35 @@ test.describe('by touch', () => {
 
     await expect(page.getByRole('tab', { name: /^差分/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /new\.txt/ }).filter({ visible: true }).last()).toBeVisible();
+  });
+
+  test('a workflow pressed while the list is read again is the one that opens', async ({ page }) => {
+    workflowFile('middle', 'Middle flow');
+    await openProject(page);
+    await section(page, 'ワークフロー').tap();
+    const row = (name: string) => page.locator('.list-detail-list').filter({ visible: true }).getByRole('button', { name: new RegExp(name) });
+    await expect(row('Middle flow')).toBeVisible();
+    await section(page, 'ファイル').tap();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let fetched = 0;
+    await page.route(/\/api\/workflows\?/, async (route) => {
+      const response = await route.fetch();
+      fetched += 1;
+      await held;
+      await route.fulfill({ response });
+    });
+    workflowFile('aaa', 'Above flow');
+    await section(page, 'ワークフロー').tap();
+    await expect.poll(() => fetched).toBeGreaterThanOrEqual(1);
+
+    const box = (await row('Middle flow').boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    release();
+    await expect(row('Above flow')).toBeVisible();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    await expect(page.getByRole('heading', { name: 'Middle flow' })).toBeVisible();
   });
 });
