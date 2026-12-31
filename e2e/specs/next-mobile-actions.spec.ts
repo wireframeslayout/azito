@@ -20,13 +20,13 @@ test.afterAll(async () => { await hub.stop(); });
 const post = <T,>(url: string, body: object) => hub.harness.api<T>(url, { method: 'POST', body: JSON.stringify(body) });
 
 /** A thread with confirmations of its own, and nothing else waiting from an earlier test. */
-async function threadWithActions(title: string, names: string[]): Promise<number> {
+async function threadWithActions(title: string, names: string[], detail = '## 計画\n\n```ts\nconst sorted = items.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));\n```'): Promise<number> {
   const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
   for (const name of names) {
     await post(`/threads/${id}/actions`, {
       requestId: randomUUID(), kind: 'confirm', title: name, irreversible: false,
       options: [{ id: 'a', label: '進める' }, { id: 'b', label: 'やめる' }], recommended: 'a',
-      detail: '## 計画\n\n```ts\nconst sorted = items.toSorted((left, right) => right.createdAt.localeCompare(left.createdAt));\n```',
+      detail,
       evidence: [{ type: 'quote', source: '見本の本文', text: Array.from({ length: 12 }, (_, n) => `見本の根拠の ${n + 1} 行目`).join('\n\n') }],
     });
   }
@@ -97,12 +97,41 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
   await detail(page).getByRole('button', { name: '送る' }).tap();
 
   await expect(detail(page).getByText('済みました')).toBeVisible({ timeout: 20_000 });
+  await expect(detail(page).getByText('済みました')).toBeInViewport();
   await detail(page).getByRole('button', { name: '次の項目へ' }).tap();
   await expectDetail(page, '通し 2');
   await back(page);
   await expectList(page);
   await back(page);
   await expect(threadShown(page)).toBeVisible();
+  await page.context().close();
+});
+
+test('finds the answer below a long plan and keeps the place after sending then cancelling', async ({ browser }) => {
+  const longPlan = `## 長い計画\n\n${Array.from({ length: 45 }, (_, index) => `### 手順 ${index + 1}\n\n${'この段落は選択肢が最初の画面に出ない長さを作ります。'.repeat(4)}`).join('\n\n')}`;
+  const thread = await threadWithActions('長い計画', ['長い確認'], longPlan);
+  const page = await phone(browser, thread);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bottom(page, 'アクション').tap();
+  await listRow(page, '長い確認').tap();
+  await expectDetail(page, '長い確認');
+
+  const answer = detail(page).getByRole('radio', { name: /進める/ });
+  const jump = detail(page).getByRole('button', { name: /答える場所へ移動/ });
+  await expect(jump).toBeVisible();
+  await jump.tap();
+  await expect(answer).toBeInViewport();
+  await expect(answer).toBeFocused();
+  await answer.tap();
+  await page.waitForTimeout(600);
+  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await expect(detail(page).getByText(/送信します（あと \d+ 秒）/)).toBeVisible();
+  const beforeCancel = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  await page.waitForTimeout(600);
+  await detail(page).getByRole('button', { name: '取り消す' }).tap();
+  await expect(answer).toBeChecked();
+  const afterCancel = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  expect(Math.abs(afterCancel - beforeCancel)).toBeLessThan(40);
   await page.context().close();
 });
 
@@ -165,6 +194,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
   await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeVisible({ timeout: 20_000 });
+  await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeInViewport();
   await back(page);
   await expectList(page);
 

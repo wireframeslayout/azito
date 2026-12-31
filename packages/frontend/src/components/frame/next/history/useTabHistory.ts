@@ -188,11 +188,16 @@ export function useTabHistory(opening: boolean): void {
     if (step === 'replace') {
       // On a narrow screen, another tab than the entry had (the list's was closed) is not under the item it showed.
       const another = narrow && recorded !== null && tabViews.some((no) => !recorded.includes(no));
-      navigate(to, { replace: true, state: { ...state, ...(another && { mobileDetail: undefined }), tabViews } });
+      const replacement: Record<string, unknown> = { ...state, ...(another && { mobileDetail: undefined }), tabViews };
+      if (!narrow) delete replacement.mobileList;
+      navigate(to, { replace: true, state: replacement });
       return;
     }
     // The new entry is not one of a sheet or dialog that opened before it, nor shows the item of the one before.
-    const { closesOnBack: _, mobileDetail: __, ...rest } = state ?? {};
+    const rest = { ...(state ?? {}) };
+    delete rest.closesOnBack;
+    delete rest.mobileDetail;
+    if (!narrow) delete rest.mobileList;
     navigate(to, { state: { ...rest, tabViews } });
   };
   const latest = useRef(tie);

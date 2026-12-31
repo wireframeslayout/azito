@@ -7,6 +7,7 @@ import { useToastClearance } from '../../../hooks/useToastClearance';
 import { isEditableTarget } from '../../../lib/hotkeys/editable';
 import { isImeKey } from '../../../lib/ime';
 import { itemNoticeKey } from '../../../lib/noticeKeys';
+import { isKeyboardOpen } from '../../../lib/softKeyboard';
 import { watchItem } from '../../../lib/watchedChats';
 import '../../chat/chat.css';
 import '../../transcript/transcript.css';
@@ -69,7 +70,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     if (!focused.current || focused.current.isConnected) return;
     focused.current = null;
     // Not to what took the button's place: the next press of the key would take the answer back.
-    if (document.activeElement === document.body) heading.current!.focus();
+    if (document.activeElement === document.body) heading.current!.focus({ preventScroll: true });
   });
   const pressed = usePressedTarget();
   // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
@@ -83,7 +84,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   const titled = item !== undefined;
   const asked = request?.key === key ? request.seq : undefined;
   useEffect(() => {
-    if (asked !== undefined && titled) heading.current?.focus();
+    if (asked !== undefined && titled) heading.current?.focus({ preventScroll: true });
   }, [asked, titled]);
 
   // After the content is drawn: what is opened is what has been on screen.
@@ -109,7 +110,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     event.preventDefault();
     event.stopPropagation();
     // Out of a field first, to the heading; from there to the row.
-    if (isEditableTarget(event.target as HTMLElement)) heading.current!.focus();
+    if (isEditableTarget(event.target as HTMLElement)) heading.current!.focus({ preventScroll: true });
     else selection.back();
   };
 
@@ -118,6 +119,17 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   const gone = entry?.closed === true;
   const kind = item ? kindOf(item.source) : null;
   const fixed = item ? kind?.fixedAnswer?.(item) ?? null : null;
+  const returned = held?.state === 'returned' ? held : undefined;
+  const draft = item ? saved ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined : undefined;
+  const answer = draft?.answer ?? null;
+  const outdated = item !== undefined && draft !== undefined && draft.rev !== item.rev;
+  const waiting = held && held.state !== 'returned' ? held : undefined;
+  const busy = sending !== undefined || acting || verifying;
+  const needOpen = item?.openFirst === true && !opened;
+  const unreadable = error !== undefined && item?.openFirst === true;
+  const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item!, read.detail) ?? null : null;
+  const noteOnly = item?.commentable === 'alone' && answer === null && hasComment(draft?.comment);
+  const missing = item && kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
   // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
   let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
   if (outcome === 'sent' && selection.covering) goneText = t('actions.detail.done');
@@ -125,6 +137,60 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     if (entry?.closedState === 'withdrawn') goneText = t('actions.gone.withdrawn');
     else if (entry?.closedState) goneText = t('actions.gone.doneElsewhere');
   }
+
+  const [targetOffscreen, setTargetOffscreen] = useState(false);
+  const findAnswerTarget = useCallback((): HTMLElement | null => {
+    const root = section.current;
+    if (!root || !missing) return null;
+    const first = (selector: string) => root.querySelector<HTMLElement>(selector);
+    if (missing === 'comment') return first('.action-detail-controls textarea:not(:disabled), .action-detail-controls input:not(:disabled), .action-detail-scroll textarea:not(:disabled), .action-detail-scroll input:not(:disabled)');
+    if (missing === 'text') return first('.action-detail-scroll textarea:not(:disabled), .action-detail-scroll input:not(:disabled)');
+    if (missing === 'confirmChecks') return first('.action-detail-scroll input[type="checkbox"]:not(:checked), .action-detail-scroll [role="checkbox"][aria-checked="false"]');
+    if (missing === 'answerAll') {
+      const questions = root.querySelectorAll<HTMLElement>('.action-detail-scroll section[aria-labelledby]');
+      for (const question of questions) {
+        const options = question.querySelectorAll<HTMLElement>('[role="radio"], [role="checkbox"]');
+        const field = question.querySelector<HTMLElement>('textarea:not(:disabled), input:not(:disabled)');
+        const answered = [...options].some((option) => option.getAttribute('aria-checked') === 'true')
+          || (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value.trim() !== '';
+        if (!answered) return options.item(0) ?? field;
+      }
+      return null;
+    }
+    if (missing === 'evaluation') return first('.action-detail-controls [role="radio"][aria-checked="false"]');
+    return first('.action-detail-controls [role="radio"][aria-checked="false"], .action-detail-controls .choice-button[aria-pressed="false"], .action-detail-scroll [role="radio"][aria-checked="false"], .action-detail-scroll [role="checkbox"][aria-checked="false"], .action-detail-scroll input[type="checkbox"]:not(:checked)');
+  }, [missing]);
+  useEffect(() => {
+    const root = section.current;
+    const target = findAnswerTarget();
+    if (!root || !target) {
+      setTargetOffscreen(false);
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      setTargetOffscreen(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setTargetOffscreen(!entry.isIntersecting), {
+      root,
+      rootMargin: `0px 0px -${send.current?.offsetHeight ?? 0}px 0px`,
+      threshold: 0,
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [findAnswerTarget, answer, item?.rev]);
+  const goToAnswer = () => {
+    const target = findAnswerTarget();
+    if (!target) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    target.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!gone || !selection.covering || (isKeyboardOpen() && outcome !== 'sent')) return;
+    const root = section.current;
+    root?.scrollTo?.({ top: root.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [gone, selection.covering, outcome, next]);
 
   // Over the list there is no row beside it to press next: the way on is at the foot, where the send button was.
   const onward = gone && selection.covering && (
@@ -156,18 +222,6 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     );
   }
 
-  const returned = held?.state === 'returned' ? held : undefined;
-  // What the row shows of an answer that came back, also where this browser kept none of it.
-  const draft = saved ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined;
-  const answer = draft?.answer ?? null;
-  const outdated = draft !== undefined && draft.rev !== item.rev;
-  const waiting = held && held.state !== 'returned' ? held : undefined;
-  const busy = sending !== undefined || acting || verifying;
-  const needOpen = item.openFirst && !opened;
-  const unreadable = error !== undefined && item.openFirst;
-  const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item, read.detail) ?? null : null;
-  const noteOnly = item.commentable === 'alone' && answer === null && hasComment(draft?.comment);
-  const missing = kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
   const disabled = gone || busy || waiting !== undefined || needOpen || unreadable;
   const canSend = !disabled && current && missing === null && (fixed !== null || (!outdated && draft !== undefined));
 
@@ -220,7 +274,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
       <div className="action-detail-guard" {...guard.handlers}>
         <div className="action-detail-scroll">
           <div aria-live="polite" className="action-detail-notices">
-            {gone && <Notice tone="info">{goneText}</Notice>}
+            {gone && !selection.covering && <Notice tone="info">{goneText}</Notice>}
             {!gone && entry?.changed && (
               <Notice tone="warning" sub={[...new Set(entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })))].join(' · ') || undefined}>
                 {t('actions.detail.changed')}
@@ -239,6 +293,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
           {kind && props && <kind.Content {...props} />}
           {!gone && <KeptText draft={draft} />}
           {!kind && <p className="action-meta-line">{t('actions.detail.unknownSource')}</p>}
+          {gone && selection.covering && <div aria-live="polite" className="action-detail-notices"><Notice tone="info">{goneText}</Notice></div>}
         </div>
         {onward}
         {!gone && (
@@ -266,7 +321,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
                   onChange={(text) => store.writeComment(item, text)}
                   onFocus={() => {}}
                   onLeft={() => store.leaveComment(item)}
-                  onLeave={() => heading.current!.focus()}
+                  onLeave={() => heading.current!.focus({ preventScroll: true })}
                 />
               )}
             </div>
@@ -294,7 +349,9 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
                   </div>
                 ) : (
                   <div className="action-detail-buttons">
-                    <span className="action-detail-hint" role="status">{hint}</span>
+                    {hint && targetOffscreen ? (
+                      <button type="button" className="action-detail-hint action-detail-hint-button" aria-label={t('actions.detail.goToAnswer', { answer: hint })} onClick={goToAnswer}>{hint}</button>
+                    ) : <span className="action-detail-hint" role="status">{hint}</span>}
                     {needOpen && <Button size="sm" data-press={press('open')} onClick={() => selection.open(key)}>{t('actions.open')}</Button>}
                     <Button size="sm" variant="primary" data-press={press('send')} aria-disabled={!canSend || undefined} onClick={() => void submit()}>{t(fixed ? 'actions.todo.done' : 'actions.detail.send')}</Button>
                   </div>

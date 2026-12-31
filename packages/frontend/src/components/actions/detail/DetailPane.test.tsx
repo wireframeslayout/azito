@@ -412,6 +412,98 @@ describe('what stays', () => {
     expect(send().closest('.action-detail-foot')).not.toBeNull();
   });
 
+  it('offers a keyboard and touch path to the first missing answer when IntersectionObserver is unavailable', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    const jump = within(detail()).getByRole('button', { name: /Go to the answer: Choose an answer/ });
+    const firstChoice = within(detail()).getByRole('radio', { name: /Yes 1/ });
+    const scrollIntoView = vi.fn();
+    firstChoice.scrollIntoView = scrollIntoView;
+    await click(jump);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+    expect(document.activeElement).toBe(firstChoice);
+  });
+
+  it('takes a required plan comment to the comment field', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    hub.items = [sourced(1, 'run_decision')];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30), questions: null, questionsReadable: true });
+    await mount();
+    await open('Question 1');
+    await choose('Ask for changes');
+    const jump = within(detail()).getByRole('button', { name: /Go to the answer: Write the instruction/ });
+    const field = within(detail()).getByRole('textbox', { name: 'What to change' });
+    await click(jump);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('takes the first unanswered question, permission, ToDo, proposal, issue, step, and grouped item to the right control', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    const cases = [
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+          { question: 'First?', options: [{ label: 'first' }, { label: 'later' }] },
+          { question: 'Second?', options: [{ label: 'second' }, { label: 'later' }] },
+        ] } }),
+        target: /first/,
+      },
+      { item: sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'First ToDo question?', type: 'select', options: ['first', 'later'] }], questionsReadable: true,
+      }, target: /first/ },
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'permission', tool: 'Bash', input: { command: 'echo hi' } }),
+        target: /Allow once/,
+      },
+      { item: sourced(1, 'wiki_proposal'), detail: proposal(), target: /I checked the listed places/ },
+      { item: sourced(1, 'automation_fire', { choices: [
+        { id: 'start', label: 'Start', labelKey: 'start', recommended: false, answer: { action: 'start' } },
+        { id: 'decline', label: 'Decline', labelKey: 'decline', recommended: false, answer: { action: 'decline' } },
+      ] }), detail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Body', bodyChanged: false, settings: 'same',
+      }, target: /Start/ },
+      { item: sourced(1, 'run_step'), detail: step(), target: /Approve/ },
+      { item: sourced(1, 'run_item', { choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
+      }, target: /Retry/ },
+    ];
+    for (const testCase of cases) {
+      cleanup();
+      localStorage.clear();
+      hub = new FakeHub();
+      mocks.call = hub.call;
+      hub.items = [testCase.item];
+      hub.details.set('1', testCase.detail);
+      await mount();
+      if (testCase.item.kind === 'todo') fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+      await open('Question 1');
+      const jump = within(detail()).getByRole('button', { name: /Go to the answer/ });
+      await click(jump);
+      expect(document.activeElement, testCase.item.source).toHaveAccessibleName(testCase.target);
+    }
+  });
+
+  it('skips answered questions and points to the first unanswered question', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    hub.items = [sourced(1, 'session_request', { openFirst: false })];
+    hub.details.set('1', request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+      { question: 'First?', options: [{ label: 'first' }, { label: 'alternate' }] },
+      { question: 'Second?', options: [{ label: 'second' }, { label: 'later' }] },
+    ] } }));
+    await mount();
+    await open('Question 1');
+    await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
+    await choose('first');
+    await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
+    expect(document.activeElement).toHaveAccessibleName('second');
+  });
+
   it('does not take a click that lands on another choice than the one pressed', async () => {
     hub.items = [confirmation(1)];
     await mount();

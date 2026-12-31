@@ -26,6 +26,7 @@ let loaded: TabsState | null = null;
 let sheet: (open: boolean) => void;
 /** A second one, opened from the first: a dialog chosen in a menu. */
 let dialog: (open: boolean) => void;
+let refreshScreen: () => void;
 
 function Set_() {
   const [state, setState] = useState(() => loaded ?? emptyState());
@@ -64,6 +65,8 @@ function List() {
 }
 
 function Screen() {
+  const [, setVersion] = useState(0);
+  refreshScreen = () => setVersion((version) => version + 1);
   useTabHistory(false);
   return (
     <>
@@ -117,6 +120,24 @@ describe('"back" and "forward" over the tabs', () => {
     expect(shown()).toBe('a');
     await forward();
     expect(shown()).toBe('b');
+  });
+
+  it('does not keep a mobile list on a tab selection added while wide', async () => {
+    const router = await mount();
+    await open('a');
+    await open('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'b')!.no] } }));
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await select('a');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
+    await select('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await back();
+    expect(shown()).toBe('a');
   });
 
   it('adds nothing for the same tab chosen again, or a new title', async () => {
