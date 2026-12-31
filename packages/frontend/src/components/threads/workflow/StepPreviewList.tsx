@@ -60,11 +60,13 @@ export default function StepPreviewList({ steps, problems, marks }: {
                   <span className="workflow-step-name"><VisibleText text={step.label} /></span>
                   {marks?.has(step.id) && <Chip tone="red">{t(`workflow.start.mark.${marks.get(step.id)!}`)}</Chip>}
                   {step.kind === 'evaluate' && <Chip tone="purple">{t('workflow.evaluate')}</Chip>}
+                  {step.kind === 'threads' && <Chip tone="purple">{t('workflow.threads')}</Chip>}
                   <Chip tone={step.writes ? 'orange' : 'default'}>{t(step.writes ? 'workflow.writes' : 'workflow.readsOnly')}</Chip>
                   {step.confirm && <Chip tone="accent">{t('workflow.confirms')}</Chip>}
                 </div>
                 <p className="workflow-meta">
-                  {step.skill !== null ? t('workflow.skill', { skill: step.skill }) : <VisibleText text={step.question!} />}
+                  {step.kind === 'threads' ? <VisibleText text={t('workflow.runsEach', { workflow: step.workflow })} />
+                    : step.skill !== null ? t('workflow.skill', { skill: step.skill }) : <VisibleText text={step.question!} />}
                 </p>
                 <StepCondition step={step} labelOf={labelOf} />
                 <div className="workflow-partners">

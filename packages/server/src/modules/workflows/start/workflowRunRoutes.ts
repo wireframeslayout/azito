@@ -3,6 +3,7 @@ import { requireOperator } from '../../../shared/auth/requireOperator';
 import { registerRoute } from '../../../shared/http/registerRoute';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { ThreadError } from '../../threads/Thread';
+import { MAX_RUN_SNAPSHOT_BYTES } from '../snapshot/RunSnapshotContent';
 import { WorkflowRunError, type WorkflowRunStarter } from './WorkflowRunStarter';
 
 export interface WorkflowRunRouteOptions {
@@ -24,18 +25,24 @@ async function answer<T>(reply: FastifyReply, work: () => Promise<T>): Promise<T
   }
 }
 
+/**
+ * A list of sub-threads with long requests passes what a snapshot may hold before it passes the server's own limit, and
+ * is then answered with that reason (`too_large`). Room for 50 requests of the longest in a script of 3 bytes a letter.
+ */
+const BODY_LIMIT = 4 * MAX_RUN_SNAPSHOT_BYTES;
+
 const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fastify, { starter }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/preview', async (request, reply) => (
     answer(reply, () => starter.preview(Number(request.params.id), request.body))
-  ), options);
+  ), { ...options, bodyLimit: BODY_LIMIT });
 
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs', async (request, reply) => answer(reply, async () => {
     const run = await starter.start(Number(request.params.id), request.body);
     reply.status(201);
     return { run };
-  }), options);
+  }), { ...options, bodyLimit: BODY_LIMIT });
 
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/withdraw', async (request, reply) => (
     answer(reply, () => starter.withdraw(Number(request.params.id), request.body.requestId))

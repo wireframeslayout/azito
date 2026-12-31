@@ -30,7 +30,7 @@ const PAGE = { scope: { type: 'project', projectId: 1 }, pageId: 'ports', title:
 const agent = (id: string, extra: object = {}) => ({ id, label: `Step ${id}`, kind: 'agent', after: [], confirm: false, skill: 'plan', writes: false, conversation: 'run', ...extra });
 const definition = (name: string, extra: object = {}) => ({
   workflow: {
-    name, label: `Flow ${name}`,
+    name, label: `Flow ${name}`, standalone: true,
     steps: [agent('a', { profiles: ['gone-profile'] }), agent('b', { after: ['a'], skill: 'no-such-skill', writes: true, onFail: 'a', maxRetries: 2 })],
     ...extra,
   },
@@ -128,6 +128,22 @@ describe('the workflows', () => {
     expect(mocks.newThread).toHaveBeenCalledWith({ projectId: 1 });
     await click(within(steps).getByRole('button', { name: 'Open execution profiles' }));
     expect(path).toBe('/settings/execution-profiles');
+  });
+
+  it('marks a definition that other workflows run and starts nothing from it, and says what a threads step runs', async () => {
+    workflows = [definition('part', {
+      standalone: false,
+      steps: [{ id: 'items', label: 'Items', kind: 'threads', after: [], confirm: false, writes: true, workflow: 'dev-standard' }],
+    })];
+    await mount({ projectId: 1, section: 'workflows' });
+    expect(screen.getByText('Used by other workflows')).toBeInTheDocument();
+    await click(row('Flow part'));
+    const steps = screen.getByRole('list', { name: 'Steps' });
+    expect(within(steps).getByText('Sub-threads')).toBeInTheDocument();
+    expect(within(steps).getByText('Runs “dev-standard” for each sub-thread')).toBeInTheDocument();
+    expect(within(steps).queryByText('The execution profile is chosen at the start')).toBeNull();
+    expect(screen.getByText('Other workflows use this one; it cannot be started by itself.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start with this workflow' })).toBeNull();
   });
 
   it('says that a chosen definition is gone, with the way back', async () => {

@@ -30,7 +30,7 @@ function Step({ step, labelOf, known, onOpenProfiles }: StepProps) {
   const { t } = useTranslation('workspace');
   const missing = <Chip tone="red">{t('projectTab.definitions.missing')}</Chip>;
   const { names, count } = partnersOf(step);
-  const writes = step.kind === 'agent' && step.writes;
+  const writes = step.kind !== 'evaluate' && step.writes;
   const conditions = [
     ...(step.after.length > 1 ? [t('projectTab.definitions.after', { steps: step.after.map(labelOf).join(', ') })] : []),
     ...Object.entries(step.when ?? {}).map(([id, value]) => t('projectTab.definitions.when', { step: labelOf(id), value })),
@@ -41,20 +41,23 @@ function Step({ step, labelOf, known, onOpenProfiles }: StepProps) {
       <div className="definition-step-head">
         <span className="definition-step-name"><VisibleText text={step.label} /></span>
         {step.kind === 'evaluate' && <Chip tone="purple">{t('projectTab.definitions.evaluate')}</Chip>}
+        {step.kind === 'threads' && <Chip tone="purple">{t('projectTab.definitions.threads')}</Chip>}
         <Chip tone={writes ? 'orange' : 'default'}>{t(writes ? 'projectTab.definitions.writes' : 'projectTab.definitions.readsOnly')}</Chip>
         {step.confirm && <Chip tone="accent">{t('projectTab.definitions.confirms')}</Chip>}
         {count > 1 && <Chip>{t('projectTab.definitions.parallel', { number: count })}</Chip>}
       </div>
-      {step.kind === 'agent' ? (
+      {step.kind === 'agent' && (
         <p className="definition-meta">
           <span><VisibleText text={t('projectTab.definitions.skill', { skill: step.skill })} /></span>
           {known.skills && !known.skills.has(step.skill) && missing}
         </p>
-      ) : (
-        <p className="definition-meta"><span><VisibleText text={`${step.question} (${step.choices.join(' / ')})`} /></span></p>
+      )}
+      {step.kind === 'evaluate' && <p className="definition-meta"><span><VisibleText text={`${step.question} (${step.choices.join(' / ')})`} /></span></p>}
+      {step.kind === 'threads' && (
+        <p className="definition-meta"><span><VisibleText text={t('projectTab.definitions.runsEach', { workflow: step.workflow })} /></span></p>
       )}
       {conditions.length > 0 && <p className="definition-meta"><VisibleText text={conditions.join(' · ')} /></p>}
-      {names.length === 0 && <p className="definition-meta">{t('projectTab.definitions.profileAtStart')}</p>}
+      {names.length === 0 && step.kind !== 'threads' && <p className="definition-meta">{t('projectTab.definitions.profileAtStart')}</p>}
       {names.map((name) => (
         <p key={name} className="definition-meta">
           <span><VisibleText text={t('projectTab.definitions.profile', { profile: name })} /></span>

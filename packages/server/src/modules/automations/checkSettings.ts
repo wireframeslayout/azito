@@ -33,6 +33,7 @@ function labelProblems(provider: string, labels: string[]): FieldProblem[] {
 /** Whether the workflow takes what starts it and what it is given. */
 function workflowProblems(workflow: Workflow, { trigger, target }: CheckedSettings): FieldProblem[] {
   const problems: FieldProblem[] = [];
+  if (!workflow.standalone) problems.push(field('workflow', 'workflow_not_standalone', 'The workflow is run by other workflows only'));
   if (workflow.target.many) problems.push(field('workflow', 'workflow_many_targets', 'A workflow that works on many at once cannot be automated'));
   const { allow, events } = workflow.trigger;
   const takesTrigger = trigger.kind === 'schedule' ? allow.includes('schedule') : allow.includes('event') && events.includes('issue.labeled');

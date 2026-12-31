@@ -259,6 +259,14 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 
 Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
 
+#### Carrying out several sub-threads (cannot be started yet)
+
+A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`) has its definition and preview only. **This version does not start it** (409 `batch_not_available`).
+
+- Definition: `workflow` (the workflow each sub-thread is run with) is required, and a `target.many = true` workflow has exactly one such step. That workflow takes `input.kind = "request"` and has no `threads` step. `on_fail` cannot go back to a `threads` step or before it.
+- A conflicting merge is put right by the built-in `merge-fix` (`standalone = false`: other workflows use it and it cannot be started by itself, 409 `workflow_not_standalone`).
+- The preview and start bodies take `items` (`threadId`, `request`, and `after`, what has to be done first) and `maxParallel` (1 to 3). The preview answers `batch` with each item's request and outside text, and the workflows run for an item and for a conflict (with the layer each comes from). A problem of one sub-thread carries its `threadId`.
+
 #### What a workflow run leaves
 
 - The worktree a `steps` run made (or went on in) is **not removed or made again while it holds changes that are not committed (untracked files included), or while that cannot be told**. It is also kept when it is on no branch. A branch is never removed automatically.

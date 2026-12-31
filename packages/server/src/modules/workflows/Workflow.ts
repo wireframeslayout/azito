@@ -83,12 +83,24 @@ export interface EvaluateWorkflowStep extends WorkflowStepBase {
   choices: string[];
 }
 
-export type WorkflowStep = AgentWorkflowStep | EvaluateWorkflowStep;
+/**
+ * Runs `workflow` once for each sub-thread of the run's thread and merges what they did into the run's branch. It edits
+ * no file itself: the runs it starts do.
+ */
+export interface ThreadsWorkflowStep extends WorkflowStepBase {
+  kind: 'threads';
+  workflow: string;
+  writes: true;
+}
+
+export type WorkflowStep = AgentWorkflowStep | EvaluateWorkflowStep | ThreadsWorkflowStep;
 
 export interface Workflow {
   name: string;
   label: string;
   description?: string;
+  /** False: run by another workflow only, never started by itself. */
+  standalone: boolean;
   input: WorkflowInput;
   trigger: WorkflowTrigger;
   target: WorkflowTarget;

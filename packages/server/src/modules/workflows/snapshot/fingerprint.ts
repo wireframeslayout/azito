@@ -2,10 +2,18 @@ import { createHash } from 'crypto';
 import { z } from 'zod';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '@azito/contract';
 import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
+import { batchProblems, childStepsProblem, MAX_BATCH_ITEMS, MAX_BATCH_PARALLEL } from '../batchRules';
 import { checkStepRules } from '../stepRules';
 import { stepKindRule } from '../stepKindRules';
 import type { WorkflowLayer } from '../Workflow';
-import { RUN_SNAPSHOT_FORMAT, moduleNamesIn, type SnapshotStep, type WorkflowRunSnapshot } from './RunSnapshotContent';
+import {
+  RUN_SNAPSHOT_FORMAT,
+  moduleNamesIn,
+  type SnapshotBatch,
+  type SnapshotStep,
+  type SnapshotWorkflowCopy,
+  type WorkflowRunSnapshot,
+} from './RunSnapshotContent';
 
 /** JSON with object keys sorted at every depth; array order is kept. */
 export function canonicalJson(value: unknown): string {
@@ -27,6 +35,15 @@ export function canonicalJson(value: unknown): string {
 /** A parsed step holds only its kind's fields. The default kind is left out, whether it was written or not. */
 function stepContent({ kind, ...content }: SnapshotStep): Record<string, unknown> {
   return kind === undefined || kind === 'agent' ? content : { ...content, kind };
+}
+
+/** As for the snapshot itself: what a copy would run, not where it was read from. */
+function copyContent({ workflow, steps }: SnapshotWorkflowCopy): Record<string, unknown> {
+  return { workflow: { name: workflow.name, label: workflow.label }, steps: steps.map(stepContent) };
+}
+
+function batchContent({ child, fix, ...batch }: SnapshotBatch): Record<string, unknown> {
+  return { ...batch, child: copyContent(child), fix: copyContent(fix) };
 }
 
 /** What the fingerprint of a run is made of. */
@@ -60,6 +77,8 @@ export function runFingerprintContent(snapshot: WorkflowRunSnapshot): Record<str
     ),
     modules: snapshot.modules,
     target: snapshot.target,
+    // No key for a snapshot without one: its fingerprint, and an automation's, stay as they were.
+    ...(snapshot.batch && { batch: batchContent(snapshot.batch) }),
   };
 }
 
@@ -143,6 +162,29 @@ const targetSchema = z.object({
   }).strict(),
 }).strict();
 
+const workflowCopySchema = z.object({
+  workflow: workflowSchema,
+  steps: z.array(z.unknown()).min(1),
+}).strict();
+
+const batchItemSchema = z.object({
+  threadId: z.number().int().positive(),
+  title: z.string(),
+  request: z.string().min(1),
+  after: z.array(z.number().int().positive()),
+  inputTrust: z.enum(['trusted', 'untrusted']),
+  selfReviewMaxAttempts: z.number().nullable(),
+  external: z.object({ title: z.string(), description: z.string() }).strict().optional(),
+}).strict();
+
+const batchSchema = z.object({
+  maxParallel: z.number().int().min(1).max(MAX_BATCH_PARALLEL),
+  skipPr: z.literal(true),
+  items: z.array(batchItemSchema).min(1).max(MAX_BATCH_ITEMS),
+  child: workflowCopySchema,
+  fix: workflowCopySchema,
+}).strict();
+
 const runSnapshotSchema = z.object({
   format: z.literal(RUN_SNAPSHOT_FORMAT),
   workflow: workflowSchema,
@@ -151,9 +193,10 @@ const runSnapshotSchema = z.object({
   skills: z.record(z.string(), skillSchema),
   modules: z.record(z.string(), z.string()),
   target: targetSchema,
+  batch: batchSchema.optional(),
 }).strict();
 
-type ParsedRunSnapshot = Omit<z.infer<typeof runSnapshotSchema>, 'steps'> & { steps: SnapshotStep[] };
+type ParsedRunSnapshot = Omit<z.infer<typeof runSnapshotSchema>, 'steps' | 'batch'> & { steps: SnapshotStep[]; batch?: SnapshotBatch };
 
 const STEP_COMMON_SHAPE = {
   id: z.string().min(1),
@@ -164,7 +207,7 @@ const STEP_COMMON_SHAPE = {
   when: z.record(z.string(), z.string()).optional(),
 } satisfies z.ZodRawShape;
 
-function parseSnapshotSteps(rawSteps: readonly unknown[]): SnapshotStep[] {
+function parseSnapshotSteps(rawSteps: readonly unknown[], at: readonly string[] = []): SnapshotStep[] {
   const issues: Array<{ path: PropertyKey[]; message: string }> = [];
   const steps: SnapshotStep[] = [];
   rawSteps.forEach((rawStep, index) => {
@@ -178,7 +221,7 @@ function parseSnapshotSteps(rawSteps: readonly unknown[]): SnapshotStep[] {
     );
     const parsed = z.object({ ...STEP_COMMON_SHAPE, ...fields }).strict().safeParse(rawStep);
     if (!parsed.success) {
-      issues.push(...parsed.error.issues.map((issue) => ({ path: ['steps', index, ...issue.path], message: issue.message })));
+      issues.push(...parsed.error.issues.map((issue) => ({ path: [...at, 'steps', index, ...issue.path], message: issue.message })));
     } else {
       steps.push(parsed.data as SnapshotStep);
     }
@@ -215,11 +258,16 @@ function validateSkillFilePath(skillName: string, filePath: string, seen: Set<st
 
 const ruleOf = (step: SnapshotStep) => stepKindRule(step.kind) ?? stepKindRule(undefined)!;
 
+/** The steps of the snapshot and of the workflows it runs: each list is a run of its own. */
+function stepLists(snapshot: ParsedRunSnapshot): SnapshotStep[][] {
+  return [snapshot.steps, ...(snapshot.batch ? [snapshot.batch.child.steps, snapshot.batch.fix.steps] : [])];
+}
+
 /** The texts of a snapshot that may name a module: the skill bodies and the steps' own. */
 function expandedTexts(snapshot: ParsedRunSnapshot): { where: string; text: string }[] {
   return [
     ...Object.entries(snapshot.skills).map(([name, skill]) => ({ where: `skill "${name}"`, text: skill.body })),
-    ...snapshot.steps.flatMap((step) => {
+    ...stepLists(snapshot).flat().flatMap((step) => {
       const text = ruleOf(step).ownText(step);
       return text === null ? [] : [{ where: `step "${step.id}"`, text }];
     }),
@@ -227,11 +275,12 @@ function expandedTexts(snapshot: ParsedRunSnapshot): { where: string; text: stri
 }
 
 function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
-  const usedProfiles = new Set(snapshot.steps.flatMap((step) => ruleOf(step).snapshotProfiles(step) ?? []));
+  const steps = stepLists(snapshot).flat();
+  const usedProfiles = new Set(steps.flatMap((step) => ruleOf(step).snapshotProfiles(step) ?? []));
   for (const name of Object.keys(snapshot.profiles)) {
     if (!usedProfiles.has(name)) throw new Error(`Invalid run snapshot: profile "${name}" is not used by any step`);
   }
-  const usedSkills = new Set(snapshot.steps.map((step) => ruleOf(step).skillName(step)));
+  const usedSkills = new Set(steps.map((step) => ruleOf(step).skillName(step)));
   for (const name of Object.keys(snapshot.skills)) {
     if (!usedSkills.has(name)) throw new Error(`Invalid run snapshot: skill "${name}" is not used by any step`);
   }
@@ -241,11 +290,12 @@ function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
   }
 }
 
-function validateReferences(snapshot: ParsedRunSnapshot): void {
-  const ruleIssues = checkStepRules(snapshot.steps.map((step) => ruleOf(step).ruleInput(step, 'snapshot')), 'snapshot');
+/** The step rules, and that every profile and skill the steps of one run name is there. */
+function validateSteps(snapshot: ParsedRunSnapshot, steps: readonly SnapshotStep[]): void {
+  const ruleIssues = checkStepRules(steps.map((step) => ruleOf(step).ruleInput(step, 'snapshot')), 'snapshot');
   if (ruleIssues.length > 0) throw new Error(`Invalid run snapshot: ${formatIssues(ruleIssues)}`);
 
-  for (const step of snapshot.steps) {
+  for (const step of steps) {
     const rule = ruleOf(step);
     for (const profile of rule.snapshotProfiles(step) ?? []) {
       if (!hasOwn(snapshot.profiles, profile)) {
@@ -258,11 +308,36 @@ function validateReferences(snapshot: ParsedRunSnapshot): void {
     }
   }
   // Steps that continue the run's one conversation cannot change harness (`checkStepRules` limits each to one partner).
-  const runProfiles = snapshot.steps.flatMap((step) => (ruleOf(step).conversation(step) === 'run' ? ruleOf(step).snapshotProfiles(step) ?? [] : []));
+  const runProfiles = steps.flatMap((step) => (ruleOf(step).conversation(step) === 'run' ? ruleOf(step).snapshotProfiles(step) ?? [] : []));
   const runHarnesses = new Set(runProfiles.map((name) => snapshot.profiles[name].harness));
   if (runHarnesses.size > 1) {
     throw new Error(`Invalid run snapshot: the steps of the run conversation use different harnesses (${[...runHarnesses].sort().join(', ')})`);
   }
+}
+
+/** The `threads` step and what it runs come together, and hold to what a start holds them to. */
+function validateBatch({ steps, batch }: ParsedRunSnapshot): void {
+  const threadsSteps = steps.filter((step) => step.kind === 'threads').length;
+  if (threadsSteps !== (batch ? 1 : 0)) {
+    throw new Error('Invalid run snapshot: a batch comes with exactly one threads step, and only with one');
+  }
+  if (!batch) return;
+  for (const { workflow, steps: copied } of [batch.child, batch.fix]) {
+    const why = childStepsProblem(copied);
+    if (why) throw new Error(`Invalid run snapshot: workflow "${workflow.name}" ${why}`);
+  }
+  const problems = batchProblems(batch.items, batch.maxParallel);
+  if (problems.length > 0) throw new Error(`Invalid run snapshot: ${problems.map((found) => found.message).join('; ')}`);
+  for (const item of batch.items) {
+    if ((item.inputTrust === 'untrusted') !== (item.external !== undefined)) {
+      throw new Error(`Invalid run snapshot: thread ${item.threadId} carries outside text exactly when it is untrusted`);
+    }
+  }
+}
+
+function validateReferences(snapshot: ParsedRunSnapshot): void {
+  validateBatch(snapshot);
+  for (const steps of stepLists(snapshot)) validateSteps(snapshot, steps);
   for (const [name, skill] of Object.entries(snapshot.skills)) {
     const seenPaths = new Set<string>();
     for (const file of skill.files) {
@@ -313,7 +388,16 @@ export function parseRunSnapshot(content: string): WorkflowRunSnapshot {
   if (!parsed.success) {
     throw new Error(`Invalid run snapshot: ${formatIssues(parsed.error.issues)}`);
   }
-  const snapshot: ParsedRunSnapshot = { ...parsed.data, steps: parseSnapshotSteps(parsed.data.steps) };
+  // Each key is written over in its place: what is stored is this object as text.
+  const snapshot = { ...parsed.data, steps: parseSnapshotSteps(parsed.data.steps) } as ParsedRunSnapshot;
+  const { batch } = parsed.data;
+  if (batch) {
+    snapshot.batch = {
+      ...batch,
+      child: { ...batch.child, steps: parseSnapshotSteps(batch.child.steps, ['batch', 'child']) },
+      fix: { ...batch.fix, steps: parseSnapshotSteps(batch.fix.steps, ['batch', 'fix']) },
+    };
+  }
   validateReferences(snapshot);
   return snapshot as WorkflowRunSnapshot;
 }

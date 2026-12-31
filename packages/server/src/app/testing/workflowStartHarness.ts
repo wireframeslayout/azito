@@ -110,6 +110,7 @@ export async function setUp(): Promise<void> {
   announced = [];
   announcingFails = false;
   duringResourceCheck = () => undefined;
+  duringTrustCheck = () => undefined;
   executing = new Set();
   attach();
 }
@@ -124,6 +125,10 @@ export async function tearDown(): Promise<void> {
 /** Run while a start is measuring the machine's resources. */
 export let duringResourceCheck: () => void | Promise<void> = () => undefined;
 export function whileResourcesAreMeasured(work: () => void): void { duringResourceCheck = work; }
+
+/** Run while a start asks whether the project's folder is trusted, after the answer is found. */
+let duringTrustCheck: () => void = () => undefined;
+export function whileTrustIsAsked(work: () => void): void { duringTrustCheck = work; }
 
 /** The hub's parts over the harness, as `wiring.ts` puts them together. */
 export function attach(): void {
@@ -155,6 +160,9 @@ export function attach(): void {
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
   });
   gate = new ThreadGate(threads, new KeyedMutex());
+  const folderRefusal = projectFolderRefusal(new StartLocationPolicy({
+    serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
+  }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
     threads,
     tasks,
@@ -173,9 +181,11 @@ export function attach(): void {
     projectServerRepo,
     serverRepo: harness.serverRepo,
     projectSecretRepo: { findByProject: () => [] },
-    folderRefusal: projectFolderRefusal(new StartLocationPolicy({
-      serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
-    }), new SqliteSessionRepository(db)),
+    folderRefusal: async (projectId, serverName) => {
+      const refusal = await folderRefusal(projectId, serverName);
+      duringTrustCheck();
+      return refusal;
+    },
     transportFactory: harness.transportFactory,
     worktreeServiceFactory,
     workflowLoader: new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') }),

@@ -61,7 +61,10 @@ beforeEach(async () => {
   await setUp();
   const { db } = harness;
   fs.writeFileSync(workflowFile('auto'), AUTO);
-  fs.writeFileSync(workflowFile('many'), AUTO.replace('name = "auto"', 'name = "many"').replace('[run]', '[target]\nmany = true\n\n[run]'));
+  fs.writeFileSync(workflowFile('many'), AUTO.replace('name = "auto"', 'name = "many"').replace('[run]', '[target]\nmany = true\n\n[run]')
+    .replace('id = "plan"\nskill = "plan-skill"', 'id = "items"\nkind = "threads"\nworkflow = "auto"'));
+  fs.writeFileSync(workflowFile('merge-fix'), AUTO.replace('name = "auto"', 'name = "merge-fix"'));
+  fs.writeFileSync(workflowFile('part'), AUTO.replace('name = "auto"', 'name = "part"\nstandalone = false'));
   const projectRepo = new SqliteProjectRepository(db, new SqliteWindowRepository(db));
   repositoryId = projectRepo.addRepository(1, 'https://github.com/owner/repo', 'repo', 'github', 'owner', 'repo');
   const projectServerRepo = new SqliteProjectServerRepository(db);
@@ -186,6 +189,7 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(await refused(fixed({ trigger: { ...schedule, timeZone: 'Asia/Nowhere' } }))).toEqual([['trigger.timeZone', 'unknown_time_zone']]);
     expect(await refused(fixed({ workflow: 'none' }))).toEqual([['workflow', 'workflow_not_found']]);
     expect(await refused(fixed({ workflow: 'many' }))).toEqual([['workflow', 'workflow_many_targets']]);
+    expect(await refused(fixed({ workflow: 'part' }))).toEqual([['workflow', 'workflow_not_standalone']]);
     // `flow` can be started by hand only.
     expect(await refused(fixed({ workflow: 'flow' }))).toEqual([['trigger.kind', 'trigger_not_allowed']]);
     expect(await refused(fixed({ trigger: { kind: 'issue' } }))).toEqual([['target.kind', 'target_needs_issues']]);
@@ -283,6 +287,17 @@ describe('automations', { timeout: 120_000 }, () => {
     for (const label of ['None', 'none', 'ANY']) expect(await refused(['ready', label])).toEqual(['reserved_label']);
     expect(await refused(['\u3164'])).toEqual(['invisible_label']);
     await created(issues(['none-of-these']));
+  });
+
+  it('refuses to run a workflow that became a batch of sub-threads, or one other workflows run', async () => {
+    const automation = await created();
+    fs.writeFileSync(workflowFile('auto'), fs.readFileSync(workflowFile('many'), 'utf8')
+      .replace('name = "many"', 'name = "auto"').replace('workflow = "auto"', 'workflow = "part"'));
+    const batch = await previewOf(automation.id);
+    expect([codes(batch), batch.fingerprint]).toEqual([expect.arrayContaining(['workflow_many_targets', 'batch_not_available']), null]);
+    fs.writeFileSync(workflowFile('auto'), AUTO.replace('name = "auto"', 'name = "auto"\nstandalone = false'));
+    const part = await previewOf(automation.id);
+    expect([codes(part), part.fingerprint]).toEqual([['workflow_not_standalone'], null]);
   });
 
   it('keeps what lost its workflow, profile or server readable, and says why it would not run', async () => {

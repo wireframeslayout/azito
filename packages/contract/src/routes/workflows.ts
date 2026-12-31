@@ -39,12 +39,21 @@ const stepSchema = z.discriminatedUnion('kind', [
     question: z.string(),
     choices: z.array(z.string()),
   }),
+  z.object({
+    ...commonStepFields,
+    kind: z.literal('threads'),
+    /** The workflow each sub-thread is run with. */
+    workflow: z.string(),
+    writes: z.literal(true),
+  }),
 ]);
 
 const workflowSchema = z.object({
   name: z.string(),
   label: z.string(),
   description: z.string().optional(),
+  /** False: run by other workflows only, never started by itself. */
+  standalone: z.boolean(),
   input: z.object({
     kind: inputKindSchema,
     label: z.string(),

@@ -79,12 +79,17 @@ many = true
 [run]
 each = "same_thread"
 when_waiting = "skip"
-max_parallel = 5
-${TWO_STEPS}`));
+max_parallel = 2
+
+[[steps]]
+id = "items"
+kind = "threads"
+workflow = "dev-standard"
+`));
     expect(w.input).toEqual({ kind: 'request', label: '依頼内容', required: true, example: '一覧を日付で絞り込みたい' });
     expect(w.trigger).toEqual({ allow: ['now', 'event'], default: 'event', events: ['issue.labeled'] });
     expect(w.target).toEqual({ many: true });
-    expect(w.run).toEqual({ each: 'same_thread', whenWaiting: 'skip', maxParallel: 5 });
+    expect(w.run).toEqual({ each: 'same_thread', whenWaiting: 'skip', maxParallel: 2 });
   });
 
   it('rejects [input] without kind', () => {
@@ -105,7 +110,7 @@ ${TWO_STEPS}`));
   it('names an unknown kind and the available kinds', () => {
     const message = errorOf(doc('[[steps]]\nid = "review"\nkind = "choice"\nprofiles = "x"'));
     expect(message).toContain('steps[0] (review).kind');
-    expect(message).toContain('unknown kind "choice" (available: agent, evaluate)');
+    expect(message).toContain('unknown kind "choice" (available: agent, evaluate, threads)');
     expect(message).not.toContain('profiles');
   });
 
@@ -1093,5 +1098,63 @@ describe('parseWorkflowToml: evaluate and when', () => {
     for (const part of ['name:', 'steps[1] (b).skill: required', 'steps[0] (a).writes:', 'steps[1] (b).after.0:', 'trigger.default:']) {
       expect(message).toContain(part);
     }
+  });
+});
+
+const BATCH = `
+[target]
+many = true
+
+[[steps]]
+id = "items"
+kind = "threads"
+workflow = "dev-standard"
+writes = true
+
+[[steps]]
+id = "review"
+skill = "s"
+confirm = true
+after = ["items"]
+
+[[steps]]
+id = "push"
+skill = "s"
+writes = true
+`;
+
+describe('parseWorkflowToml: threads', () => {
+  it('reads a threads step, which needs no confirmation before it, and whether the workflow stands alone', () => {
+    const w = parseWorkflowToml(doc(BATCH));
+    expect(w.standalone).toBe(true);
+    expect(w.steps[0]).toEqual({ id: 'items', label: 'items', kind: 'threads', after: [], confirm: false, workflow: 'dev-standard', writes: true });
+    expect(parseWorkflowToml(doc(BATCH.replace('writes = true\n\n[[steps]]', '\n[[steps]]'))).steps[0]).toMatchObject({ writes: true });
+    expect(parseWorkflowToml(`standalone = false\n${doc(TWO_STEPS)}`).standalone).toBe(false);
+  });
+
+  it('takes a later step that goes back to one after it', () => {
+    const fix = '\n[[steps]]\nid = "check"\nskill = "s"\non_fail = "review"\n';
+    expect(() => parseWorkflowToml(doc(BATCH + fix))).not.toThrow();
+  });
+
+  const item = 'kind = "threads"\nworkflow = "dev-standard"';
+  it.each([
+    ['without a workflow', BATCH.replace('workflow = "dev-standard"\n', ''), 'required for kind "threads"'],
+    ['with a skill', BATCH.replace(item, `${item}\nskill = "s"`), 'field is not allowed for kind "threads"'],
+    ['with profiles', BATCH.replace(item, `${item}\nprofiles = ["a"]`), 'field is not allowed'],
+    ['with a count', BATCH.replace(item, `${item}\ncount = 2`), 'field is not allowed'],
+    ['with a conversation', BATCH.replace(item, `${item}\nconversation = "new"`), 'field is not allowed'],
+    ['with verify', BATCH.replace(item, `${item}\nverify = "push"`), 'field is not allowed'],
+    ['with on_fail', BATCH.replace(item, `${item}\non_fail = "items"`), 'field is not allowed'],
+    ['with writes = false', BATCH.replace('writes = true', 'writes = false'), 'steps[0] (items).writes'],
+    ['without many', BATCH.replace('many = true', 'many = false'), 'needs target.many = true'],
+    ['many without it', `[target]\nmany = true\n${TWO_STEPS}`, 'needs a step of kind "threads" (remove the line "many = true" to use this workflow)'],
+    ['twice', `${BATCH}\n[[steps]]\nid = "again"\n${item}\n`, 'one threads step at most'],
+    ['more at once than three', `[run]\nmax_parallel = 4\n${BATCH}`, '3 at most'],
+    ['gone back to', BATCH.replace('confirm = true\nafter', 'confirm = true\non_fail = "items"\nafter'), 'it cannot be gone back to'],
+    ['gone back over', BATCH.replace('id = "items"', 'id = "items"\nafter = ["plan"]').replace('[[steps]]', '[[steps]]\nid = "plan"\nskill = "s"\n\n[[steps]]')
+      .replace('confirm = true\nafter', 'confirm = true\non_fail = "plan"\nafter'), 'it cannot be gone back to'],
+  ])('refuses a threads step %s', (_name, body, reason) => {
+    expect(errorOf(doc(body))).toContain(reason);
   });
 });

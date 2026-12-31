@@ -68,9 +68,10 @@ export default function WorkflowDetail({ name, projectId, isVisible, onStart, on
             <h3 className="definition-title"><VisibleText text={workflow.label || workflow.name} /></h3>
             <p className="definition-meta"><span>{workflow.name}</span><LayerChips definition={definition} /></p>
             {workflow.description !== undefined && <p className="definition-meta"><VisibleText text={workflow.description} /></p>}
-            {onStart
-              ? <div><Button variant="primary" size="sm" onClick={onStart}>{t('projectTab.definitions.start')}</Button></div>
-              : <p className="definition-meta">{t('projectTab.definitions.startFromProject')}</p>}
+            {!workflow.standalone ? <p className="definition-meta">{t('projectTab.definitions.usedByOthersOnly')}</p>
+              : onStart
+                ? <div><Button variant="primary" size="sm" onClick={onStart}>{t('projectTab.definitions.start')}</Button></div>
+                : <p className="definition-meta">{t('projectTab.definitions.startFromProject')}</p>}
             {failed.map((names, index) => (
               <Notice key={index} tone="warning" role="alert" action={<Button size="sm" onClick={names.reload}>{t('projectTab.definitions.retry')}</Button>}>
                 {t('projectTab.definitions.namesUnknown', { error: names.error })}
