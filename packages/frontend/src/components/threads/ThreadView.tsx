@@ -7,6 +7,8 @@ import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
+import AutomationBar from '../automations/AutomationBar';
+import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
@@ -79,6 +81,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
 }
 
 function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+  const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
   // Asked for as search does: the request finds the conversation's thread, this one or another.
@@ -87,7 +90,10 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const shown = useShownConversation(detail, sessionId, onSelectSession);
   const { data, error, refresh } = detail;
   const readOnly = useIsReadOnly();
-  const compose = useThreadCompose(data, sessionId, readOnly);
+  const automation = useThreadAutomation(threadId, isVisible);
+  // Not known yet is not "none": the form for a first conversation waits for the answer. A failed read says nothing of one.
+  const hasAutomation = automation.error ? false : automation.automation === undefined ? undefined : automation.automation !== null;
+  const compose = useThreadCompose(data, sessionId, readOnly, hasAutomation);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   const made = useConversationMade(isVisible);
@@ -213,7 +219,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   };
 
   return (
-    <div className="thread-view">
+    <div className="thread-view" ref={root} tabIndex={-1}>
       <ThreadHeader
         thread={data}
         shown={selected ?? null}
@@ -228,6 +234,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
+      <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
       {error && (
         <div className="thread-notice">
           {gone

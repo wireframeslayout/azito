@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
+vi.mock('../automations/useThreadAutomation', () => ({ useThreadAutomation: () => ({ automation: null, error: null }) }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 // More than one hook of the view listens: a notice goes to each.

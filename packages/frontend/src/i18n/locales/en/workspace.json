@@ -1603,7 +1603,18 @@
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
       "start_withdrawn": "This start was withdrawn. Press Start again.",
       "batch_not_available": "This version cannot start a run of several sub-threads yet.",
-      "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself."
+      "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself.",
+      "workflow_many_targets": "A workflow that works on many at once cannot be used. Choose another",
+      "trigger_not_allowed": "This workflow cannot be started this way",
+      "target_needs_issues": "Starting on issues needs issues as the target",
+      "input_not_accepted": "This workflow does not take this target",
+      "repository_not_found": "The repository is not one of the project. Choose again",
+      "invisible_label": "A label is made of characters that cannot be seen. Fix the label",
+      "reserved_label": "GitLab does not take this label name. Fix the label",
+      "public_repository_needs_label": "A public repository needs a label",
+      "repository_unreadable": "Whether the repository is public cannot be read. Name a label, or try again later",
+      "unknown_time_zone": "Unknown time zone. Choose again",
+      "repository_unavailable": "The repository cannot be read. Check the server and folder"
     },
     "level": {
       "beside": "Side by side",

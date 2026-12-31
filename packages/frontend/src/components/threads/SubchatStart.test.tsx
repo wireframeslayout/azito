@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   projects: [1, 2],
 }));
 
+vi.mock('../automations/useThreadAutomation', () => ({ useThreadAutomation: () => ({ automation: null, error: null }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 vi.mock('../chat/postTurn', () => ({ postTurn: (sessionId: number, message: { id: string; text: string }) => mocks.post(sessionId, message) }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));

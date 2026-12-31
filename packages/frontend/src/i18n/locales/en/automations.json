@@ -1,0 +1,252 @@
+{
+  "retry": "Try again",
+  "tab": {
+    "new": "Create an automation",
+    "edit": "Edit automation"
+  },
+  "new": {
+    "label": "What to create",
+    "thread": "Thread",
+    "automation": "Automation"
+  },
+  "entry": {
+    "create": "Create an automation"
+  },
+  "refusal": {
+    "workflow_not_standalone": "Only other workflows use this one",
+    "workflow_many_targets": "A workflow that works on many at once cannot be used",
+    "trigger_not_allowed": "This workflow cannot be started this way",
+    "target_needs_issues": "Starting on issues needs issues as the target",
+    "input_not_accepted": "This workflow does not take this target"
+  },
+  "form": {
+    "newTitle": "New automation",
+    "editTitle": "Edit automation",
+    "project": "Project",
+    "name": "Name",
+    "nameKeepsTitle": "A new name does not rename the thread.",
+    "request": "Request",
+    "repository": "Repository",
+    "chooseRepository": "Choose a repository",
+    "labels": "Labels",
+    "labelsPlaceholder": "Type a label and press Enter",
+    "publicNeedsLabel": "A public repository needs at least one label.",
+    "visibilityUnknown": "Whether the repository is public cannot be read. Name a label, or try again later.",
+    "authors": {
+      "label": "Authors who need no approval",
+      "add": "Add an author",
+      "item": "Author {{number}}",
+      "remove": "Remove author {{number}}",
+      "none": "Left empty, every issue waits for your approval.",
+      "stolen": "If their key is stolen, what is written with it runs as it is.",
+      "stillAsked": "A chosen author's issue still needs approval when someone else edited it, it was moved, or its history cannot be read.",
+      "gitlabMoves": "On GitLab, an issue moved here can go unnoticed."
+    },
+    "target": {
+      "label": "Target",
+      "fixed": "A fixed request",
+      "issues": "Issues of a repository"
+    },
+    "trigger": {
+      "label": "Starts",
+      "schedule": "At set times",
+      "issue": "When an issue is labelled"
+    },
+    "days": {
+      "label": "Days",
+      "daily": "Every day",
+      "weekdays": "Weekdays",
+      "custom": "Choose days"
+    },
+    "weekday": {
+      "0": "Sun",
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat"
+    },
+    "times": {
+      "label": "Times",
+      "item": "Time {{number}}",
+      "remove": "Remove time {{number}}",
+      "add": "Add a time"
+    },
+    "timeZone": "Time zone",
+    "next": {
+      "label": "Next runs",
+      "incomplete": "Shown once days and times are set",
+      "waiting": "Checking…",
+      "failed": "The next times cannot be read"
+    },
+    "place": "Where (usually left as is)",
+    "server": "Server",
+    "serverDefault": "Same as the project's threads",
+    "baseBranch": "Base branch",
+    "baseBranchDefault": "As the project is set",
+    "parallel": "Runs at once",
+    "parallelDefault": "As the workflow says",
+    "missing": {
+      "server": "This project has no usable server (working folder).",
+      "openServers": "Register a server",
+      "repository": "This project has no repository.",
+      "openRepositories": "Register a repository"
+    },
+    "loadFailed": "The choices could not be read",
+    "gone": "This automation is gone",
+    "changedElsewhere": "It was changed elsewhere. Saving does not overwrite it.",
+    "loadCurrent": "Load what is there now",
+    "refused": "Some fields need a change",
+    "unknown": {
+      "found": "No answer came. It may have been created.",
+      "notFound": "No answer came. It does not seem to have been created; you can send it again.",
+      "unread": "No answer came and the list cannot be read. Sending again may create it twice.",
+      "open": "Open \"{{name}}\" (#{{number}})"
+    },
+    "savingTurnsOff": "Saving turns it off. Check it and turn it on again.",
+    "stillMissing": "Still needed: {{fields}}",
+    "separator": ", ",
+    "fieldName": {
+      "name": "name",
+      "workflow": "workflow",
+      "profile": "execution profile",
+      "request": "request",
+      "repository": "repository",
+      "schedule": "times"
+    },
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "saved": "Saved. It is off."
+  },
+  "bar": {
+    "label": "Automation",
+    "on": "On",
+    "off": "Off",
+    "next": "Next run: {{time}}",
+    "watching": "Watching issues",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "look": "Check contents",
+    "edit": "Edit",
+    "delete": "Delete",
+    "again": "Check and turn on again",
+    "pausedFailures": "Turned off after failing several times in a row. Fix the cause, then check and turn it on again.",
+    "pausedChanged": "Turned off because what it runs changed. See what changed, then turn it on again.",
+    "loadFailed": "The automation could not be read",
+    "deleteTitle": "Delete \"{{name}}\"?",
+    "deleteMessage": "The automation is deleted. Its thread and results stay.",
+    "deleted": "Deleted. The thread and results are still there.",
+    "noAnswer": "No answer came ({{reason}})",
+    "stillStopping": "It is off, but a run is not yet seen to have stopped",
+    "notDeletedStillStopping": "Not deleted: a run is not yet seen to have stopped",
+    "runsUnknown": "Turned off. The runs at work could not be read."
+  },
+  "running": {
+    "title": "Runs at work: {{count}}",
+    "disableMessage": "It is off. What about the runs at work?",
+    "deleteMessage": "Choose what happens to the runs at work before deleting.",
+    "keep": "Keep them going",
+    "stop": "Stop them too",
+    "keepAndDelete": "Delete and keep them going",
+    "stopAndDelete": "Stop and delete"
+  },
+  "review": {
+    "title": "Check contents: {{name}}",
+    "reading": "Reading the workflow, skills, modules and repository issues… (this can take a minute)",
+    "failed": "The contents could not be read",
+    "enable": "Turn on",
+    "enableAgain": "Turn on with these contents",
+    "enabled": "Turned on",
+    "head": {
+      "when": "When",
+      "what": "On what",
+      "workflow": "Workflow",
+      "permissions": "Permissions",
+      "outside": "Acts outside"
+    },
+    "when": {
+      "schedule": "{{days}} {{times}} ({{zone}})",
+      "labelled": "When an issue labelled \"{{labels}}\" appears",
+      "anyIssue": "When an issue appears"
+    },
+    "what": {
+      "fixed": "A fixed request",
+      "issuesLabelled": "Issues of {{repository}} (labels: {{labels}})",
+      "issuesAll": "Every issue of {{repository}}"
+    },
+    "mode": {
+      "bypassPermissions": "no confirmation",
+      "default": "asks first"
+    },
+    "permission": "{{name}}: {{mode}}",
+    "unknown": "cannot be read",
+    "pushes": "A step pushes and opens a pull request",
+    "noPush": "No step pushes or opens a pull request",
+    "unaskedAuthors": "Issues by authors who need no approval ({{authors}}) run with no confirmation and no person looking.",
+    "problems": "It cannot be turned on until these are fixed",
+    "trust": "Trust this folder",
+    "go": {
+      "form": "Edit",
+      "servers": "Server settings",
+      "repositories": "Repository settings",
+      "profiles": "Execution profiles",
+      "skills": "Skills"
+    },
+    "changedMeanwhile": "The contents changed while you were reading. Check what changed.",
+    "changedUnseen": "The contents changed while you were reading. What is shown here is the same (values of extra arguments cannot be shown).",
+    "seen": "I have checked",
+    "sinceApproved": "Changed since you last turned it on",
+    "sameAsApproved": "What is shown here is as before (values of extra arguments cannot be shown).",
+    "change": {
+      "workflow": "Workflow",
+      "step": "Step {{name}}",
+      "skill": "Skill {{name}}",
+      "module": "Module {{name}}",
+      "profile": "Execution profile {{name}}",
+      "instructions": "Additional instructions",
+      "secrets": "Secret names",
+      "server": "Server",
+      "repository": "Repository",
+      "issueRepository": "Repository the issues are read from",
+      "place": "Place and branches",
+      "review": "Review attempts",
+      "added": "added",
+      "removed": "removed",
+      "changed": "changed"
+    },
+    "issues": {
+      "title": "Open now: {{matching}} ({{unhandled}} not yet handled)",
+      "newOnly": "Only those labelled from now on",
+      "existingToo": "Those open now too",
+      "overLimit": "Too many to count. Narrow the labels.",
+      "unattended": "Including those open now, starting without approval: {{count}}",
+      "author": "{{login}}: {{count}}",
+      "unchecked": "Not looked at: {{count}}",
+      "unreadable": "The number of open issues cannot be read."
+    },
+    "steps": "Steps ({{count}})",
+    "place": "Place and branch",
+    "folder": "Folder",
+    "repository": "Repository",
+    "parallel": "Runs at once",
+    "profiles": "Profiles, models and permissions",
+    "extraArgs": "{{count}} extra arguments (values not shown)",
+    "skill": "Skill {{name}}",
+    "files": "{{count}} attached files: {{names}}",
+    "module": "Module {{name}}",
+    "instructions": "Project's additional instructions",
+    "secrets": "Secret names: {{names}}",
+    "noSecrets": "No secrets are used",
+    "refused": {
+      "turned_off_meanwhile": "It was turned off on another screen. It is not on.",
+      "thread_archived": "The thread is archived. Restore it first.",
+      "too_many_issues": "Too many open issues. Narrow the labels.",
+      "issues_unreadable": "The issues could not be read. Try again.",
+      "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules.",
+      "repository_not_found": "The repository is not registered any more."
+    },
+    "noAnswer": "No answer came ({{reason}}). Check the current state."
+  }
+}

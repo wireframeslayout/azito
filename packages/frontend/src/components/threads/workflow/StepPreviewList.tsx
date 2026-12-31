@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { WorkflowRunPreview } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { Chip, VisibleText } from '../../ui';
-import { problemText } from './problemText';
+import { AUTOMATION_FIELDS, problemText } from './problemText';
 import StepCondition from './StepCondition';
 import type { StepMark } from './useChangedPreview';
 import { byLevel } from '../../workflows/stepLevels';
@@ -28,7 +28,7 @@ export function ProblemText({ problem }: { problem: Problem }) {
   return (
     <span className="workflow-problem">
       <span>{worded ?? <VisibleText text={problem.message} />}</span>
-      {worded !== null && problem.detail !== undefined && <span className="workflow-meta"><VisibleText text={problem.detail} /></span>}
+      {worded !== null && problem.detail !== undefined && !AUTOMATION_FIELDS.has(problem.detail) && <span className="workflow-meta"><VisibleText text={problem.detail} /></span>}
     </span>
   );
 }

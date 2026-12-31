@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn((_id: number, _text: string) => true),
 }));
 
+vi.mock('../automations/useThreadAutomation', () => ({ useThreadAutomation: () => ({ automation: null, error: null }) }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
