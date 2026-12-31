@@ -22,11 +22,49 @@ type LockOutcome<T> = { rekey: true } | { rekey: false; value: T };
 export class ThreadGate {
   /** Projects being deleted: nothing is started in them. */
   private readonly closing = new Set<number>();
+  /**
+   * Threads being archived or deleted while their batch is stopped outside the lock: nothing is started in their families.
+   * Kept in memory, so that a hub that goes away takes the mark with it.
+   */
+  private readonly stopping = new Set<number>();
 
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly mutex: KeyedMutex,
   ) {}
+
+  isClosing(threadId: number): boolean {
+    return this.stopping.has(threadId);
+  }
+
+  /**
+   * Runs `work` in the thread's lock, once no batch of the thread holds sub-threads. What stops a batch takes that lock to
+   * write, so it cannot be waited for inside: the family is marked in the lock, stopped outside it, and `work` runs in the
+   * lock again. A batch that began while the lock was waited for is found in the lock and taken the same way.
+   */
+  async withBatchStopped<T>(
+    threadId: number,
+    { holdsBatch, check, stop, work }: { holdsBatch: () => boolean; check: () => void; stop: () => Promise<string[]>; work: () => Promise<T> },
+  ): Promise<T> {
+    if (!holdsBatch()) {
+      const outcome = await this.withThreadLock(threadId, async () => (holdsBatch() ? { held: true as const } : { held: false as const, value: await work() }));
+      if (!outcome.held) return outcome.value;
+    }
+    await this.withThreadLock(threadId, () => {
+      if (this.stopping.has(threadId)) throw new ThreadError('thread_closing', `Thread ${threadId} is being archived or deleted`);
+      check();
+      this.stopping.add(threadId);
+    });
+    try {
+      const left = await stop();
+      if (left.length > 0) {
+        throw new ThreadError('steps_still_running', `Thread ${threadId} has a workflow run that has not stopped: ${left.join('; ')}`);
+      }
+      return await this.withThreadLock(threadId, work);
+    } finally {
+      this.stopping.delete(threadId);
+    }
+  }
 
   assertProjectOpen(projectId: number | null): void {
     if (projectId !== null && this.closing.has(projectId)) {
@@ -65,6 +103,7 @@ export class ThreadGate {
         if (lockKeyOf(current) !== key) return { rekey: true };
         // Looked at in the lock: what was waiting for it when the project began to be deleted is refused.
         this.assertProjectOpen(current.projectId);
+        if (this.stopping.has(Number(key))) throw new ThreadError('thread_closing', `Thread ${key} is being archived or deleted`);
         if (current.parentId !== null) {
           const parent = this.threads.find(current.parentId);
           if (parent && parent.archivedAt !== null) {

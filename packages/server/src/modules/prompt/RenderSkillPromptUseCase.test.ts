@@ -173,6 +173,8 @@ function makeRepos(overrides: {
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn(() => true),
     ...overrides.task,
   };

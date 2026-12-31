@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { apiErrorSchema, invalidRequestSchema, okSchema } from '../common';
+import { apiErrorSchema, invalidRequestSchema, okSchema, batchOwnerShape } from '../common';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '../executionSettings';
 import type { RouteDefinition } from '../route';
 import { runSchema } from './runs';
@@ -214,6 +214,7 @@ export const workflowRunRouteContract = {
         error: z.string(),
         code: z.string().optional(),
         preview: workflowRunPreviewSchema.optional(),
+        ...batchOwnerShape,
         resources: z.record(z.string(), z.unknown()).optional(),
       }),
     },

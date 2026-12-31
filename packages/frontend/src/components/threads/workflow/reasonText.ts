@@ -5,6 +5,7 @@ const WORDS: ReadonlySet<string> = new Set([
   'conversation_gone', 'conversation_archived', 'conversation_in_terminal', 'message_lost', 'branch_changed', 'worktree_missing',
   'worktree_moved', 'worktree_not_taken', 'no_base_branch', 'no_working_directory', 'server_unsupported', 'new_conversation',
   'stop_timeout', 'also_caused_by', 'in_terminal', 'no_question', 'waiting_for_place',
+  'waiting_to_stop',
 ]);
 
 const LEADING = /^([a-z]+(?:_[a-z]+)*)(?::\s*|$)/;

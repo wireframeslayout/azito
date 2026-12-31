@@ -6,12 +6,12 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval', 'run_step']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval', 'run_step', 'run_item']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 /** Says how to word a `title` that is only a name. */
 export const titleKeySchema = z.enum(['step', 'plan', 'execution']);
 /** Words a fixed choice in the language of the screen; `label` is for a screen that does not know the key. */
-export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done']);
+export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop_batch']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
@@ -42,6 +42,11 @@ export const runStepAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('reject'), comment: stepText }),
   z.strictObject({ action: z.literal('answer'), text: stepText }),
 ]);
+/**
+ * A sub-thread of a batch that waits: asked again, or gone on without (with what waits for it skipped too, or started
+ * without it), or the whole batch stopped.
+ */
+export const runItemAnswerSchema = z.strictObject({ action: z.enum(['retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop']) });
 const holdShape = {
   id: z.uuid(),
   itemId: itemIdSchema,
@@ -58,6 +63,7 @@ const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('run_decision'), answer: runDecisionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('execution_approval'), answer: executionApprovalAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('run_step'), answer: runStepAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('run_item'), answer: runItemAnswerSchema }),
 ]);
 
 export const heldAnswerSchema = z.object({

@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import type { RunRef, RunSummary } from '../../runs/Run';
-import { RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../../servers/Server';
@@ -60,7 +60,7 @@ interface Built {
 
 /** Problems of the thread or of the workflow itself, which a start answers as such and not as a changed preview. */
 const OWN_PROBLEMS: ReadonlyMap<string, number> = new Map([
-  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409],
+  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409], ['owned_by_batch', 409],
   [BATCH_NOT_AVAILABLE, 409], ['workflow_not_standalone', 409],
 ]);
 
@@ -89,6 +89,7 @@ export class WorkflowRunStarter {
     const { fingerprint, requestId, ...request } = body;
     const hash = requestHash({ threadId, fingerprint, ...request });
     return this.once(threadId, requestId, hash, async () => {
+      assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId));
       const { preview, startable } = await this.build(this.require(threadId), request);
       refuseOwnProblems(preview.problems);
       if (!startable || preview.fingerprint !== fingerprint) {
@@ -126,7 +127,7 @@ export class WorkflowRunStarter {
       if (refused) refuse(refused);
       await this.assertResources(server!);
       const { thread, task } = this.require(threadId);
-      const [found] = threadProblems(thread, this.deps);
+      const [found] = threadProblems(thread, this.deps, requestId);
       if (found) refuse(found);
       const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
@@ -172,6 +173,8 @@ export class WorkflowRunStarter {
     }
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
+    // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
+    assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
     const { continues, branches } = snapshot.target;
     const calledOff = beforeCreate?.();
     if (calledOff) refuse(calledOff);

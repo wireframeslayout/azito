@@ -82,6 +82,8 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
       stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     projectRepo: {

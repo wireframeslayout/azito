@@ -701,7 +701,12 @@
     "choice": {
       "apply": "反映",
       "reject": "見送り",
-      "done": "済み"
+      "done": "済み",
+      "retry": "もう一度",
+      "skip": "とばして先へ",
+      "skipDependents": "頼っているものも一緒にとばす",
+      "skipUnlink": "頼りを外して始める",
+      "stopBatch": "まとめ全体を止める"
     },
     "sendingIn": "送信します（あと {{seconds}} 秒）",
     "sendingNow": "送信しています…",
@@ -781,7 +786,8 @@
       "wiki_proposal": "Wiki の提案",
       "execution_approval": "実行の承認",
       "run_decision": "実行の計画と質問",
-      "run_step": "ワークフローの確認と質問"
+      "run_step": "ワークフローの確認と質問",
+      "run_item": "まとめて進めるの確認"
     },
     "notice": {
       "stale": "読み直せませんでした。出ている一覧は古いことがあります。",
@@ -875,6 +881,16 @@
         "reject": "却下する",
         "approveComment": "補足（任意）",
         "reviseComment": "直してほしいこと"
+      },
+      "item": {
+        "reason": "理由",
+        "dependents": "これに頼っているサブスレッド",
+        "retry": "もう一度のときの作業フォルダー",
+        "takenFolder": "前の作業フォルダー（{{path}}）が残っているため、このままでは始められません",
+        "newWorktree": "新しく作ります",
+        "uncommitted_one": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
+        "uncommitted_other": "前の続きから。コミットしていない変更が {{count}} ファイルあります",
+        "uncommittedUnknown": "前の続きから。コミットしていない変更は調べられませんでした"
       },
       "step": {
         "attempt": "{{attempt}} 回目",
@@ -1593,6 +1609,7 @@
       "also_caused_by": "ほかの原因もあります。",
       "in_terminal": "会話が端末で使われています。",
       "no_question": "答える質問がありません。",
+      "waiting_to_stop": "サブスレッドが止まるのを待っています:",
       "waiting_for_place": "会話の空きを待っています。"
     },
     "threads": "サブスレッド",

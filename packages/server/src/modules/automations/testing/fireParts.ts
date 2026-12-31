@@ -23,6 +23,7 @@ export function fireParts(world: FireWorld) {
   const { db } = harness;
   const fires = new SqliteAutomationFireRepository(db);
   const threadArchive = new ThreadArchiveService(threads, {
+    holdsBatch: () => false,
     assertCloseable: () => undefined,
     stopSteps: (threadId) => execution.runner.stopTask(threadId),
     close: async (threadId) => { db.prepare("UPDATE runs SET status = 'archived' WHERE task_id = ?").run(threadId); },

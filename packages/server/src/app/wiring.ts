@@ -18,6 +18,8 @@ import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { runItemSource } from '../modules/held-answers/sources/runItemSource';
+import { WaitingBatchItems } from '../modules/workflows/batch/waitingBatchItems';
 import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
@@ -1484,6 +1486,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       warn: (message) => console.warn(message),
     }),
     run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
+    run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: stepExecution.batch }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),

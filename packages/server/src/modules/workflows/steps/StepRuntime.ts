@@ -1,7 +1,7 @@
 import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
-import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
+import type { RunTarget, SnapshotBatch, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
 import type { StepRow } from './StepRow';
 
 /** What one partner of an earlier step returned. */
@@ -54,6 +54,23 @@ export interface StepStart {
   retry: RetryCause[];
 }
 
+/** What the row of a `threads` step is given: it has no partner of its own, only the sub-threads to carry out. */
+export interface BatchStart {
+  stepRowId: number;
+  runId: number;
+  taskId: number;
+  stepId: string;
+  writes: true;
+  target: RunTarget;
+  batch: SnapshotBatch;
+}
+
+export type PartnerStart = StepStart | BatchStart;
+
+export function isBatchStart(start: PartnerStart): start is BatchStart {
+  return 'batch' in start;
+}
+
 /** What is written down about a row beyond the row itself, and where its conversation stands. */
 export interface StepRecoveryFacts {
   sessionId: number | null;
@@ -102,11 +119,13 @@ export type StepRecoveryDecision =
 
 /** Who carries the steps out. */
 export interface StepRuntime {
+  /** Writes what goes with the row of a `threads` step, in the transaction that records the row. */
+  record(start: BatchStart): void;
   /**
    * Called once, after the request is recorded. Resolving means "handed over"; the end arrives at `StepRunner.onEnd`.
    * The message of a rejection is recorded: it must not hold secrets (such as a profile's extra arguments).
    */
-  start(step: StepStart): Promise<void>;
+  start(step: PartnerStart): Promise<void>;
   /** A rejection's message is recorded, under the same rule as `start`. */
   answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
   /**

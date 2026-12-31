@@ -8700,6 +8700,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "worktree": {
                       "type": "object",
                       "properties": {
@@ -9922,6 +9925,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -9940,6 +9945,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -18297,7 +18305,8 @@
                           "wiki_proposal",
                           "run_decision",
                           "execution_approval",
-                          "run_step"
+                          "run_step",
+                          "run_item"
                         ]
                       },
                       "itemId": {
@@ -19008,6 +19017,58 @@
                       "source",
                       "answer"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]*$"
+                      },
+                      "rev": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "openedDetail": {
+                        "type": "boolean"
+                      },
+                      "source": {
+                        "type": "string",
+                        "const": "run_item"
+                      },
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "retry",
+                              "skip",
+                              "skip_dependents",
+                              "skip_unlink",
+                              "stop"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "itemId",
+                      "rev",
+                      "source",
+                      "answer"
+                    ]
                   }
                 ]
               }
@@ -19033,7 +19094,8 @@
                         "wiki_proposal",
                         "run_decision",
                         "execution_approval",
-                        "run_step"
+                        "run_step",
+                        "run_item"
                       ]
                     },
                     "itemId": {
@@ -19123,7 +19185,8 @@
                         "wiki_proposal",
                         "run_decision",
                         "execution_approval",
-                        "run_step"
+                        "run_step",
+                        "run_item"
                       ]
                     },
                     "itemId": {
@@ -19328,7 +19391,8 @@
                             "wiki_proposal",
                             "run_decision",
                             "execution_approval",
-                            "run_step"
+                            "run_step",
+                            "run_item"
                           ]
                         },
                         "itemId": {
@@ -19401,7 +19465,12 @@
                                 "enum": [
                                   "apply",
                                   "reject",
-                                  "done"
+                                  "done",
+                                  "retry",
+                                  "skip",
+                                  "skip_dependents",
+                                  "skip_unlink",
+                                  "stop_batch"
                                 ]
                               },
                               "recommended": {
@@ -50607,6 +50676,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "resources": {},
                     "windowId": {
                       "type": "number"
@@ -65977,7 +66049,8 @@
                               "wiki_proposal",
                               "run_decision",
                               "execution_approval",
-                              "run_step"
+                              "run_step",
+                              "run_item"
                             ]
                           },
                           "itemId": {
@@ -66050,7 +66123,12 @@
                                   "enum": [
                                     "apply",
                                     "reject",
-                                    "done"
+                                    "done",
+                                    "retry",
+                                    "skip",
+                                    "skip_dependents",
+                                    "skip_unlink",
+                                    "stop_batch"
                                   ]
                                 },
                                 "recommended": {
@@ -66196,7 +66274,8 @@
                               "wiki_proposal",
                               "run_decision",
                               "execution_approval",
-                              "run_step"
+                              "run_step",
+                              "run_item"
                             ]
                           },
                           "itemId": {
@@ -66276,7 +66355,8 @@
                           "wiki_proposal",
                           "run_decision",
                           "execution_approval",
-                          "run_step"
+                          "run_step",
+                          "run_item"
                         ]
                       }
                     },
@@ -66386,7 +66466,8 @@
                 "wiki_proposal",
                 "run_decision",
                 "execution_approval",
-                "run_step"
+                "run_step",
+                "run_item"
               ]
             }
           },
@@ -66486,7 +66567,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -66968,7 +67054,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -67357,7 +67448,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -67822,7 +67918,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -68119,7 +68220,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -68611,7 +68717,12 @@
                                     "enum": [
                                       "apply",
                                       "reject",
-                                      "done"
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
                                     ]
                                   },
                                   "recommended": {
@@ -68871,6 +68982,294 @@
                             "choices",
                             "partners",
                             "previous"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "detail"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "const": "run_item"
+                            },
+                            "itemId": {
+                              "type": "string"
+                            },
+                            "threadId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "projectId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "titleKey": {
+                              "type": "string",
+                              "enum": [
+                                "step",
+                                "plan",
+                                "execution"
+                              ]
+                            },
+                            "open": {
+                              "type": "boolean"
+                            },
+                            "rev": {
+                              "type": "string"
+                            },
+                            "waitNo": {
+                              "type": "number"
+                            },
+                            "irreversible": {
+                              "type": "boolean"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "confirm",
+                                "todo"
+                              ]
+                            },
+                            "openFirst": {
+                              "type": "boolean"
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "labelKey": {
+                                    "type": "string",
+                                    "enum": [
+                                      "apply",
+                                      "reject",
+                                      "done",
+                                      "retry",
+                                      "skip",
+                                      "skip_dependents",
+                                      "skip_unlink",
+                                      "stop_batch"
+                                    ]
+                                  },
+                                  "recommended": {
+                                    "type": "boolean"
+                                  },
+                                  "answer": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "recommended",
+                                  "answer"
+                                ]
+                              }
+                            },
+                            "commentable": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "with_choice",
+                                    "alone"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "sessionId": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "thread": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "number"
+                                            },
+                                            "title": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "title"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "title",
+                                    "parent"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "project": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "number"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "itemId",
+                            "threadId",
+                            "projectId",
+                            "title",
+                            "open",
+                            "rev",
+                            "irreversible",
+                            "createdAt",
+                            "kind",
+                            "openFirst",
+                            "choices",
+                            "commentable",
+                            "sessionId",
+                            "thread",
+                            "project"
+                          ]
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "reason": {
+                              "type": "string"
+                            },
+                            "parentThreadId": {
+                              "type": "number"
+                            },
+                            "threadId": {
+                              "type": "number"
+                            },
+                            "attempt": {
+                              "type": "number"
+                            },
+                            "dependents": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "threadId": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "threadId",
+                                  "title"
+                                ]
+                              }
+                            },
+                            "retry": {
+                              "type": "object",
+                              "properties": {
+                                "continues": {
+                                  "type": "boolean"
+                                },
+                                "uncommittedFiles": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "takenPath": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "continues",
+                                "uncommittedFiles",
+                                "takenPath"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "parentThreadId",
+                            "threadId",
+                            "attempt",
+                            "dependents",
+                            "retry"
                           ]
                         }
                       },
@@ -83019,7 +83418,8 @@
                         "wiki_proposal",
                         "run_decision",
                         "execution_approval",
-                        "run_step"
+                        "run_step",
+                        "run_item"
                       ]
                     },
                     "itemId": {
@@ -83259,7 +83659,8 @@
                         "wiki_proposal",
                         "run_decision",
                         "execution_approval",
-                        "run_step"
+                        "run_step",
+                        "run_item"
                       ]
                     },
                     "itemId": {
@@ -105024,6 +105425,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -105042,6 +105445,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -105257,6 +105663,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -105501,6 +105910,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "conversations": {
                       "type": "array",
@@ -105934,6 +106346,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "windowId": {
                       "type": "number"
                     },
@@ -106135,6 +106550,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -106157,6 +106574,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -107990,6 +108410,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "conversations": {
                       "type": "array",
@@ -112052,6 +112475,9 @@
                         "notices"
                       ]
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "resources": {
                       "type": "object",
                       "propertyNames": {
@@ -115254,6 +115680,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -115272,6 +115700,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -115469,6 +115900,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -115491,6 +115924,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "resources": {}
                   },
@@ -115755,6 +116191,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -115777,6 +116215,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -118563,6 +119004,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "resources": {},
                     "windowId": {
                       "type": "number"
@@ -119762,6 +120206,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "resources": {},
                     "windowId": {
@@ -124034,7 +124481,8 @@
                       "wiki_proposal",
                       "run_decision",
                       "execution_approval",
-                      "run_step"
+                      "run_step",
+                      "run_item"
                     ]
                   },
                   "itemId": {

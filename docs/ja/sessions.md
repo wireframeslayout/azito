@@ -74,6 +74,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - `taskId` を指定せずに作ると、スレッドも一緒にできる。フォークは元の会話と同じスレッドに入る。ハブの起動時には、スレッドの無い会話（前の版で作ったもの、タスクを消して残ったもの）に 1 本ずつスレッドを作る（アーカイブ済みの会話のスレッドはアーカイブ済み）。ワークフローのステップの会話は、この対象にしない
 - プロジェクトのあるスレッドには同じプロジェクトの会話だけ（`task_of_another_project`）。プロジェクトの無いスレッドには、どのプロジェクトの会話も入る。しまってあるスレッドには作れない（409 `thread_archived`）
 - スレッドに最初に入った会話が、最初に開く会話になる。ステップの会話はならない
+- まとめて進めるが抱えている間、サブスレッドは新しい実行・アーカイブ・削除を 409 `owned_by_batch`（`parentThreadId`）で断る。親のアーカイブと削除は、先にまとめを止めてから進む
 - スレッドをアーカイブすると、中の会話は止めてアーカイブする（`sessions.archived_with_thread`）。スレッドの印が外れると、その会話だけが戻る（DB のトリガー。移行 117）。届いていなかった発言は送らず、`broken`（`archived`。送ったが受け取りが分からないものは `delivery_unknown`）にする
 - チャットのために作ったスレッドは、最後の会話を `POST /api/sessions/:id/archive` すると一緒にアーカイブする（実行かアクティブなサブスレッドがあれば残す）。最初に開く会話をアーカイブすると、最後に動いた会話に替わる
 - 会話のためにできたスレッドの題名は、最初に開く会話の題名に合わせて変わる。利用者がスレッドの題名を変えたあとは変わらない
@@ -117,7 +118,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 ### 預けた答え（5 秒後に送る）
 
-答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）、タスクの実行の承認（`execution_approval`）、ワークフローの確認と質問（`run_step`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
+答えをハブに 5 秒預け、その間は取り消せる。対象は、会話の質問と許可の求め（`session_request`）、スレッドの確認と ToDo（`action`）、Wiki の提案（`wiki_proposal`）、タスクの実行の承認（`execution_approval`）、ワークフローの確認と質問（`run_step`）、まとめて進めるの 1 件の確認（`run_item`）。`POST /api/sessions/:id/requests/:requestId/answer` は別の口で、いままでどおりすぐ届く。operator だけが使える（タスクの鍵・会話の鍵・読むだけの端末は使えない）。
 
 | API | 内容 |
 |---|---|
@@ -128,6 +129,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 - `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
 - `run_step` の答えは、確認なら `{ action: 'approve', choice? }` か `{ action: 'reject', comment }`（指示は必須）、質問なら `{ action: 'answer', text }`。`comment` と `text` は空白だけにできず、4000 文字まで。`itemId` と `rev` は `GET /api/waiting-items` が返す。
+- `run_item`（まとめて進めるで止まったサブスレッド）の答えは `{ action }`。`retry`（新しい試行）、`skip`（とばす）、頼っている件があるときは `skip` の代わりに `skip_dependents`（頼っているものも一緒にとばす）か `skip_unlink`（頼りを外して始める）、`stop`（まとめ全体を止める）。詳細に、頼っている件の名前と、作業フォルダーの続きになるか・コミットしていないファイルの数が出る。とばす・もう一度を選んでも、そのサブスレッドの実行が止まったと確かめられるまでは離さず、新しい試行も始めない（親の進み具合に「サブスレッドが止まるのを待っています」と出る）。まとめて進めるは、この版ではまだ始められない。
 - `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
 - `execution_approval` は、外から来た文を使うタスクの、承認待ちの実行。`itemId` は実行の番号。答えは `{ action: 'approve', fingerprint }`（`fingerprint` は読んだ詳細のもの）か `{ action: 'deny' }`。承認待ちの回ごとに番号を持ち、渡すときに、答えがその回のもので、人が見た依頼と同じかを確かめる。違えば動かさずに `returned`（`changed`）。承認も拒否も、タスクの画面と同じ扱いになる。監査の記録には、預けた端末が残る。
 - `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。

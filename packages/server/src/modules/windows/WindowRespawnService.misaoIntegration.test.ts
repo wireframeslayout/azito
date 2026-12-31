@@ -94,6 +94,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       update: (_id: number, data: Partial<Window>) => { row = { ...row, ...data }; },
     };
     const taskRepo = {
+      batchOwner: () => null,
       findById: () => task,
       update: (_id: number, data: Partial<Task>) => { task = { ...task, ...data }; },
       updateStatus: vi.fn(),

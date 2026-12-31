@@ -1,7 +1,7 @@
 import { generateTaskSlug } from './execution/generateTaskSlug';
 import { RunReplacedError } from '../../shared/runReplaced';
 import type { RunRef } from '../runs/Run';
-import { assertLegacyContinuation } from '../runs/runEngine';
+import { assertLegacyContinuation, assertNotOwnedByBatch } from '../runs/runEngine';
 import { assertUnitMayWork } from '../runs/stepsWork';
 import { unitWorktreeRules } from './execution/TaskWorktreeSetup';
 import type { ITaskRepository, Task } from './Task';
@@ -152,6 +152,7 @@ export class TaskRestoreService {
     if (!task) throw new Error(`Task ${taskId} not found`);
     if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
     assertLegacyContinuation(task);
+    assertNotOwnedByBatch(taskId, taskRepo.batchOwner(taskId));
     const hold = taskRepo.stepsHold(taskId);
     if (hold) await assertUnitMayWork(taskId, hold, { serverRepo, transportFactory });
     if (task.status !== 'archived') {

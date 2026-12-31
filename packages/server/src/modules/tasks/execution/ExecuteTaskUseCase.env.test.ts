@@ -334,6 +334,8 @@ function buildUseCase(opts: {
     // first, so NULL is never evidence of a takeover). Same CAS shape as
     // clearTmuxWindowIfMatches above, plus the NULL branch.
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
       if (opts.task.tmuxWindow !== expectedWindowName && opts.task.tmuxWindow !== null) return false;
       opts.task.status = status;
@@ -1793,6 +1795,8 @@ describe('ExecuteTaskUseCase.followUp http-signal execution mode (Issue: AZITOç›
         return true;
       }),
       stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
       updateStatusIfWindowMatches: vi.fn((_id: number, expectedWindowName: string, status: Task['status']) => {
         if (task.tmuxWindow !== expectedWindowName && task.tmuxWindow !== null) return false;
         task.status = status;
@@ -2961,6 +2965,8 @@ describe('ExecuteTaskUseCase.execute() execution-gate self-invalidation regressi
 
   class FakeTaskRepo {
   stepsHold(): null { return null; }
+  batchOwner(): null { return null; }
+  holdsBatch(): boolean { return false; }
 
     private task: Task;
     constructor(initial: Task) { this.task = initial; }
