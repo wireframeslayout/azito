@@ -62,7 +62,7 @@ let listAnswer: (() => Promise<Answer>) | null;
 const calls = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route);
 const LIST = 'GET /api/threads/:id/references';
 
-const detail = (archivedAt: string | null) => ({ ...aThread(612), archivedAt, parent: null, subthreads: [], conversationList: [], hasAutomation: false }) as ThreadDetail;
+const detail = (archivedAt: string | null) => ({ ...aThread(612), archivedAt, parent: null, subthreads: [], conversationList: [], hasAutomation: false, doneFireSubthreads: 0 }) as ThreadDetail;
 const host = (archivedAt: string | null): ActivityHost => ({
   threadId: 612,
   detail: { data: detail(archivedAt), error: null, loading: false, dataSeq: 1, refresh: vi.fn(() => 2) },

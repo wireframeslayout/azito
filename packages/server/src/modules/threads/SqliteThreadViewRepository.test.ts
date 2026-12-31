@@ -84,6 +84,31 @@ describe('SqliteThreadViewRepository', () => {
     expect(views.find(owner.id)!.automation!.lastFailure).toBe('stopped');
   });
 
+  it('leaves out the subthreads of fires that are over, unless something in them is for a person', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{}', '{}', 1)
+    `).run(owner.id);
+    const made = ['over', 'at work', 'over, talked in', 'over, talk archived', 'by hand'].map((title) => threads.create({ title, projectId: 1, parentId: owner.id }).id);
+    const [over, atWork, talked, archivedTalk, byHand] = made;
+    const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, child_thread_id) VALUES (7, ?, 'due', 1, ?, ?)");
+    fire.run(1, 'ended', over);
+    fire.run(2, 'started', atWork);
+    fire.run(3, 'failed', talked);
+    fire.run(4, 'ended', archivedTalk);
+    addConversation(talked, 1);
+    addConversation(archivedTalk, 1, { archivedAt: '2027-01-01 00:00:00' });
+
+    const listed = (withoutDoneFires: boolean) => views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires }).threads.map(({ id }) => id).sort();
+    expect(listed(true)).toEqual([owner.id, atWork, talked, byHand].sort());
+    expect(views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires: true }).total).toBe(4);
+    expect(listed(false)).toEqual([owner.id, ...made].sort());
+    const detail = new ThreadViews(views, () => new Map()).detail(owner.id)!;
+    expect(detail.subthreads.map(({ id }) => id).sort()).toEqual([atWork, talked, byHand].sort());
+    expect(detail.doneFireSubthreads).toBe(2);
+  });
+
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
     const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
     expect(views.conversations(taskIds)).toEqual([]);

@@ -69,7 +69,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Secret plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null,
-  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, ...more,
+  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, doneFireSubthreads: 0, ...more,
 }) as ThreadDetail;
 
 let answer: { status: number; body: unknown };

@@ -46,6 +46,8 @@ export interface ThreadViewFilter {
   archived: boolean;
   limit: number;
   offset: number;
+  /** Leaves out the subthreads of fires that are over. */
+  withoutDoneFires?: boolean;
 }
 
 interface ThreadDbRow {
@@ -125,6 +127,15 @@ const openActionCount = (kind: ActionKind) =>
 
 const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
 
+/**
+ * The subthread `t` of a fire that is over, with nothing left in it for a person: the list of the automation's fires leads
+ * to it. An automation that runs often makes thousands, which every read of the threads would carry.
+ */
+const DONE_FIRE = `EXISTS (SELECT 1 FROM automation_fires f WHERE f.child_thread_id = t.id AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
+  AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.thread_id = t.id AND a.state = 'open')
+  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0 AND s.archived_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_steps p ON p.run_id = r.id WHERE r.task_id = t.id AND p.stop_pending = 1)`;
+
 /** Skipped and cancelled fires say nothing of how a run came out. */
 const LAST_FAILURE = `(SELECT CASE WHEN f.state = 'failed' THEN 'failed' WHEN f.outcome = 'stopped' THEN 'stopped' END
     FROM automation_fires f WHERE f.automation_id = auto.id AND f.state IN ('ended', 'failed')
@@ -173,10 +184,17 @@ export class SqliteThreadViewRepository {
     return row ? threadView(row) : null;
   }
 
+  /** The subthreads but those of fires that are over, which are only counted (`doneFireChildren`). */
   children(parentId: number): ThreadViewRow[] {
-    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? ORDER BY last_activity_at DESC, t.id DESC`)
+    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? AND NOT (${DONE_FIRE}) ORDER BY last_activity_at DESC, t.id DESC`)
       .all(parentId) as ThreadDbRow[];
     return rows.map(threadView);
+  }
+
+  /** Those not archived. */
+  doneFireChildren(parentId: number): number {
+    return this.db.prepare(`SELECT COUNT(*) FROM tasks t WHERE t.parent_id = ? AND t.archived_at IS NULL AND ${DONE_FIRE}`)
+      .pluck().get(parentId) as number;
   }
 
   conversations(taskIds: number[]): ThreadConversationRow[] {
@@ -209,6 +227,7 @@ export class SqliteThreadViewRepository {
       if (filter.parentId !== null) params.push(filter.parentId);
     }
     conditions.push(filter.archived ? 't.archived_at IS NOT NULL' : 't.archived_at IS NULL');
+    if (filter.withoutDoneFires) conditions.push(`NOT (${DONE_FIRE})`);
     return { where: `WHERE ${conditions.join(' AND ')}`, params };
   }
 }

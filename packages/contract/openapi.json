@@ -51613,7 +51613,7 @@
     },
     "/api/threads": {
       "get": {
-        "summary": "Threads ordered by recent activity. `none` selects threads without a project or parent.",
+        "summary": "Threads ordered by recent activity. `none` selects threads without a project or parent. The subthreads of automation fires that are over and hold nothing for a person are left out unless `doneFires` is `include`.",
         "parameters": [
           {
             "name": "projectId",
@@ -51659,6 +51659,15 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "doneFires",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "include"
             }
           },
           {
@@ -52804,6 +52813,11 @@
                     "hasAutomation": {
                       "type": "boolean"
                     },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "conversationId": {
                       "anyOf": [
                         {
@@ -52838,6 +52852,7 @@
                     "subthreads",
                     "conversationList",
                     "hasAutomation",
+                    "doneFireSubthreads",
                     "conversationId"
                   ]
                 }
@@ -54277,6 +54292,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -54299,7 +54319,8 @@
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -55067,6 +55088,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -55089,7 +55115,8 @@
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -114574,6 +114601,11 @@
                     "hasAutomation": {
                       "type": "boolean"
                     },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "keptWorktrees": {
                       "type": "array",
                       "items": {
@@ -114645,7 +114677,8 @@
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -116777,6 +116810,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -116799,7 +116837,8 @@
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -117639,6 +117678,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -117661,7 +117705,8 @@
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }

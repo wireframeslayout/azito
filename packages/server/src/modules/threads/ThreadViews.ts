@@ -34,6 +34,8 @@ export interface ThreadDetailView extends ThreadView {
     updatedAt: string;
   }>;
   hasAutomation: boolean;
+  /** The subthreads of fires that are over, which `subthreads` leaves out. */
+  doneFireSubthreads: number;
 }
 
 export class ThreadViews {
@@ -75,6 +77,7 @@ export class ThreadViews {
       subthreads: subthreads.map((child) => this.view(child, conversations.get(child.id) ?? [], activities)),
       conversationList,
       hasAutomation: this.repository.hasAutomation(id),
+      doneFireSubthreads: this.repository.doneFireChildren(id),
     };
   }
 

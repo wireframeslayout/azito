@@ -91,7 +91,7 @@ function ThreadChoices({ threadId, busy, add }: { threadId: number; busy: boolea
   const { t } = useTranslation('workspace');
   const [filter, setFilter] = useState('');
   const read = useChoices('', async () => {
-    const { status, body } = await callApiWithStatus('GET /api/threads', { query: { limit: '500' } });
+    const { status, body } = await callApiWithStatus('GET /api/threads', { query: { limit: '500', doneFires: 'include' } });
     if (status !== 200) throw new Error('thread list failed');
     return (body as RouteResponse<'GET /api/threads'>).threads.filter((thread) => thread.id !== threadId)
       .map((thread) => ({
