@@ -11,7 +11,7 @@ export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancell
 /** Says how to word a `title` that is only a name. */
 export const titleKeySchema = z.enum(['step', 'plan', 'execution']);
 /** Words a fixed choice in the language of the screen; `label` is for a screen that does not know the key. */
-export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop_batch', 'start', 'decline']);
+export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop_batch', 'remerge', 'start', 'decline']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
@@ -43,10 +43,10 @@ export const runStepAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('answer'), text: stepText }),
 ]);
 /**
- * A sub-thread of a batch that waits: asked again, or gone on without (with what waits for it skipped too, or started
+ * A sub-thread of a batch that waits: merged again (when it stopped there), asked again, or gone on without (with what waits for it skipped too, or started
  * without it), or the whole batch stopped.
  */
-export const runItemAnswerSchema = z.strictObject({ action: z.enum(['retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop']) });
+export const runItemAnswerSchema = z.strictObject({ action: z.enum(['remerge', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop']) });
 /** An issue an automation found: started as it was read, or passed over. */
 export const automationFireAnswerSchema = z.strictObject({ action: z.enum(['start', 'decline']) });
 const holdShape = {

@@ -21,6 +21,7 @@ export interface RunItemSourceDeps {
 }
 
 const CHOICES: Record<ItemDecision, Pick<AnswerChoice, 'label' | 'labelKey'>> = {
+  remerge: { label: 'もう一度取り込む', labelKey: 'remerge' },
   retry: { label: 'もう一度', labelKey: 'retry' },
   skip: { label: 'とばして先へ', labelKey: 'skip' },
   skip_dependents: { label: '頼っているものも一緒にとばす', labelKey: 'skip_dependents' },
@@ -76,6 +77,7 @@ export function runItemSource({ waiting, batch }: RunItemSourceDeps): AnswerSour
         threadId: entry.item.threadId,
         attempt: entry.attempt?.number ?? 0,
         dependents: entry.dependents,
+        merge: waiting.merge(entry),
         retry: await carried().retryPlace(entry.item),
       };
     },

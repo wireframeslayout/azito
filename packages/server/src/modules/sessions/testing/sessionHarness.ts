@@ -261,7 +261,8 @@ export function deliveries(fixture: Fixture, id: string): number {
 
 export function fakeLog(fixture: Fixture): Array<Record<string, unknown>> {
   if (!fs.existsSync(fixture.fakeLog)) return [];
-  return fs.readFileSync(fixture.fakeLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  // A last line with no newline yet is still being written: what follows the last one is left out.
+  return fs.readFileSync(fixture.fakeLog, 'utf8').split('\n').slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 /** `what` as a function is asked at the timeout only: it can say how things stood then. */

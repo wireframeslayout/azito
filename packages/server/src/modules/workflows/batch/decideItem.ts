@@ -4,11 +4,13 @@ import type { BatchCoordinator } from './BatchCoordinator';
 import type { WaitingBatchItem, WaitingBatchItems } from './waitingBatchItems';
 
 /** What a person can answer about an item that waits. */
-export type ItemDecision = 'retry' | 'skip' | 'skip_dependents' | 'skip_unlink' | 'stop';
+export type ItemDecision = 'remerge' | 'retry' | 'skip' | 'skip_dependents' | 'skip_unlink' | 'stop';
 
 /** The answers an item can be given: with others waiting for it, skipping says what becomes of them. */
-export function itemDecisions({ dependents }: WaitingBatchItem): ItemDecision[] {
-  return dependents.length === 0 ? ['retry', 'skip', 'stop'] : ['retry', 'skip_dependents', 'skip_unlink', 'stop'];
+export function itemDecisions({ item, dependents }: WaitingBatchItem): ItemDecision[] {
+  const decisions: ItemDecision[] = dependents.length === 0 ? ['retry', 'skip', 'stop'] : ['retry', 'skip_dependents', 'skip_unlink', 'stop'];
+  // What stopped at the merge can be merged again, without another run.
+  return item.reason?.startsWith('merge_') ? ['remerge', ...decisions] : decisions;
 }
 
 export interface DecideItemDeps {
@@ -30,6 +32,7 @@ export async function decideItem(
   const rowId = shown.item.runStepId;
   const taken = shown.item.decisionAnswerId === answerId;
   if (!taken) {
+    if (decision.startsWith('skip')) await coordinator.assertSkippable(rowId);
     const written = await state.write(rowId, () => {
       const now = waiting.find(itemId)!;
       if (now.item.decisionAnswerId === answerId) return true;
@@ -37,8 +40,18 @@ export async function decideItem(
       state.items.setAnswer(itemId, answerId);
       // With the answer, so that a hub that goes away before the run is stopped does not go on with the batch.
       if (decision === 'stop') state.requestStop(rowId);
-      else if (decision === 'retry') state.items.setState(itemId, 'waiting', null);
-      else state.items.setState(itemId, 'skipped', now.item.reason);
+      else if (decision === 'remerge') {
+        // Where the parent's branch was shown to be is now where the batch takes it to be.
+        if (now.item.seenHead !== null) state.setKnownHead(rowId, now.item.seenHead);
+        state.items.setSeenHead(itemId, null);
+        state.items.setRemergeAsked(now.attempt!.id);
+        state.items.setState(itemId, 'merging', null);
+      } else if (decision === 'retry') {
+        const present = new Set(state.items.list(rowId).map((each) => each.threadId));
+        // A sub-thread that was deleted is not waited for again.
+        state.items.setAfter(itemId, now.item.after.filter((threadId) => present.has(threadId)));
+        state.items.setState(itemId, 'waiting', null);
+      } else state.items.setState(itemId, 'skipped', now.item.reason);
       if (decision === 'skip_dependents') {
         const along = new Set(now.dependents.map((each) => each.threadId));
         for (const item of state.items.list(rowId).filter((each) => along.has(each.threadId))) {

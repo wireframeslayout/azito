@@ -14,6 +14,8 @@ export interface RunItem {
   state: RunItemState;
   /** Why it waits, or waits for a person. */
   reason: string | null;
+  /** Where the parent's branch was found, when it was not where the batch had left it. */
+  seenHead: string | null;
   /** The answer a person last decided it with. */
   decisionAnswerId: string | null;
   /** Set once the step has let go of the sub-thread. */
@@ -26,23 +28,37 @@ export interface RunAttempt {
   id: number;
   itemId: number;
   number: number;
+  /** `fix`: the run that resolves what the merge of the attempt before conflicted on. */
+  kind: 'work' | 'fix';
   startRequestId: string;
   childRunId: number | null;
   /** The commit a new work branch starts from; null for a run that goes on in the worktree of the attempt before. */
   baseCommit: string | null;
+  /** The parent's head and the sub-thread's commit of the merge last asked of git. */
+  mergeInto: string | null;
+  mergeFrom: string | null;
+  conflictFiles: string[];
+  /** A person asked for the merge again. */
+  remergeAsked: boolean;
   endedAt: string | null;
 }
 
 export type NewRunItem = Pick<RunItem, 'seq' | 'threadId' | 'after'> & { fingerprint: string };
 
 const ITEM_COLUMNS = `id, run_step_id AS runStepId, seq, thread_id AS threadId, after_json AS afterJson, state, reason,
-  decision_answer_id AS decisionAnswerId, ended_at AS endedAt, created_at AS createdAt`;
-const ATTEMPT_COLUMNS = `id, item_id AS itemId, number, start_request_id AS startRequestId, child_run_id AS childRunId,
-  base_commit AS baseCommit, ended_at AS endedAt`;
+  seen_head AS seenHead, decision_answer_id AS decisionAnswerId, ended_at AS endedAt, created_at AS createdAt`;
+const ATTEMPT_COLUMNS = `id, item_id AS itemId, number, kind, start_request_id AS startRequestId, child_run_id AS childRunId,
+  base_commit AS baseCommit, merge_into AS mergeInto, merge_from AS mergeFrom, conflict_files AS conflictFiles,
+  remerge_asked AS remergeAsked, ended_at AS endedAt`;
 
 type ItemRow = Omit<RunItem, 'after'> & { afterJson: string };
+type AttemptRow = Omit<RunAttempt, 'conflictFiles' | 'remergeAsked'> & { conflictFiles: string | null; remergeAsked: number };
 
 const toItem = ({ afterJson, ...item }: ItemRow): RunItem => ({ ...item, after: JSON.parse(afterJson) as number[] });
+
+const toAttempt = ({ conflictFiles, remergeAsked, ...attempt }: AttemptRow): RunAttempt => ({
+  ...attempt, conflictFiles: conflictFiles === null ? [] : JSON.parse(conflictFiles) as string[], remergeAsked: remergeAsked === 1,
+});
 
 export class SqliteRunItemRepository {
   constructor(private readonly db: SqliteDatabase) {}
@@ -78,6 +94,14 @@ export class SqliteRunItemRepository {
     this.db.prepare('UPDATE run_items SET decision_answer_id = ? WHERE id = ?').run(answerId, id);
   }
 
+  setAfter(id: number, after: readonly number[]): void {
+    this.db.prepare('UPDATE run_items SET after_json = ? WHERE id = ?').run(JSON.stringify(after), id);
+  }
+
+  setSeenHead(id: number, head: string | null): void {
+    this.db.prepare('UPDATE run_items SET seen_head = ? WHERE id = ?').run(head, id);
+  }
+
   /** The step lets go of its sub-threads. */
   endAll(runStepId: number): void {
     this.db.prepare("UPDATE run_items SET ended_at = datetime('now') WHERE run_step_id = ? AND ended_at IS NULL").run(runStepId);
@@ -105,17 +129,18 @@ export class SqliteRunItemRepository {
   }
 
   attempts(itemId: number): RunAttempt[] {
-    return this.db.prepare(`SELECT ${ATTEMPT_COLUMNS} FROM run_item_attempts WHERE item_id = ? ORDER BY number`).all(itemId) as RunAttempt[];
+    return (this.db.prepare(`SELECT ${ATTEMPT_COLUMNS} FROM run_item_attempts WHERE item_id = ? ORDER BY number`).all(itemId) as AttemptRow[])
+      .map(toAttempt);
   }
 
   latestAttempt(itemId: number): RunAttempt | null {
     return this.attempts(itemId).at(-1) ?? null;
   }
 
-  insertAttempt(itemId: number, made: { startRequestId: string; baseCommit: string | null }): RunAttempt {
+  insertAttempt(itemId: number, made: Pick<RunAttempt, 'kind' | 'startRequestId' | 'baseCommit'>): RunAttempt {
     const number = (this.latestAttempt(itemId)?.number ?? 0) + 1;
-    this.db.prepare("INSERT INTO run_item_attempts (item_id, number, kind, start_request_id, base_commit) VALUES (?, ?, 'work', ?, ?)")
-      .run(itemId, number, made.startRequestId, made.baseCommit);
+    this.db.prepare('INSERT INTO run_item_attempts (item_id, number, kind, start_request_id, base_commit) VALUES (?, ?, ?, ?, ?)')
+      .run(itemId, number, made.kind, made.startRequestId, made.baseCommit);
     return this.latestAttempt(itemId)!;
   }
 
@@ -130,6 +155,18 @@ export class SqliteRunItemRepository {
 
   setStopPending(id: number, pending: boolean): void {
     this.db.prepare('UPDATE run_item_attempts SET stop_pending = ? WHERE id = ?').run(pending ? 1 : 0, id);
+  }
+
+  setMergeRefs(id: number, into: string | null, from: string | null): void {
+    this.db.prepare('UPDATE run_item_attempts SET merge_into = ?, merge_from = ? WHERE id = ?').run(into, from, id);
+  }
+
+  setConflictFiles(id: number, files: readonly string[]): void {
+    this.db.prepare('UPDATE run_item_attempts SET conflict_files = ? WHERE id = ?').run(JSON.stringify(files), id);
+  }
+
+  setRemergeAsked(id: number): void {
+    this.db.prepare('UPDATE run_item_attempts SET remerge_asked = 1 WHERE id = ?').run(id);
   }
 
   setMerged(id: number, commit: string): void {

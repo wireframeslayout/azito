@@ -547,6 +547,25 @@ describe('each source', () => {
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
   });
 
+  it('a sub-thread that stopped at its merge: the folders and where the parent moved are read, and it is merged again', async () => {
+    const choices = [{ id: 'remerge', label: 'remerge', labelKey: 'remerge' as const, recommended: false, answer: { action: 'remerge' } }];
+    const item = {
+      reason: 'merge_check: parent_moved', parentThreadId: 1, threadId: 2, attempt: 1, dependents: [],
+      merge: {
+        parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' },
+        knownHead: 'a'.repeat(40), seenHead: 'b'.repeat(40),
+      },
+      retry: { continues: true, uncommittedFiles: 0, takenPath: null },
+    };
+    const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('Parent: /repo/parent (branch work)');
+      expect(detail()).toHaveTextContent('Sub-thread: /repo/sub (branch side)');
+      expect(detail()).toHaveTextContent(`from ${'a'.repeat(12)} to ${'b'.repeat(12)}`);
+      await choose('Merge again');
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'remerge' } });
+  });
+
   it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {
     const choices = [
       { id: 'start', label: 'start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } },

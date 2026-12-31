@@ -8,31 +8,33 @@ export type EnsureGitIdentityResult =
   | { action: 'applied'; fields: Array<{ key: string; value: string }> }
   | { action: 'hub_missing' };
 
+/** What of the identity git has no value for in the worktree, with the hub's value for it; null when the hub has none to give. */
+export async function missingGitIdentity(
+  transport: GitTransport,
+  worktreePath: string,
+  hubIdentity: GitIdentity | null,
+): Promise<Array<{ key: string; value: string }> | null> {
+  const currentName = await getGitConfigValue(transport, worktreePath, 'user.name');
+  const currentEmail = await getGitConfigValue(transport, worktreePath, 'user.email');
+
+  if (currentName && currentEmail) return [];
+  if (!hubIdentity) return null;
+
+  return [
+    ...(currentName ? [] : [{ key: 'user.name', value: hubIdentity.name }]),
+    ...(currentEmail ? [] : [{ key: 'user.email', value: hubIdentity.email }]),
+  ];
+}
+
 export async function ensureGitIdentity(
   transport: GitTransport,
   worktreePath: string,
   hubIdentity: GitIdentity | null,
 ): Promise<EnsureGitIdentityResult> {
-  const currentName = await getGitConfigValue(transport, worktreePath, 'user.name');
-  const currentEmail = await getGitConfigValue(transport, worktreePath, 'user.email');
+  const missing = await missingGitIdentity(transport, worktreePath, hubIdentity);
+  if (missing === null) return { action: 'hub_missing' };
+  if (missing.length === 0) return { action: 'already_set' };
 
-  const missingName = !currentName;
-  const missingEmail = !currentEmail;
-
-  if (!missingName && !missingEmail) return { action: 'already_set' };
-
-  if (!hubIdentity) return { action: 'hub_missing' };
-
-  const applied: Array<{ key: string; value: string }> = [];
-
-  if (missingName) {
-    await setGitConfigValue(transport, worktreePath, 'user.name', hubIdentity.name);
-    applied.push({ key: 'user.name', value: hubIdentity.name });
-  }
-  if (missingEmail) {
-    await setGitConfigValue(transport, worktreePath, 'user.email', hubIdentity.email);
-    applied.push({ key: 'user.email', value: hubIdentity.email });
-  }
-
-  return { action: 'applied', fields: applied };
+  for (const { key, value } of missing) await setGitConfigValue(transport, worktreePath, key, value);
+  return { action: 'applied', fields: missing };
 }

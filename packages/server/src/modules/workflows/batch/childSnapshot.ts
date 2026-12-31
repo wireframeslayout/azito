@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { canonicalJson } from '../snapshot/fingerprint';
 import {
-  moduleNamesIn, type RunTarget, type SnapshotBatch, type SnapshotBatchItem, type WorkflowRunSnapshot,
+  moduleNamesIn, type RunTarget, type SnapshotBatchItem, type SnapshotWorkflowCopy, type WorkflowRunSnapshot,
 } from '../snapshot/RunSnapshotContent';
 import { stepKindRule } from '../stepKindRules';
 
@@ -17,13 +17,13 @@ function pick<T>(from: Record<string, T>, names: ReadonlySet<string>): Record<st
 }
 
 /** What the item's workflow uses of what the parent's snapshot holds: a snapshot carries nothing it does not use. */
-function contentOf(parent: WorkflowRunSnapshot, batch: SnapshotBatch) {
-  const steps = batch.child.steps.map((step) => ({ step, rule: stepKindRule(step.kind)! }));
+function contentOf(parent: WorkflowRunSnapshot, copy: SnapshotWorkflowCopy) {
+  const steps = copy.steps.map((step) => ({ step, rule: stepKindRule(step.kind)! }));
   const skills = pick(parent.skills, new Set(steps.flatMap(({ step, rule }) => rule.skillName(step) ?? [])));
   const texts = [...Object.values(skills).map((skill) => skill.body), ...steps.flatMap(({ step, rule }) => rule.ownText(step) ?? [])];
   return {
-    workflow: batch.child.workflow,
-    steps: batch.child.steps,
+    workflow: copy.workflow,
+    steps: copy.steps,
     profiles: pick(parent.profiles, new Set(steps.flatMap(({ step, rule }) => rule.snapshotProfiles(step)))),
     skills,
     modules: pick(parent.modules, new Set(texts.flatMap(moduleNamesIn))),
@@ -32,12 +32,15 @@ function contentOf(parent: WorkflowRunSnapshot, batch: SnapshotBatch) {
 
 /** What an item was to be carried out with, as one value to compare. */
 export function itemFingerprint(parent: WorkflowRunSnapshot, item: SnapshotBatchItem): string {
-  const content = contentOf(parent, parent.batch!);
+  const content = contentOf(parent, parent.batch!.child);
   return createHash('sha256').update(canonicalJson({ request: item.request, external: item.external, ...content })).digest('hex');
 }
 
 /** The snapshot of an item's run, from the parent's alone: no definition is read again. */
-export function childSnapshot(parent: WorkflowRunSnapshot, item: SnapshotBatchItem, place: ChildPlace): WorkflowRunSnapshot {
+export function childSnapshot(
+  parent: WorkflowRunSnapshot, item: SnapshotBatchItem, place: ChildPlace,
+  { copy, request }: { copy: SnapshotWorkflowCopy; request: string },
+): WorkflowRunSnapshot {
   const { server, task, repository, secrets, project } = parent.target;
   const target: RunTarget = {
     server,
@@ -47,7 +50,7 @@ export function childSnapshot(parent: WorkflowRunSnapshot, item: SnapshotBatchIt
     branches: { base: place.base, target: place.base, work: '', ...('baseCommit' in place && { baseCommit: place.baseCommit }) },
     task: {
       title: item.title,
-      description: item.request,
+      description: request,
       workingDirectory: task.workingDirectory,
       skipPr: parent.batch!.skipPr,
       selfReviewMaxAttempts: item.selfReviewMaxAttempts,
@@ -55,5 +58,5 @@ export function childSnapshot(parent: WorkflowRunSnapshot, item: SnapshotBatchIt
     },
     ...('continues' in place && { continues: place.continues }),
   };
-  return { format: parent.format, ...contentOf(parent, parent.batch!), target };
+  return { format: parent.format, ...contentOf(parent, copy), target };
 }

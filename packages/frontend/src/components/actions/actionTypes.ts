@@ -29,6 +29,7 @@ export const CHOICE_PATHS: Record<NonNullable<Choice['labelKey']>, string> = {
   skip_dependents: 'workspace:actions.choice.skipDependents',
   skip_unlink: 'workspace:actions.choice.skipUnlink',
   stop_batch: 'workspace:actions.choice.stopBatch',
+  remerge: 'workspace:actions.choice.remerge',
   start: 'workspace:actions.choice.start',
   decline: 'workspace:actions.choice.decline',
 };

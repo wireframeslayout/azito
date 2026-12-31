@@ -123,7 +123,7 @@ export class ThreadArchiveService {
           // Looked at now: a stopped batch is not brought back when the archive is refused afterwards.
           for (const child of this.threads.list({ parentId: id, archived: false })) this.runs.assertCloseable(child.id, id);
         },
-        stop: () => this.runs.stopSteps(id),
+        stop: () => this.stopBatch(id, options),
         work: () => this.archiveLocked(id, principal, options),
       });
     } finally {
@@ -131,6 +131,19 @@ export class ThreadArchiveService {
       if (left === 0) this.archiving.delete(id);
       else this.archiving.set(id, left);
     }
+  }
+
+  /**
+   * Stops a parent and its batch, outside the lock. A sub-thread's conversation a person has in a terminal keeps its run
+   * from being seen to stop; the batch starts nothing more by now, so with the person's agreement to end conversations
+   * they are put away first and the stop is asked again.
+   */
+  private async stopBatch(id: number, options: ArchiveOptions): Promise<string[]> {
+    const left = await this.runs.stopSteps(id);
+    if (left.length === 0 || !options.endConversations) return left;
+    for (const child of this.threads.list({ parentId: id, archived: false })) await this.conversations.close(child.id, options);
+    await this.conversations.close(id, options);
+    return this.runs.stopSteps(id);
   }
 
   private async archiveLocked(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {

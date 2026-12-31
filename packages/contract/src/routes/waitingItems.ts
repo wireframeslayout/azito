@@ -36,6 +36,8 @@ const runStepDetailSchema = z.object({
   previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
 });
 
+const folderSchema = z.object({ path: z.string().nullable(), branch: z.string().nullable() });
+
 const runItemDetailSchema = z.object({
   reason: z.string(),
   parentThreadId: z.number(),
@@ -44,6 +46,15 @@ const runItemDetailSchema = z.object({
   attempt: z.number(),
   /** The sub-threads that wait for this one, directly or through others: what `skip_dependents` skips too. */
   dependents: z.array(z.object({ threadId: z.number(), title: z.string() })),
+  /** There when the sub-thread stopped at its merge. */
+  merge: z.object({
+    parent: folderSchema,
+    sub: folderSchema,
+    /** The commit the batch takes the parent's branch to be at. */
+    knownHead: z.string().nullable(),
+    /** The commit it was found at instead: what merging again accepts. */
+    seenHead: z.string().nullable(),
+  }).nullable(),
   retry: z.object({
     /** A new attempt goes on in the worktree of the one before. */
     continues: z.boolean(),
