@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containsTaskWorktreeStatusPath, isTaskWorktreeStatusPath, normalizeGitPath } from './gitPath';
+import { containsTaskWorktreeStatusPath, createTaskWorktreeStatusPathMatcher, normalizeGitPath } from './gitPath';
 
 describe('normalizeGitPath', () => {
   it('turns what git for Windows prints into the host spelling', () => {
@@ -30,13 +30,23 @@ describe('normalizeGitPath', () => {
   });
 });
 
-describe('isTaskWorktreeStatusPath', () => {
+describe('createTaskWorktreeStatusPathMatcher', () => {
+  const isTaskWorktreeStatusPath = (platform: 'linux' | 'win32', root: string, path: string, registered: string[]): boolean => (
+    createTaskWorktreeStatusPathMatcher(platform, root, registered)(path)
+  );
+
   it('does not hide changes when the repository being read is itself a task worktree', () => {
     const root = '/repo/.worktrees/g2-12';
     const registered = [root];
     expect(isTaskWorktreeStatusPath('linux', root, 'changed.ts', registered)).toBe(false);
     expect(isTaskWorktreeStatusPath('linux', root, 'src/changed.ts', registered)).toBe(false);
     expect(isTaskWorktreeStatusPath('win32', 'C:\\repo\\.worktrees\\g2-12', 'src\\changed.ts', ['C:\\repo\\.worktrees\\g2-12'])).toBe(false);
+  });
+
+  it('takes a folder spelled in another case for the same on Windows only', () => {
+    expect(isTaskWorktreeStatusPath('win32', 'C:\\repo', '.WORKTREES/G2-12/file.ts', ['c:\\Repo\\.worktrees\\g2-12'])).toBe(true);
+    expect(isTaskWorktreeStatusPath('win32', 'C:\\repo', '.WORKTREES/G2-123/file.ts', ['c:\\Repo\\.worktrees\\g2-12'])).toBe(false);
+    expect(isTaskWorktreeStatusPath('linux', '/repo', '.WORKTREES/G2-12/file.ts', ['/repo/.worktrees/g2-12'])).toBe(false);
   });
 
   it('hides only registered worktree paths and recognizes their summarized parent', () => {

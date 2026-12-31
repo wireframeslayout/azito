@@ -59,3 +59,45 @@ it('does not restart the launch cover when the supervised flag changes after a c
   expect(result.current.fadingOut).toBe(true);
   expect(result.current.phase).toBe('launching');
 });
+
+const overlay = (first: { target?: string; supervised: boolean }) => renderHook(
+  ({ target = 'session:1.1', supervised }: { target?: string; supervised: boolean }) => useSupervisedLoadingOverlay('local', target, undefined, supervised),
+  { initialProps: first },
+);
+const settled = () => act(async () => { await Promise.resolve(); });
+
+it('still uncovers the terminal when the flag changes while the timeout is shown', async () => {
+  const { result, rerender } = overlay({ supervised: true });
+  await settled();
+  act(() => result.current.markConnected());
+  act(() => { vi.advanceTimersByTime(10_000); });
+  expect(result.current.phase).toBe('timeout');
+  rerender({ supervised: false });
+  act(() => { vi.advanceTimersByTime(10_000); });
+  expect(result.current.fadingOut).toBe(true);
+});
+
+it('keeps the first deadline when the flag changes before the first byte', async () => {
+  const { result, rerender } = overlay({ supervised: false });
+  act(() => { vi.advanceTimersByTime(6_000); });
+  rerender({ supervised: true });
+  await settled();
+  act(() => result.current.markConnected());
+  expect(result.current.phase).toBe('launching');
+  act(() => { vi.advanceTimersByTime(4_000); });
+  expect(result.current.phase).toBe('timeout');
+});
+
+it('leaves no timer behind an unmounted terminal, and starts anew for another pane', async () => {
+  const { result, rerender, unmount } = overlay({ supervised: true });
+  await settled();
+  act(() => result.current.markConnected());
+  rerender({ target: 'session:2.1', supervised: true });
+  await settled();
+  expect(result.current.phase).toBe('connecting');
+  expect(result.current.fadingOut).toBe(false);
+  act(() => result.current.markConnected());
+  expect(result.current.phase).toBe('launching');
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
+});

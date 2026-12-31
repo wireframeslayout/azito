@@ -38,25 +38,26 @@ export function taskIdOfWorktreePath(platform: HostPlatform, worktreePath: strin
   return isWorktreesDir ? named.taskId : null;
 }
 
-/** Only a registered task worktree and paths inside it are hidden from the parent repository. */
-export function isTaskWorktreeStatusPath(platform: HostPlatform, repositoryRoot: string, statusPath: string, registered: readonly string[] = []): boolean {
-  return createTaskWorktreeStatusPathMatcher(platform, repositoryRoot, registered)(statusPath);
-}
-
-/** Build once per status listing: convert registered worktrees to root-relative prefixes up front. */
+/**
+ * Tells the paths of a status listing that are a registered task worktree or inside one: only those are hidden from the
+ * parent repository. Made once per listing, as a listing can have many thousands of paths.
+ */
 export function createTaskWorktreeStatusPathMatcher(platform: HostPlatform, repositoryRoot: string, registered: readonly string[] = []): (statusPath: string) => boolean {
   const api = hostPathFor(platform);
   const root = api.normalize(repositoryRoot);
+  // As `relative` compares: git's list of worktrees and its status can spell a Windows folder differently.
+  const fold = (path: string): string => (platform === 'win32' ? path.toLowerCase() : path);
   const prefixes = registered.map((worktree) => {
     const tree = api.normalize(worktree);
     const relative = api.relative(root, tree);
-    return relative === '' || relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative) ? null : relative;
+    return relative === '' || relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative) ? null : fold(relative);
   }).filter((prefix): prefix is string => prefix !== null && prefix !== '');
   return (statusPath) => {
     const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
     const relative = api.relative(root, candidate);
     if (relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative)) return false;
-    return prefixes.some((prefix) => relative === prefix || relative.startsWith(`${prefix}${api.sep}`));
+    const folded = fold(relative);
+    return prefixes.some((prefix) => folded === prefix || folded.startsWith(`${prefix}${api.sep}`));
   };
 }
 

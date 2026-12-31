@@ -77,7 +77,6 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Absolute epoch-ms deadline for the launch wait, fixed once at mount. */
   const deadlineRef = useRef(0);
-  const paneRef = useRef({ serverName, target });
 
   const setPhaseTracked = (next: LoadingOverlayPhase) => {
     phaseRef.current = next;
@@ -162,38 +161,13 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
         : `/windows/pane-loading-state?server_name=${encodeURIComponent(serverName)}&tmux_target=${encodeURIComponent(target)}`,
     );
 
+  // The life of the overlay: one per pane. A change of `supervised` alone neither covers the terminal again nor touches
+  // the timers, which are ended with the pane.
   useEffect(() => {
-    // A window listing can change after a terminal has already connected (for example, a plain
-    // shell starts `claude`). Keep the existing overlay lifetime in that case; restarting this
-    // effect would cover visible terminal output again and grant it another launch timeout.
-    const samePane = paneRef.current.serverName === serverName && paneRef.current.target === target;
-    paneRef.current = { serverName, target };
-    if (samePane && connectedRef.current) {
-      if (resolvedRef.current) return;
-      if (!supervised) {
-        decisionRef.current = 'skip';
-        applyDecisionIfReady();
-        return;
-      }
-      let cancelled = false;
-      fetchPaneLoadingState().then((state) => {
-        if (cancelled || resolvedRef.current) return;
-        const shouldWait = state.ready === false || (state.ready === null && state.supervised);
-        decisionRef.current = shouldWait ? 'wait' : 'skip';
-        if (shouldWait && state.childCommand) setAgentToken(firstToken(state.childCommand));
-        applyDecisionIfReady();
-      }).catch(() => {
-        if (cancelled || resolvedRef.current) return;
-        decisionRef.current = 'skip';
-        applyDecisionIfReady();
-      });
-      return () => { cancelled = true; };
-    }
     // Reset per server/target change (a new pane mount).
     connectedRef.current = false;
     resolvedRef.current = false;
     readyRef.current = false;
-    decisionRef.current = 'pending';
     setMounted(true);
     setFadingOut(false);
     setAgentToken(null);
@@ -202,13 +176,23 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
     deadlineRef.current = Date.now() + LAUNCH_TIMEOUT_MS;
     scheduleLaunchTimer(LAUNCH_TIMEOUT_MS);
 
+    return () => {
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverName, target]);
+
+  // Whether there is a boot to wait for. `supervised` can change while the pane stays (a late window listing, a shell that
+  // starts an agent): only what has not been resolved is decided again.
+  useEffect(() => {
+    if (resolvedRef.current) return undefined;
     if (!supervised) {
       decisionRef.current = 'skip';
-      return () => {
-        if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
-        if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-      };
+      applyDecisionIfReady();
+      return undefined;
     }
+    decisionRef.current = 'pending';
 
     let cancelled = false;
     fetchPaneLoadingState()
@@ -230,14 +214,7 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
         applyDecisionIfReady();
       });
 
-    return () => {
-      cancelled = true;
-      // Keep the original deadline alive across a supervised-prop update after connection.
-      if (!connectedRef.current) {
-        if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
-      }
-      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    };
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverName, target, supervised]);
 
