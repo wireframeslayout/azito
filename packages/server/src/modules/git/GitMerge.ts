@@ -95,12 +95,13 @@ export class GitMerge {
 
   /**
    * The files of this folder that taking `from` in could lose without git saying so: ones git does not track (an ignored
-   * one is overwritten in silence), and ones it was told not to look at. Asked of the file system itself, so that a name
-   * that differs only in case is found where the file system takes it for the same.
+   * one is overwritten in silence), and ones it was told not to look at (git drops an edit of an `assume-unchanged` file it
+   * was about to write or remove, also when it then refuses). Asked of the file system itself, so that a name that differs
+   * only in case is found where the file system takes it for the same.
    */
   async atRisk(into: string, from: string): Promise<string[]> {
-    const touched = nul(await this.read('diff', '--name-only', '--no-renames', '--diff-filter=d', '-z', `${into}...${from}`, '--'));
-    if (touched.length === 0) return [];
+    const { written, removed } = await this.touched(into, from);
+    if (written.length === 0 && removed.length === 0) return [];
     const ignoreCase = (await this.answer('config', '--type=bool', '--get', 'core.ignorecase'))?.trim() === 'true';
     const fold = (path: string): string => (ignoreCase ? path.toLowerCase() : path);
     const tracked = new Set<string>();
@@ -122,7 +123,11 @@ export class GitMerge {
       nul(await this.read('ls-files', '--others', '-z', '--', `:(literal)${path}`)).length > 0
     );
     const risk = new Set<string>();
-    for (const path of touched) {
+    // Removing leaves what git does not track alone; only a file it was told not to look at is lost.
+    for (const path of removed) {
+      if (hidden.has(fold(path)) && await kindOf(path) !== null) risk.add(path);
+    }
+    for (const path of written) {
       // A name that did not come through as UTF-8 cannot be looked for.
       if (path.includes('\uFFFD')) {
         risk.add(path);
@@ -142,6 +147,21 @@ export class GitMerge {
       }
     }
     return [...risk];
+  }
+
+  /** The paths of this folder a merge of `from` can write to, and the ones it can remove. */
+  private async touched(into: string, from: string): Promise<{ written: string[]; removed: string[] }> {
+    const listed = nul(await this.read('diff', '--name-status', '--no-renames', '-z', `${into}...${from}`, '--'));
+    const written: string[] = [];
+    const removed: string[] = [];
+    for (let at = 0; at < listed.length; at += 2) (listed[at] === 'D' ? removed : written).push(listed[at + 1]);
+    // What the other side changed under a name this side has since given another is written under that name.
+    const changed = new Set([...written, ...removed]);
+    const renamed = nul(await this.read('diff', '--name-status', '-M', '--diff-filter=R', '-z', `${from}...${into}`, '--'));
+    for (let at = 0; at < renamed.length; at += 3) {
+      if (changed.has(renamed[at + 1])) written.push(renamed[at + 2]);
+    }
+    return { written, removed };
   }
 
   /**

@@ -188,6 +188,37 @@ describe('before a merge, nothing is touched when something is not as it has to 
     expect(read(at.parent, 'shared.txt')).toBe('mine\n');
   });
 
+  it.each<[string, (at: Ready) => void, string]>([
+    ['the sub-thread removes it', (at) => {
+      git(at.child, 'rm', '-q', 'shared.txt');
+      git(at.child, 'commit', '-q', '-m', 'remove');
+    }, 'shared.txt'],
+    ['the parent has renamed it', (at) => {
+      git(at.parent, 'mv', 'shared.txt', 'renamed.txt');
+      git(at.parent, 'commit', '-q', '-m', 'rename');
+      takeHeadAsKnown(at.run);
+    }, 'renamed.txt'],
+  ])('keeps a change git was told not to look at where %s', async (_name, arrange, file) => {
+    base({ 'shared.txt': 'base\n' });
+    const at = await ready({ 'shared.txt': 'child\n' });
+    arrange(at);
+    git(at.parent, 'update-index', '--assume-unchanged', file);
+    write(at.parent, file, 'mine\n');
+
+    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: `would_overwrite: ${file}` });
+    expect(read(at.parent, file)).toBe('mine\n');
+  });
+
+  it('is not held up by such a file the merge does not touch', async () => {
+    base({ 'local.txt': 'base\n' });
+    const at = await ready();
+    git(at.parent, 'update-index', '--assume-unchanged', 'local.txt');
+    write(at.parent, 'local.txt', 'mine\n');
+
+    expect(await at.real.merge(at.subject)).toMatchObject({ type: 'merged' });
+    expect(read(at.parent, 'local.txt')).toBe('mine\n');
+  });
+
   it('finds an untracked file that differs only in case where the file system takes it for the same', async () => {
     const at = await ready({ 'note.txt': 'child\n' });
     write(at.parent, 'NOTE.TXT', 'mine\n');
