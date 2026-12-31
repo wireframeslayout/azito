@@ -22,7 +22,7 @@ const needsChoice = ({ choices, partners }: Detail): boolean => (
   choices !== null && partners.some((partner) => partner.state === 'confirm' && partner.choice === null)
 );
 
-function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailProps<Detail, StepDraft>) {
+function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: DetailProps<Detail, StepDraft>) {
   const { t } = useTranslation('workspace');
   const agentText = t('actions.detail.agentText');
   const reasons = detail.reasons.filter((reason) => reason !== HELD);
@@ -65,7 +65,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailPro
       )}
       {detail.question !== null && (
         <FormTextarea rows={3} maxLength={STEP_TEXT_MAX} aria-label={t('actions.detail.step.answer')} placeholder={t('actions.detail.step.answer')}
-          value={text} disabled={disabled}
+          value={text} disabled={disabled} data-answer-missing={missing === 'text' ? '' : undefined}
           onChange={(e) => setDraft(e.target.value === '' ? null : { action: 'answer', text: e.target.value }, ['q0'])}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) submit(); }}
         />
@@ -74,7 +74,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit }: DetailPro
   );
 }
 
-function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps<Detail, StepDraft>) {
+function Answer({ detail, draft, setDraft, holds, press, disabled, missing }: DetailProps<Detail, StepDraft>) {
   const { t } = useTranslation('workspace');
   if (detail.question !== null) return null;
   const verdict = draft && draft.action !== 'answer' ? draft : null;
@@ -91,6 +91,7 @@ function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps
         value={action}
         onSelect={(chosen) => setDraft({ ...verdict, action: chosen as Verdict['action'] }, ['decision'])}
         disabled={disabled}
+        answerMissing={missing === 'choose' || missing === 'reselect'}
       />
       {verdict?.action === 'approve' && action !== null && detail.choices !== null && (
         <RadioChoices
@@ -106,11 +107,12 @@ function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps
             setDraft(choice === AS_ANSWERED ? rest : { ...rest, choice }, ['evaluation']);
           }}
           disabled={disabled}
+          answerMissing={missing === 'evaluation'}
         />
       )}
       {verdict && (verdict.action === 'reject' || verdict.comment) && (
         <FormTextarea rows={2} maxLength={STEP_TEXT_MAX} aria-label={t('actions.detail.step.instruction')} placeholder={t('actions.detail.step.instruction')}
-          value={verdict.comment ?? ''} disabled={disabled} onChange={(e) => setDraft({ ...verdict, comment: e.target.value }, [])}
+          value={verdict.comment ?? ''} disabled={disabled} data-answer-missing={missing === 'comment' ? '' : undefined} onChange={(e) => setDraft({ ...verdict, comment: e.target.value }, [])}
         />
       )}
     </>

@@ -26,6 +26,7 @@ let loaded: TabsState | null = null;
 let sheet: (open: boolean) => void;
 /** A second one, opened from the first: a dialog chosen in a menu. */
 let dialog: (open: boolean) => void;
+let refreshScreen: () => void;
 
 function Set_() {
   const [state, setState] = useState(() => loaded ?? emptyState());
@@ -64,6 +65,8 @@ function List() {
 }
 
 function Screen() {
+  const [, setVersion] = useState(0);
+  refreshScreen = () => setVersion((version) => version + 1);
   useTabHistory(false);
   return (
     <>
@@ -117,6 +120,102 @@ describe('"back" and "forward" over the tabs', () => {
     expect(shown()).toBe('a');
     await forward();
     expect(shown()).toBe('b');
+  });
+
+  it('does not keep a mobile list on a tab selection added while wide', async () => {
+    const router = await mount();
+    await open('a');
+    await open('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'b')!.no] } }));
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await select('a');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
+    await select('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await back();
+    expect(shown()).toBe('a');
+  });
+
+  it('returns to the mobile list after a wide tab selection (390 -> 1000 -> two tabs -> 390 -> back)', async () => {
+    narrow.value = true;
+    const router = await mount();
+    await open('a');
+    await open('b');
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'b')!.no] } }));
+
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await select('a');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
+
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await back();
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
+  });
+
+  it('pushes a newly selected tab when resize and selection land in one render', async () => {
+    narrow.value = true;
+    const router = await mount();
+    await open('a');
+    await open('b');
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'b')!.no] } }));
+    const before = index();
+
+    await run(() => {
+      narrow.value = false;
+      change((state) => selectTab(state, tab('a').key));
+      refreshScreen();
+    });
+
+    expect(index()).toBe(before + 1);
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
+  });
+
+  it('does not replace unchanged recorded tabs before an immediate selection', async () => {
+    narrow.value = true;
+    const router = await mount();
+    await open('a');
+    await open('b');
+    const b = now.tabs.find((candidate) => candidate.title === 'b')!.no;
+    const a = now.tabs.find((candidate) => candidate.title === 'a')!.no;
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [b] } }));
+    const before = index();
+
+    const previousKey = (window.history.state as { key: string }).key;
+    act(() => { narrow.value = false; refreshScreen(); });
+    expect((window.history.state as { key: string }).key).toBe(previousKey);
+    act(() => { change((state) => selectTab(state, tab('a').key)); refreshScreen(); });
+    await wait();
+
+    expect(index()).toBe(before + 1);
+    expect(recorded()).toEqual([a]);
+  });
+
+  it.each([false, true])('keeps the mobile list through a wide replacement and back on mobile (split panes: %s)', async (split) => {
+    const router = await mount();
+    for (const name of ['a', 'b', 'c']) await open(name);
+    if (split) await run(() => change((state) => moveToSide(state, tab('c').key, 'right')));
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'c')!.no] } }));
+
+    // Rotation to landscape widens the workspace; closing a tab replaces the current entry.
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await close('c');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
+
+    // Returning to portrait still restores the list over the tabs that remain.
+    narrow.value = true;
+    await run(() => refreshScreen());
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
   });
 
   it('adds nothing for the same tab chosen again, or a new title', async () => {

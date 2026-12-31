@@ -15,18 +15,19 @@ function draftOf({ action, acknowledgeSecrets, confirmUnseen }: WikiDraft): Wiki
   return Object.keys(next).length > 0 ? next : null;
 }
 
-function Content({ detail, draft, setDraft, press, disabled }: DetailProps<Proposal, WikiDraft>) {
+function Content({ detail, draft, setDraft, press, disabled, missing }: DetailProps<Proposal, WikiDraft>) {
   return (
     <div className="wiki-stack">
       <p className="action-meta-line"><VisibleText text={detail.pageId} oneLine /></p>
       <ProposalReview detail={detail} confirmations={draft ?? {}} disabled={disabled} press={press}
+        answerMissing={missing === 'confirmChecks'}
         onConfirm={(confirmations) => setDraft(draftOf({ ...confirmations, action: draft?.action }), [])}
       />
     </div>
   );
 }
 
-function Answer({ draft, setDraft, holds, press, disabled }: DetailProps<Proposal, WikiDraft>) {
+function Answer({ draft, setDraft, holds, press, disabled, missing }: DetailProps<Proposal, WikiDraft>) {
   const { t } = useTranslation('wiki');
   const { t: tw } = useTranslation('workspace');
   return (
@@ -38,6 +39,7 @@ function Answer({ draft, setDraft, holds, press, disabled }: DetailProps<Proposa
       onChange={(action) => setDraft(draftOf({ ...draft, action: (action as WikiDraft['action']) ?? undefined }), ['decision'])}
       pressValue={press}
       disabled={disabled}
+      answerMissing={missing === 'choose' || missing === 'reselect'}
     />
   );
 }

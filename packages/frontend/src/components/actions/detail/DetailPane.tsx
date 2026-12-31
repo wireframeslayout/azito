@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { useToastClearance } from '../../../hooks/useToastClearance';
@@ -26,6 +27,7 @@ import { kindOf } from './detailKinds';
 import type { DetailProps } from './kindTypes';
 import { sendDetail } from './sendDetail';
 import { useBandClearance } from './useBandClearance';
+import { useAnswerTarget } from './useAnswerTarget';
 import { useConversationRef } from './useConversationRef';
 import { useItemDetail } from './useItemDetail';
 import type { useDetailSelection } from './useDetailSelection';
@@ -43,6 +45,7 @@ interface DetailPaneProps {
 export default function DetailPane({ itemKey: key, store, answers, selection, next }: DetailPaneProps) {
   const { t } = useTranslation('workspace');
   const { request, visible } = selection;
+  const narrow = useIsMobile();
   useItemDetail(store, key, visible);
   const entry = useActionState(store, (state) => state.details[key]);
   const listed = useActionState(store, (state) => state.list?.items.find((candidate) => itemKey(candidate) === key));
@@ -69,7 +72,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     if (!focused.current || focused.current.isConnected) return;
     focused.current = null;
     // Not to what took the button's place: the next press of the key would take the answer back.
-    if (document.activeElement === document.body) heading.current!.focus();
+    if (document.activeElement === document.body) heading.current!.focus({ preventScroll: true });
   });
   const pressed = usePressedTarget();
   // A button that stays where it is while what it stands for is read anew is not the one that was pressed.
@@ -83,7 +86,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   const titled = item !== undefined;
   const asked = request?.key === key ? request.seq : undefined;
   useEffect(() => {
-    if (asked !== undefined && titled) heading.current?.focus();
+    if (asked !== undefined && titled) heading.current?.focus({ preventScroll: true });
   }, [asked, titled]);
 
   // After the content is drawn: what is opened is what has been on screen.
@@ -109,7 +112,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     event.preventDefault();
     event.stopPropagation();
     // Out of a field first, to the heading; from there to the row.
-    if (isEditableTarget(event.target as HTMLElement)) heading.current!.focus();
+    if (isEditableTarget(event.target as HTMLElement)) heading.current!.focus({ preventScroll: true });
     else selection.back();
   };
 
@@ -118,6 +121,18 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   const gone = entry?.closed === true;
   const kind = item ? kindOf(item.source) : null;
   const fixed = item ? kind?.fixedAnswer?.(item) ?? null : null;
+  const returned = held?.state === 'returned' ? held : undefined;
+  const draft = item ? saved ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined : undefined;
+  const answer = draft?.answer ?? null;
+  const outdated = item !== undefined && draft !== undefined && draft.rev !== item.rev;
+  const waiting = held && held.state !== 'returned' ? held : undefined;
+  const busy = sending !== undefined || acting || verifying;
+  const needOpen = item?.openFirst === true && !opened;
+  const unreadable = error !== undefined && item?.openFirst === true;
+  const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item!, read.detail) ?? null : null;
+  const noteOnly = item?.commentable === 'alone' && answer === null && hasComment(draft?.comment);
+  const missingFromKind = item && kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
+  const missing = outdated && answer !== null && fixed === null ? 'reselect' : missingFromKind;
   // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
   let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
   if (outcome === 'sent' && selection.covering) goneText = t('actions.detail.done');
@@ -126,10 +141,25 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     else if (entry?.closedState) goneText = t('actions.gone.doneElsewhere');
   }
 
-  // Over the list there is no row beside it to press next: the way on is at the foot, where the send button was.
-  const onward = gone && selection.covering && (
+  const words = gone ? writtenText(left ?? draft) : '';
+  const { offscreen: targetOffscreen, goToAnswer } = useAnswerTarget(section, send, missing, narrow && selection.covering, answer, read?.detail);
+
+  // Once the answer is gone, keep its outcome and the way forward together in the footer.
+  const onward = gone && (
     <footer className="action-detail-foot">
-      <div className="action-detail-send">
+      <div className="action-detail-send action-detail-send-done">
+        <div aria-live="polite" className="action-detail-notices"><Notice tone="info">{goneText}</Notice></div>
+        {(words !== '' || draft?.earlier) && (
+          <div className="action-detail-send-kept">
+            {words !== '' && (
+              <label className="action-section">
+                <span>{t('actions.detail.written')}</span>
+                <FormTextarea rows={3} readOnly value={words} />
+              </label>
+            )}
+            <KeptText draft={draft} />
+          </div>
+        )}
         <div className="action-detail-buttons">
           <Button size="sm" variant={next === null ? 'default' : 'primary'} data-press={pressValue('onward', key, next)}
             onClick={() => (next === null ? selection.back() : selection.open(next))}
@@ -147,7 +177,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
         {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
           : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
         <div className="action-detail-scroll">
-          {gone ? <Notice tone="info">{goneText}</Notice> : error !== undefined
+          {gone ? null : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
         </div>
@@ -156,18 +186,6 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     );
   }
 
-  const returned = held?.state === 'returned' ? held : undefined;
-  // What the row shows of an answer that came back, also where this browser kept none of it.
-  const draft = saved ?? (returned && draftOfAnswer(item, returned.rev, returned.answer!)) ?? undefined;
-  const answer = draft?.answer ?? null;
-  const outdated = draft !== undefined && draft.rev !== item.rev;
-  const waiting = held && held.state !== 'returned' ? held : undefined;
-  const busy = sending !== undefined || acting || verifying;
-  const needOpen = item.openFirst && !opened;
-  const unreadable = error !== undefined && item.openFirst;
-  const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item, read.detail) ?? null : null;
-  const noteOnly = item.commentable === 'alone' && answer === null && hasComment(draft?.comment);
-  const missing = kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
   const disabled = gone || busy || waiting !== undefined || needOpen || unreadable;
   const canSend = !disabled && current && missing === null && (fixed !== null || (!outdated && draft !== undefined));
 
@@ -200,6 +218,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     setDraft: (next, chose = []) => store.writeAnswer(item, next, parts && { parts, used: next ? kind!.used!(next) : [], chose }),
     holds: (part) => (parts ? holdsPart(draft, item.rev, parts, part) : draft?.rev === item.rev),
     press,
+    missing,
     disabled: disabled || unanswerable !== null,
     outdated,
     submit: () => void submit(),
@@ -207,7 +226,6 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   };
   // What came back, in words, where it was one of the choices; anything else stands in the controls themselves.
   const given = returned && item.choices.find((choice) => sameAnswer(choice.answer, splitAnswer(returned.answer!).choice));
-  const words = gone ? writtenText(left ?? draft) : '';
   const asker = conversation !== null && conversation !== 'failed' && conversation.archivedAt === null ? conversation : null;
   const archived = conversation !== null && conversation !== 'failed' && conversation.archivedAt !== null;
   let after = 'actions.todo.after';
@@ -220,7 +238,6 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
       <div className="action-detail-guard" {...guard.handlers}>
         <div className="action-detail-scroll">
           <div aria-live="polite" className="action-detail-notices">
-            {gone && <Notice tone="info">{goneText}</Notice>}
             {!gone && entry?.changed && (
               <Notice tone="warning" sub={[...new Set(entry.changed.map((name) => t(`actions.detail.field.${name}`, { defaultValue: name })))].join(' · ') || undefined}>
                 {t('actions.detail.changed')}
@@ -230,7 +247,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
               <Notice tone="danger" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             )}
           </div>
-          {words !== '' && (
+          {words !== '' && !onward && (
             <label className="action-section">
               <span>{t('actions.detail.written')}</span>
               <FormTextarea rows={3} readOnly value={words} />
@@ -266,7 +283,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
                   onChange={(text) => store.writeComment(item, text)}
                   onFocus={() => {}}
                   onLeft={() => store.leaveComment(item)}
-                  onLeave={() => heading.current!.focus()}
+                  onLeave={() => heading.current!.focus({ preventScroll: true })}
                 />
               )}
             </div>
@@ -294,7 +311,9 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
                   </div>
                 ) : (
                   <div className="action-detail-buttons">
-                    <span className="action-detail-hint" role="status">{hint}</span>
+                    {hint && targetOffscreen ? (
+                      <button type="button" className="action-detail-hint action-detail-hint-button" aria-label={t('actions.detail.goToAnswer', { answer: hint })} onClick={goToAnswer}>{hint}</button>
+                    ) : <span className="action-detail-hint" role="status">{hint}</span>}
                     {needOpen && <Button size="sm" data-press={press('open')} onClick={() => selection.open(key)}>{t('actions.open')}</Button>}
                     <Button size="sm" variant="primary" data-press={press('send')} aria-disabled={!canSend || undefined} onClick={() => void submit()}>{t(fixed ? 'actions.todo.done' : 'actions.detail.send')}</Button>
                   </div>

@@ -864,6 +864,7 @@
       "rereading": "読み直しています",
       "irreversible": "取り返しのつかない操作です",
       "send": "送る",
+      "goToAnswer": "答える場所へ移動: {{answer}}",
       "written": "書いていた内容（写せます）",
       "unknownSource": "この画面では表示できない種類です",
       "unreadableQuestions": "質問を読み取れません。文で答えてください",

@@ -26,7 +26,7 @@ function Content({ detail, retry }: DetailProps<Detail, ApprovalDraft>) {
   );
 }
 
-function Answer({ detail, draft, setDraft, press, disabled }: DetailProps<Detail, ApprovalDraft>) {
+function Answer({ detail, draft, setDraft, press, disabled, missing }: DetailProps<Detail, ApprovalDraft>) {
   const { t } = useTranslation('workspace');
   const { t: tt } = useTranslation('tasks');
   // A choice made on another fingerprint is not shown as made.
@@ -42,6 +42,7 @@ function Answer({ detail, draft, setDraft, press, disabled }: DetailProps<Detail
       value={value}
       onSelect={(action) => setDraft(action === 'approve' && !('error' in detail) ? { action: 'approve', fingerprint: detail.fingerprint } : { action: 'deny' })}
       disabled={disabled}
+      answerMissing={missing === 'choose' || missing === 'reselect'}
     />
   );
 }

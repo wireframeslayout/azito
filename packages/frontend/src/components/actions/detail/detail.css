@@ -4,7 +4,7 @@
 /* Never narrower than a row needs to stay on one line (the container query of actions.css). */
 .actions-split[data-wide] .actions-list { flex: 0 0 clamp(560px, 48%, 720px); }
 
-.action-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.action-detail { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .action-detail.is-empty { align-items: center; justify-content: center; padding: var(--space-4); color: var(--text-dim); text-align: center; }
 .action-detail-guard { display: contents; }
 .action-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-2); }
@@ -38,8 +38,15 @@
 .action-detail-controls { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) 0; }
 .action-detail-controls .action-row-comment { flex-basis: auto; flex-shrink: 0; }
 .action-detail-send { display: flex; flex-shrink: 0; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+.action-detail-send-done { min-height: 0; max-height: 60%; }
+.action-detail-send-done > .action-detail-notices, .action-detail-send-done > .action-detail-buttons { flex-shrink: 0; }
+.action-detail-send-kept { min-height: 0; overflow-y: auto; }
 .action-detail-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: var(--touch-target); }
 .action-detail-hint { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--font-xs); }
+.action-detail-hint-button { min-height: var(--touch-target); padding: 0; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--font-xs); text-align: left; text-decoration: underline; text-underline-offset: var(--space-1); cursor: pointer; }
+.action-detail-hint-button:hover { color: var(--text); }
+.action-detail-hint-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+@media (prefers-reduced-motion: reduce) { .action-detail { scroll-behavior: auto; } }
 .action-detail-irreversible { margin: 0; color: var(--danger); font-size: var(--font-xs); font-weight: 600; }
 .action-detail-send .action-row-state { min-height: var(--touch-target); }
 .action-source { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }

@@ -43,7 +43,7 @@ const repliesOf = (questions: AskedQuestion[], draft: RequestDraft | null, holds
   })
 );
 
-function Content({ detail, draft, setDraft, holds, press, disabled, submit }: DetailProps<Detail, RequestDraft>) {
+function Content({ detail, draft, setDraft, holds, press, disabled, submit, missing }: DetailProps<Detail, RequestDraft>) {
   const { t } = useTranslation('chat');
   const { kind, tool, input } = detail.request;
   const raw = input && (
@@ -63,6 +63,9 @@ function Content({ detail, draft, setDraft, holds, press, disabled, submit }: De
   const questions = askedQuestions(input);
   if (!questions) return raw;
   const replies = repliesOf(questions, draft, holds);
+  const answerMissingIndex = missing === 'answerAll' || missing === 'reselect'
+    ? replies.findIndex((reply, index) => reply.selected.length === 0 && written(reply.text) === undefined || !holds(`q${index}`))
+    : undefined;
   const previous = answersOf(draft);
   const write = (next: Reply[]) => {
     const changed = next.findIndex((reply, index) => reply.text !== replies[index].text || reply.selected.join() !== replies[index].selected.join());
@@ -74,10 +77,10 @@ function Content({ detail, draft, setDraft, holds, press, disabled, submit }: De
     });
     setDraft({ action: 'answer', answers }, [`q${changed}`]);
   };
-  return <QuestionAnswerForm questions={questions.map(shown)} replies={replies} disabled={disabled} press={press} onChange={write} onSubmit={submit} />;
+  return <QuestionAnswerForm questions={questions.map(shown)} replies={replies} disabled={disabled} press={press} answerMissingIndex={answerMissingIndex} onChange={write} onSubmit={submit} />;
 }
 
-function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps<Detail, RequestDraft>) {
+function Answer({ detail, draft, setDraft, holds, press, disabled, missing }: DetailProps<Detail, RequestDraft>) {
   const { t } = useTranslation('chat');
   const { t: tw } = useTranslation('workspace');
   const { kind, canAllowForSession, sessionAllowance } = detail.request;
@@ -115,6 +118,7 @@ function Answer({ detail, draft, setDraft, holds, press, disabled }: DetailProps
           chosen === 'deny' ? { action: 'deny', message } : { action: 'allow', scope: chosen as 'once' | 'session', message }, ['decision'],
         )}
         disabled={disabled}
+        answerMissing={missing === 'choose' || missing === 'reselect'}
       />
       {allowance && <SessionAllowance id={`allowance-${detail.request.id}`} items={allowance} />}
       {draft && draft.action !== 'answer' && (draft.action === 'deny' || message) && (
