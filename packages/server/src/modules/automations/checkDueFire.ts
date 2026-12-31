@@ -6,24 +6,33 @@ import { hashRunSnapshot } from '../workflows/snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
 import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
 import type { Automation } from './Automation';
-import type { AutomationFire } from './AutomationFire';
+import type { AutomationFire, FireInput } from './AutomationFire';
 import type { AutomationLook, AutomationPreview } from './AutomationPreview';
 import { MISSED_AFTER_MS } from './dueTime';
+import type { IssuesTarget } from './issues/issueInput';
+import { becamePublic, recheckIssue, type RecheckDeps } from './issues/recheckIssue';
+import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 /** Why a fire is not to be started as things are now. */
 export type Refusal =
-  | { type: 'cancel'; reason: 'cancelled_by_user' | 'automation_off' | 'settings_changed' | 'thread_archived' }
-  | { type: 'skip'; reason: 'hub_was_stopped' | 'superseded' | 'waiting_for_person' | 'busy' }
-  /** Not now: something that may yet not happen is under way, or the hub may not start anything. The fire stays. */
-  | { type: 'wait' };
+  | {
+    type: 'cancel';
+    reason: 'cancelled_by_user' | 'automation_off' | 'settings_changed' | 'thread_archived'
+    | 'issue_closed' | 'label_removed' | 'issue_gone' | 'repository_moved';
+  }
+  | { type: 'skip'; reason: 'hub_was_stopped' | 'superseded' | 'waiting_for_person' | 'busy' | 'input_too_large' }
+  /** Not now: something that may yet not happen is under way, the hub may not start anything, or an issue cannot be read. */
+  | { type: 'wait'; reason?: 'issue_unreadable' };
 
 export type DueVerdict =
   | { type: 'start'; snapshot: WorkflowRunSnapshot; fingerprint: string }
   | Refusal
   /** What would run is not what a person approved. */
   | { type: 'changed' }
+  /** The issue reads differently from what was approved. */
+  | { type: 'ask_again'; input: FireInput }
   /** It could not be looked at, so nothing can be compared. */
   | { type: 'failed'; reason: string; detail: string };
 
@@ -34,6 +43,8 @@ export interface DueCheckDeps {
   preview: Pick<AutomationPreview, 'look'>;
   fires: Pick<SqliteAutomationFireRepository, 'find' | 'hasNewerDue' | 'hasWaitingApproval'>;
   store: Pick<SqliteStepsRunStore, 'isWaitingForPerson'>;
+  recheck: RecheckDeps;
+  issues: Pick<SqliteAutomationIssueRepository, 'readState' | 'holdReads'>;
   isBlocked(): boolean;
   now(): number;
 }
@@ -63,22 +74,31 @@ function outdated(fire: AutomationFire, deps: DueCheckDeps): Refusal | null {
   return passed || deps.fires.hasNewerDue(fire.automationId, fire.id) ? { type: 'skip', reason: 'superseded' } : null;
 }
 
-function inTheWay(automation: Automation, work: FireWork, deps: DueCheckDeps): Refusal | null {
-  const atWork = work.atWork(automation.id);
-  const waiting = deps.fires.hasWaitingApproval(automation.id) || atWork.some((other) => {
+/** The runs of the automation that count against its most. */
+function atItsMost(automation: Automation, work: Pick<FireWork, 'atWork' | 'runOf'>): boolean {
+  // A fire of `due` with no run is this one, or one that gives way to it or it to.
+  const counted = work.atWork(automation.id)
+    .filter((other) => other.kind !== 'due' || other.state !== 'reserved' || work.runOf(other) !== null);
+  return counted.length >= automation.maxParallel;
+}
+
+/** Why a time finds nothing is to be done for the automation now. */
+export function inTheWay(
+  automation: Automation, work: Pick<FireWork, 'atWork' | 'runOf'>, deps: Pick<DueCheckDeps, 'fires' | 'store'>,
+): Refusal | null {
+  const waiting = deps.fires.hasWaitingApproval(automation.id) || work.atWork(automation.id).some((other) => {
     const run = work.runOf(other);
     return run !== null && deps.store.isWaitingForPerson(run);
   });
   if (waiting) return { type: 'skip', reason: 'waiting_for_person' };
-  // A fire of the clock with no run is this one, or one that gives way to it or it to.
-  const counted = atWork.filter((other) => other.kind !== 'due' || other.state !== 'reserved' || work.runOf(other) !== null);
-  return counted.length >= automation.maxParallel ? { type: 'skip', reason: 'busy' } : null;
+  return atItsMost(automation, work) ? { type: 'skip', reason: 'busy' } : null;
 }
 
 /**
  * Everything that can be read without waiting. A fire is held to it before what it would run is read, after, and at the
  * moment its run is made: whatever was waited for in between, the answer is of now. A fire that was tried is a person's
- * own: the automation being on, the time and the other runs have no say in it.
+ * own: the automation being on, the time and the other runs have no say in it. Nor do the time and what waits for a person
+ * for one of an issue, which a person approved: it waits for room.
  */
 export function refusalNow(fireId: number, work: FireWork, deps: DueCheckDeps): Refusal | null {
   const fire = deps.fires.find(fireId);
@@ -90,16 +110,52 @@ export function refusalNow(fireId: number, work: FireWork, deps: DueCheckDeps): 
   if (gone) return gone;
   if (deps.threads.find(automation.threadId)?.archivedAt !== null) return { type: 'cancel', reason: 'thread_archived' };
   if (work.isHeld(automation.id) || deps.threadArchive.isArchiving(automation.threadId) || deps.isBlocked()) return { type: 'wait' };
-  return due ? outdated(fire, deps) ?? inTheWay(automation, work, deps) : null;
+  if (!due) return null;
+  if (fire.input.issue) return atItsMost(automation, work) ? { type: 'wait' } : null;
+  return outdated(fire, deps) ?? inTheWay(automation, work, deps);
+}
+
+/** What is asked of the repository before what would run is looked at: a public one is not watched without a label. */
+async function repositoryRefusal(automation: Automation & { target: IssuesTarget }, deps: DueCheckDeps): Promise<DueVerdict | null> {
+  const { retryAt } = deps.issues.readState(automation.id);
+  if (retryAt !== null && Date.parse(retryAt) > deps.now()) return { type: 'wait', reason: 'issue_unreadable' };
+  const isPublic = await becamePublic(automation.target, deps.recheck);
+  if (isPublic === null) return { type: 'wait', reason: 'issue_unreadable' };
+  return isPublic ? { type: 'changed' } : null;
+}
+
+/** The last thing waited for: the issue as it reads now, against the copy that was approved. */
+async function issueRefusal(
+  fire: AutomationFire, automation: Automation & { target: IssuesTarget }, deps: DueCheckDeps,
+): Promise<DueVerdict | null> {
+  const found = await recheckIssue(fire.input.issue!, automation.target, new Date(deps.now()).toISOString(), deps.recheck);
+  switch (found.type) {
+    case 'same': return null;
+    case 'changed': return { type: 'ask_again', input: found.input };
+    case 'too_large': return { type: 'skip', reason: 'input_too_large' };
+    case 'gone': return { type: 'cancel', reason: found.reason };
+    case 'unreadable':
+      if (found.retryAfterMs !== null) deps.issues.holdReads(automation.id, new Date(deps.now() + found.retryAfterMs).toISOString());
+      return { type: 'wait', reason: 'issue_unreadable' };
+  }
 }
 
 export async function checkDueFire(fire: AutomationFire, work: FireWork, deps: DueCheckDeps): Promise<DueVerdict> {
   const before = refusalNow(fire.id, work, deps);
   if (before) return before;
 
+  const automation = deps.automations.find(fire.automationId)!;
+  // Its `rev` is the fire's, so an automation whose fire holds an issue has issues as its target.
+  const ofIssue = fire.input.issue ? automation as Automation & { target: IssuesTarget } : null;
+  if (ofIssue) {
+    const refusal = await repositoryRefusal(ofIssue, deps);
+    if (refusal) return refusalNow(fire.id, work, deps) ?? refusal;
+  }
+
   let look: AutomationLook;
   try {
-    look = await deps.preview.look(deps.automations.find(fire.automationId)!, fire.input);
+    const { title, request, issue } = fire.input;
+    look = await deps.preview.look(automation, { title, request, description: issue?.body ?? null });
   } catch (err) {
     return { type: 'failed', reason: 'check_failed', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -112,5 +168,11 @@ export async function checkDueFire(fire: AutomationFire, work: FireWork, deps: D
     return { type: 'failed', reason: 'check_failed', detail: 'Not all of what would run could be read' };
   }
   if (look.fingerprint !== deps.automations.approvedFingerprint(fire.automationId)) return { type: 'changed' };
+  if (ofIssue) {
+    const refusal = await issueRefusal(fire, ofIssue, deps);
+    const now = refusalNow(fire.id, work, deps);
+    if (now) return now;
+    if (refusal) return refusal;
+  }
   return { type: 'start', snapshot, fingerprint: hashRunSnapshot(snapshot) };
 }

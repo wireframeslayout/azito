@@ -15,12 +15,13 @@ export interface DescribeAutomationRunDeps extends RunTargetDeps, SnapshotSource
 export interface RunText {
   title: string;
   request: string;
+  description: string | null;
   inputTrust: 'trusted' | 'untrusted';
 }
 
 /** What a run of the automation would be, on a new subthread which holds nothing of its own yet, and why it could not start. */
 export async function describeAutomationRun(
-  automation: Automation, { title, request, inputTrust }: RunText, deps: DescribeAutomationRunDeps,
+  automation: Automation, { title, request, description, inputTrust }: RunText, deps: DescribeAutomationRunDeps,
 ): Promise<{ described: DescribedRun; problems: StartProblem[] }> {
   const settingsProblems = await checkSettings(automation.projectId, automation, deps);
   const described = await describeRun({
@@ -32,7 +33,7 @@ export async function describeAutomationRun(
     baseBranch: null,
     targetBranch: null,
     title,
-    description: null,
+    description,
     skipPr: false,
     selfReviewMaxAttempts: null,
     inputTrust,

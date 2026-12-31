@@ -12,7 +12,8 @@ import { problem, type StartProblem } from '../workflows/start/problems';
 import { WorkflowRunError, type WorkflowRunStarter } from '../workflows/start/WorkflowRunStarter';
 import type { SqliteRunStepRepository } from '../workflows/steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
-import type { AutomationFire } from './AutomationFire';
+import type { AutomationFire, FireInput } from './AutomationFire';
+import type { Automation } from './Automation';
 import type { AutomationFireThreads } from './AutomationFireThreads';
 import type { AutomationOutcomes, FireResult } from './AutomationOutcomes';
 import { checkDueFire, refusalNow, type DueCheckDeps, type DueVerdict } from './checkDueFire';
@@ -28,7 +29,7 @@ export interface AutomationFireRunnerDeps {
   fires: SqliteAutomationFireRepository;
   automations: Pick<SqliteAutomationRepository, 'find'>;
   threads: Pick<SqliteThreadRepository, 'find'>;
-  fireThreads: Pick<AutomationFireThreads, 'make' | 'putAwayUnused'>;
+  fireThreads: Pick<AutomationFireThreads, 'make' | 'putAway' | 'putAwayUnused'>;
   outcomes: Pick<AutomationOutcomes, 'record' | 'changed'>;
   /** What a fire is held to before it is started. */
   check: DueCheckDeps;
@@ -162,7 +163,7 @@ export class AutomationFireRunner {
     if (run) {
       this.deps.fires.requestCancel(fire.id);
       this.deps.fires.setStarted(fire.id, run.runId);
-    } else if (fire.state === 'reserved') {
+    } else if (fire.state === 'reserved' || fire.state === 'waiting_approval') {
       this.deps.fires.setCancelled(fire.id, 'cancelled_by_user');
       return this.afterNoRun(fire);
     }
@@ -177,6 +178,11 @@ export class AutomationFireRunner {
     const run = this.runOf(fire);
     if (run && this.isUnderWay(run)) await this.deps.starter.stop(run.taskId, run.runId);
     await this.locked(fire.automationId, async () => this.settle(fire.id));
+  }
+
+  /** Puts away what was made for fires that were cancelled with no run. */
+  async discard(fires: AutomationFire[]): Promise<void> {
+    for (const fire of fires) await this.afterNoRun(fire);
   }
 
   /** Told of every change of a run, inside that run's lock: one look by two indexes, and at most one row written. */
@@ -224,6 +230,7 @@ export class AutomationFireRunner {
       ? await checkDueFire(fire, this, this.deps.check)
       : refusalNow(fire.id, this, this.deps.check);
     if (this.closed) return;
+    if (verdict?.type === 'ask_again') return this.askAgain(fire, automation, verdict.input);
     if (verdict && !this.apply(fire, verdict)) {
       if (verdict.type !== 'wait') await this.afterNoRun(fire);
       return;
@@ -247,7 +254,7 @@ export class AutomationFireRunner {
    * Writes down what a verdict makes of a fire with no run. True when its run is to be started, with what it starts from
    * written down.
    */
-  private apply(fire: AutomationFire, verdict: DueVerdict): boolean {
+  private apply(fire: AutomationFire, verdict: Exclude<DueVerdict, { type: 'ask_again' }>): boolean {
     switch (verdict.type) {
       case 'start':
         return this.deps.fires.setSnapshot(fire.id, JSON.stringify(verdict.snapshot), verdict.fingerprint);
@@ -264,9 +271,25 @@ export class AutomationFireRunner {
         this.deps.outcomes.record(fire, 'failure', () => this.deps.fires.setFailed(fire.id, verdict.reason, verdict.detail, null));
         break;
       case 'wait':
+        if (verdict.reason !== undefined && fire.reason !== verdict.reason) {
+          this.deps.fires.setReason(fire.id, verdict.reason);
+          this.changed(fire.automationId);
+        }
         break;
     }
     return false;
+  }
+
+  /** The copy is replaced by what the issue says now, and a person is asked about that. */
+  private async askAgain(fire: AutomationFire, automation: Automation, input: FireInput): Promise<void> {
+    if (!this.deps.fires.askAgain(fire.id, input)) return;
+    const { id, threadId, projectId } = automation;
+    this.changed(id);
+    this.deps.notificationBus.emit({
+      type: 'automation:approval_waiting', payload: { automationId: id, threadId, projectId, numbers: [input.issue!.number] },
+    });
+    // After the fire has let go of it: a thread put away takes the fire that holds it along.
+    if (fire.childThreadId !== null) await this.deps.fireThreads.putAway(fire.childThreadId, fire);
   }
 
   /** Asked at the moment the run is made: what turns the fire away is written at once, and the start refused. */

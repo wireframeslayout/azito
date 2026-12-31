@@ -5,6 +5,8 @@ import type {
   IGitProviderClient, RepoRef, CreatePullRequestParams,
   RemoteRepositorySummary, ListAccessibleRepositoriesResult,
 } from './types';
+import { GitProviderHttpError } from './types';
+import { retryAfterMs, watchInit } from './watchRead';
 
 interface CacheEntry<T> {
   data: T;
@@ -90,7 +92,7 @@ export class GitLabClient implements IGitProviderClient {
     const res = await fetch(`${baseUrl}/api/v4${path}`, { ...init, headers });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`GitLab API ${res.status}: ${body}`);
+      throw new GitProviderHttpError(`GitLab API ${res.status}: ${body}`, res.status, retryAfterMs(res.headers, 'ratelimit'));
     }
     return res.json() as Promise<T>;
   }
@@ -127,7 +129,8 @@ export class GitLabClient implements IGitProviderClient {
 
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const params = new URLSearchParams({
-      page: String(page), per_page: String(perPage), order_by: 'updated_at', sort: 'desc',
+      page: String(page), per_page: String(perPage),
+      order_by: opts.oldestFirst ? 'created_at' : 'updated_at', sort: opts.oldestFirst ? 'asc' : 'desc',
     });
     if (state !== 'all') params.set('state', this.mapState(state));
     if (opts.labels) params.set('labels', opts.labels);
@@ -142,7 +145,7 @@ export class GitLabClient implements IGitProviderClient {
 
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/issues?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/issues?${params.toString()}`, resolvedToken, watchInit(opts));
     const issues = raw.map((i) => this.toRemoteIssue(i, baseUrl, owner, repo));
     const result: ListIssuesResult = { issues, page, hasMore: issues.length === perPage };
 
@@ -180,7 +183,7 @@ export class GitLabClient implements IGitProviderClient {
 
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/issues/${issueNumber}`, resolvedToken);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/issues/${issueNumber}`, resolvedToken, watchInit(opts));
     const issue = this.toRemoteIssue(raw, baseUrl, owner, repo);
 
     this.setCache(cacheKey, issue);

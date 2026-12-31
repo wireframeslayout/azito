@@ -43,7 +43,7 @@ let changes: number;
 function serviceOn(stepRunner: StepRunner): HeldAnswerService {
   source = runStepSource({ waiting: new WaitingSteps(db, () => {}), runner: stepRunner });
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, run_item: source, execution_approval: source },
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, run_item: source, automation_fire: source, execution_approval: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 }
@@ -323,7 +323,7 @@ describe('a question in the list', () => {
         session_request: sessionRequestSource({
           requests, sessions: new SqliteSessionRepository(db), warn: () => {}, service: { answer: async () => { throw new Error('not used'); } },
         }),
-        run_step: source, run_item: source, execution_approval: source,
+        run_step: source, run_item: source, automation_fire: source, execution_approval: source,
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn: () => {},
     });

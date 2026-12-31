@@ -699,7 +699,9 @@
       "skip": "Skip and go on",
       "skipDependents": "Skip what waits for it too",
       "skipUnlink": "Start what waits for it anyway",
-      "stopBatch": "Stop the whole batch"
+      "stopBatch": "Stop the whole batch",
+      "start": "Start",
+      "decline": "Pass over"
     },
     "sendingIn": "Sending in {{seconds}}s",
     "sendingNow": "Sending…",
@@ -780,7 +782,8 @@
       "execution_approval": "execution approvals",
       "run_decision": "plans and questions of runs",
       "run_step": "confirmations and questions of workflows",
-      "run_item": "confirmations of batches"
+      "run_item": "confirmations of batches",
+      "automation_fire": "issues of automations"
     },
     "notice": {
       "stale": "Could not read again. The list shown may be old.",
@@ -884,6 +887,15 @@
         "uncommitted_one": "Goes on in the worktree of the last attempt, with {{count}} file not committed",
         "uncommitted_other": "Goes on in the worktree of the last attempt, with {{count}} files not committed",
         "uncommittedUnknown": "Goes on in the worktree of the last attempt. The files not committed could not be read"
+      },
+      "issue": {
+        "text": "What the agent is given (all of it)",
+        "author": "By {{author}}",
+        "bodyChanged": "The issue text has changed. Read the new text.",
+        "settings": {
+          "changed": "What would run has changed since the automation was turned on. Starting turns the automation off.",
+          "unknown": "It could not be checked whether the settings are still the ones that were turned on."
+        }
       },
       "step": {
         "attempt": "Attempt {{attempt}}",

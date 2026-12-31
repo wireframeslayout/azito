@@ -101,7 +101,7 @@ export class AutomationTrial {
     const number = this.deps.fires.nextNumber(automation.id);
     const title = `${automation.name} #${number}`;
     // What an operator wrote is not someone else's text: an issue's is, and is not tried here.
-    const { described, problems } = await describeAutomationRun(automation, { title, request: request ?? '', inputTrust: 'trusted' }, this.deps);
+    const { described, problems } = await describeAutomationRun(automation, { title, request: request ?? '', description: null, inputTrust: 'trusted' }, this.deps);
     if (request === null) problems.push(problem('request_required', 'Write what the run is to do'));
     const startable = request !== null && problems.length === 0 && described.snapshot
       ? { snapshot: described.snapshot, input: { title, request, author: null } }

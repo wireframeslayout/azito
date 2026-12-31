@@ -15,6 +15,8 @@ import { WorkflowLoader } from '../../workflows/WorkflowLoader';
 import { AutomationPreview } from '../AutomationPreview';
 import { AutomationService } from '../AutomationService';
 import { AutomationTrial } from '../AutomationTrial';
+import { IssueBaseline } from '../issues/enableBaseline';
+import { SqliteAutomationIssueRepository } from '../issues/SqliteAutomationIssueRepository';
 import automationRoutes from '../routes';
 import { fireParts, type FireWorld } from './fireParts';
 import { SqliteAutomationRepository } from '../SqliteAutomationRepository';
@@ -34,7 +36,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
   const worktreeServiceFactory = new WorktreeServiceFactory();
   const workflowLoader = new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') });
   const sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
-  const gitProvider = { isPublicRepository: async () => false };
+  const gitProvider = world.provider;
   const auditLog = { record: (entry: unknown) => world.audited.push(entry) };
   const repo = new SqliteAutomationRepository(db);
   const sources = {
@@ -44,11 +46,14 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
-  const preview = new AutomationPreview(sources);
+  const baseline = new IssueBaseline({
+    reader: world.provider, projectRepo, issues: new SqliteAutomationIssueRepository(db), warn: (message) => { world.warnings.push(message); },
+  });
+  const preview = new AutomationPreview({ ...sources, baseline });
   const parts = fireParts(world, preview);
   const service = new AutomationService({
     repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
-    notificationBus: { emit: () => undefined }, preview, now: () => world.now,
+    notificationBus: { emit: () => undefined }, preview, issues: parts.issues, baseline, now: () => world.now,
   });
   const trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, gate, now: () => world.now });
   const app = Fastify();
@@ -63,6 +68,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
 /** A hub that stops and is started again on the same database. */
 export async function restartAutomationHub(world: FireWorld, hub: AutomationHub): Promise<AutomationHub> {
   hub.parts.schedule.close();
+  hub.parts.watch.close();
   hub.parts.runner.close();
   execution.close();
   await hub.app.close();

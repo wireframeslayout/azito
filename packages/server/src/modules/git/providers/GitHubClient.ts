@@ -5,6 +5,8 @@ import type {
   IGitProviderClient, RepoRef, CreatePullRequestParams,
   RemoteRepositorySummary, ListAccessibleRepositoriesResult,
 } from './types';
+import { GitProviderHttpError } from './types';
+import { retryAfterMs, watchInit } from './watchRead';
 
 export type { RemoteIssue, ListIssuesOptions, ListIssuesResult };
 
@@ -104,7 +106,7 @@ export class GitHubClient implements IGitProviderClient {
     const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`GitHub API ${res.status}: ${body}`);
+      throw new GitProviderHttpError(`GitHub API ${res.status}: ${body}`, res.status, retryAfterMs(res.headers, 'x-ratelimit'));
     }
     return res.json() as Promise<T>;
   }
@@ -138,7 +140,8 @@ export class GitHubClient implements IGitProviderClient {
     const labels = opts.labels || '';
 
     const params = new URLSearchParams({
-      state, page: String(page), per_page: String(perPage), sort: 'updated', direction: 'desc',
+      state, page: String(page), per_page: String(perPage),
+      sort: opts.oldestFirst ? 'created' : 'updated', direction: opts.oldestFirst ? 'asc' : 'desc',
     });
     if (labels) params.set('labels', labels);
 
@@ -151,9 +154,10 @@ export class GitHubClient implements IGitProviderClient {
     }
 
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/issues?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/issues?${params.toString()}`, resolvedToken, watchInit(opts));
     const issues = raw.filter((i: any) => !i.pull_request).map((i) => this.toRemoteIssue(i));
-    const result: ListIssuesResult = { issues, page, hasMore: issues.length === perPage };
+    // Pull requests are on the same pages: whether there is more is told by the page before they are taken out.
+    const result: ListIssuesResult = { issues, page, hasMore: raw.length === perPage };
 
     this.setCache(cacheKey, result, LIST_CACHE_TTL);
     return result;
@@ -185,7 +189,7 @@ export class GitHubClient implements IGitProviderClient {
     if (cached) return cached;
 
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/issues/${issueNumber}`, resolvedToken);
+    const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/issues/${issueNumber}`, resolvedToken, watchInit(opts));
     const issue = this.toRemoteIssue(raw);
 
     this.setCache(cacheKey, issue);

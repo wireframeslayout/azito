@@ -1,0 +1,48 @@
+// The open issues of a repository that bear every label, read past what is kept, oldest first.
+import type { GitProviderService } from '../../git/providers/GitProviderService';
+import { GitProviderHttpError, type RemoteIssue } from '../../git/providers/types';
+import type { ProjectRepositoryWithToken } from '../../projects/Project';
+import { hasAllLabels } from './issueInput';
+
+export type IssueReader = Pick<GitProviderService, 'listIssues' | 'getIssue' | 'isPublicRepository'>;
+
+/** How long one request may take, and all the pages of one read. */
+export const READ_REQUEST_MS = 30_000;
+const READ_ALL_MS = 5 * 60_000;
+const PER_PAGE = 100;
+
+/**
+ * Page by page, until there is no more. A page that fails fails the whole read. The issues the provider filtered are held
+ * to the labels here as well.
+ */
+export async function* openIssuePages(
+  reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[],
+): AsyncGenerator<RemoteIssue[]> {
+  const all = AbortSignal.timeout(READ_ALL_MS);
+  for (let page = 1; ; page += 1) {
+    const result = await reader.listIssues(repository, {
+      state: 'open', labels: labels.join(','), page, perPage: PER_PAGE, fresh: true, oldestFirst: true, noRedirect: true,
+      signal: AbortSignal.any([all, AbortSignal.timeout(READ_REQUEST_MS)]),
+    });
+    yield result.issues.filter((issue) => issue.state === 'open' && hasAllLabels(repository.provider, labels, issue));
+    if (!result.hasMore) return;
+  }
+}
+
+/** All of them, or the first ones over `limit` with `overLimit`. */
+export async function readOpenIssues(
+  reader: Pick<IssueReader, 'listIssues'>, repository: ProjectRepositoryWithToken, labels: string[], limit: number,
+): Promise<{ numbers: number[]; overLimit: boolean }> {
+  const numbers = new Set<number>();
+  for await (const issues of openIssuePages(reader, repository, labels)) {
+    for (const issue of issues) numbers.add(issue.number);
+    if (numbers.size > limit) return { numbers: [...numbers].slice(0, limit), overLimit: true };
+  }
+  return { numbers: [...numbers].sort((a, b) => a - b), overLimit: false };
+}
+
+/** What is said of a failed read: never what the provider or the request answered, which can quote a key or an address. */
+export function readFailure(err: unknown): string {
+  if (err instanceof GitProviderHttpError) return `HTTP ${err.status}`;
+  return err instanceof Error ? err.name : typeof err;
+}

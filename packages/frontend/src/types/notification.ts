@@ -88,7 +88,7 @@ export interface FirewallDiagnosis {
 
 export interface HeldAnswerUpdatedPayload {
   id: string;
-  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step' | 'run_item';
+  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step' | 'run_item' | 'automation_fire';
   itemId: string;
   state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed';
 }

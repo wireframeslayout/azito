@@ -171,7 +171,7 @@ describe('GitHubClient.listAccessibleRepositories', () => {
   });
 
   it('propagates a provider API failure as a thrown error rather than an empty success result', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, text: async () => 'Bad credentials' });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, headers: new Headers(), text: async () => 'Bad credentials' });
     const client = new GitHubClient();
 
     await expect(client.listAccessibleRepositories('bad-token')).rejects.toThrow(/401/);

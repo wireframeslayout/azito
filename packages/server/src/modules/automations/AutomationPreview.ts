@@ -6,6 +6,7 @@ import type { StartProblem } from '../workflows/start/problems';
 import { targetView } from '../workflows/start/previewView';
 import { auditAutomation, automationNotFound, automationView, type Automation, type AutomationAudit } from './Automation';
 import { describeAutomationRun, type DescribeAutomationRunDeps } from './describeAutomationRun';
+import type { IssueBaseline } from './issues/enableBaseline';
 import { previewContents, repositoryView } from './previewContents';
 import { hashAutomationSettings } from './settingsFingerprint';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
@@ -13,6 +14,7 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 export interface AutomationPreviewDeps extends DescribeAutomationRunDeps {
   repo: Pick<SqliteAutomationRepository, 'find' | 'approved'>;
   auditLog: AutomationAudit;
+  baseline: Pick<IssueBaseline, 'counts'>;
 }
 
 /** What a person is shown of the settings and is kept as what they approved. */
@@ -34,8 +36,10 @@ export class AutomationPreview {
     const automation = this.deps.repo.find(id);
     if (!automation) throw automationNotFound(id);
     const view = await this.show(automation);
+    const { target } = automation;
+    const issues = target.kind === 'issues' ? { issues: await this.deps.baseline.counts(id, target) } : {};
     auditAutomation(this.deps.auditLog, actor, 'automation.previewed', automation);
-    return view;
+    return { ...view, ...issues };
   }
 
   async show(automation: Automation): Promise<AutomationPreviewView> {
@@ -43,6 +47,7 @@ export class AutomationPreview {
       title: automation.name,
       // An issue's text is each run's own.
       request: automation.target.kind === 'fixed' ? automation.target.request : '',
+      description: null,
     });
     const approved = this.deps.repo.approved(automation.id);
     return {
@@ -59,10 +64,13 @@ export class AutomationPreview {
   }
 
   /** `title` and `request` are what differs from run to run: the fingerprint of the settings does not hold them. */
-  async look(automation: Automation, { title, request }: { title: string; request: string }): Promise<AutomationLook> {
+  async look(
+    automation: Automation, { title, request, description }: { title: string; request: string; description: string | null },
+  ): Promise<AutomationLook> {
     const { described, problems } = await describeAutomationRun(automation, {
       title,
       request,
+      description,
       // What an issue says is always someone else's.
       inputTrust: automation.target.kind === 'issues' ? 'untrusted' : 'trusted',
     }, this.deps);

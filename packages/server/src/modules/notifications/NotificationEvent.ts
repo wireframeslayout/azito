@@ -32,6 +32,8 @@ export type NotificationEvent =
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'agent-session:waiting'; payload: { sessionId: number; requestId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
   | { type: 'automation:paused'; payload: { automationId: number; threadId: number; projectId: number; reason: PausedReason } }
+  | { type: 'automation:approval_waiting'; payload: { automationId: number; threadId: number; projectId: number; numbers: number[] } }
+  | { type: 'automation:issues_unreadable'; payload: { automationId: number; threadId: number; projectId: number } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'thread:updated'; payload: { threadId: number } }
