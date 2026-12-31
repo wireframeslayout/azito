@@ -62,7 +62,8 @@ export function useTabHistory(opening: boolean): void {
       const from = m.index;
       const first = m.key === null;
       const back = historyIndex() <= from;
-      Object.assign(m, { key, index: historyIndex(), state });
+      // A replaced entry stands where the one before did, also where the history has gone on since.
+      Object.assign(m, { key, index: type === 'REPLACE' ? from : historyIndex(), state });
       if (type === 'PUSH' && asksToOpen(pathname, search, state)) m.from = m.screen;
       const covered = (narrow && readLayers(state).list) || isGlobalPagePath(pathname);
       const target = covered ? null : recordedOf(state);
@@ -95,13 +96,16 @@ export function useTabHistory(opening: boolean): void {
       }
     }
 
-    // The history has moved on and this draw has not yet: the next one writes.
+    if (opening || asksToOpen(pathname, search, state)) return;
+    // The history has moved on and this draw has not yet: nothing is written, but what is on screen is still noted, so
+    // that the entry come to is not taken for one that would change nothing.
     const at = (window.history.state as { key?: string } | null)?.key;
-    if (opening || asksToOpen(pathname, search, state) || (at !== undefined && at !== key)) return;
+    const moved = at !== undefined && at !== key;
     const sets = restored ?? drawnStates();
     let prev = m.view;
     if (m.wanted.length > 0 && m.reached && upperLookOf(viewOf(sets, narrow)) !== m.wantedUpper) m.wanted = [];
     if (m.wanted.length > 0) {
+      if (moved) return;
       const plan = restorePlan(sets, m.wanted);
       // Written once it is drawn.
       if (plan.changes) {
@@ -118,6 +122,10 @@ export function useTabHistory(opening: boolean): void {
     const next = viewOf(sets, narrow);
     const recorded = recordedOf(state);
     const screen = screenOf(pathname, state, next, narrow);
+    if (moved) {
+      Object.assign(m, { view: next, screen });
+      return;
+    }
     const unchanged = recorded === null && m.from === screen && historyIndex() > 0;
     m.from = null;
     // What was asked for is what was there: the entry the request added would change nothing.

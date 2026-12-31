@@ -211,6 +211,21 @@ describe('what a reload and a sheet of the history leave', () => {
     expect(shown()).toBe('b');
   });
 
+  it('goes back one entry from a tab whose own entry the history left before it could be written', async () => {
+    const router = await mount();
+    await open('z');
+    await open('a');
+    await run(() => { void router.navigate('/', { state: { openThread: { threadId: 1 } } }); });
+    // The request is taken and the tab opened, while the history is already elsewhere: "back" was pressed in between.
+    await run(() => {
+      void router.navigate('/', { replace: true, state: {} });
+      change((state) => openTab(state, tab('b')));
+      window.history.replaceState({ ...window.history.state, key: 'gone-on' }, '');
+    });
+    await back();
+    expect(shown()).toBe('a');
+  });
+
   it('adds an entry for a tab chosen while a thread of the entry is never drawn', async () => {
     await mount();
     await open('a');
