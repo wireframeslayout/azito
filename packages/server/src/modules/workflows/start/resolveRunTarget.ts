@@ -30,13 +30,20 @@ export interface RunTargetDeps extends WorkspaceDeps {
 export interface ResolvedRunTarget {
   target: RunTarget;
   uncommittedFiles: number | null;
+  /** The names `target.secrets` is the digest of. */
+  secretNames: string[];
   problems: StartProblem[];
 }
+
+/** What a run's target is read from the thread. */
+export type RunSubject = Pick<ThreadTask,
+  'id' | 'projectId' | 'serverName' | 'workingDirectory' | 'branch' | 'baseBranch' | 'targetBranch'
+  | 'title' | 'description' | 'skipPr' | 'selfReviewMaxAttempts' | 'inputTrust'>;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The rule of every new branch-shaped input: a plain branch name, which git cannot read as an option. */
-function branchProblems(request: WorkflowRunRequest): StartProblem[] {
+export function branchProblems(request: Pick<WorkflowRunRequest, 'baseBranch' | 'workBranch'>): StartProblem[] {
   return [request.baseBranch, request.workBranch].flatMap((branch) => {
     if (branch === undefined) return [];
     const reason = branch.startsWith('-') ? 'a branch name cannot start with "-"' : rejectQualifiedBranchInput(branch);
@@ -96,7 +103,7 @@ export function inputPolicyProblem(
  * Where a run of the thread would work and on what. It means what the manifest of a Unit run means
  * (`resolveExecutionManifest`): what is asked now, else what the thread holds, else the project's registration.
  */
-export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunRequest, deps: RunTargetDeps): Promise<ResolvedRunTarget> {
+export async function resolveRunTarget(task: RunSubject, request: WorkflowRunRequest, deps: RunTargetDeps): Promise<ResolvedRunTarget> {
   const { projectId } = task;
   const project = projectId === null ? null : deps.projectRepo.findById(projectId);
   const serverName = projectId === null ? null : request.serverName ?? resolveTaskServerName({ projectId, serverName: task.serverName }, deps.projectServerRepo);
@@ -149,6 +156,7 @@ export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunReq
 
   return {
     uncommittedFiles: continues?.uncommittedFiles ?? null,
+    secretNames,
     problems: [...problems, ...workspace.problems],
     target: {
       server: {

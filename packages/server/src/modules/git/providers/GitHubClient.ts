@@ -1,6 +1,6 @@
 import { getCliTokenSync } from './cliToken';
 import type {
-  RemoteIssue, ListIssuesOptions, ListIssuesResult,
+  RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
   RemoteRepositorySummary, ListAccessibleRepositoriesResult,
@@ -176,12 +176,12 @@ export class GitHubClient implements IGitProviderClient {
     return issues;
   }
 
-  async getIssue(ref: RepoRef, issueNumber: number): Promise<RemoteIssue> {
+  async getIssue(ref: RepoRef, issueNumber: number, opts: GetIssueOptions = {}): Promise<RemoteIssue> {
     const { owner, repoName: repo } = ref;
     const { baseUrl, host } = this.getEndpoint(ref.url);
 
     const cacheKey = `gh:issue:${baseUrl}:${owner}/${repo}#${issueNumber}`;
-    const cached = this.getCached<RemoteIssue>(cacheKey);
+    const cached = opts.fresh ? null : this.getCached<RemoteIssue>(cacheKey);
     if (cached) return cached;
 
     const resolvedToken = this.resolveToken(ref.token, host);
@@ -190,6 +190,13 @@ export class GitHubClient implements IGitProviderClient {
 
     this.setCache(cacheKey, issue);
     return issue;
+  }
+
+  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, this.resolveToken(ref.token, host));
+    // `internal` (GitHub Enterprise) is private and yet open to everyone of the enterprise.
+    return raw.private !== true || raw.visibility === 'internal';
   }
 
   private toRemotePullRequest(raw: any): RemotePullRequest {

@@ -10,7 +10,6 @@ import type { ITaskRepository, ThreadTask } from '../../tasks/Task';
 import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { ThreadError, type Thread } from '../../threads/Thread';
 import type { ThreadGate } from '../../threads/ThreadGate';
-import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { runProgressView } from '../steps/runProgressView';
@@ -18,13 +17,13 @@ import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
-import { stepViews, targetView } from './previewView';
+import { describeRun } from './describeRun';
+import { targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
 import { problem, type StartProblem } from './problems';
-import { inputPolicyProblem, resolveRunTarget, serverProblem, type RunTargetDeps } from './resolveRunTarget';
-import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
+import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
+import type { SnapshotSourceDeps } from './snapshotSources';
 import { threadProblems } from './threadProblems';
-import { unsupportedProblems } from './unsupportedProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
@@ -247,33 +246,24 @@ export class WorkflowRunStarter {
   }
 
   private async build({ thread, task }: { thread: Thread; task: ThreadTask }, request: WorkflowRunRequest): Promise<Built> {
-    const sources = snapshotSources(this.deps);
-    const resolved = await resolveRunTarget(task, request, this.deps);
-    const { target } = resolved;
-    const result = buildRunSnapshot(
-      { workflowName: request.workflow, projectId: task.projectId, defaultProfile: request.defaultProfile, target }, sources,
-    );
-    const problems = [...threadProblems(thread, this.deps), ...resolved.problems];
+    const described = await describeRun(task, request, this.deps);
+    const { target, snapshot } = described;
+    const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
-    const policy = inputPolicyProblem(task, target.server.name, target.task.external, this.deps.projectServerRepo);
-    if (policy) problems.push(policy);
-    if (result.ok) problems.push(...unsupportedProblems(result.snapshot, task.id, problems));
-    else problems.push(...result.problems.map(({ stepId, code, name, message }) => ({ stepId, code, message, detail: name })));
+    problems.push(...described.contentProblems);
 
-    const lookup = sources.workflow(request.workflow, task.projectId);
-    const loaded = lookup.kind === 'found' ? lookup.loaded : null;
-    const startable = problems.length === 0 && result.ok && target.server.name !== null
-      ? { snapshot: result.snapshot, serverName: target.server.name }
+    const startable = problems.length === 0 && snapshot && target.server.name !== null
+      ? { snapshot, serverName: target.server.name }
       : null;
     return {
       startable,
       preview: {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
-        workflow: loaded ? { name: loaded.workflow.name, label: loaded.workflow.label, layer: loaded.layer } : null,
-        steps: loaded ? stepViews(loaded, request.defaultProfile, sources) : [],
-        target: targetView(target, resolved.uncommittedFiles),
+        workflow: described.workflow,
+        steps: described.steps,
+        target: targetView(target, described.uncommittedFiles),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,

@@ -1,6 +1,6 @@
 import { getCliTokenSync } from './cliToken';
 import type {
-  RemoteIssue, ListIssuesOptions, ListIssuesResult,
+  RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
   RemoteRepositorySummary, ListAccessibleRepositoriesResult,
@@ -169,13 +169,13 @@ export class GitLabClient implements IGitProviderClient {
     return issues;
   }
 
-  async getIssue(ref: RepoRef, issueNumber: number): Promise<RemoteIssue> {
+  async getIssue(ref: RepoRef, issueNumber: number, opts: GetIssueOptions = {}): Promise<RemoteIssue> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
 
     const cacheKey = `gl:issue:${baseUrl}:${owner}/${repo}#${issueNumber}`;
-    const cached = this.getCached<RemoteIssue>(cacheKey);
+    const cached = opts.fresh ? null : this.getCached<RemoteIssue>(cacheKey);
     if (cached) return cached;
 
     const host = new URL(baseUrl).host;
@@ -185,6 +185,15 @@ export class GitLabClient implements IGitProviderClient {
 
     this.setCache(cacheKey, issue);
     return issue;
+  }
+
+  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
+    const token = this.resolveToken(ref.token, new URL(baseUrl).host);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, token);
+    // `internal` lets every signed-in user write an issue, and no visibility at all is not known to be private.
+    return raw.visibility !== 'private';
   }
 
   private toRemotePullRequest(raw: any, baseUrl: string, owner: string, repo: string): RemotePullRequest {
