@@ -8,6 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
+import LastRun from '../automations/LastRun';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
@@ -186,7 +187,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           hasRow={conversationRow}
           headerSlot={headerSlot}
         />
-        {selected === null && !compose.front && <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />}
+        {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
+          ? <LastRun automationId={automation.automation.id} threadId={threadId} />
+          : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
           <div ref={compose.ref} className="thread-layer thread-compose">

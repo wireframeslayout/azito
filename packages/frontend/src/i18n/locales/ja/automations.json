@@ -131,7 +131,7 @@
     "label": "オートメーション",
     "on": "入っている",
     "off": "切れている",
-    "next": "次の回: {{time}}",
+    "next": "次の回: {{time}}（{{zone}}）",
     "watching": "イシューを見ています",
     "turnOn": "入れる",
     "turnOff": "切る",
@@ -150,7 +150,8 @@
     "notDeletedStillStopping": "まだ止まりきっていない回があるので、消していません",
     "turningOff": "切っています…",
     "unsure": "切れたか分かりません",
-    "unsureNotice": "返事がありません。もう一度切ってください。"
+    "unsureNotice": "返事がありません。もう一度切ってください。",
+    "nextOwn": "あなたの時刻: {{time}}"
   },
   "running": {
     "title": "動いている回が {{count}} 件あります",
@@ -280,5 +281,20 @@
     "approval_too_large": "中身が大きすぎて入れられません。スキルとモジュールを短くしてください",
     "turned_off_meanwhile": "ほかの画面で切られました。入っていません",
     "invalid_automation": "直すところがあります"
+  },
+  "lastRun": {
+    "line": "最後の回 #{{number}}: {{state}}",
+    "open": "開く",
+    "state": {
+      "waiting_approval": "承認待ち",
+      "reserved": "始まるのを待っています",
+      "started": "動いています",
+      "ended": "済み",
+      "stopped": "止めました",
+      "skipped": "飛ばしました",
+      "failed": "失敗しました",
+      "cancelled": "取り消しました"
+    },
+    "unread": "最後の回を読めませんでした"
   }
 }

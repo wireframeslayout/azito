@@ -5,7 +5,7 @@ import { pressValue, usePressGuard } from '../../hooks/usePressGuard';
 import { paths } from '../../paths';
 import type { OpenTab } from '../frame/next/tabs/tabTypes';
 import { Button, Chip, Notice, VisibleText } from '../ui';
-import { formatRunTime } from './automationText';
+import { nextRunTimes } from './automationText';
 import './automations.css';
 import { focusScreenTab } from './focusTab';
 import { refusalText } from './refusalText';
@@ -18,9 +18,20 @@ import type { ThreadAutomation } from './useThreadAutomation';
 /** What of a project's screen each place to put something right is. */
 const PROJECT_SECTIONS = { servers: 'settings', repositories: 'repositories', skills: 'skills' } as const;
 
+function NextRun({ iso, timeZone }: { iso: string; timeZone: string }) {
+  const { t, i18n } = useTranslation('automations');
+  const { time, own } = nextRunTimes(iso, i18n.language, timeZone);
+  return (
+    <span className="automation-meta">
+      {t('bar.next', { time, zone: timeZone })}
+      {own !== null && ` ${t('bar.nextOwn', { time: own })}`}
+    </span>
+  );
+}
+
 /** Under a thread's header: whether its automation is on, when it runs next, and what can be done with it. */
 export default function AutomationBar({ state, open, onDeleted }: { state: ThreadAutomation; open: OpenTab; onDeleted: () => void }) {
-  const { t, i18n } = useTranslation('automations');
+  const { t } = useTranslation('automations');
   const navigate = useNavigate();
   const [reviewing, setReviewing] = useState(false);
   const bar = useRef<HTMLElement>(null);
@@ -61,10 +72,8 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
       <div className="automation-bar-row">
         <div className="automation-bar-state" role="status">
           <Chip tone={off === 'unsure' ? 'orange' : off ? 'default' : enabled ? 'green' : paused ? 'red' : 'default'}>{t(`bar.${off ?? (enabled ? 'on' : 'off')}`)}</Chip>
-          {!off && enabled && automation.nextRunAt && (
-            <span className="automation-meta">
-              {t('bar.next', { time: formatRunTime(automation.nextRunAt, i18n.language, automation.trigger.kind === 'schedule' ? automation.trigger.timeZone : undefined) })}
-            </span>
+          {!off && enabled && automation.nextRunAt && automation.trigger.kind === 'schedule' && (
+            <NextRun iso={automation.nextRunAt} timeZone={automation.trigger.timeZone} />
           )}
           {!off && enabled && automation.trigger.kind === 'issue' && <span className="automation-meta">{t('bar.watching')}</span>}
         </div>

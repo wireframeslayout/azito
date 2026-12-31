@@ -131,7 +131,7 @@
     "label": "Automation",
     "on": "On",
     "off": "Off",
-    "next": "Next run: {{time}}",
+    "next": "Next run: {{time}} ({{zone}})",
     "watching": "Watching issues",
     "turnOn": "Turn on",
     "turnOff": "Turn off",
@@ -150,7 +150,8 @@
     "notDeletedStillStopping": "Not deleted: a run is not yet seen to have stopped",
     "turningOff": "Turning off…",
     "unsure": "Cannot tell whether it is off",
-    "unsureNotice": "No answer came. Turn it off again."
+    "unsureNotice": "No answer came. Turn it off again.",
+    "nextOwn": "your time: {{time}}"
   },
   "running": {
     "title": "Runs at work: {{count}}",
@@ -280,5 +281,20 @@
     "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules",
     "turned_off_meanwhile": "It was turned off on another screen. It is not on",
     "invalid_automation": "Some fields need a change"
+  },
+  "lastRun": {
+    "line": "Last run #{{number}}: {{state}}",
+    "open": "Open",
+    "state": {
+      "waiting_approval": "waiting for approval",
+      "reserved": "waiting to start",
+      "started": "running",
+      "ended": "done",
+      "stopped": "stopped",
+      "skipped": "skipped",
+      "failed": "failed",
+      "cancelled": "cancelled"
+    },
+    "unread": "The last run could not be read"
   }
 }
