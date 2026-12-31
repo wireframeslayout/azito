@@ -144,7 +144,7 @@ describe('StepRunner', () => {
     const rowId = idOf('a');
     await runner.onEnd(rowId, done);
     expect(rows()[0].state).toBe('confirm');
-    expect(runtime.released).not.toContain(rowId);
+    expect(runtime.released).toEqual([]);
 
     await runner.confirm(run, shown('a', 1), { type: 'approve' });
     await Promise.resolve();
@@ -969,6 +969,7 @@ describe('StepRunner: a read-only step that changed files', () => {
     take(run);
     changed();
     await runner.onEnd(firstAttempt, done);
+    expect(runtime.released).toEqual([]);
     await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'undo' });
     await Promise.resolve();
     expect(runtime.released).toContain(firstAttempt);
