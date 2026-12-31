@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalTransport } from '../../servers/transport/LocalTransport';
-import { asked, fixture, git, newThread, setUp, starter, tearDown, WORKFLOW, writeSkill } from '../../../app/testing/workflowStartHarness';
+import { asked, fixture, git, newThread, setUp, starter, tearDown, threads, WORKFLOW, writeSkill } from '../../../app/testing/workflowStartHarness';
 
 const TOKEN = 'ghp_DoNotShowThisToken';
 
@@ -36,6 +36,13 @@ describe('what a preview says of pushing', { timeout: 120_000 }, () => {
     expect(preview.notices.map((notice) => notice.code)).toEqual(codes);
     expect(JSON.stringify(preview)).not.toContain(TOKEN);
     expect(JSON.stringify(logged.mock.calls)).not.toContain(TOKEN);
+  });
+
+  it('looks at no repository for a thread of no project', async () => {
+    const logged = vi.spyOn(console, 'warn');
+    const preview = await starter.preview(threads.create({ title: 'loose', projectId: null }).id, asked());
+    expect(preview.notices).toEqual([]);
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it('says nothing of a PR when the run is to make none', async () => {

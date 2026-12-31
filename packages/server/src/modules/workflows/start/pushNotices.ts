@@ -42,7 +42,9 @@ async function noticeCode(target: RunTarget, deps: PushNoticeDeps): Promise<Push
  */
 export async function pushNotices(snapshot: WorkflowRunSnapshot, deps: PushNoticeDeps): Promise<PushNotice[]> {
   const step = snapshot.steps.find((candidate) => 'verify' in candidate && candidate.verify === 'push');
-  if (!step) return [];
+  const { server, task } = snapshot.target;
+  // A thread of no project has no server or folder to look at.
+  if (!step || server.name === null || (task.workingDirectory ?? server.workingDirectory) === null) return [];
   try {
     const code = await noticeCode(snapshot.target, deps);
     return code ? [{ code, stepId: step.id }] : [];

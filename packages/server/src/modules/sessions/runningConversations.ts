@@ -23,12 +23,14 @@ function named(db: SqliteDatabase, id: number): { name: string; stop: string } {
   // Every column: a database an earlier version left has not all of them.
   const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as
     { number?: number; title?: string | null; task_id?: number; for_step?: number } | undefined;
-  if (session?.for_step) {
-    const thread = db.prepare('SELECT title FROM tasks WHERE id = ?').get(session.task_id) as { title: string };
-    return { name: `a conversation of the workflow of thread ${session.task_id} "${thread.title}"`, stop: STOP_WORKFLOW };
-  }
+  // A conversation outlives its thread (`task_id` is then NULL): there is no workflow tab to stop it from.
+  const thread = session?.for_step
+    ? db.prepare('SELECT title FROM tasks WHERE id = ?').get(session.task_id) as { title: string } | undefined
+    : undefined;
+  if (thread) return { name: `a conversation of the workflow of thread ${session!.task_id} "${thread.title}"`, stop: STOP_WORKFLOW };
   const label = session?.number ? `chat ${formatWindowId(session.number)}` : `conversation ${id}`;
-  return { name: session?.title ? `${label} "${session.title}"` : label, stop: 'stop it in the chat' };
+  const name = session?.title ? `${label} "${session.title}"` : label;
+  return { name, stop: session?.for_step ? 'wait for it to end' : 'stop it in the chat' };
 }
 
 async function describeRunner(db: SqliteDatabase, runners: ConversationRunners, id: number): Promise<string | null> {

@@ -85,6 +85,16 @@ describe('active work', () => {
     expect(await findActiveWork(databaseSources(db))).toEqual([`workflow of thread 12 "Filter" ${said}`]);
   });
 
+  it('sends a running task to where it can be stopped: its screen has no button for that status', async () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    db.prepare("INSERT INTO tasks (id, project_id, title) VALUES (4, 1, 'Loop')").run();
+    db.prepare("INSERT INTO runs (task_id, number, status) VALUES (4, 1, 'running')").run();
+    expect(await findActiveWork(databaseSources(db)))
+      .toEqual(['task 4 "Loop" is running: choose "Stop operation" from the menu of its window']);
+  });
+
   it('reports a source that fails instead of dropping it', async () => {
     expect(await findActiveWork(databaseSources(new Database(':memory:')))).toHaveLength(3);
   });

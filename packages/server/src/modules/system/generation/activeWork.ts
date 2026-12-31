@@ -43,7 +43,8 @@ const WORKFLOW_WAITS: Record<TaskRow['status'], string> = {
   waiting_input: `is waiting for your answer to a question: answer it in Actions, or ${STOP_WORKFLOW}`,
 };
 const TASK_WAITS: Record<TaskRow['status'], string> = {
-  running: 'is running: press "Stop" on the task\'s screen',
+  // The task's screen has no button for this status; the menu of its window stops it.
+  running: 'is running: choose "Stop operation" from the menu of its window',
   in_progress: 'is running: press "Stop" on the task\'s screen',
   phase_review: 'is waiting for its plan to be approved: approve or reject it on the task\'s screen',
   waiting_input: 'is waiting for your answer to a question: answer it on the task\'s screen',
