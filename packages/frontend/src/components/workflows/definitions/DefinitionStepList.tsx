@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { VisibleText } from '../../ui/VisibleText';
-import { byLevel } from './definitionLevels';
+import { byLevel } from '../stepLevels';
 import type { DefinitionStep } from './useDefinitions';
 import './definitions.css';
 
