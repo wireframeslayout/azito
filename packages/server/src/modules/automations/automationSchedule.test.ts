@@ -165,6 +165,21 @@ describe('the clock of an automation', { timeout: 180_000 }, () => {
     expect(fires().map((fire) => fire.dueAt)).toEqual(['2026-01-04T00:00:00.000Z']);
   });
 
+  it('cancels a fire with no run as soon as the settings are saved, and puts its thread away', async () => {
+    await enable();
+    whileResourcesAreMeasured(() => {
+      throw new ResourceExhaustedError('local', { ok: false, memAvailablePercent: 1, memAvailablePercentMin: 10, loadPerCore: 0, loadPerCoreMax: 2, reasons: [], skipped: null });
+    });
+    await tick(START + DAY);
+    expect(states()).toEqual([['reserved', 'insufficient_resources']]);
+    const [fire] = fires();
+    const { rev } = hub.service.get(automationId);
+    await hub.service.update(automationId, { ...automation(), serverName: null, baseBranch: null, rev }, OPERATOR_PRINCIPAL);
+    expect(states()).toEqual([['cancelled', 'settings_changed']]);
+    expect(threads.find(fire.childThreadId!)!.archivedAt).not.toBeNull();
+    whileResourcesAreMeasured(() => undefined);
+  });
+
   it('does not make up for fires that were recorded and never looked at', async () => {
     await enable();
     const held = vi.spyOn(hub.parts.runner, 'recover').mockResolvedValue();

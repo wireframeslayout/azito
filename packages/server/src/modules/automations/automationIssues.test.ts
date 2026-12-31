@@ -488,6 +488,18 @@ describe('what never ran is not dealt with', { timeout: 180_000 }, () => {
     await handedOver(fireOf(1).runId!, 'plan');
   });
 
+  it('tells the lists to read again when it is removed with an issue waiting', async () => {
+    await make();
+    await enable();
+    issues().put(1, { title: 'One', body: '' });
+    await look();
+    const item = String(fireOf(1).id);
+    world.events.length = 0;
+    await hub.service.delete(automationId, undefined, OPERATOR_PRINCIPAL);
+    expect(source().read(item)).toBeNull();
+    expect(world.events).toContainEqual({ type: 'thread:updated', payload: { threadId: parentId } });
+  });
+
   it('takes back what waits for an answer when it is turned off, so that no answer starts it', async () => {
     await make();
     await enable();

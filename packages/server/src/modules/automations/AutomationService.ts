@@ -139,7 +139,7 @@ export class AutomationService {
   async delete(id: number, running: 'stop' | 'keep' | undefined, actor: Principal): Promise<void> {
     await this.onceOutOfTheWay(id, running, async (automation) => {
       this.deps.repo.delete(id);
-      auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+      this.deleted(automation, actor);
     });
   }
 
@@ -150,8 +150,14 @@ export class AutomationService {
     await this.onceOutOfTheWay(found.id, running, async (automation) => {
       await remove();
       // A thread that was not deleted after all keeps its automation.
-      if (!this.deps.repo.find(automation.id)) auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+      if (!this.deps.repo.find(automation.id)) this.deleted(automation, actor);
     });
+  }
+
+  /** Its fires that waited for a person went with it: the lists of what waits are told to read again. */
+  private deleted(automation: Automation, actor: Principal): void {
+    auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+    this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
   }
 
   /**

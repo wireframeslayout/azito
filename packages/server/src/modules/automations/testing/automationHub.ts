@@ -53,7 +53,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
   const parts = fireParts(world, preview);
   const service = new AutomationService({
     repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
-    notificationBus: { emit: () => undefined }, preview, issues: parts.issues, baseline, now: () => world.now,
+    notificationBus: { emit: (event) => { world.events.push(event); } }, preview, issues: parts.issues, baseline, now: () => world.now,
   });
   const trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, gate, now: () => world.now });
   const app = Fastify();
