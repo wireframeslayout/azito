@@ -1764,8 +1764,9 @@ function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDr
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
         maxHeight: 280,
         overflowY: 'auto',
-        minWidth: 240,
-        maxWidth: 420,
+        // Never wider than the address bar it hangs from.
+        minWidth: 'min(240px, calc(100% - var(--space-3) * 2))',
+        maxWidth: 'min(420px, calc(100% - var(--space-3) * 2))',
         padding: 4,
       }}
     >

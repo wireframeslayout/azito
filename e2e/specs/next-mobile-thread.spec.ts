@@ -305,6 +305,9 @@ test('keeps the header and the input on the screen when the keyboard comes at on
   await shot(page, 'conversation-number');
   await page.keyboard.press('Escape');
 
+  // A mocked socket is seen by the page only from its next load on.
+  await page.reload();
+  await expect(done(page)).toHaveCount(1);
   await addTab(page, 'ブラウザ');
   const bar = page.locator('.browser-url-bar').filter({ visible: true });
   for (const name of ['移動', 'そのほかの操作']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
@@ -349,5 +352,69 @@ test('goes back from a thread of a project, and from one started at an issue', a
   await expect(section('リポジトリ')).toHaveAttribute('aria-selected', 'true');
   await forward(page);
   await expect(first).toBeVisible();
+  await context.close();
+});
+
+test('starts a workflow from the thread\'s menu, and its tab keeps the rows and goes back and forward', async ({ browser }) => {
+  await post('/execution-profiles', { name: 'e2e', label: '確認用', harness: 'claude', permissionMode: 'default' });
+  const { context, page } = await threadWithReply(browser, 'ワークフローの仕事');
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
+  const request = dialog.getByRole('textbox', { name: '依頼文' });
+  await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).tap();
+  await request.fill('一覧を日付で絞り込みたい');
+  // "Back" closes the dialog, and what was written is there when it is opened again.
+  await back(page);
+  await expect(dialog).toHaveCount(0);
+  await plus(page).first().tap();
+  await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name: 'ワークフローを始める' }).tap();
+  await expect(request).toHaveValue('一覧を日付で絞り込みたい');
+  await dialog.getByRole('combobox', { name: 'ワークフロー' }).selectOption({ label: '開発の標準' });
+  await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption({ label: '確認用' });
+  const server = dialog.getByRole('combobox', { name: 'サーバー' });
+  if (await server.inputValue() === '') await server.selectOption({ index: 1 });
+  await shot(page, 'workflow-dialog');
+  await dialog.getByRole('button', { name: '始める', exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+
+  await expect.poll(() => seen(page)).toBe('ワークフロー');
+  // Two rows above it: the thread's heading and the tabs inside.
+  await expect(page.locator('.chat-header').filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator('.thread-conversations').filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator('.next-tabbar').filter({ visible: true })).toHaveCount(1);
+  expect(await overflows(page)).toBe(false);
+  await shot(page, 'workflow-tab');
+  await back(page);
+  await expect.poll(() => seen(page)).not.toBe('ワークフロー');
+  await expect(dialog).toHaveCount(0);
+  await forward(page);
+  await expect.poll(() => seen(page)).toBe('ワークフロー');
+  await back(page);
+  await back(page);
+  await expect.poll(() => seen(page)).toBe('list');
+  await context.close();
+});
+
+test('keeps the browser\'s address readable and its history on the screen, also at twice the size', async ({ browser }) => {
+  const { context, page } = await threadWithReply(browser, '住所の仕事');
+  await page.route('**/api/browser/status?*', (route) => route.fulfill({ json: { running: true, clientCount: 0, pages: [] } }));
+  await page.routeWebSocket(/[?&]mode=browser/, (socket) => socket.send(JSON.stringify({ type: 'url', url: 'http://example.test/a/long/address/that/does/not/fit/the/screen' })));
+  // A mocked socket is seen by the page only from its next load on.
+  await page.reload();
+  await expect(done(page)).toHaveCount(1);
+  await addTab(page, 'ブラウザ');
+  const bar = page.locator('.browser-url-bar').filter({ visible: true });
+  await expect(bar).toBeVisible();
+  for (const width of [390, 195]) {
+    await page.setViewportSize({ width, height: 700 });
+    expect((await bar.locator('.browser-url-input').boundingBox())!.width).toBeGreaterThanOrEqual(96);
+    await bar.getByRole('button', { name: 'そのほかの操作' }).tap();
+    await page.getByRole('menuitem', { name: '履歴' }).tap();
+    const history = page.getByRole('menu', { name: '閲覧履歴' });
+    await expect(history).toBeInViewport({ ratio: 1 });
+    await shot(page, `browser-history-${width}`);
+    await back(page);
+    await expect(history).toHaveCount(0);
+  }
   await context.close();
 });

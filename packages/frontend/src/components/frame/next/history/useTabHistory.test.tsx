@@ -24,6 +24,8 @@ let now: TabsState;
 /** What the next screen loads its tabs as. */
 let loaded: TabsState | null = null;
 let sheet: (open: boolean) => void;
+/** A second one, opened from the first: a dialog chosen in a menu. */
+let dialog: (open: boolean) => void;
 
 function Set_() {
   const [state, setState] = useState(() => loaded ?? emptyState());
@@ -35,9 +37,9 @@ function Set_() {
   return null;
 }
 
-function Sheet() {
+function Sheet({ take }: { take: (set: (open: boolean) => void) => void }) {
   const [open, setOpen] = useState(false);
-  sheet = setOpen;
+  take(setOpen);
   useCloseOnBack(open, () => setOpen(false));
   return null;
 }
@@ -67,7 +69,8 @@ function Screen() {
     <>
       <Set_ />
       <BackCloses />
-      <Sheet />
+      <Sheet take={(set) => { sheet = set; }} />
+      <Sheet take={(set) => { dialog = set; }} />
       {narrow.value && <List />}
     </>
   );
@@ -222,6 +225,50 @@ describe('what a reload and a sheet of the history leave', () => {
       change((state) => openTab(state, tab('b')));
       window.history.replaceState({ ...window.history.state, key: 'gone-on' }, '');
     });
+    await back();
+    expect(shown()).toBe('a');
+  });
+
+  it('passes over what a closed tab opened from a sheet leaves, with one "back"', async () => {
+    narrow.value = true;
+    await mount();
+    await open('a');
+    await open('b');
+    await run(() => sheet(true));
+    await run(() => { sheet(false); change((state) => openTab(state, tab('c'))); });
+    await close('c');
+    expect(shown()).toBe('b');
+    await back();
+    await wait();
+    expect(shown()).toBe('a');
+  });
+
+  it('moves nothing when a dialog closes by itself', async () => {
+    narrow.value = true;
+    await mount();
+    await open('a');
+    await open('b');
+    const at = index();
+    await run(() => sheet(true));
+    await run(() => sheet(false));
+    await wait();
+    expect([shown(), index()]).toEqual(['b', at]);
+  });
+
+  it.each([
+    ['"back"', () => back()],
+    ['its own button', () => run(() => dialog(false))],
+  ])('stays where it is when a dialog chosen in a menu is closed with %s', async (_, shut) => {
+    narrow.value = true;
+    await mount();
+    await open('a');
+    await open('b');
+    await run(() => sheet(true));
+    await run(() => { sheet(false); dialog(true); });
+    await shut();
+    await wait();
+    await wait();
+    expect(shown()).toBe('b');
     await back();
     expect(shown()).toBe('a');
   });

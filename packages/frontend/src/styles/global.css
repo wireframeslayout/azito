@@ -293,17 +293,19 @@
   box-sizing: border-box;
 }
 
-/* The browser's address bar. The new screen's narrow form puts what has no room behind "…" (below). */
-.browser-url-input { min-width: 0; }
+/* The browser's address bar. The new screen keeps the field readable, and where the bar is narrow puts what has no
+   room behind "…"; the current screen is as it was. */
 .browser-url-extra { display: contents; }
 .browser-url-more { display: none; }
-@media (max-width: 768px) {
-  .next-frame .browser-url-bar { flex-wrap: wrap; }
-  /* Narrower than this it takes a line of its own. */
-  .next-frame .browser-url-input { min-width: calc(var(--space-6) * 4); }
+.next-frame .browser-url-bar { flex-wrap: wrap; container-type: inline-size; }
+.next-frame .browser-url-input { min-width: calc(var(--space-6) * 4); }
+@container (max-width: 420px) {
   .next-frame .browser-url-extra { display: none; }
   .next-frame .browser-url-more { display: inline-flex; }
-  .next-frame .browser-url-more-button { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); padding: 0; border: none; background: none; color: var(--text-dim); cursor: pointer; }
+  .next-frame .browser-url-more-button { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-1); border: none; background: none; color: var(--text-dim); cursor: pointer; }
+}
+@media (max-width: 768px) {
+  .next-frame .browser-url-more-button { min-width: var(--touch-target); min-height: var(--touch-target); }
 }
 
 /* A line of a diff that does not fit is cut; the new screen's narrow form scrolls it instead (gitTab.css). */

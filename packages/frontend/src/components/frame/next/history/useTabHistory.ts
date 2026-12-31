@@ -1,17 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
+import { isAnythingOpen } from '../../../../lib/closeOnBack';
 import { isGlobalPagePath } from '../../../../paths';
 import { asksToOpen } from '../openRequest';
+import { isPassedOver, markerOf, takeDropped } from '../mobile/BackCloses';
 import { readLayers } from '../mobile/mobileLayers';
 import { drawnSets, subscribeOpenTabs } from '../tabs/openTabs';
 import type { TabsState } from '../tabs/tabTypes';
 import { historyIndex } from './historyIndex';
 import { awaitsThread, lookOf, numbersOf, recordedOf, restorePlan, stepFor, upperLookOf, viewOf, type RestorePlan, type View } from './tabHistory';
 
-/** An entry that "back" leaves by closing what is over the screen (a sheet, a dialog): the tabs are not taken back with it. */
-const closesSomething = (state: unknown): boolean => readLayers(state).sheet !== null || hasMarker(state);
-const hasMarker = (state: unknown): boolean => (state as { closesOnBack?: number } | null)?.closesOnBack !== undefined;
+/** The entry of a sheet or dialog, open or not. */
+const isLayered = (state: unknown): boolean => readLayers(state).sheet !== null || markerOf(state) !== null;
+
+/**
+ * Whether one "back" from the entry closes what is over the screen, and the tabs stay as they are. The entry of a dialog
+ * that is gone is not such a one: passing it is judged by what is seen.
+ */
+function closesSomething(state: unknown): boolean {
+  if (readLayers(state).sheet !== null) return true;
+  const marker = markerOf(state);
+  return marker !== null && (takeDropped(marker) || isAnythingOpen());
+}
 
 const drawnStates = (): Map<string, TabsState> => new Map([...drawnSets()].map(([key, set]) => [key, set.state]));
 const select = ({ selections }: RestorePlan): void => selections.forEach(({ set, key }) => drawnSets().get(set)!.select(key));
@@ -41,6 +52,8 @@ export function useTabHistory(opening: boolean): void {
     screen: '',
     /** What was seen where a request to open something was made from. */
     from: null as string | null,
+    /** While entries of what is gone are passed over: whether the "back" that came to them closed something. */
+    passing: null as boolean | null,
     /** The entry of a request that changed nothing is being left. */
     dropping: false,
     /** Numbers of the entry still to be selected: once their set is drawn. */
@@ -62,6 +75,15 @@ export function useTabHistory(opening: boolean): void {
       const from = m.index;
       const first = m.key === null;
       const back = historyIndex() <= from;
+      const marker = markerOf(state);
+      // "Back" to the entry a sheet or dialog was opened over: as it was when the person pressed it.
+      const closes = m.passing ?? (type === 'POP' && historyIndex() === from - 1 && closesSomething(leaving));
+      // Nothing is taken from an entry that is passed over: what is come to is judged from where the person was.
+      if (type === 'POP' && !first && marker !== null && isPassedOver(marker)) {
+        Object.assign(m, { key, passing: closes });
+        return;
+      }
+      m.passing = null;
       // A replaced entry stands where the one before did, also where the history has gone on since.
       Object.assign(m, { key, index: type === 'REPLACE' ? from : historyIndex(), state });
       if (type === 'PUSH' && asksToOpen(pathname, search, state)) m.from = m.screen;
@@ -76,14 +98,13 @@ export function useTabHistory(opening: boolean): void {
       } else if (type === 'POP') {
         const dropped = m.dropping;
         Object.assign(m, { from: null, dropping: false, wanted: [] });
-        // "Back" to the entry a sheet or dialog was opened over closes it, and the tabs stay as they are.
-        if (!dropped && !(historyIndex() === from - 1 && closesSomething(leaving))) {
+        if (!dropped && !closes) {
           const plan = target ? restorePlan(drawnStates(), target) : null;
           const view = viewOf(plan?.sets ?? drawnStates(), narrow);
           const screen = screenOf(pathname, state, view, narrow);
           const dead = plan?.upperGone || screen === m.screen;
           // Never past the first entry: that would leave the app.
-          if (dead && !closesSomething(state) && (!back || historyIndex() > 0)) {
+          if (dead && !isLayered(state) && (!back || historyIndex() > 0)) {
             navigate(back ? -1 : 1);
             return;
           }
