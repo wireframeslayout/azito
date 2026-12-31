@@ -126,7 +126,9 @@ function filesWithoutPaths(files: unknown): Record<string, unknown> {
 /** The tabs that keep a folder or a file beside what may stay. */
 const WITHOUT_PLACES: Record<string, (data: Record<string, unknown>) => Record<string, unknown>> = {
   files: filesWithoutPaths,
-  project: ({ files, git: _git, ...data }) => ({ ...data, ...(files !== undefined && { files: filesWithoutPaths(files) }) }),
+  // Which page, definition or skill was looked at is of what a `read` device may not fetch.
+  project: ({ files, git: _git, wiki: _wiki, workflows: _workflows, skills: _skills, ...data }) =>
+    ({ ...data, ...(files !== undefined && { files: filesWithoutPaths(files) }) }),
   'new-thread': ({ serverName: _server, cwd: _cwd, ...data }) => data,
 };
 

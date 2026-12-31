@@ -9,7 +9,8 @@
     "proposals": "提案",
     "proposalsCount": "提案 {{count}}",
     "history": "履歴",
-    "settings": "設定"
+    "settings": "設定",
+    "openSettings": "Wiki の設定"
   },
   "scope": {
     "label": "範囲",
@@ -151,7 +152,8 @@
       "sessionId": "会話"
     },
     "outcome": "成功 {{applied}}・失敗 {{failed}}",
-    "outcomeTitle": "まとめて反映の結果"
+    "outcomeTitle": "まとめて反映の結果",
+    "notFound": "この提案は見つかりません。反映か見送りが済んだ可能性があります。"
   },
   "reason": {
     "auto_apply_disabled": "自動反映は切",

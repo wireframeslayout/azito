@@ -258,8 +258,21 @@ describe('the tab of a project', () => {
   });
 
   it('leaves out only what cannot be read, so that the tab stays', () => {
-    expect(parse({ projectId: 1, section: 'wiki', files: { source: 'nowhere' }, git: { path: 3 } })).toEqual({ projectId: 1 });
+    expect(parse({ projectId: 1, section: 'nowhere', files: { source: 'nowhere' }, git: { path: 3 } })).toEqual({ projectId: 1 });
     expect(parse(SAMPLES.project)).toEqual(SAMPLES.project);
+  });
+
+  it('keeps what its wiki, workflows and skills looked at, and leaves out only a part that cannot be read', () => {
+    const looked = {
+      projectId: 1, section: 'wiki',
+      wiki: { view: 'proposals', scope: '1', page: { projectId: 1, pageId: 'ports' }, proposalId: 3 },
+      workflows: { name: 'dev-standard' }, skills: { name: 'planning-default' },
+    };
+    expect(parse(looked)).toEqual(looked);
+    expect(parse({ ...looked, wiki: { view: 'settings' }, workflows: { name: 3 } }))
+      .toEqual({ projectId: 1, section: 'wiki', skills: looked.skills });
+    expect(parse({ projectId: 1, wiki: { scope: 'x' } })).toEqual({ projectId: 1 });
+    expect(parse({ projectId: 1, wiki: { page: { projectId: 1 } } })).toEqual({ projectId: 1 });
   });
 
   it('keeps no folder of another project, nor the file chosen in it', () => {

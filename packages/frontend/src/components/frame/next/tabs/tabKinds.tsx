@@ -27,7 +27,7 @@ import GitTab from '../git/GitTab';
 import { panelDomId } from './domIds';
 import { focusWhenUsable } from './focusWhenUsable';
 import { diffTabId, gitTabId } from '../git/gitTabIds';
-import type { CloseConfirm, FilesData, KnownTab, ProjectSectionId, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
+import type { CloseConfirm, FilesData, KnownTab, ProjectSectionId, ProjectWikiData, TabBodyProps, TabData, TabKind, TabKindName, TabTitleContext } from './tabTypes';
 
 type Guard = (value: unknown) => boolean;
 const text: Guard = (value) => typeof value === 'string' && value !== '';
@@ -159,7 +159,21 @@ const parseFiles = shape<FilesData>({
 
 const parseProjectGit = shape<NonNullable<TabData['project']['git']>>({ serverName: optional(text), path: optional(text) });
 
-const SECTION_IDS: Record<ProjectSectionId, true> = { files: true, git: true, threads: true, repositories: true, settings: true };
+const SECTION_IDS: Record<ProjectSectionId, true> = {
+  wiki: true, skills: true, workflows: true, files: true, git: true, threads: true, repositories: true, settings: true,
+};
+
+const parseNamed = shape<{ name?: string }>({ name: optional(text) });
+
+const wikiView: Guard = (value) => value === 'pages' || value === 'proposals' || value === 'history';
+const wikiScope: Guard = (value) => typeof value === 'string' && /^(all|global|[1-9]\d*)$/.test(value);
+const wikiPage: Guard = (value) => {
+  const saved = asRecord(value);
+  return !!saved && text(saved.pageId) && optional(count)(saved.projectId);
+};
+const parseProjectWiki = shape<ProjectWikiData>({
+  view: optional(wikiView), scope: optional(wikiScope), page: optional(wikiPage), proposalId: optional(count),
+});
 
 /** What cannot be read of a project's tab is left out by itself: the tab is not lost with it. */
 function parseProject(value: unknown): TabData['project'] | null {
@@ -179,7 +193,13 @@ function parseProject(value: unknown): TabData['project'] | null {
   const repositoryId = repositoriesRecord?.repositoryId;
   const repositories = repositoriesRecord && (repositoryId === undefined || optional(count)(repositoryId))
     ? { ...(repositoryId !== undefined && { repositoryId: repositoryId as number }) } : undefined;
-  return { ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }), ...(repositories && { repositories }) };
+  const wiki = parseProjectWiki(saved.wiki);
+  const workflows = parseNamed(saved.workflows);
+  const skills = parseNamed(saved.skills);
+  return {
+    ...(projectId !== undefined && { projectId }), ...(section && { section }), ...(files && { files }), ...(git && { git }),
+    ...(repositories && { repositories }), ...(wiki && { wiki }), ...(workflows && { workflows }), ...(skills && { skills }),
+  };
 }
 
 const projectTabId = (data: TabData['project']): string => `project:${data.projectId ?? 'all'}`;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
@@ -219,10 +219,19 @@ describe('the sections of a project', () => {
     expect(mocks.settingsUsed).not.toHaveBeenCalled();
   });
 
-  it('has only the threads for all projects, and no row of sections', () => {
+  it('has the wiki, skills, workflows and threads for all projects, and starts with the threads', () => {
     mount({});
     expect(screen.getByText('threads of null')).toBeInTheDocument();
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Wiki', 'Skills', 'Workflows', 'Threads']);
+    expect(screen.getByRole('tab', { name: 'Threads' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('lists the sections of a project in order, and starts with the files', () => {
+    mount();
+    const sections = screen.getByRole('tablist', { name: 'Project sections' });
+    expect(within(sections).getAllByRole('tab').map((tab) => tab.textContent))
+      .toEqual(['Wiki', 'Skills', 'Workflows', 'Files', 'Git', 'Repositories', 'Threads', 'Settings']);
+    expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('opens an issue in the repository section and asks for a thread with its removable reference', async () => {

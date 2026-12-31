@@ -1,0 +1,14 @@
+.definition-detail, .definition-problems { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.definition-title { margin: 0; font-size: var(--font-lg); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.definition-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.definition-heading { margin: 0; font-size: var(--font-md); font-weight: 600; }
+.definition-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; min-width: 0; color: var(--text-dim); font-size: var(--font-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.definition-meta > span { min-width: 0; }
+.definition-levels, .definition-steps, .definition-problem-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; min-width: 0; list-style: none; }
+.definition-level-label { margin: 0 0 var(--space-1); color: var(--text-dim); font-size: var(--font-xs); font-weight: 600; }
+.definition-steps.is-beside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); align-items: start; }
+.definition-step, .definition-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg-card); box-shadow: inset 0 1px 0 var(--edge-hi); }
+.definition-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.definition-step-name { font-size: var(--font-base); font-weight: 600; overflow-wrap: anywhere; }
+.definition-source { max-height: 24rem; margin: 0; padding: var(--space-3); overflow: auto; border-radius: var(--radius-md); background: var(--bg-card); font-family: var(--font-mono); font-size: var(--font-sm); line-height: var(--leading-body); white-space: pre; }
+.definition-source:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

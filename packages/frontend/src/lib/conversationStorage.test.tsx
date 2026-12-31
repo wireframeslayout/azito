@@ -121,6 +121,14 @@ describe('applyStorageScope', () => {
     expect(form.data).toEqual({ projectId: 1 });
   });
 
+  it('leaves no page, definition or skill that the tab of a project looked at', () => {
+    setUiToken(READ_TOKEN);
+    const data = { projectId: 1, section: 'wiki', wiki: { page: { pageId: MARK } }, workflows: { name: MARK }, skills: { name: MARK } };
+    localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs: [{ id: 'project:1', kind: 'project', title: 'alpha', data }] }));
+    becomeReadOnly();
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.tabs')!).tabs[0].data).toEqual({ projectId: 1, section: 'wiki' });
+  });
+
   it('deletes saved tabs that cannot be read', () => {
     localStorage.setItem('workspace-tabs', `{${MARK}`);
     localStorage.setItem('azito.frame.next.tabs', `{${MARK}`);

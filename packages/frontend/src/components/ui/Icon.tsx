@@ -79,6 +79,8 @@ import {
   Paperclip,
   MonitorSmartphone,
   Archive,
+  BookOpen,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { SidekickBot, UnitsSquad } from './custom-icons';
@@ -169,6 +171,8 @@ const ICONS = {
   attach: Paperclip,
   devices: MonitorSmartphone,
   archive: Archive,
+  wiki: BookOpen,
+  workflow: Workflow,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
