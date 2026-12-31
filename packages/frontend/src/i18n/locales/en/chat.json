@@ -1,6 +1,7 @@
 {
   "title": "Chat",
   "untitled": "Chat W-{{number}}",
+  "conversationNumber": "This conversation: {{number}}",
   "numberLabel": "Chat number",
   "new": "New chat",
   "askedFolderMissing": "A conversation cannot start in the folder you came from. Check the server and folder below.",
@@ -52,6 +53,7 @@
   "status": {
     "unreachable": "Cannot reach {{server}}",
     "changeSettings": "Change the model and settings: {{value}}",
+    "more": "Server and branch",
     "label": "Settings of this chat",
     "fromNextStart": "From the next start: {{value}}",
     "checking": "Checking"

@@ -8,6 +8,7 @@ import { WheelVelocityTracker, BrowserWheelInertia } from './browserWheelGesture
 import BrowserDialog from './BrowserDialog';
 import type { BrowserDialogInfo } from './BrowserDialog';
 import { useCloseOnBack } from '../hooks/useCloseOnBack';
+import { MenuButton } from './ui/MenuButton';
 import { useToast } from '../hooks/useToast';
 import { callApi } from '../api/contractClient';
 import { useBrowserSocket, type BrowserSocketFailure } from '../hooks/useBrowserSocket';
@@ -1315,7 +1316,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
       </div>
 
       {/* URL Bar */}
-      <div style={{
+      <div className="browser-url-bar" style={{
         display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
         padding: 'var(--space-2) var(--space-3)',
         borderBottom: '1px solid var(--border)',
@@ -1371,6 +1372,7 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
           onBlur={handleUrlBlur}
           onKeyDown={handleUrlKeyDown}
           placeholder={t('toolbar.urlPlaceholder')}
+          className="browser-url-input"
           style={{
             flex: 1, background: 'var(--bg)', border: '1px solid var(--border)',
             borderRadius: 'var(--radius-sm)', padding: '4px 8px',
@@ -1391,30 +1393,44 @@ export default function BrowserView({ serverName, groupId, initialTabId, onActiv
         >
           {t('toolbar.go')}
         </button>
-        <IconButton
-          title={t('toolbar.history')}
-          aria-label={t('toolbar.history')}
-          aria-expanded={historyOpen}
-          aria-haspopup="true"
-          onClick={() => setHistoryOpen((v) => !v)}
-          disabled={history.length === 0}
-        >
-          <svg viewBox="0 0 16 16" style={{ width: 14, height: 14 }} aria-hidden="true">
-            <path d="M8 3v5l3 3" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.4} />
-          </svg>
-        </IconButton>
-        <button
-          type="button"
-          onClick={openDevtools}
-          style={{
-            background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-            color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
-          }}
-          title={t('toolbar.openDevtools')}
-        >
-          DevTools
-        </button>
+        <span className="browser-url-extra">
+          <IconButton
+            title={t('toolbar.history')}
+            aria-label={t('toolbar.history')}
+            aria-expanded={historyOpen}
+            aria-haspopup="true"
+            onClick={() => setHistoryOpen((v) => !v)}
+            disabled={history.length === 0}
+          >
+            <svg viewBox="0 0 16 16" style={{ width: 14, height: 14 }} aria-hidden="true">
+              <path d="M8 3v5l3 3" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.4} />
+            </svg>
+          </IconButton>
+          <button
+            type="button"
+            onClick={openDevtools}
+            style={{
+              background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+              color: 'var(--text-dim)', fontSize: 'var(--font-xs)', flexShrink: 0,
+            }}
+            title={t('toolbar.openDevtools')}
+          >
+            DevTools
+          </button>
+        </span>
+        <span className="browser-url-more">
+          <MenuButton
+            label={t('toolbar.more')}
+            className="icon-btn browser-url-more-button"
+            items={[
+              { label: t('toolbar.history'), disabled: history.length === 0, onClick: () => setHistoryOpen(true) },
+              { label: 'DevTools', title: t('toolbar.openDevtools'), onClick: openDevtools },
+            ]}
+          >
+            <Icon name="more" size={16} />
+          </MenuButton>
+        </span>
         <div
           className={`browser-progress-track${isLoading ? ' is-loading' : ''}`}
           aria-hidden="true"
@@ -1748,8 +1764,9 @@ function BrowserHistoryDropdown({ history, onSelect, onClose }: BrowserHistoryDr
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
         maxHeight: 280,
         overflowY: 'auto',
-        minWidth: 240,
-        maxWidth: 420,
+        // Never wider than the address bar it hangs from.
+        minWidth: 'min(240px, calc(100% - var(--space-3) * 2))',
+        maxWidth: 'min(420px, calc(100% - var(--space-3) * 2))',
         padding: 4,
       }}
     >

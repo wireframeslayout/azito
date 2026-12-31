@@ -23,6 +23,8 @@ interface ThreadMenuProps {
   shown: number | null;
   archive: ThreadArchive;
   onChanged: () => void;
+  /** Of the conversation on screen, where its heading has no menu of its own. */
+  conversationItems: ContextMenuItem[] | null;
   /** The thread's own tabs. */
   open: OpenTab<OpenPlace>;
 }
@@ -33,7 +35,7 @@ function mayBeMain({ conversationList, mainSessionId }: ThreadDetail, shown: num
   return open.length > 1 && shown !== mainSessionId && open.some((c) => c.id === shown);
 }
 
-export default function ThreadMenu({ thread, shown, archive, onChanged, open }: ThreadMenuProps) {
+export default function ThreadMenu({ thread, shown, archive, onChanged, conversationItems, open }: ThreadMenuProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
@@ -77,6 +79,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, open }: 
           copyLink,
           ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
           ...(archiving ? [{ label: '', separator: true, onClick: () => {} }, archiving] : []),
+          ...(conversationItems?.length ? [{ label: '', separator: true, onClick: () => {} }, ...conversationItems] : []),
         ]}
       >
         <Icon name="more" size={16} />

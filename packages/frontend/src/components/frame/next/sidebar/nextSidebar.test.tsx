@@ -270,7 +270,9 @@ describe('the focus and the handle of the sidebar', () => {
     const row = screen.getByTitle('win1 · W-1');
     row.focus();
     await act(async () => { fireEvent.click(row); });
-    await press('Cancel');
+    // The row is in the sheet: what it opens comes once the sheet has left the history.
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    await act(async () => { fireEvent.click(cancel); });
     await vi.waitFor(() => expect(button('Menu')).toHaveFocus());
   });
 

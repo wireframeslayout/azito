@@ -113,7 +113,7 @@ function Harness({ initial }: { initial: TabData['project'] }) {
   return (
     <ProjectTab
       data={value} isVisible open={open} setData={updateTabData}
-      setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}}
+      setDirty={dirty} close={() => {}} replace={vi.fn()} setTitle={() => {}} setWatched={() => {}} setHidesRow={() => {}}
     />
   );
 }

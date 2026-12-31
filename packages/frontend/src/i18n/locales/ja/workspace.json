@@ -534,6 +534,10 @@
         "usage": "使用量",
         "tabs": {
           "open": "タブの一覧",
+          "menu": "{{name}} の並べ替え",
+          "movePrevious": "前へ動かす",
+          "moveNext": "後ろへ動かす",
+          "moved": "{{name}}: {{total}} 件中 {{at}} 番目",
           "title": "開いているタブ",
           "threadList": "スレッドの一覧"
         }

@@ -139,6 +139,8 @@ export interface TabBodyProps<D> {
   setTitle(title: string): void;
   /** `names`: what would be lost, where the tab's own title does not say it. */
   setDirty(dirty: boolean, names?: readonly string[]): void;
+  /** On a narrow screen: the content has its own way to the list of tabs, and the row of tabs is left out. */
+  setHidesRow(hides: boolean): void;
   /** What counts as watched while the tab is selected, in place of what its saved value says; null for that again. */
   setWatched(id: string | null): void;
 }
@@ -182,6 +184,8 @@ export interface TabKind<D> {
 interface TabCommon {
   /** Unique among the tabs; a readable tab's is the `idOf` of its data. */
   key: string;
+  /** Unique too, and the only thing of a tab that goes into the history. */
+  no: number;
   title: string | null;
   openerId: string | null;
 }
