@@ -108,9 +108,10 @@ export class WorkflowRunStarter {
   /**
    * Starts a run from a snapshot made before. No definition is read and the snapshot is not made again; what may have
    * changed since (the thread, the server, the folder, the worktree) is looked at. Takes the thread family's lock: a
-   * caller that holds it already waits for ever.
+   * caller that holds it already waits for ever. `beforeCreate` is asked in the lock, with nothing waited for between
+   * its answer and the writing of the run: with a problem, no run is made.
    */
-  async startFromSnapshot(threadId: number, prepared: PreparedRun): Promise<RunSummary> {
+  async startFromSnapshot(threadId: number, prepared: PreparedRun, beforeCreate?: () => StartProblem | null): Promise<RunSummary> {
     const { fingerprint, serverName, requestId } = prepared;
     const read = readPrepared(prepared);
     if ('problem' in read) refuse(read.problem);
@@ -127,7 +128,7 @@ export class WorkflowRunStarter {
       if (found) refuse(found);
       const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
-      return this.launch(threadId, { ...prepared, snapshot }, hash, basis);
+      return this.launch(threadId, { ...prepared, snapshot }, hash, basis, beforeCreate);
     });
   }
 
@@ -159,6 +160,7 @@ export class WorkflowRunStarter {
    */
   private async launch(
     threadId: number, { snapshot, fingerprint, serverName, requestId }: Omit<PreparedRun, 'projectId'>, hash: string, basis: string,
+    beforeCreate?: () => StartProblem | null,
   ): Promise<RunSummary> {
     // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
     const refusal = await this.deps.folderRefusal(this.require(threadId).thread.projectId!, serverName);
@@ -169,6 +171,8 @@ export class WorkflowRunStarter {
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
     const { continues, branches } = snapshot.target;
+    const calledOff = beforeCreate?.();
+    if (calledOff) refuse(calledOff);
     const run = this.deps.runs.startSteps(threadId, {
       serverName,
       baseBranch: branches.base!,

@@ -3,20 +3,28 @@ import type { Principal } from '../../shared/auth/Principal';
 import { requireOperator } from '../../shared/auth/requireOperator';
 import { registerRoute } from '../../shared/http/registerRoute';
 import { ThreadError } from '../threads/Thread';
+import { WorkflowRunError } from '../workflows/start/WorkflowRunStarter';
 import { AutomationError } from './Automation';
 import type { AutomationPreview } from './AutomationPreview';
 import type { AutomationService } from './AutomationService';
+import type { AutomationTrial } from './AutomationTrial';
 
 export interface AutomationRouteOptions {
   service: AutomationService;
   preview: AutomationPreview;
+  trial: AutomationTrial;
 }
+
+/** How many fires a page holds when the caller does not say. */
+const FIRES_PER_PAGE = 50;
 
 async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promise<T | FastifyReply> {
   try {
     return await work();
   } catch (err) {
     if (err instanceof AutomationError) return reply.status(err.status).send({ error: err.message, code: err.code, ...err.details });
+    // A run of a fire that is not seen to have stopped, or could not be stopped.
+    if (err instanceof WorkflowRunError) return reply.status(err.status).send({ error: err.message, code: err.code });
     // From making the thread, or from a project that is being deleted.
     if (err instanceof ThreadError) return reply.status(err.code === 'project_not_found' ? 404 : 409).send({ error: err.message, code: err.code });
     throw err;
@@ -27,7 +35,7 @@ const actorOf = (request: FastifyRequest): Principal => request.principal as Pri
 
 const optionalId = (value: string | undefined): number | undefined => (value === undefined ? undefined : Number(value));
 
-const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify, { service, preview }, done) => {
+const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify, { service, preview, trial }, done) => {
   const options = { preHandler: requireOperator('automations.manage') };
 
   registerRoute(fastify, 'GET /api/automations', async (request, reply) => answer(reply, () => ({
@@ -48,10 +56,29 @@ const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify
     answer(reply, () => service.update(Number(request.params.id), request.body, actorOf(request)))
   ), options);
 
-  registerRoute(fastify, 'DELETE /api/automations/:id', async (request, reply) => answer(reply, () => {
-    service.delete(Number(request.params.id), actorOf(request));
+  registerRoute(fastify, 'DELETE /api/automations/:id', async (request, reply) => answer(reply, async () => {
+    await service.delete(Number(request.params.id), request.query.running, actorOf(request));
     return { ok: true as const };
   }), options);
+
+  registerRoute(fastify, 'POST /api/automations/:id/trial/preview', async (request, reply) => (
+    answer(reply, () => trial.preview(Number(request.params.id), request.body.request))
+  ), options);
+
+  registerRoute(fastify, 'POST /api/automations/:id/trial', async (request, reply) => answer(reply, async () => {
+    const fire = await trial.start(Number(request.params.id), request.body, actorOf(request));
+    reply.status(201);
+    return { fire };
+  }), options);
+
+  registerRoute(fastify, 'GET /api/automations/:id/fires', async (request, reply) => answer(reply, () => {
+    const { limit, before } = request.query;
+    return service.fires(Number(request.params.id), limit === undefined ? FIRES_PER_PAGE : Number(limit), optionalId(before) ?? null);
+  }), options);
+
+  registerRoute(fastify, 'POST /api/automations/:id/fires/:fireId/cancel', async (request, reply) => answer(reply, async () => ({
+    fire: await service.cancelFire(Number(request.params.id), Number(request.params.fireId), actorOf(request)),
+  })), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/preview', async (request, reply) => (
     answer(reply, () => preview.preview(Number(request.params.id), actorOf(request)))

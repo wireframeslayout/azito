@@ -1,4 +1,4 @@
-import type { AutomationCreate, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView } from '@azito/contract';
+import type { AutomationCreate, AutomationFireView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
@@ -7,11 +7,16 @@ import {
   auditAutomation, AutomationError, automationNotFound, automationView,
   type Automation, type AutomationAudit, type AutomationSettings,
 } from './Automation';
+import { fireView } from './AutomationFire';
+import type { AutomationFireRunner } from './AutomationFireRunner';
 import { checkSettings, type CheckedSettings, type SettingsCheckDeps } from './checkSettings';
+import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
   repo: SqliteAutomationRepository;
+  fires: Pick<SqliteAutomationFireRepository, 'find' | 'page'>;
+  runner: Pick<AutomationFireRunner, 'locked' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle'>;
   threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
   auditLog: AutomationAudit;
@@ -49,7 +54,7 @@ function normalized(body: AutomationCreate | AutomationUpdate): CheckedSettings 
   };
 }
 
-/** Makes, changes and removes automations. Nothing is started by one yet. */
+/** Makes, changes and removes automations, and reads and cancels their fires. */
 export class AutomationService {
   constructor(private readonly deps: AutomationServiceDeps) {}
 
@@ -85,17 +90,83 @@ export class AutomationService {
     if (current.rev !== body.rev) throw this.conflict(current);
     const checked = normalized(body);
     await this.assertSettings(current.projectId, checked);
-    // Looked at again where it is written: another screen may have saved while the settings were checked.
-    if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
-    const automation = this.require(id);
+    const automation = await this.deps.runner.locked(id, async () => {
+      // Looked at again where it is written: another screen may have saved while the settings were checked.
+      if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
+      return this.require(id);
+    });
     auditAutomation(this.deps.auditLog, actor, 'automation.updated', automation);
     return automationView(automation, new Date());
   }
 
-  delete(id: number, actor: Principal): void {
-    const automation = this.require(id);
-    this.deps.repo.delete(id);
-    auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+  async delete(id: number, running: 'stop' | 'keep' | undefined, actor: Principal): Promise<void> {
+    await this.onceOutOfTheWay(id, running, async (automation) => {
+      this.deps.repo.delete(id);
+      auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+    });
+  }
+
+  /** Deleting the thread of an automation deletes the automation: the same choice is asked for first. */
+  async deleteThread(threadId: number, running: 'stop' | 'keep' | undefined, actor: Principal, remove: () => Promise<void>): Promise<void> {
+    const [found] = this.deps.repo.list({ threadId });
+    if (!found) return remove();
+    await this.onceOutOfTheWay(found.id, running, async (automation) => {
+      await remove();
+      // A thread that was not deleted after all keeps its automation.
+      if (!this.deps.repo.find(automation.id)) auditAutomation(this.deps.auditLog, actor, 'automation.deleted', automation);
+    });
+  }
+
+  /**
+   * Runs `remove` in the automation's lock once nothing is in the way. With fires at work the caller says what becomes of
+   * them: stopped first (nothing is removed while one is not seen to have stopped), or left to run. A fire with no run yet
+   * never starts either way. The lock is let go of while a run is being stopped.
+   */
+  private async onceOutOfTheWay(
+    id: number, running: 'stop' | 'keep' | undefined, remove: (automation: Automation) => Promise<void>,
+  ): Promise<void> {
+    for (;;) {
+      const toStop = await this.deps.runner.locked(id, async () => {
+        const automation = this.require(id);
+        const atWork = this.deps.runner.atWork(id);
+        if (atWork.length > 0 && running === undefined) {
+          throw new AutomationError(409, 'automation_has_running', 'Runs of the automation are at work: stop them or keep them going', { fires: atWork.map(fireView) });
+        }
+        for (const fire of atWork) {
+          if (running === 'stop' || this.deps.runner.runOf(fire) === null) await this.deps.runner.callOff(fire.id);
+        }
+        const left = running === 'stop' ? this.deps.runner.atWork(id) : [];
+        if (left.length === 0) await remove(automation);
+        return left;
+      });
+      if (toStop.length === 0) return;
+      await Promise.all(toStop.map((fire) => this.deps.runner.stopAndSettle(fire)));
+    }
+  }
+
+  fires(id: number, limit: number, before: number | null): { fires: AutomationFireView[]; nextBefore: number | null } {
+    this.require(id);
+    // One more than asked for says whether there is a page after this one.
+    const found = this.deps.fires.page(id, limit + 1, before);
+    const page = found.slice(0, limit);
+    return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null };
+  }
+
+  async cancelFire(id: number, fireId: number, actor: Principal): Promise<AutomationFireView> {
+    const fire = await this.deps.runner.locked(id, async () => {
+      const automation = this.require(id);
+      if (this.deps.fires.find(fireId)?.automationId !== id) {
+        throw new AutomationError(404, 'fire_not_found', `Automation ${id} has no fire ${fireId}`);
+      }
+      auditAutomation(this.deps.auditLog, actor, 'automation.fire_cancelled', automation);
+      await this.deps.runner.callOff(fireId);
+      return this.deps.fires.find(fireId)!;
+    });
+    // Outside the lock: a partner that takes long to stop holds up nothing else of the automation.
+    await this.deps.runner.stopAndSettle(fire);
+    const after = this.deps.fires.find(fireId);
+    if (!after) throw automationNotFound(id);
+    return fireView(after);
   }
 
   enable(id: number): never {

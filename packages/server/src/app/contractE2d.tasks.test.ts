@@ -16,6 +16,7 @@ import { withThreadArchive } from '../modules/tasks/testing/threadArchiveRoute';
 import { openDatabase, type SqliteDatabase } from '../shared/db/Database';
 import { createSecretFileGuard } from '../shared/os/secretFileGuard';
 import { bodyVariants, recordResponses, type Call } from '../test/recordResponses';
+import { noAutomation } from './testing/noAutomation';
 
 let app: FastifyInstance;
 let db: SqliteDatabase;
@@ -50,6 +51,7 @@ beforeAll(async () => {
     destroyPrimaryTaskWindow: vi.fn(), scopedAuthEnabled: false,
     taskTempFiles: { cleanup: async () => {} },
     threadConversations: new ThreadConversations(db),
+    deleteThread: noAutomation,
     stopStepRuns: async () => [],
   } as unknown as TasksRouteOptions, threadRepo));
 });

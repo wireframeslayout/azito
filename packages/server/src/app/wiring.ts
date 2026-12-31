@@ -37,8 +37,11 @@ import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
 import { AutomationPreview } from '../modules/automations/AutomationPreview';
 import { AutomationService } from '../modules/automations/AutomationService';
+import { AutomationTrial } from '../modules/automations/AutomationTrial';
+import { SqliteAutomationFireRepository } from '../modules/automations/SqliteAutomationFireRepository';
 import { SqliteAutomationRepository } from '../modules/automations/SqliteAutomationRepository';
 import { SqliteRunStepRepository } from '../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
@@ -423,6 +426,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   workflowRunStarter: WorkflowRunStarter;
   automationService: AutomationService;
   automationPreview: AutomationPreview;
+  automationTrial: AutomationTrial;
+  automationFires: AutomationFireRunner;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -1251,6 +1256,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     warn: (message) => console.warn(message),
   });
   const announceRun = runAnnouncer(infra.notificationBus, repos.taskRepo);
+  let automationFires: AutomationFireRunner | null = null;
   const stepExecution = createStepExecution({
     db,
     sessions,
@@ -1268,6 +1274,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     changed: (run, moved) => {
       waitingItemsWatcher?.touch();
       announceRun(run.taskId, moved);
+      // Made below; a run changes only once something has started one.
+      automationFires?.runChanged(run);
     },
   });
   const messageDispatcherInstance = new MessageDispatcher({
@@ -1390,8 +1398,28 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     announce: announceRun,
   });
   const automationRepo = new SqliteAutomationRepository(db);
+  const automationFireRepo = new SqliteAutomationFireRepository(db);
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const fireRunner = new AutomationFireRunner({
+    fires: automationFireRepo,
+    automations: automationRepo,
+    threads: repos.threadRepo,
+    threadArchive: threadArchiveService,
+    starter: workflowRunStarter,
+    runs: repos.runRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    announce: announceRun,
+    notificationBus: infra.notificationBus,
+    now: Date.now,
+    warn: (message) => console.warn(message),
+  });
+  automationFires = fireRunner;
   const automationService = new AutomationService({
     repo: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
     threads: repos.threadRepo,
     gate: appServices.threadGate,
     projectRepo: repos.projectRepo,
@@ -1407,7 +1435,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
   });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const automationTrial = new AutomationTrial({
+    ...runSources,
+    repo: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
+    threads: repos.threadRepo,
+    gitProvider: infra.gitProvider,
+    gate: appServices.threadGate,
+    auditLog: repos.auditLogService,
+    now: Date.now,
+  });
   const answerSources = {
     action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
     session_request: sessionRequestSource({
@@ -1514,6 +1552,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     workflowRunStarter,
     automationService,
     automationPreview,
+    automationTrial,
+    automationFires: fireRunner,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

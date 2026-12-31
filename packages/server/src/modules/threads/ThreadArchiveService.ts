@@ -118,6 +118,14 @@ export class ThreadArchiveService {
     return kept;
   }
 
+  /**
+   * Puts away a thread nothing was done in, only while `isUntouched` holds: it is asked and the mark written in one
+   * transaction, so what a person writes meanwhile is never put away. Such a thread has nothing to stop or clean up.
+   */
+  async archiveIfUntouched(id: number, isUntouched: () => boolean): Promise<boolean> {
+    return this.gate.withThreadLock(id, () => this.threads.transaction(() => isUntouched() && this.threads.markArchived(id, false)));
+  }
+
   async unarchive(id: number): Promise<void> {
     await this.gate.withThreadLock(id, async () => {
       const thread = this.require(id);

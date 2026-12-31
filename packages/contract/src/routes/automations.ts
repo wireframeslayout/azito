@@ -158,6 +158,46 @@ export type AutomationCreate = z.infer<typeof createBodySchema>;
 export type AutomationUpdate = z.infer<typeof updateBodySchema>;
 export type AutomationView = z.infer<typeof automationSchema>;
 export type AutomationPreviewView = z.infer<typeof automationPreviewSchema>;
+export type AutomationFireView = z.infer<typeof automationFireSchema>;
+export type AutomationTrialPreview = z.infer<typeof trialPreviewSchema>;
+export type AutomationTrialStart = z.infer<typeof trialStartSchema>;
+
+const requestText = z.string().trim().min(1).max(100_000);
+
+export const automationFireSchema = z.object({
+  id: z.number(),
+  /** Counted within the automation; the subthread of the fire is `<name> #<number>`. */
+  number: z.number(),
+  kind: z.enum(['due', 'trial']),
+  state: z.enum(['waiting_approval', 'reserved', 'started', 'ended', 'skipped', 'failed', 'cancelled']),
+  /** How an ended fire's run came out. */
+  outcome: z.enum(['completed', 'stopped']).nullable(),
+  /** A code; `reasonDetail` says it in words where there are any. */
+  reason: z.string().nullable(),
+  reasonDetail: z.string().nullable(),
+  childThreadId: z.number().nullable(),
+  runId: z.number().nullable(),
+  cancelRequested: z.boolean(),
+  createdAt: z.string(),
+  endedAt: z.string().nullable(),
+});
+
+const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, contents: true, problems: true }).extend({
+  /** The number the fire would get. */
+  number: z.number(),
+  /** Of the run, with its title and request. Null while there are problems. */
+  fingerprint: z.string().nullable(),
+});
+
+const trialStartSchema = z.object({
+  /** Left out: the fixed request of the automation. */
+  request: requestText.optional(),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The same ID again answers with the fire it made. */
+  requestId: z.string().uuid(),
+}).strict();
+
+const fireParams = z.object({ id: idText, fireId: idText });
 
 /** `code` of each field says why in a way a screen can put into its own words. */
 const errorSchema = apiErrorSchema.extend({
@@ -199,10 +239,44 @@ export const automationRouteContract = {
     validateInput: true,
   },
   'DELETE /api/automations/:id': {
-    summary: 'Delete an automation. Its thread and what was made there stay.',
+    summary: 'Delete an automation. Its thread and what was made there stay. With fires at work, say whether to stop them first or keep them going.',
     params,
+    query: z.object({ running: z.enum(['stop', 'keep']).optional() }),
     response: okSchema,
+    // With `automation_has_running`: the fires at work. With `steps_still_running` nothing is deleted.
+    errors: { ...errors, 409: errorSchema.extend({ fires: z.array(automationFireSchema).optional() }), 503: errorSchema },
+    validateInput: true,
+  },
+  'POST /api/automations/:id/trial/preview': {
+    summary: 'What trying the automation once would run, why it could not, and the fingerprint of that run.',
+    params,
+    body: z.object({ request: requestText.optional() }).strict(),
+    response: trialPreviewSchema,
     errors,
+    validateInput: true,
+  },
+  'POST /api/automations/:id/trial': {
+    summary: 'Try the automation once, on what was shown. 409 `workflow_changed` carries what would run now.',
+    params,
+    body: trialStartSchema,
+    status: 201,
+    response: z.object({ fire: automationFireSchema }),
+    errors: { ...errors, 409: errorSchema.extend({ preview: trialPreviewSchema.optional() }) },
+    validateInput: true,
+  },
+  'GET /api/automations/:id/fires': {
+    summary: 'The fires of an automation, newest first. `before` is the `nextBefore` of the page before.',
+    params,
+    query: z.object({ limit: z.string().regex(/^([1-9]|[1-9][0-9]|100)$/).optional(), before: idText.optional() }),
+    response: z.object({ fires: z.array(automationFireSchema), nextBefore: z.number().nullable() }),
+    errors,
+    validateInput: true,
+  },
+  'POST /api/automations/:id/fires/:fireId/cancel': {
+    summary: 'Cancel a fire: one with no run never starts, a run is stopped. 409 `steps_still_running` while not seen to have stopped.',
+    params: fireParams,
+    response: z.object({ fire: automationFireSchema }),
+    errors: { ...errors, 503: errorSchema },
     validateInput: true,
   },
   'POST /api/automations/:id/preview': {

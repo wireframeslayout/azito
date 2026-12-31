@@ -15,6 +15,7 @@ import type { IContentExtractor } from '../../modules/llm/ContentExtractor';
 import { SqliteExecutionProfileRepository } from '../../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteProjectRepository } from '../../modules/projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../modules/projects/SqliteProjectServerRepository';
+import type { RunRef } from '../../modules/runs/Run';
 import { SqliteRunRepository } from '../../modules/runs/SqliteRunRepository';
 import { createFixture, destroyFixture, startHarness, until, type Fixture, type Harness } from '../../modules/sessions/testing/sessionHarness';
 import { SqliteSessionRepository } from '../../modules/sessions/SqliteSessionRepository';
@@ -110,6 +111,7 @@ export async function setUp(): Promise<void> {
   announced = [];
   announcingFails = false;
   duringResourceCheck = () => undefined;
+  runChanged = () => undefined;
   duringTrustCheck = () => undefined;
   executing = new Set();
   attach();
@@ -126,6 +128,9 @@ export async function tearDown(): Promise<void> {
 export let duringResourceCheck: () => void | Promise<void> = () => undefined;
 export function whileResourcesAreMeasured(work: () => void): void { duringResourceCheck = work; }
 
+/** Told of every change of a run, as the hub tells what waits for one. */
+let runChanged: (run: RunRef) => void = () => undefined;
+export function whenRunChanges(work: (run: RunRef) => void): void { runChanged = work; }
 /** Run while a start asks whether the project's folder is trusted, after the answer is found. */
 let duringTrustCheck: () => void = () => undefined;
 export function whileTrustIsAsked(work: () => void): void { duringTrustCheck = work; }
@@ -156,7 +161,10 @@ export function attach(): void {
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: () => undefined,
-    changed: (run, moved) => { if (moved) announced.push([run.taskId, moved]); },
+    changed: (run, moved) => {
+      if (moved) announced.push([run.taskId, moved]);
+      runChanged(run);
+    },
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
   });
   gate = new ThreadGate(threads, new KeyedMutex());

@@ -80,7 +80,8 @@ export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
 export type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
 export type {
-  AutomationCreate, AutomationPreviewView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView,
+  AutomationCreate, AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrialPreview, AutomationTrialStart, AutomationTrigger,
+  AutomationUpdate, AutomationView,
 } from './routes/automations';
 
 /** Raised when a change breaks an existing client (adding routes or fields does not). */

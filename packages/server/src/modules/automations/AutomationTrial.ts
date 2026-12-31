@@ -1,0 +1,122 @@
+import type { AutomationFireView, AutomationTrialPreview, AutomationTrialStart } from '@azito/contract';
+import type { Principal } from '../../shared/auth/Principal';
+import type { SqliteRunRepository } from '../runs/SqliteRunRepository';
+import type { ThreadGate } from '../threads/ThreadGate';
+import { hashRunSnapshot } from '../workflows/snapshot/fingerprint';
+import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
+import { targetView } from '../workflows/start/previewView';
+import { problem } from '../workflows/start/problems';
+import { auditAutomation, AutomationError, automationNotFound, type Automation, type AutomationAudit } from './Automation';
+import { fireView, type AutomationFire, type FireInput } from './AutomationFire';
+import type { AutomationFireRunner } from './AutomationFireRunner';
+import { describeAutomationRun, type DescribeAutomationRunDeps } from './describeAutomationRun';
+import { previewContents } from './previewContents';
+import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
+import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
+
+export interface AutomationTrialDeps extends DescribeAutomationRunDeps {
+  repo: Pick<SqliteAutomationRepository, 'find'>;
+  fires: SqliteAutomationFireRepository;
+  runner: Pick<AutomationFireRunner, 'locked' | 'atWork' | 'advance'>;
+  runs: Pick<SqliteRunRepository, 'lastWorktree' | 'findByStartRequest'>;
+  gate: Pick<ThreadGate, 'assertProjectOpen'>;
+  auditLog: AutomationAudit;
+  now(): number;
+}
+
+interface Built {
+  preview: AutomationTrialPreview;
+  /** Null when it cannot be started. */
+  startable: { snapshot: WorkflowRunSnapshot; input: Omit<FireInput, 'fetchedAt'> } | null;
+}
+
+const idReused = (): AutomationError => new AutomationError(409, 'id_reused', 'This request ID already started something else');
+
+/**
+ * "Try it once": a person is shown what a run would be and starts exactly that. Whether the automation is on and what was
+ * approved of its settings have no say in it.
+ */
+export class AutomationTrial {
+  constructor(private readonly deps: AutomationTrialDeps) {}
+
+  async preview(id: number, request: string | undefined): Promise<AutomationTrialPreview> {
+    return (await this.build(this.require(id), request)).preview;
+  }
+
+  async start(id: number, body: AutomationTrialStart, actor: Principal): Promise<AutomationFireView> {
+    return this.deps.runner.locked(id, async () => {
+      const automation = this.require(id);
+      const before = this.deps.fires.findByRequest(body.requestId);
+      if (before) return fireView(this.sameAsked(before, id, body));
+      if (this.deps.runs.findByStartRequest(body.requestId)) throw idReused();
+      const atWork = this.deps.runner.atWork(id).length;
+      if (atWork >= automation.maxParallel) {
+        throw new AutomationError(409, 'automation_busy', `${atWork} runs of the automation are at work and it takes ${automation.maxParallel} at once`);
+      }
+
+      const { preview, startable } = await this.build(automation, body.request);
+      const archived = preview.problems.find((found) => found.code === 'thread_archived');
+      if (archived) throw new AutomationError(409, archived.code, archived.message);
+      if (!startable || preview.fingerprint !== body.fingerprint) {
+        throw new AutomationError(409, 'workflow_changed', 'What would run is not what was shown', { preview });
+      }
+
+      const fire = this.deps.fires.transaction(() => {
+        this.deps.gate.assertProjectOpen(automation.projectId);
+        // Looked at again where it is written: another automation's lock does not keep the same ID out meanwhile.
+        if (this.deps.fires.findByRequest(body.requestId)) throw idReused();
+        return this.deps.fires.insertTrial({
+          automationId: id,
+          number: preview.number,
+          automationRev: automation.rev,
+          input: { ...startable.input, fetchedAt: new Date(this.deps.now()).toISOString() },
+          fingerprint: body.fingerprint,
+          startRequestId: body.requestId,
+          snapshot: JSON.stringify(startable.snapshot),
+        });
+      });
+      auditAutomation(this.deps.auditLog, actor, 'automation.trial_started', automation);
+      await this.deps.runner.advance(fire.id);
+      return fireView(this.deps.fires.find(fire.id)!);
+    });
+  }
+
+  /** The fire a request made before, if it asked for the same. */
+  private sameAsked(before: AutomationFire & { approvedHash: string }, automationId: number, body: AutomationTrialStart): AutomationFire {
+    const same = before.automationId === automationId && before.approvedHash === body.fingerprint
+      && (body.request === undefined || body.request.trim() === before.input.request);
+    if (!same) throw idReused();
+    return before;
+  }
+
+  private require(id: number): Automation {
+    const automation = this.deps.repo.find(id);
+    if (!automation) throw automationNotFound(id);
+    return automation;
+  }
+
+  private async build(automation: Automation, asked: string | undefined): Promise<Built> {
+    const { target } = automation;
+    const request = asked?.trim() ?? (target.kind === 'fixed' ? target.request : null);
+    const number = this.deps.fires.nextNumber(automation.id);
+    const title = `${automation.name} #${number}`;
+    // What an operator wrote is not someone else's text: an issue's is, and is not tried here.
+    const { described, problems } = await describeAutomationRun(automation, { title, request: request ?? '', inputTrust: 'trusted' }, this.deps);
+    if (request === null) problems.push(problem('request_required', 'Write what the run is to do'));
+    const startable = request !== null && problems.length === 0 && described.snapshot
+      ? { snapshot: described.snapshot, input: { title, request, author: null } }
+      : null;
+    return {
+      startable,
+      preview: {
+        number,
+        fingerprint: startable && hashRunSnapshot(startable.snapshot),
+        workflow: described.workflow,
+        steps: described.steps,
+        target: targetView(described.target, described.uncommittedFiles),
+        contents: described.snapshot && previewContents(described.snapshot, described.secretNames),
+        problems,
+      },
+    };
+  }
+}
