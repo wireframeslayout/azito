@@ -9,7 +9,7 @@ import {
   assembleWithGit, gitMerge, item, items, setUpBatch, startBatch, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import { fixture, git, newThread } from '../../../app/testing/workflowStartHarness';
-import type { CommandResult } from '../../../shared/exec/commandSpec';
+import { CommandTimeoutError, type CommandResult } from '../../../shared/exec/commandSpec';
 import { GitMerge } from '../../git/GitMerge';
 import type { RunRef } from '../../runs/Run';
 import { LocalTransport } from '../../servers/transport/LocalTransport';
@@ -301,9 +301,38 @@ describe('a merge that does not end in time', { timeout: 120_000 }, () => {
 
     const result = await at.real.merge(at.subject);
 
-    expect(result).toMatchObject({ type: 'check', reason: expect.stringMatching(/^merge_(timeout|failed)$/) });
+    // Where git is killed outright (Windows) the reason also names the lock it left.
+    expect(result).toMatchObject({ type: 'check', reason: expect.stringMatching(/^merge_timeout(:|$)/) });
     const running = execFileSync(process.platform === 'win32' ? 'tasklist' : 'ps', process.platform === 'win32' ? [] : ['-eo', 'args'], { encoding: 'utf8' });
     expect(running).not.toContain(markerOf(at.parent));
+  });
+
+  it('names the lock its git left, keeps it, and is not begun again while it is there', async () => {
+    const at = await ready();
+    const lock = git(at.parent, 'rev-parse', '--git-path', 'index.lock').trim();
+    beforeGit(() => {
+      fs.writeFileSync(lock, '');
+      throw new CommandTimeoutError(1000, '', '');
+    });
+
+    expect(await at.real.merge(at.subject)).toEqual({
+      type: 'check',
+      reason: `merge_timeout: index_locked: ${lock} is left. You may delete it once no git works in the folder`,
+    });
+    expect(fs.existsSync(lock)).toBe(true);
+    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: 'operation_in_progress: index_locked' });
+    fs.rmSync(lock);
+    expect(await at.real.merge(at.subject)).toMatchObject({ type: 'merged' });
+  });
+
+  it('says what else was left by it', async () => {
+    const at = await ready();
+    beforeGit(() => {
+      write(at.parent, 'child.txt', 'half\n');
+      throw new CommandTimeoutError(1000, '', '');
+    });
+
+    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: 'merge_timeout: merge_leftovers: child.txt' });
   });
 });
 

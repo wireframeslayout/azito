@@ -61,16 +61,17 @@ export class GitMerge {
 
   /** What git is in the middle of here, or null. */
   async operation(): Promise<string | null> {
-    const listed = await this.read('rev-parse', ...OPERATIONS.flatMap(([file]) => ['--git-path', file]));
-    const paths = listed.split(/\r?\n/).filter((line) => line !== '');
-    if (paths.length !== OPERATIONS.length) throw new Error('git rev-parse answered in an unexpected form');
-    const files = this.transport.files();
-    const api = hostPathFor(files.platform);
+    const paths = await this.gitPaths(OPERATIONS.map(([file]) => file));
     for (const [at, [, name]] of OPERATIONS.entries()) {
-      const path = api.isAbsolute(paths[at]) ? paths[at] : api.join(this.dir, paths[at]);
-      if (await files.stat(path) !== null) return name;
+      if (await this.transport.files().stat(paths[at]) !== null) return name;
     }
     return null;
+  }
+
+  /** Where the lock of the index lies, when there is one. */
+  async indexLock(): Promise<string | null> {
+    const [path] = await this.gitPaths(['index.lock']);
+    return await this.transport.files().stat(path) === null ? null : path;
   }
 
   /** The files that are not committed, new ones included; ignored ones are not. */
@@ -256,6 +257,15 @@ export class GitMerge {
       if (Date.now() >= until) return 'running';
       await new Promise((resolve) => setTimeout(resolve, QUIET_POLL_MS));
     }
+  }
+
+  /** The full paths of files under this worktree's Git folder. */
+  private async gitPaths(names: readonly string[]): Promise<string[]> {
+    const listed = await this.read('rev-parse', ...names.flatMap((name) => ['--git-path', name]));
+    const paths = listed.split(/\r?\n/).filter((line) => line !== '');
+    if (paths.length !== names.length) throw new Error('git rev-parse answered in an unexpected form');
+    const api = hostPathFor(this.transport.files().platform);
+    return paths.map((path) => (api.isAbsolute(path) ? path : api.join(this.dir, path)));
   }
 
   private base(): string[] {

@@ -217,11 +217,28 @@ export class BatchMerge implements MergePort {
     }
     const made = await git.mergeCommit(into, from);
     if (made !== null) return { type: 'merged', commit: made };
+    if (timedOut) throw await this.cutShort(parent, into, from);
     if (result?.exitCode === 0) throw new Check('merge_unexpected');
     await this.assertNoOperation(parent, '');
     if (await git.head() !== into || (await git.trackedChanges()).length > 0) throw new Check('merge_failed');
     await this.assertNothingLeft(parent, into, from);
-    throw new Check(timedOut ? 'merge_timeout' : 'merge_refused');
+    throw new Check('merge_refused');
+  }
+
+  /** What is to be said of a merge the hub stopped for taking too long. Nothing it left is removed, a lock included. */
+  private async cutShort({ git }: Folder, into: string, from: string): Promise<Check> {
+    const notes: string[] = [];
+    // A git that is killed outright (Windows) leaves its lock. It cannot be told from a lock of a person's git.
+    const lock = await git.indexLock();
+    if (lock !== null) notes.push(`index_locked: ${lock} is left. You may delete it once no git works in the folder`);
+    const operation = await git.operation();
+    if (operation !== null && operation !== 'index_locked') notes.push(`operation_in_progress: ${operation}`);
+    if (await git.head() !== into) notes.push('parent_moved');
+    const changed = await git.trackedChanges();
+    if (changed.length > 0) notes.push(`parent_uncommitted: ${named(changed)}`);
+    const left = await git.untrackedAtRisk(into, from);
+    if (left.length > 0) notes.push(`merge_leftovers: ${named(left)}`);
+    return new Check(notes.length === 0 ? 'merge_timeout' : `merge_timeout: ${notes.join('. ')}`);
   }
 
   private async takeBack(parent: Folder, into: string, files: string[]): Promise<MergeResult> {
