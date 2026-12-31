@@ -33,6 +33,9 @@ class Check extends Error {
   }
 }
 
+/** A git may still be at work in the parent's folder. The message is shown with the step: it holds no `; `. */
+class Unsettled extends Error {}
+
 /** A worktree that is there as written down, with git in it. */
 interface Folder {
   transport: IServerTransport;
@@ -58,7 +61,7 @@ export class BatchMerge implements MergePort {
     return this.checked(async () => {
       const attempt = this.items.latestAttempt(subject.itemId)!;
       const parent = await this.folder(runPlace(this.deps.db, subject.parentRunId), '');
-      if (!await parent.git.waitUntilQuiet(0)) throw new Check('git_still_running');
+      await this.assertQuiet(parent, 0);
       const from = await this.subCommit(subject.childRunId);
       const head = await this.readyParent(parent, subject.itemId);
       // A person who asks again may have resolved it another way: the merge itself then says.
@@ -79,10 +82,11 @@ export class BatchMerge implements MergePort {
   inspect(subject: MergeSubject): Promise<MergeResult | { type: 'not_merged' }> {
     return this.checked(async () => {
       const { mergeInto: into, mergeFrom: from } = this.items.latestAttempt(subject.itemId)!;
+      const parent = await this.folder(runPlace(this.deps.db, subject.parentRunId), '');
+      // Asked first: nothing is begun beside a git that is at work, also where this item's was never written down.
+      await this.assertQuiet(parent, 0);
       // Git was not asked for anything.
       if (into === null || from === null) return { type: 'not_merged' as const };
-      const parent = await this.folder(runPlace(this.deps.db, subject.parentRunId), '');
-      if (!await parent.git.waitUntilQuiet(this.deps.timeoutMs)) throw new Check('git_still_running');
       await this.assertBranch(parent, '');
       await this.assertNoOperation(parent, '');
       const made = await parent.git.mergeCommit(into, from);
@@ -92,6 +96,7 @@ export class BatchMerge implements MergePort {
       // Where it was before the merge, or where a person has since been shown it is and accepted it.
       if (head !== into && head !== this.knownHead(subject.itemId)) throw new Check(`parent_moved: ${head}`, head);
       await this.assertUnchanged(parent);
+      await this.assertNothingLeft(parent, head, from);
       return { type: 'not_merged' as const };
     });
   }
@@ -103,13 +108,27 @@ export class BatchMerge implements MergePort {
     return await (await this.folder(place, '')).git.operation() !== null;
   }
 
-  private async checked<T>(work: () => Promise<T>): Promise<T | Extract<MergeResult, { type: 'check' }>> {
+  private async checked<T>(work: () => Promise<T>): Promise<T | Extract<MergeResult, { type: 'check' | 'unsettled' }>> {
     try {
       return await work();
     } catch (err) {
+      if (err instanceof Unsettled) return { type: 'unsettled', reason: err.message };
       if (!(err instanceof Check)) throw err;
       return { type: 'check', reason: err.message, ...(err.head !== undefined && { head: err.head }) };
     }
+  }
+
+  private async assertQuiet({ git, path }: Folder, timeoutMs: number): Promise<void> {
+    const processes = await git.waitUntilQuiet(timeoutMs);
+    if (processes === 'running') throw new Unsettled(`git_still_running: a git of a merge is still at work in ${path}`);
+    if (processes === 'unlisted') {
+      throw new Unsettled(`processes_unlisted: the hub cannot list the processes of this machine, so it cannot tell whether a git still works in ${path}. Make "ps" (PowerShell on Windows) work for the hub`);
+    }
+  }
+
+  private async assertNothingLeft({ git }: Folder, into: string, from: string): Promise<void> {
+    const left = await git.untrackedAtRisk(into, from);
+    if (left.length > 0) throw new Check(`merge_leftovers: ${named(left)}`);
   }
 
   private transportOf({ serverName }: RunPlace): IServerTransport {
@@ -189,17 +208,19 @@ export class BatchMerge implements MergePort {
       this.deps.warn(`[batch] git merge in ${parent.path} failed: ${redactGitUrlCredentials(err instanceof Error ? err.message : String(err))}`);
     }
     // Nothing is read, and nothing more is done there, while a git of this merge goes on.
-    if (!await git.waitUntilQuiet(this.deps.timeoutMs)) throw new Check('git_still_running');
-    // Taken back only here, by what began it: a merge found later may be one a person is working on.
-    if (result !== null && result.exitCode !== 0) {
+    await this.assertQuiet(parent, this.deps.timeoutMs);
+    // Taken back only by what began it, and only when its own git ended with a conflict (exit 1). One that refused (a
+    // person's merge is under way: 128) or was cut short may be looking at a person's work.
+    if (result?.exitCode === 1) {
       const files = await git.unmerged();
       if (files.length > 0 && await git.mergeHead() === from) return this.takeBack(parent, into, files);
     }
     const made = await git.mergeCommit(into, from);
     if (made !== null) return { type: 'merged', commit: made };
     if (result?.exitCode === 0) throw new Check('merge_unexpected');
-    const untouched = await git.head() === into && await git.operation() === null && (await git.trackedChanges()).length === 0;
-    if (!untouched) throw new Check('merge_failed');
+    await this.assertNoOperation(parent, '');
+    if (await git.head() !== into || (await git.trackedChanges()).length > 0) throw new Check('merge_failed');
+    await this.assertNothingLeft(parent, into, from);
     throw new Check(timedOut ? 'merge_timeout' : 'merge_refused');
   }
 

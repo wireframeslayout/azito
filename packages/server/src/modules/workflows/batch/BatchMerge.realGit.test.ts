@@ -9,7 +9,10 @@ import {
   assembleWithGit, gitMerge, item, items, setUpBatch, startBatch, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import { fixture, git, newThread } from '../../../app/testing/workflowStartHarness';
+import type { CommandResult } from '../../../shared/exec/commandSpec';
+import { GitMerge } from '../../git/GitMerge';
 import type { RunRef } from '../../runs/Run';
+import { LocalTransport } from '../../servers/transport/LocalTransport';
 import { until } from '../../sessions/testing/sessionHarness';
 import type { BatchMerge } from './BatchMerge';
 import type { MergePort, MergeSubject } from './MergePort';
@@ -209,13 +212,13 @@ describe('before a merge, nothing is touched when something is not as it has to 
     expect(read(at.parent, file)).toBe('mine\n');
   });
 
-  it('is not held up by such a file the merge does not touch', async () => {
+  it('is not begun beside such an edit of a file the merge does not touch: a refusal of git would drop it', async () => {
     base({ 'local.txt': 'base\n' });
     const at = await ready();
     git(at.parent, 'update-index', '--assume-unchanged', 'local.txt');
     write(at.parent, 'local.txt', 'mine\n');
 
-    expect(await at.real.merge(at.subject)).toMatchObject({ type: 'merged' });
+    await refused(at, /^would_overwrite: local\.txt$/);
     expect(read(at.parent, 'local.txt')).toBe('mine\n');
   });
 
@@ -237,6 +240,54 @@ describe('before a merge, nothing is touched when something is not as it has to 
 
     await refused(at, /^would_overwrite: data$/);
     expect(read(at.parent, 'data')).toBe('mine\n');
+  });
+});
+
+/** What happens right before the hub's own git starts, after everything has been looked at. */
+function beforeGit(work: (at: GitMerge) => CommandResult | void): void {
+  const real = GitMerge.prototype.merge;
+  vi.spyOn(GitMerge.prototype, 'merge').mockImplementationOnce(async function merge(this: GitMerge, ...args) {
+    return work(this) ?? real.apply(this, args);
+  });
+}
+
+describe('what happens between the look and the merge', { timeout: 120_000 }, () => {
+  it('leaves a merge a person began and is resolving, although it merges the same commit', async () => {
+    base({ 'shared.txt': 'base\n' });
+    const at = await ready({ 'shared.txt': 'child\n' });
+    commit(at.parent, { 'shared.txt': 'parent\n' });
+    takeHeadAsKnown(at.run);
+    beforeGit(() => {
+      expect(() => git(at.parent, 'merge', '--no-edit', at.from)).toThrow();
+      write(at.parent, 'shared.txt', 'half resolved by a person\n');
+    });
+
+    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: 'operation_in_progress: merge' });
+    expect(read(at.parent, 'shared.txt')).toBe('half resolved by a person\n');
+    expect(git(at.parent, 'ls-files', '-u')).toContain('shared.txt');
+  });
+
+  it('says what a merge that was cut short left, and removes nothing', async () => {
+    const at = await ready();
+    beforeGit(() => {
+      write(at.parent, 'child.txt', 'half\n');
+      return { exitCode: 128, signal: null, stdout: '', stderr: '' };
+    });
+
+    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: 'merge_leftovers: child.txt' });
+    // Also for a hub that was not there to see it.
+    expect(await at.real.inspect(at.subject)).toEqual({ type: 'check', reason: 'merge_leftovers: child.txt' });
+    expect(read(at.parent, 'child.txt')).toBe('half\n');
+  });
+
+  it('holds the item where the processes cannot be listed, and says what to do', async () => {
+    const at = await ready();
+    vi.spyOn(LocalTransport.prototype, 'listProcesses').mockRejectedValue(new Error('no ps'));
+
+    const unsettled = { type: 'unsettled', reason: expect.stringMatching(/^processes_unlisted: .*Make "ps"/) };
+    expect(await at.real.merge(at.subject)).toEqual(unsettled);
+    expect(await at.real.inspect(at.subject)).toEqual(unsettled);
+    expect(head(at.parent)).toBe(at.into);
   });
 });
 
@@ -310,10 +361,11 @@ describe('what is read of a merge that was left', { timeout: 120_000 }, () => {
     const other = spawn('git', ['-c', markerOf(at.parent), '-c', 'alias.hold=!sleep 3', 'hold'], { cwd: at.parent, stdio: 'ignore' });
     const ended = new Promise((resolve) => other.on('exit', resolve));
 
-    // A merge is not begun beside it.
-    expect(await at.real.merge(at.subject)).toEqual({ type: 'check', reason: 'git_still_running' });
-    expect(await at.real.inspect(at.subject)).toEqual({ type: 'not_merged' });
-    expect(other.exitCode).toBe(0);
+    // Nothing is begun beside it, and nothing is read of the folder.
+    const unsettled = { type: 'unsettled', reason: expect.stringMatching(/^git_still_running: /) };
+    expect(await at.real.merge(at.subject)).toEqual(unsettled);
+    expect(await at.real.inspect(at.subject)).toEqual(unsettled);
     await ended;
+    expect(await at.real.inspect(at.subject)).toEqual({ type: 'not_merged' });
   });
 });

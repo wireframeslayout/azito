@@ -12,7 +12,12 @@ export type MergeResult =
   /** The merge was taken back; `files` are the ones that conflicted. */
   | { type: 'conflict'; files: string[] }
   /** Something is not as it has to be: a person looks. `head` is where the parent is, when it is not where it was left. */
-  | { type: 'check'; reason: string; head?: string };
+  | { type: 'check'; reason: string; head?: string }
+  /**
+   * A git of a merge still runs in the parent's folder, or it cannot be told: nothing is decided, the item is held and
+   * asked about again.
+   */
+  | { type: 'unsettled'; reason: string };
 
 /** Takes the work of a sub-thread's run into the parent's work branch. */
 export interface MergePort {

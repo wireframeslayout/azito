@@ -12,7 +12,9 @@ import {
 } from '../../../app/testing/batchHarness';
 import { execution, fixture, git, harness, newThread, starter, WORKFLOW } from '../../../app/testing/workflowStartHarness';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
+import { GitMerge } from '../../git/GitMerge';
 import type { RunRef } from '../../runs/Run';
+import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { until } from '../../sessions/testing/sessionHarness';
 import type { BatchMerge } from './BatchMerge';
@@ -241,6 +243,47 @@ describe('a batch whose merges are made by git', { timeout: 180_000 }, () => {
     await answer(run, c, 'retry');
     await atWork(c);
     expect(states(run)).toEqual(['done', 'running']);
+  });
+});
+
+describe('a merge whose git has not been seen to end', { timeout: 180_000 }, () => {
+  it('keeps the sub-thread held, merges nothing else, and does not let a stop let go of it', async () => {
+    const { parent, a, b } = threeOf();
+    const run = await startBatch(parent, [item(a), item(b)]);
+    await atWork(a);
+    await atWork(b);
+    let atWorkStill = true;
+    const quiet = GitMerge.prototype.waitUntilQuiet;
+    vi.spyOn(GitMerge.prototype, 'waitUntilQuiet').mockImplementation(async function wait(this: GitMerge, ms) {
+      return atWorkStill ? 'running' : quiet.call(this, ms);
+    });
+    await work(a, { 'a.txt': 'a\n' });
+    await until(() => itemOf(run, a).reason?.startsWith('git_still_running') === true, 'the merge to be unsettled');
+    await work(b, { 'b.txt': 'b\n' });
+    await until(() => parentRow(run).reason?.includes(`waiting_to_stop: #${a} (git_still_running`) === true, 'the step to say so');
+    expect(states(run)).toEqual(['merging', 'running']);
+    expect(attemptsOf(run, a)[0].endedAt).toBeNull();
+
+    await expect(execution.runner.stop(run)).resolves.not.toEqual([]);
+    expect(itemOf(run, a).endedAt).toBeNull();
+    expect(new SqliteRunRepository(harness.db).batchOwner(a)).toBe(parent);
+    expect(mergeCommits(parentDir(run))).toHaveLength(0);
+
+    atWorkStill = false;
+    await until(() => itemsOf(run).every((each) => each.endedAt !== null), 'the batch to be let go of');
+  });
+
+  it('is looked at again, and the batch goes on once it has ended', async () => {
+    const { parent, a } = threeOf();
+    const run = await startBatch(parent, [item(a)]);
+    await atWork(a);
+    const spy = vi.spyOn(GitMerge.prototype, 'waitUntilQuiet').mockResolvedValue('running');
+    await work(a, { 'a.txt': 'a\n' });
+    await until(() => itemOf(run, a).reason?.startsWith('git_still_running') === true, 'the merge to be unsettled');
+
+    spy.mockRestore();
+    await parentIs(run, 'done');
+    expect(mergeCommits(parentDir(run))).toHaveLength(1);
   });
 });
 

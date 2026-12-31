@@ -88,8 +88,9 @@ export class BatchState {
   }
 
   /** Says on the step's row which sub-threads are waited for to stop, beside what else the row says. */
-  async setWaitingToStop(rowId: number, threadIds: number[]): Promise<void> {
-    const waiting = threadIds.length === 0 ? [] : [`waiting_to_stop: ${threadIds.map((id) => `#${id}`).join(', ')}`];
+  async setWaitingToStop(rowId: number, waitedFor: ReadonlyArray<{ threadId: number; why?: string }>): Promise<void> {
+    const named = waitedFor.map(({ threadId, why }) => (why === undefined ? `#${threadId}` : `#${threadId} (${why})`));
+    const waiting = named.length === 0 ? [] : [`waiting_to_stop: ${named.join(', ')}`];
     const said = (reason: string | null): string | null => (
       [...(reason?.split('; ') ?? []).filter((part) => !part.startsWith('waiting_to_stop: ')), ...waiting].join('; ') || null
     );

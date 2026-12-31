@@ -12,6 +12,8 @@ export function applyMerge(
 ): void {
   const { items } = state;
   if (result.type === 'not_merged') return items.setState(item.id, 'running', null);
+  // Neither the attempt ends nor the sub-thread is let go of: that git may still commit to the parent.
+  if (result.type === 'unsettled') return items.setState(item.id, 'merging', result.reason);
   items.endAttempt(attempt.id);
   if (result.type === 'merged') {
     items.setMerged(attempt.id, result.commit);

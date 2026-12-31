@@ -50,6 +50,12 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 
 const STILL_STOPPING = Symbol('still stopping');
 
+/** Its merge could not be seen to have ended: a git may still commit to the parent. */
+const isUnsettled = (item: RunItem): boolean => item.state === 'merging' && item.reason !== null && item.endedAt === null;
+const waitedFor = (item: RunItem): { threadId: number; why?: string } => (
+  { threadId: item.threadId, ...(isUnsettled(item) && { why: item.reason! }) }
+);
+
 /**
  * Carries out the items of the `threads` steps: starts the sub-threads' runs in order, waits for them, takes them in one at
  * a time, and stops them. One pass at a time per step's row; the locks are held for writing rows only.
@@ -63,6 +69,8 @@ export class BatchCoordinator {
   private readonly stops = new Map<number, Promise<number[]>>();
   /** What is being stopped again, or was a moment ago: a step's run (`row:`) or an item's runs (`item:`). */
   private readonly restopping = new Set<string>();
+  /** Items whose merge was not seen to have ended a moment ago: they wait out the interval. */
+  private readonly unsettled = new Set<number>();
   private ticking: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: BatchCoordinatorDeps) {
@@ -199,11 +207,14 @@ export class BatchCoordinator {
       }
     }
     const open = this.state.items.list(rowId).filter((item) => item.endedAt === null);
-    const stopped = await Promise.all(open.map(async (item) => ((await this.childStops.stop(rowId, item)) ? null : item.threadId)));
-    const left = stopped.filter((threadId) => threadId !== null);
-    await this.state.setWaitingToStop(rowId, left);
+    const stopped = await Promise.all(open.map(async (item) => (
+      // What a git may still commit is not let go of, whatever its run says.
+      !isUnsettled(item) && await this.childStops.stop(rowId, item) ? null : item
+    )));
+    const left = stopped.filter((item) => item !== null);
+    await this.state.setWaitingToStop(rowId, left.map(waitedFor));
     if (left.length === 0) await this.state.write(rowId, () => this.state.items.endAll(rowId));
-    return left;
+    return left.map((item) => item.threadId);
   }
 
   /**
@@ -246,7 +257,7 @@ export class BatchCoordinator {
    */
   private async awaitStopped(rowId: number, items: RunItem[]): Promise<Set<number>> {
     const left = items.filter((item) => this.needsStopped(item) && !this.childStops.isStopped(item));
-    await this.state.setWaitingToStop(rowId, left.map((item) => item.threadId));
+    await this.state.setWaitingToStop(rowId, [...left, ...items.filter(isUnsettled)].map(waitedFor));
     for (const item of left) this.stopAgain(`item:${item.id}`, rowId, () => this.childStops.stop(rowId, item));
     return new Set(left.map((item) => item.id));
   }
@@ -334,6 +345,8 @@ export class BatchCoordinator {
     for (const item of items) {
       if (item.state !== 'running' && item.state !== 'merging') continue;
       const attempt = this.state.items.latestAttempt(item.id)!;
+      // Not looked at again until the interval is over.
+      if (item.state === 'merging' && this.unsettled.has(item.id)) continue;
       if (item.state === 'running') {
         if (attempt.childRunId === null) {
           // A fix that was refused a moment ago waits out the interval; the others go on.
@@ -351,6 +364,8 @@ export class BatchCoordinator {
           });
           return true;
         }
+        // Nothing more is merged while a git of an earlier merge may still be at work.
+        if (items.some(isUnsettled)) continue;
       }
       await this.merge(rowId, item, attempt, parent.run);
       return true;
@@ -382,6 +397,15 @@ export class BatchCoordinator {
     }
     // Written also when the step was called off meanwhile: what is merged is merged.
     await this.state.write(rowId, () => applyMerge(this.state, rowId, item, attempt, result));
+    if (result.type === 'unsettled') this.lookLater(rowId, item.id);
+  }
+
+  private lookLater(rowId: number, itemId: number): void {
+    this.unsettled.add(itemId);
+    setTimeout(() => {
+      this.unsettled.delete(itemId);
+      this.schedule(rowId);
+    }, this.deps.timing.retryMs).unref();
   }
 
   private async startNext(parent: BatchParent, items: RunItem[], unstopped: ReadonlySet<number>): Promise<boolean> {
