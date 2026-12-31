@@ -140,6 +140,10 @@ export class SqliteThreadViewRepository {
     return { threads: rows.map(threadView), total, conversations: this.conversations(rows.map((row) => row.id)) };
   }
 
+  hasAutomation(id: number): boolean {
+    return this.db.prepare('SELECT 1 FROM automations WHERE thread_id = ?').get(id) !== undefined;
+  }
+
   find(id: number): ThreadViewRow | null {
     const row = this.db.prepare(`${THREAD_SELECT} WHERE t.id = ?`).get(id) as ThreadDbRow | undefined;
     return row ? threadView(row) : null;

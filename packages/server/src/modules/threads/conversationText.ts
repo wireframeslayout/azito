@@ -1,5 +1,6 @@
 // What a conversation may not put into what its user reads: characters that change how a text looks or is read.
-import { codePointName, hiddenCharacters } from '../wiki/hiddenChars';
+import { codePointName } from '@azito/shared';
+import { hiddenCharacters } from '../wiki/hiddenChars';
 
 /** Control characters other than the newline and the tab, and the marks that change the direction of writing. */
 const CONTROL_OR_DIRECTION = /(?![\n\t])\p{Cc}|[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;

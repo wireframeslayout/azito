@@ -18,7 +18,8 @@ export function useThreadCompose(data: ThreadDetail | null, wanted: number | und
   const ref = useRef<HTMLDivElement>(null);
   const writable = !!data && data.archivedAt === null && !readOnly;
   // A thread with no conversation shows the form from the start. One just made is asked for before it is listed.
-  if (writable && data.conversationList.length === 0 && wanted === undefined && !open) setOpen(true);
+  // A thread with an automation is not made to talk in: it opens no form by itself.
+  if (writable && !data.hasAutomation && data.conversationList.length === 0 && wanted === undefined && !open) setOpen(true);
   // Another conversation was asked for from outside (search, a notification).
   if (wanted !== lastWanted) {
     setLastWanted(wanted);

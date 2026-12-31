@@ -455,6 +455,8 @@ export const routeAccess = {
   // automations
   'GET /api/automations': operatorAlways,
   'POST /api/automations': operatorAlways,
+  'POST /api/automations/next-runs': operatorAlways,
+  'GET /api/automations/repository-check': operatorAlways,
   'GET /api/automations/:id': operatorAlways,
   'PUT /api/automations/:id': operatorAlways,
   'DELETE /api/automations/:id': operatorAlways,

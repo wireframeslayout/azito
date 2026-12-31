@@ -73,7 +73,8 @@
       "source": "Source",
       "locked": "Locked",
       "reviewed_on": "Seen on"
-    }
+    },
+    "more": "Show more ({{count}} lines left)"
   },
   "history": {
     "kind": {

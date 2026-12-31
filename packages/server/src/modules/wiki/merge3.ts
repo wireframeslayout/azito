@@ -1,5 +1,5 @@
 // Three-way merge of line lists: what `theirs` changed since `base`, put onto `ours`.
-import { diffLines } from './lineDiff';
+import { diffLines } from '@azito/shared';
 
 interface Hunk {
   /** The lines of `base` replaced: [start, end). Equal for an insertion. */

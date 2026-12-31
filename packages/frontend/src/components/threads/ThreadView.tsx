@@ -7,6 +7,9 @@ import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
+import AutomationBar from '../automations/AutomationBar';
+import LastRun from '../automations/LastRun';
+import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import BatchOwnerNotice from './BatchOwnerNotice';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
@@ -80,6 +83,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
 }
 
 function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+  const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
   // Asked for as search does: the request finds the conversation's thread, this one or another.
@@ -88,6 +92,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const shown = useShownConversation(detail, sessionId, onSelectSession);
   const { data, error, refresh } = detail;
   const readOnly = useIsReadOnly();
+  const automation = useThreadAutomation(threadId, data?.hasAutomation === true, isVisible);
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
@@ -183,7 +188,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           hasRow={conversationRow}
           headerSlot={headerSlot}
         />
-        {selected === null && !compose.front && <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />}
+        {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
+          ? <LastRun automationId={automation.automation.id} threadId={threadId} isVisible={isVisible} />
+          : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
           <div ref={compose.ref} className="thread-layer thread-compose">
@@ -214,7 +221,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   };
 
   return (
-    <div className="thread-view">
+    <div className="thread-view" ref={root} tabIndex={-1}>
       <ThreadHeader
         thread={data}
         shown={selected ?? null}
@@ -230,6 +237,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {data.batch?.held && data.parent && <BatchOwnerNotice parent={data.parent} />}
+      <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
       {error && (
         <div className="thread-notice">
           {gone

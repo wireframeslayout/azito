@@ -69,7 +69,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Secret plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null,
-  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], ...more,
+  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, ...more,
 }) as ThreadDetail;
 
 let answer: { status: number; body: unknown };
@@ -441,4 +441,14 @@ it('reads once a second at most while notices keep coming, and once after the la
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(reads() - before).toBeGreaterThanOrEqual(2);
   expect(reads() - before).toBeLessThanOrEqual(4);
+});
+
+it('shows the form of a plain thread with no conversation without asking about automations', async () => {
+  vi.mocked(callApiWithStatus).mockImplementation(((route: string) => (
+    route === 'GET /api/automations' ? new Promise(() => {}) : Promise.resolve(answer)
+  )) as never);
+  answer.body = thread({ conversationList: [] });
+  await mount();
+  expect(screen.getByText('new conversation form')).toBeInTheDocument();
+  expect(vi.mocked(callApiWithStatus).mock.calls.map(([route]) => route)).not.toContain('GET /api/automations');
 });

@@ -32,6 +32,7 @@ export interface ThreadDetailView extends ThreadView {
     archivedAt: string | null;
     updatedAt: string;
   }>;
+  hasAutomation: boolean;
 }
 
 export class ThreadViews {
@@ -72,6 +73,7 @@ export class ThreadViews {
       parent: parent ? { id: parent.id, title: parent.title } : null,
       subthreads: subthreads.map((child) => this.view(child, conversations.get(child.id) ?? [], activities)),
       conversationList,
+      hasAutomation: this.repository.hasAutomation(id),
     };
   }
 

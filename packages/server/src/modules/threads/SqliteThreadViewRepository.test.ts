@@ -57,6 +57,17 @@ describe('SqliteThreadViewRepository', () => {
     expect(views.list({ archived: false, limit: 10, offset: 0 }).threads.map(({ id }) => id)).toContain(ordinaryTask);
   });
 
+  it('says whether a thread has an automation', () => {
+    const plain = threads.create({ title: 'Plain', projectId: 1 });
+    const automated = threads.create({ title: 'Automated', projectId: 1 });
+    db.prepare(`
+      INSERT INTO automations (thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel)
+      VALUES (?, 1, 'Nightly', 'w', 'std', '{}', '{}', 1)
+    `).run(automated.id);
+    const reads = new ThreadViews(views, () => new Map());
+    expect([reads.detail(plain.id)!.hasAutomation, reads.detail(automated.id)!.hasAutomation]).toEqual([false, true]);
+  });
+
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
     const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
     expect(views.conversations(taskIds)).toEqual([]);

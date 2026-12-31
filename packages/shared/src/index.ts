@@ -101,3 +101,6 @@ export {
   type BatchStepReason,
   type BatchItemReason,
 } from './batchReasons';
+export { codePointName } from './codePointName';
+export { type DiffLine, type DiffFlags, type AnnotatedDiffLine, splitLines, diffLines, diffCells, changedLines, annotatedDiff } from './lineDiff';
+export { type AutomationRuleWorkflow, type AutomationRuleChoice, type AutomationRuleProblem, type AutomationRuleCode, automationRuleProblems } from './automationRules';

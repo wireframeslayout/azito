@@ -7,6 +7,7 @@ import type { ContractKey } from '@azito/contract';
 export const REQUIRED_QUERY: Partial<Record<ContractKey, readonly string[]>> = {
   'GET /api/actions': ['state'],
   'GET /api/agent-watches': ['endpoint'],
+  'GET /api/automations/repository-check': ['projectId', 'repositoryId'],
   'GET /api/browser/devtools': ['server'],
   'GET /api/browser/status': ['server'],
   'POST /api/browser/stop': ['server'],

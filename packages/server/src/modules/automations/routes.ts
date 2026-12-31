@@ -48,6 +48,14 @@ const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify
     return automation;
   }), options);
 
+  registerRoute(fastify, 'POST /api/automations/next-runs', async (request, reply) => (
+    answer(reply, () => ({ times: service.nextRuns(request.body) }))
+  ), options);
+
+  registerRoute(fastify, 'GET /api/automations/repository-check', async (request, reply) => answer(reply, async () => ({
+    public: await service.isRepositoryPublic(Number(request.query.projectId), Number(request.query.repositoryId)),
+  })), options);
+
   registerRoute(fastify, 'GET /api/automations/:id', async (request, reply) => (
     answer(reply, () => service.get(Number(request.params.id)))
   ), options);
