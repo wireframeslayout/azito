@@ -3,7 +3,7 @@ import { invalidWorkingDirectoryReason } from '../../../shared/os/hostPath';
 import { normalizeBranchRef, rejectQualifiedBranchInput } from '../../git/assertSafeGitArgs';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import type { IProjectRepository } from '../../projects/Project';
-import type { IProjectServerRepository } from '../../projects/ProjectServer';
+import { resolveInputPolicy, type IProjectServerRepository } from '../../projects/ProjectServer';
 import type { SqliteProjectSecretRepository } from '../../projects/SqliteProjectSecretRepository';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { IServerRepository } from '../../servers/Server';
@@ -33,10 +33,15 @@ export interface ResolvedRunTarget {
   problems: StartProblem[];
 }
 
+/** What a run's target is read from the thread. */
+export type RunSubject = Pick<ThreadTask,
+  'id' | 'projectId' | 'serverName' | 'workingDirectory' | 'branch' | 'baseBranch' | 'targetBranch'
+  | 'title' | 'description' | 'skipPr' | 'selfReviewMaxAttempts' | 'inputTrust'>;
+
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The rule of every new branch-shaped input: a plain branch name, which git cannot read as an option. */
-function branchProblems(request: WorkflowRunRequest): StartProblem[] {
+export function branchProblems(request: Pick<WorkflowRunRequest, 'baseBranch' | 'workBranch'>): StartProblem[] {
   return [request.baseBranch, request.workBranch].flatMap((branch) => {
     if (branch === undefined) return [];
     const reason = branch.startsWith('-') ? 'a branch name cannot start with "-"' : rejectQualifiedBranchInput(branch);
@@ -44,11 +49,23 @@ function branchProblems(request: WorkflowRunRequest): StartProblem[] {
   });
 }
 
+/** Why the server does not take the thread's text, or null. `external` is what a run would carry from outside. */
+export function inputPolicyProblem(
+  task: Pick<ThreadTask, 'inputTrust' | 'projectId'>, serverName: string | null, external: RunTarget['task']['external'],
+  projectServerRepo: IProjectServerRepository,
+): StartProblem | null {
+  const untrusted = task.inputTrust === 'untrusted' || external !== undefined;
+  return untrusted && task.projectId !== null && serverName !== null
+    && resolveInputPolicy(projectServerRepo.find(task.projectId, serverName)) === 'deny'
+    ? problem('input_policy_deny', 'This server does not take text written by someone outside', serverName)
+    : null;
+}
+
 /**
  * Where a run of the thread would work and on what. It means what the manifest of a Unit run means
  * (`resolveExecutionManifest`): what is asked now, else what the thread holds, else the project's registration.
  */
-export async function resolveRunTarget(task: ThreadTask, request: WorkflowRunRequest, deps: RunTargetDeps): Promise<ResolvedRunTarget> {
+export async function resolveRunTarget(task: RunSubject, request: WorkflowRunRequest, deps: RunTargetDeps): Promise<ResolvedRunTarget> {
   const { projectId } = task;
   const project = projectId === null ? null : deps.projectRepo.findById(projectId);
   const serverName = projectId === null ? null : request.serverName ?? resolveTaskServerName({ projectId, serverName: task.serverName }, deps.projectServerRepo);

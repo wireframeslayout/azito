@@ -355,5 +355,10 @@
     "hint": "The app opens as soon as the hub answers.",
     "retry": "Try again",
     "otherKey": "Use another key"
+  },
+  "automationNotice": {
+      "off": "Its automation will be turned off:\n{{names}}",
+      "deleted": "These automations will be deleted too:\n{{names}}",
+      "unknown": "Could not check whether there is an automation."
   }
 }

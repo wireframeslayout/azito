@@ -29,8 +29,9 @@ function stepContent({ kind, ...content }: SnapshotStep): Record<string, unknown
   return kind === undefined || kind === 'agent' ? content : { ...content, kind };
 }
 
-export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
-  const content = {
+/** What the fingerprint of a run is made of. */
+export function runFingerprintContent(snapshot: WorkflowRunSnapshot): Record<string, unknown> {
+  return {
     format: snapshot.format,
     workflow: {
       name: snapshot.workflow.name,
@@ -60,7 +61,10 @@ export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
     modules: snapshot.modules,
     target: snapshot.target,
   };
-  return createHash('sha256').update(canonicalJson(content)).digest('hex');
+}
+
+export function hashRunSnapshot(snapshot: WorkflowRunSnapshot): string {
+  return createHash('sha256').update(canonicalJson(runFingerprintContent(snapshot))).digest('hex');
 }
 
 const workflowLayerSchema = z.enum(['builtin', 'global', 'project'] satisfies readonly WorkflowLayer[]);

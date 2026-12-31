@@ -20,6 +20,11 @@ export interface RemoteIssue {
   htmlUrl: string;
 }
 
+export interface GetIssueOptions {
+  /** trueの場合キャッシュ読み取りをスキップして常に最新を取得する */
+  fresh?: boolean;
+}
+
 export interface ListIssuesOptions {
   state?: 'open' | 'closed' | 'all';
   labels?: string;
@@ -98,7 +103,9 @@ export interface ListAccessibleRepositoriesResult {
 export interface IGitProviderClient {
   listIssues(ref: RepoRef, opts?: ListIssuesOptions): Promise<ListIssuesResult>;
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
-  getIssue(ref: RepoRef, issueNumber: number): Promise<RemoteIssue>;
+  getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;
+  /** Whether someone outside the repository's members can read it, and so write an issue there. Rejects when it cannot be read. */
+  isPublicRepository(ref: RepoRef): Promise<boolean>;
   listPullRequests(ref: RepoRef, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult>;
   getPullRequest(ref: RepoRef, prNumber: number): Promise<RemotePullRequest>;
   /** 指定ブランチをheadとするopen PR/MRを返す（無ければnull） */

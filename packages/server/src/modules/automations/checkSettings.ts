@@ -1,0 +1,74 @@
+import type { GitProviderService } from '../git/providers/GitProviderService';
+import type { IProjectRepository } from '../projects/Project';
+import { branchProblems } from '../workflows/start/resolveRunTarget';
+import type { Workflow } from '../workflows/Workflow';
+import type { WorkflowLoader } from '../workflows/WorkflowLoader';
+import type { AutomationSettings, FieldProblem } from './Automation';
+import { isTimeZone } from './nextRunAt';
+
+export interface SettingsCheckDeps {
+  workflowLoader: Pick<WorkflowLoader, 'get'>;
+  projectRepo: Pick<IProjectRepository, 'findById' | 'findRepositoryById'>;
+  gitProvider: Pick<GitProviderService, 'isPublicRepository'>;
+}
+
+export type CheckedSettings = Pick<AutomationSettings, 'workflow' | 'baseBranch' | 'trigger' | 'target'>;
+
+const field = (name: string, code: string, message: string): FieldProblem => ({ field: name, code, message });
+
+/** Whether the workflow takes what starts it and what it is given. */
+function workflowProblems(workflow: Workflow, { trigger, target }: CheckedSettings): FieldProblem[] {
+  const problems: FieldProblem[] = [];
+  if (workflow.target.many) problems.push(field('workflow', 'workflow_many_targets', 'A workflow that works on many at once cannot be automated'));
+  const { allow, events } = workflow.trigger;
+  const takesTrigger = trigger.kind === 'schedule' ? allow.includes('schedule') : allow.includes('event') && events.includes('issue.labeled');
+  if (!takesTrigger) {
+    problems.push(field('trigger.kind', 'trigger_not_allowed',
+      trigger.kind === 'schedule' ? 'The workflow cannot be started by time' : 'The workflow cannot be started by an issue'));
+  }
+  if (trigger.kind === 'issue' && target.kind === 'fixed') {
+    problems.push(field('target.kind', 'target_needs_issues', 'Watching issues needs the issues as the target'));
+  }
+  const takes = target.kind === 'issues' ? ['request'] : ['request', 'none'];
+  if (!takes.includes(workflow.input.kind)) {
+    problems.push(field('workflow', 'input_not_accepted', `The workflow takes "${workflow.input.kind}" as input, not this target`));
+  }
+  return problems;
+}
+
+async function issueTargetProblems(projectId: number, { target }: CheckedSettings, deps: SettingsCheckDeps): Promise<FieldProblem[]> {
+  if (target.kind !== 'issues') return [];
+  const registered = deps.projectRepo.findById(projectId)?.repositories.some((repo) => repo.id === target.repositoryId);
+  const repository = registered ? deps.projectRepo.findRepositoryById(target.repositoryId) : null;
+  if (!repository) return [field('target.repositoryId', 'repository_not_found', 'The repository is not one of the project')];
+  if (target.labels.length > 0) return [];
+  let isPublic: boolean;
+  try {
+    isPublic = await deps.gitProvider.isPublicRepository(repository);
+  } catch (err) {
+    console.warn(`[automations] whether repository ${repository.id} is public cannot be read: ${err instanceof Error ? err.message : String(err)}`);
+    isPublic = true;
+  }
+  return isPublic
+    ? [field('target.labels', 'public_repository_needs_label', 'Name a label: the repository is public, or not known to be private')]
+    : [];
+}
+
+/**
+ * Why these settings cannot be an automation of the project, field by field. Whether a repository is public is as of now:
+ * one made public later has to be looked at again just before a run (C5-4).
+ */
+export async function checkSettings(projectId: number, settings: CheckedSettings, deps: SettingsCheckDeps): Promise<FieldProblem[]> {
+  const problems: FieldProblem[] = [];
+  if (settings.trigger.kind === 'schedule' && !isTimeZone(settings.trigger.timeZone)) {
+    problems.push(field('trigger.timeZone', 'unknown_time_zone', `Unknown time zone: ${settings.trigger.timeZone}`));
+  }
+  problems.push(...branchProblems({ baseBranch: settings.baseBranch ?? undefined })
+    .map(({ code, message }) => field('baseBranch', code, message)));
+  const lookup = deps.workflowLoader.get(settings.workflow, projectId);
+  if (lookup.kind === 'found') problems.push(...workflowProblems(lookup.loaded.workflow, settings));
+  else if (lookup.kind === 'broken') problems.push(field('workflow', 'workflow_broken', `Workflow "${settings.workflow}" is broken: ${lookup.problem.reason}`));
+  else problems.push(field('workflow', 'workflow_not_found', `Workflow "${settings.workflow}" was not found`));
+  problems.push(...await issueTargetProblems(projectId, settings, deps));
+  return problems;
+}
