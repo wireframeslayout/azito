@@ -8527,6 +8527,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "worktree": {
                       "type": "object",
                       "properties": {
@@ -9652,6 +9655,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -9670,6 +9675,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -49972,6 +49980,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "resources": {},
                     "windowId": {
@@ -102142,6 +102153,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -102160,6 +102173,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -102375,6 +102391,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -102619,6 +102638,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "conversations": {
                       "type": "array",
@@ -103052,6 +103074,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "windowId": {
                       "type": "number"
                     },
@@ -103253,6 +103278,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -103275,6 +103302,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -105100,6 +105130,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "conversations": {
                       "type": "array",
@@ -109122,6 +109155,9 @@
                         "problems"
                       ]
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "resources": {
                       "type": "object",
                       "propertyNames": {
@@ -112300,6 +112336,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -112318,6 +112356,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -112515,6 +112556,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -112537,6 +112580,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "resources": {}
                   },
@@ -112801,6 +112847,8 @@
                           "enum": [
                             "parent_archived",
                             "thread_archived",
+                            "thread_closing",
+                            "owned_by_batch",
                             "has_active_subthreads",
                             "has_open_conversations"
                           ]
@@ -112823,6 +112871,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -115609,6 +115660,9 @@
                     "message": {
                       "type": "string"
                     },
+                    "parentThreadId": {
+                      "type": "number"
+                    },
                     "resources": {},
                     "windowId": {
                       "type": "number"
@@ -116808,6 +116862,9 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "parentThreadId": {
+                      "type": "number"
                     },
                     "resources": {},
                     "windowId": {

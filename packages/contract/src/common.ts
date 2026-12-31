@@ -1,7 +1,18 @@
 import { z } from 'zod';
 
-/** Refusals about a thread's archive state: parent archived, thread archived while waiting, or active subthreads or open conversations on archive. */
-export const threadArchiveErrorCodeSchema = z.enum(['parent_archived', 'thread_archived', 'has_active_subthreads', 'has_open_conversations']);
+/**
+ * Refusals about where a thread stands: parent archived, thread archived while waiting, being archived or deleted, held by
+ * a batch of its parent, or active subthreads or open conversations on archive.
+ */
+export const threadArchiveErrorCodeSchema = z.enum([
+  'parent_archived', 'thread_archived', 'thread_closing', 'owned_by_batch', 'has_active_subthreads', 'has_open_conversations',
+]);
+
+/**
+ * What an `owned_by_batch` refusal adds: the thread whose batch holds this one. Added only where it can be answered (on
+ * every error body it would take the contract's type past what the compiler writes out).
+ */
+export const batchOwnerShape = { parentThreadId: z.number().optional() };
 
 /** A start in a project that is being deleted. */
 export const projectClosingErrorCodeSchema = z.literal('project_closing');

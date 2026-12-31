@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, batchOwnerShape, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
 import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { windowSchema } from './shapes';
@@ -158,11 +158,11 @@ export const taskRouteContract = {
     }),
     response: okSchema,
     /** 409: a waiting approval (`pending_approval`, no code), `parent_archived`, `thread_archived` or `has_active_subthreads`. */
-    errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema },
+    errors: { 400: apiErrorSchema, ...notFound, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema },
   },
   'DELETE /api/tasks/:id': {
     summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost.',
-    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ code: z.string(), worktree: keptWorktreeSchema.optional() }) },
+    params: id, response: okSchema, errors: { ...notFound, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.string(), worktree: keptWorktreeSchema.optional() }) },
     /** After `worktree_unverifiable`: delete the task and leave whatever is at the worktree's place. */
     query: z.object({ forgetWorktree: z.enum(['true']).optional() }),
   },
@@ -195,7 +195,7 @@ export const taskRouteContract = {
     params: id,
     body: z.object({ approved: z.boolean(), fingerprint: z.string().optional(), origin: z.enum(['creation_form', 'approval_panel', 'mission_prompt']).optional() }),
     response: okSchema,
-    errors: { 400: apiErrorSchema, ...notFound, ...gate, 500: apiErrorSchema },
+    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend(batchOwnerShape), 500: apiErrorSchema },
   },
   'POST /api/tasks/:id/retry': {
     summary: 'Put a stuck or failed task back to open.',
@@ -209,14 +209,14 @@ export const taskRouteContract = {
     body: z.object({ answers: z.array(z.object({ index: z.number(), value: z.union([z.string(), z.number()]) })), additionalComment: z.string().optional() }),
     response: okSchema,
     /** 409 `answer_outdated` when the task, its run or its questions changed while waiting for the thread lock, or a thread archive refusal. */
-    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }) },
+    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }) },
   },
   'POST /api/tasks/:id/recover-session': {
     summary: "Start the task's window again on its conversation.",
     params: id,
     response: z.object({ tmuxWindow: z.string(), tmuxTarget: z.string().optional(), notRestored: z.array(z.string()).optional() }),
     /** 409: `parent_archived`, `thread_archived`, `session_already_running` or a held conversation. */
-    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ windowId: z.number().optional(), sessionId: z.string().optional(), holder: z.string().optional() }) },
+    errors: { 400: apiErrorSchema, ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ ...batchOwnerShape, windowId: z.number().optional(), sessionId: z.string().optional(), holder: z.string().optional() }) },
   },
   'POST /api/tasks/:id/archive': {
     summary: 'Put the task away: its window and worktree go, and its conversations are stopped and archived.',
@@ -224,7 +224,7 @@ export const taskRouteContract = {
     body: archiveThreadBodySchema,
     response: okSchema,
     /** 409: `conversations_active`, `conversations_left` (archived, but archive again to finish), a waiting approval or a conversation that could not be stopped. 403: open conversations and a caller that is not the operator. */
-    errors: { ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string().optional(), conversations: z.array(activeConversationSchema).optional() }) },
+    errors: { ...notFound, 403: apiErrorSchema, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.string().optional(), conversations: z.array(activeConversationSchema).optional() }) },
     validateInput: true,
   },
   'POST /api/tasks/:id/restore': {
@@ -232,6 +232,6 @@ export const taskRouteContract = {
     params: id,
     response: z.object({ ok: z.literal(true), tmuxTarget: z.string(), worktreePath: z.string().nullable() }),
     /** 409: `parent_archived`, `thread_archived`, `project_closing` or a gate block. */
-    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
+    errors: { 400: apiErrorSchema, ...notFound, ...gate, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 500: apiErrorSchema, 501: apiErrorSchema },
   },
 } satisfies Record<string, RouteDefinition>;
