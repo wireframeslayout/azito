@@ -59,6 +59,9 @@ function isThreadNotFound(err: unknown): boolean {
 
 /** Archives and unarchives a thread with its subthreads: children first on archive, flagged children first on unarchive. */
 export class ThreadArchiveService {
+  /** The threads being archived, from the moment it is asked, and how often each. */
+  private readonly archiving = new Map<number, number>();
+
   constructor(
     private readonly threads: SqliteThreadRepository,
     private readonly runs: ThreadRunCloser,
@@ -101,21 +104,33 @@ export class ThreadArchiveService {
     this.conversations.reopened(threadId);
   }
 
+  /** Whether it is being archived, which may still be waiting for the thread's lock or be refused. */
+  isArchiving(id: number): boolean {
+    return this.archiving.has(id);
+  }
+
   /** Resolves with the worktrees it left where they are. */
   async archive(id: number, principal: Principal, options: ArchiveOptions): Promise<KeptThreadWorktree[]> {
-    return this.gate.withBatchStopped(id, {
-      holdsBatch: () => this.runs.holdsBatch(id),
-      check: () => {
-        const thread = this.threads.find(id);
-        if (!thread) return;
-        this.assertMayStop(thread, principal, options);
-        this.runs.assertCloseable(id);
-        // Looked at now: a stopped batch is not brought back when the archive is refused afterwards.
-        for (const child of this.threads.list({ parentId: id, archived: false })) this.runs.assertCloseable(child.id, id);
-      },
-      stop: () => this.stopBatch(id, options),
-      work: () => this.archiveLocked(id, principal, options),
-    });
+    this.archiving.set(id, (this.archiving.get(id) ?? 0) + 1);
+    try {
+      return await this.gate.withBatchStopped(id, {
+        holdsBatch: () => this.runs.holdsBatch(id),
+        check: () => {
+          const thread = this.threads.find(id);
+          if (!thread) return;
+          this.assertMayStop(thread, principal, options);
+          this.runs.assertCloseable(id);
+          // Looked at now: a stopped batch is not brought back when the archive is refused afterwards.
+          for (const child of this.threads.list({ parentId: id, archived: false })) this.runs.assertCloseable(child.id, id);
+        },
+        stop: () => this.stopBatch(id, options),
+        work: () => this.archiveLocked(id, principal, options),
+      });
+    } finally {
+      const left = this.archiving.get(id)! - 1;
+      if (left === 0) this.archiving.delete(id);
+      else this.archiving.set(id, left);
+    }
   }
 
   /**

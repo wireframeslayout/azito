@@ -66,6 +66,7 @@ PATCH /api/threads/:id preHandler=1
 PATCH /api/threads/:id/references/:referenceId preHandler=1
 POST /api/actions/:id/withdraw preHandler=1
 POST /api/automations preHandler=1
+POST /api/automations/:id/disable preHandler=1
 POST /api/automations/:id/enable preHandler=1
 POST /api/automations/:id/fires/:fireId/cancel preHandler=1
 POST /api/automations/:id/preview preHandler=1

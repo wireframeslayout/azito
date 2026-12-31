@@ -107,6 +107,7 @@ import threadRoutes from '../modules/threads/routes';
 import { closeProjectForDeletion } from './projectClosing';
 import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
 import automationRoutes from '../modules/automations/routes';
+import { notifyAutomationPaused } from '../modules/automations/automationPush';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -209,6 +210,14 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   notificationBus.on((event) => {
     if (event.type !== 'server:firewall') return;
     void notifyFirewallPush(event.payload.serverName, event.payload.diagnosis, pushSubRepo, pushService).catch((err: unknown) => app.log.warn({ err }, 'Firewall push failed'));
+  });
+
+  notificationBus.on((event) => {
+    if (event.type !== 'automation:paused') return;
+    // Read now: the event holds no name, which not every holder of a socket may be given.
+    const { name } = wiring.automationService.get(event.payload.automationId);
+    void notifyAutomationPaused(event.payload, name, { push: pushService, subscriptions: pushSubRepo, clients: clientService })
+      .catch((err: unknown) => app.log.warn({ err }, 'Automation push failed'));
   });
 
   // ─── A headless conversation waits for the user (question / permission request) ───
@@ -802,6 +811,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
     // Before the conversations: what stopping them makes fail is not written on a step, nor on a fire.
+    wiring.automationSchedule.close();
     wiring.automationFires.close();
     wiring.stepExecution.close();
     wiring.waitingItemsWatcher.stop();

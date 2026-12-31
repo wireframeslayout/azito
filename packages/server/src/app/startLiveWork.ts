@@ -22,7 +22,7 @@ export function startLiveWork(app: FastifyInstance, wiring: Wiring): void {
 
 /**
  * The headless conversations whose runners outlived the hub, and after them the workflow steps they carry out (then the
- * fires of automations), the held answers and the answers to hand to conversations. All are taken up also when the conversations could not all be: each
+ * fires of automations and the clock that makes them), the held answers and the answers to hand to conversations. All are taken up also when the conversations could not all be: each
  * row then says what became of it.
  */
 function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
@@ -32,7 +32,10 @@ function recoverConversations(app: FastifyInstance, wiring: Wiring): void {
     .then(() => wiring.stepExecution.recover())
     .catch((err) => { app.log.warn(`Recovery of workflow steps failed: ${err}`); })
     // Also after a failed recovery: each fire is decided by what its run says.
-    .then(() => wiring.automationFires.start());
+    .then(() => {
+      wiring.automationSchedule.start();
+      wiring.automationFires.start();
+    });
   void recovered
     .then(() => wiring.heldAnswers.start())
     .catch((err) => { app.log.warn(`Recovery of held answers failed: ${err}`); });

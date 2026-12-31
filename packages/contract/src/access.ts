@@ -460,6 +460,7 @@ export const routeAccess = {
   'DELETE /api/automations/:id': operatorAlways,
   'POST /api/automations/:id/preview': operatorAlways,
   'POST /api/automations/:id/enable': operatorAlways,
+  'POST /api/automations/:id/disable': operatorAlways,
   'POST /api/automations/:id/trial/preview': operatorAlways,
   'POST /api/automations/:id/trial': operatorAlways,
   'GET /api/automations/:id/fires': operatorAlways,

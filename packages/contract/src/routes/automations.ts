@@ -133,17 +133,30 @@ const contentsSchema = z.object({
   repository: repositorySchema.nullable(),
 });
 
+const workflowViewSchema = z.object({ name: z.string(), label: z.string(), layer: z.enum(['builtin', 'global', 'project']) }).nullable();
+
+const approvedSchema = z.object({
+  at: z.string(),
+  workflow: workflowViewSchema,
+  steps: z.array(stepViewSchema),
+  target: targetViewSchema,
+  issueRepository: repositorySchema.nullable(),
+  contents: contentsSchema.nullable(),
+});
+
 export const automationPreviewSchema = z.object({
   automation: automationSchema,
   /** Of the settings and everything a run is made of but what differs from run to run. Null while there are problems. */
   fingerprint: z.string().nullable(),
-  workflow: z.object({ name: z.string(), label: z.string(), layer: z.enum(['builtin', 'global', 'project']) }).nullable(),
+  workflow: workflowViewSchema,
   steps: z.array(stepViewSchema),
   target: targetViewSchema,
   /** The repository whose issues are read. */
   issueRepository: repositorySchema.nullable(),
   /** Null when not all of what a run is made of could be read. */
   contents: contentsSchema.nullable(),
+  /** What was shown when it was last turned on; kept when the hub turned it off, to be compared with. */
+  approved: approvedSchema.nullable(),
   problems: z.array(z.object({
     stepId: z.string().nullable(),
     code: z.string(),
@@ -287,11 +300,19 @@ export const automationRouteContract = {
     validateInput: true,
   },
   'POST /api/automations/:id/enable': {
-    summary: 'Turn on what was shown. Not offered yet: 409 `automations_not_available`.',
+    summary: 'Turn on what was shown. 409 `settings_changed` carries what would run now; only a schedule with a fixed request is offered.',
     params,
     body: z.object({ fingerprint: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
     response: automationSchema,
-    errors,
+    errors: { ...errors, 409: errorSchema.extend({ current: automationPreviewSchema.optional() }) },
+    validateInput: true,
+  },
+  'POST /api/automations/:id/disable': {
+    summary: 'Turn off. Fires with no run never start; runs at work go on unless `running` is `stop`. 409 `steps_still_running` leaves it off.',
+    params,
+    body: z.object({ running: z.enum(['stop', 'keep']).optional() }).strict(),
+    response: automationSchema,
+    errors: { ...errors, 503: errorSchema },
     validateInput: true,
   },
 } satisfies Record<string, RouteDefinition>;
