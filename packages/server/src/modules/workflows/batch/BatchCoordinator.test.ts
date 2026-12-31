@@ -1,9 +1,10 @@
 // The coordinator of a batch: real database and git, the steps' partners told by the test.
 import { randomUUID } from 'crypto';
 import fs from 'fs';
+import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  TIMING, assemble, childRow, childRuns, finish, item, itemOf, itemsOf, merge, parentIs, parentRow, setUpBatch, startBatch, started,
+  TIMING, assemble, childRow, childRuns, finish, item, itemOf, items, itemsOf, merge, parentIs, parentRow, setUpBatch, startBatch, started,
   stateIs, states, stubborn, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import {
@@ -23,6 +24,7 @@ import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
 import { WaitingBatchItems } from './waitingBatchItems';
+import { BatchCoordinator } from './BatchCoordinator';
 
 beforeEach(() => setUpBatch(2));
 afterEach(async () => {
@@ -126,12 +128,12 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
 
   it('puts a merge that cannot be made to a person', async () => {
     const { parent, a } = threeOf();
-    merge.results = [{ type: 'conflict' }];
+    merge.results = [{ type: 'check', reason: 'parent_uncommitted: a.txt' }];
     const run = await startBatch(parent, [item(a)]);
     await started(a);
     await finish(a);
     await stateIs(run, a, 'confirm');
-    expect(itemOf(run, a).reason).toBe('merge_conflict');
+    expect(itemOf(run, a).reason).toBe('merge_check: parent_uncommitted: a.txt');
     expect(parentRow(run).state).toBe('running');
   });
 
@@ -286,6 +288,67 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     await expect(archive.archive(parent, OPERATOR_PRINCIPAL, { endConversations: true })).rejects.toThrow('window cannot be closed');
     expect(stopSteps).not.toHaveBeenCalled();
     expect(owner(a)).toBe(parent);
+  });
+
+  it('is archived once a sub-thread\'s conversation that kept its run from stopping is put away', async () => {
+    const { parent, a } = threeOf();
+    await startBatch(parent, [item(a)]);
+    await started(a);
+    const row = childRow(a).id;
+    stubborn.add(row);
+    const runs = new SqliteRunRepository(harness.db);
+    const archive = new ThreadArchiveService(threads, {
+      holdsBatch: (id) => runs.holdsBatch(id),
+      assertCloseable: () => {},
+      stopSteps: (id) => execution.runner.stopTask(id),
+      close: async () => {},
+      reopen: () => {},
+    }, { assertIdle: () => {}, close: async (id) => { if (id === a) stubborn.delete(row); }, reopened: () => {} }, gate);
+
+    await archive.archive(parent, OPERATOR_PRINCIPAL, { endConversations: true });
+
+    expect([threads.find(parent)!.archivedAt, threads.find(a)!.archivedAt]).not.toContain(null);
+    expect(owner(a)).toBeNull();
+  });
+
+  it('asks again for a fix that was refused as the fix it was, while the others go on', async () => {
+    const { parent, a, b } = threeOf();
+    merge.results = [{ type: 'conflict', files: ['a.txt'] }];
+    const run = await startBatch(parent, [item(a), item(b)]);
+    await started(a);
+    await started(b);
+    vi.spyOn(starter, 'startFromSnapshot').mockRejectedValueOnce(new ResourceExhaustedError('local', {} as never));
+    await finish(a);
+
+    await started(a, 2);
+    expect(items().attempts(itemOf(run, a).id).map((each) => each.kind)).toEqual(['work', 'fix']);
+  });
+
+  it('asks a person at the second conflict of an item', async () => {
+    const { parent, a } = threeOf();
+    merge.results = [{ type: 'conflict', files: [] }, { type: 'conflict', files: [] }];
+    // A fix of one step, which one report ends.
+    const workflows = path.join(fixture.root, 'workflows');
+    const look = fs.readFileSync(path.join(workflows, 'look.toml'), 'utf8');
+    fs.writeFileSync(path.join(workflows, 'merge-fix.toml'), look.replace('name = "look"', 'name = "merge-fix"\nstandalone = false'));
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    await finish(a);
+    await started(a, 2);
+    await finish(a);
+
+    await stateIs(run, a, 'confirm');
+    expect(itemOf(run, a).reason).toBe('merge_conflict');
+  });
+
+  it('makes no timer once it is closed', () => {
+    const coordinator = new BatchCoordinator({ db: harness.db, gate, timing: TIMING } as never);
+    const timers = vi.spyOn(global, 'setInterval');
+    coordinator.close();
+
+    coordinator.resume(1);
+
+    expect(timers).not.toHaveBeenCalled();
   });
 
   it('says of an item that a folder is in the way of a new attempt', async () => {

@@ -32,6 +32,8 @@ export function dependentsOf(items: readonly RunItem[], threadId: number): RunIt
 /** What the step returns once every item is settled. */
 export function batchSummary(items: readonly RunItem[], titleOf: (threadId: number) => string): string {
   const merged = items.filter((item) => item.state === 'done').length;
-  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${item.state === 'done' ? 'merged' : 'skipped'}`);
+  const notes: Record<string, string> = { no_changes: ' (no changes)', by_hand: ' (taken in by hand)' };
+  const became = (item: RunItem): string => (item.state === 'done' ? `merged${item.reason === null ? '' : notes[item.reason]}` : 'skipped');
+  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${became(item)}`);
   return [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n');
 }

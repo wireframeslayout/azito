@@ -19471,6 +19471,7 @@
                           "action": {
                             "type": "string",
                             "enum": [
+                              "remerge",
                               "retry",
                               "skip",
                               "skip_dependents",
@@ -19946,6 +19947,7 @@
                                   "skip_dependents",
                                   "skip_unlink",
                                   "stop_batch",
+                                  "remerge",
                                   "start",
                                   "decline"
                                 ]
@@ -66664,6 +66666,7 @@
                                     "skip_dependents",
                                     "skip_unlink",
                                     "stop_batch",
+                                    "remerge",
                                     "start",
                                     "decline"
                                   ]
@@ -67113,6 +67116,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -67602,6 +67606,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -67998,6 +68003,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -68470,6 +68476,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -68774,6 +68781,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -69273,6 +69281,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -69628,6 +69637,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]
@@ -69791,6 +69801,78 @@
                                 ]
                               }
                             },
+                            "merge": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "parent": {
+                                      "type": "object",
+                                      "properties": {
+                                        "path": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "branch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "branch"
+                                      ]
+                                    },
+                                    "sub": {
+                                      "type": "object",
+                                      "properties": {
+                                        "path": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "branch": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "path",
+                                        "branch"
+                                      ]
+                                    },
+                                    "knownHead": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "seenHead": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "parent",
+                                    "sub",
+                                    "knownHead",
+                                    "seenHead"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "retry": {
                               "type": "object",
                               "properties": {
@@ -69823,6 +69905,7 @@
                             "threadId",
                             "attempt",
                             "dependents",
+                            "merge",
                             "retry"
                           ]
                         }
@@ -69918,6 +70001,7 @@
                                       "skip_dependents",
                                       "skip_unlink",
                                       "stop_batch",
+                                      "remerge",
                                       "start",
                                       "decline"
                                     ]

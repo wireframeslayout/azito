@@ -5,6 +5,8 @@ import fs from 'fs';
 import path from 'path';
 import { vi } from 'vitest';
 import type { WorkflowRunRequest } from '@azito/contract';
+import { testHubGitSupport } from '../../modules/git/testHubGitSupport';
+import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../../modules/workflows/batch/BatchMerge';
 import type { MergePort, MergeResult, MergeSubject } from '../../modules/workflows/batch/MergePort';
 import { SqliteRunItemRepository, type RunItem } from '../../modules/workflows/batch/SqliteRunItemRepository';
 import type { RunRef } from '../../modules/runs/Run';
@@ -56,6 +58,11 @@ export class ScriptedMerge implements MergePort {
   results: MergeResult[] = [];
   inspection: MergeResult | { type: 'not_merged' } = { type: 'merged', commit: 'seen' };
   during: () => Promise<void> = async () => undefined;
+  midMerge = false;
+
+  async parentInOperation(): Promise<boolean> {
+    return this.midMerge;
+  }
 
   async merge(subject: MergeSubject): Promise<MergeResult> {
     this.merged.push(subject.threadId);
@@ -80,6 +87,23 @@ export const items = (): SqliteRunItemRepository => new SqliteRunItemRepository(
 /** A hub that carries batches out, over what is in the database. */
 export function assemble(): void {
   attach({ merge, timing: TIMING });
+}
+
+/** The merge the hub is to be put together with, over the fixture's repository. */
+export const gitMerge = (timeoutMs = DEFAULT_MERGE_TIMEOUT_MS): BatchMerge => new BatchMerge({
+  db: harness.db,
+  serverRepo: harness.serverRepo,
+  transportFactory: harness.transportFactory,
+  hooksArgs: testHubGitSupport(fixture.root).hooksPathArgs(),
+  hubGitIdentity: { name: 'hub', email: 'hub@example.invalid' },
+  timeoutMs,
+  warn: () => undefined,
+});
+
+/** The same hub with git doing the merges. */
+export function assembleWithGit(port: MergePort = gitMerge()): void {
+  execution.close();
+  attach({ merge: port, timing: TIMING });
 }
 
 export async function setUpBatch(maxParallel = 2, confirm = false): Promise<void> {
