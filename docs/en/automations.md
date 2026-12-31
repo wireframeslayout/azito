@@ -14,6 +14,8 @@ Issues of the authors in `target.allowedAuthors` start without approval. The lis
 - Send an author already chosen back as it was returned. The name is not looked up again. After changing the repository's service or host, choose again by name.
 - Changing the list means turning the automation on again.
 - Fires started without approval wait their turn beyond the number that runs at once (30 at most per automation; the rest are taken later, oldest first).
+- A fire of an issue does not fail while the server has no room: it waits, oldest first (`reason` `insufficient_resources`), and is cancelled by turning off, changing the settings or closing the issue. Fires of a time and tried fires fail after 10 minutes.
+- Asking again (the text changed, for one) can make more than 20 fires wait for approval. While it does, the watch adds no issue that needs approval.
 - The fire list shows `unattendedAuthor`, and the audit log keeps `automation.fire_started_unattended` (never the text).
 
 An issue of an allowed author still needs approval in these cases. The reason is the fire's `reason` and is shown with the approval.
@@ -40,7 +42,7 @@ The record is read only for issues of allowed authors. It needs GraphQL and ther
 
 ### Limits
 
-- **On GitLab a moved issue can go unnoticed.** GitLab does not give the note of a move to a key that cannot read the project it came from. Even then the text is what the allowed author wrote and nobody has edited since. The check before turning on (`issues.unattended.movesPartlyHidden` of `POST /api/automations/:id/preview`) is `true` there.
+- **On GitLab a moved issue can go unnoticed.** GitLab does not give the note of a move to a key that cannot read the project it came from. Even then a person is asked if the record of writes of the title and body (`lock_version`) of the moved issue shows one. Whether writes made before a move stay in that record has not been checked against a real move. The check before turning on (`issues.unattended.movesPartlyHidden` of `POST /api/automations/:id/preview`) is `true` there.
 
 ## Trying an issue and running one again
 
@@ -50,4 +52,4 @@ Send `{ "issue": number }` or `{ "rerunOf": fireId }` to `POST /api/automations/
 - It is refused while a fire of the same issue has not ended. While an issue is being tried, its own fire waits.
 - A tried fire is not counted as a failure and is not cancelled when the automation is turned off.
 - A tried issue is not marked as dealt with: the watch takes it later.
-- Ended fires (`ended` / `skipped` / `failed` / `cancelled`) can be run again. Whoever the author is, the whole text is read and approved, and a new fire and subthread are made. The earlier subthread stays. The issue is then dealt with.
+- Ended fires (`ended` / `skipped` / `failed` / `cancelled`) can be run again. Whoever the author is, the whole text is read and approved, and a new fire and subthread are made. The earlier subthread stays. The issue is then dealt with; one that was not before is given back to the watch if the rerun ends with no run made. The service and host the issue was read from are part of the fingerprint.

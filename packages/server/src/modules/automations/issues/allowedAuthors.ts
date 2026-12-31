@@ -3,22 +3,11 @@ import type { AutomationCreate } from '@azito/contract';
 import type { GitProviderService } from '../../git/providers/GitProviderService';
 import type { ProjectRepositoryWithToken } from '../../projects/Project';
 import type { FieldProblem } from '../Automation';
-import type { IssuesTarget } from './issueInput';
+import { serviceOf, type IssuesTarget } from './issueInput';
 import { READ_REQUEST_MS, readFailure } from './readOpenIssues';
 
 export type AllowedAuthor = IssuesTarget['allowedAuthors'][number];
 export type AuthorEntry = Extract<AutomationCreate['target'], { kind: 'issues' }>['allowedAuthors'][number];
-
-/** Which service the repository is on, as `GitHubClient` / `GitLabClient` take its address. */
-export function serviceOf({ provider, url }: ProjectRepositoryWithToken): { provider: AllowedAuthor['provider']; host: string } {
-  const kind = provider === 'gitlab' ? 'gitlab' : 'github';
-  const dotCom = kind === 'gitlab' ? 'gitlab.com' : 'github.com';
-  try {
-    return { provider: kind, host: url ? new URL(url).host : dotCom };
-  } catch {
-    return { provider: kind, host: dotCom };
-  }
-}
 
 const isOf = (author: AllowedAuthor, service: Pick<AllowedAuthor, 'provider' | 'host'>): boolean => (
   author.provider === service.provider && author.host === service.host

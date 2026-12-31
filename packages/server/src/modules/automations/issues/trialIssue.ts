@@ -4,7 +4,7 @@ import type { IProjectRepository, ProjectRepositoryWithToken } from '../../proje
 import { AutomationError, type Automation } from '../Automation';
 import type { FireInput } from '../AutomationFire';
 import type { SqliteAutomationFireRepository } from '../SqliteAutomationFireRepository';
-import { hasAllLabels, issueInput, issueKey, repositoryName, type IssuesTarget } from './issueInput';
+import { hasAllLabels, issueInput, issueKey, repositoryName, serviceOf, type IssuesTarget } from './issueInput';
 import { READ_REQUEST_MS, readFailure, type IssueReader } from './readOpenIssues';
 
 export interface TrialIssueDeps {
@@ -38,6 +38,10 @@ function numberToRunAgain(
   if (!kept) throw refused('fire_has_no_issue', 'The fire was not of an issue');
   if (kept.repositoryId !== repository.id) throw refused('repository_changed', 'The automation reads the issues of another repository now');
   if (kept.repository !== repositoryName(repository)) throw refused('repository_moved', 'The repository is not registered as it was');
+  const { provider, host } = serviceOf(repository);
+  if (kept.source?.provider !== provider || kept.source.host !== host) {
+    throw refused('repository_changed', 'The issue was not read from where the repository is now, or that was not kept');
+  }
   return kept.number;
 }
 

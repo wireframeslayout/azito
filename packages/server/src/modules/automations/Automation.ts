@@ -58,10 +58,12 @@ export function automationView(automation: Automation, now: Date): AutomationVie
 export type AutomationAudit = Pick<AuditLogService, 'record'>;
 
 /** The request text is never in the record. A failed write does not undo what was done. */
-export function auditAutomation(audit: AutomationAudit, actor: Principal, event: string, automation: Automation): void {
+export function auditAutomation(
+  audit: AutomationAudit, actor: Principal, event: string, automation: Automation, more?: Record<string, unknown>,
+): void {
   const { id, name, workflow, target } = automation;
   try {
-    audit.record({ actorClass: actor.class, actorId: actor.id ?? null, event, detail: { automationId: id, name, workflow, targetKind: target.kind } });
+    audit.record({ actorClass: actor.class, actorId: actor.id ?? null, event, detail: { automationId: id, name, workflow, targetKind: target.kind, ...more } });
   } catch (err) {
     console.warn(`[automations] ${event} of automation ${id} was not recorded: ${err instanceof Error ? err.message : String(err)}`);
   }

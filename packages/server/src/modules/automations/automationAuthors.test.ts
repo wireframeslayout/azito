@@ -8,6 +8,7 @@ import { fixture, harness, release, setUp, starter, tearDown, threads, writeSkil
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { automationFireSource } from '../held-answers/sources/automationFireSource';
 import { GitProviderHttpError } from '../git/providers/types';
+import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { until } from '../sessions/testing/sessionHarness';
 import { buildAutomationHub, restartAutomationHub, type AutomationHub } from './testing/automationHub';
 import { newWorld, type FireWorld } from './testing/fireParts';
@@ -377,6 +378,154 @@ describe('what was left of the reads', { timeout: 180_000 }, () => {
     hub.parts.issues.noteRead(automationId, new Date(world.now).toISOString());
     await look();
     expect(asked).toEqual([1, 2, 3, 3, 1, 2, 3]);
+  });
+});
+
+/** The server has no room while `full` answers true. */
+function noRoom(full: () => boolean): void {
+  const launch = starter.startFromSnapshot.bind(starter);
+  vi.spyOn(starter, 'startFromSnapshot').mockImplementation(async (...args) => {
+    if (full()) {
+      throw new ResourceExhaustedError('local', {
+        ok: false, memAvailablePercent: 1, memAvailablePercentMin: 10, loadPerCore: 0, loadPerCoreMax: 2, reasons: [], skipped: null,
+      });
+    }
+    return launch(...args);
+  });
+}
+
+describe('found in review', { timeout: 180_000 }, () => {
+  it('comes to a later issue through reads that are cut, with no room for those before it', async () => {
+    await on();
+    issues().pageSize = 1;
+    for (let number = 1; number <= 25; number += 1) issues().put(number, { title: `${number}`, body: '', author: 'stranger' });
+    await look();
+    expect(inState('waiting_approval')).toHaveLength(20);
+    issues().put(30, { title: '30', body: '', author: 'friend' });
+    let served = 0;
+    issues().onRead = (what) => {
+      if (what !== 'list') return;
+      served += 1;
+      if (served % 3 === 0) throw new DOMException('timed out', 'TimeoutError');
+    };
+    for (let looks = 0; looks < 20 && !fires().some((fire) => fire.input.issue!.number === 30); looks += 1) await look();
+    await reaches(30, 'started');
+    // With room again it goes back to what it left.
+    issues().onRead = null;
+    const source = automationFireSource({
+      fires: hub.parts.fires, automations: hub.parts.automations, approval: hub.parts.approval, preview: hub.preview, warn: () => undefined,
+    });
+    const item = String(fireOf(1).id);
+    await source.answer(item, { rev: source.read(item)!.rev, answer: { action: 'decline' }, answerId: 'no', actor: OPERATOR_PRINCIPAL });
+    await look();
+    expect(fireOf(21).state).toBe('waiting_approval');
+  });
+
+  it('keeps asking about one that changed when 20 already wait, and adds none that needs a person', async () => {
+    await on(['friend'], 1);
+    for (let number = 1; number <= 20; number += 1) issues().put(number, { title: `${number}`, body: '', author: 'stranger' });
+    await look();
+    const source = automationFireSource({
+      fires: hub.parts.fires, automations: hub.parts.automations, approval: hub.parts.approval, preview: hub.preview, warn: () => undefined,
+    });
+    const start = async (number: number) => {
+      const item = String(fireOf(number).id);
+      await source.answer(item, { rev: source.read(item)!.rev, answer: { action: 'start' }, answerId: `a${number}`, actor: OPERATOR_PRINCIPAL });
+    };
+    await start(1);
+    await reaches(1, 'started');
+    await start(2);
+    await says(2, 'busy');
+    issues().put(21, { title: '21', body: '', author: 'stranger' });
+    issues().put(22, { title: '22', body: '', author: 'stranger' });
+    await look();
+    issues().edit(2, { body: 'changed' });
+    await stopRun(1);
+    await hub.parts.runner.recover();
+    await reaches(2, 'waiting_approval');
+    expect(inState('waiting_approval')).toHaveLength(21);
+    issues().put(23, { title: '23', body: '', author: 'friend' });
+    issues().put(24, { title: '24', body: '', author: 'stranger' });
+    await look();
+    expect(inState('waiting_approval')).toHaveLength(21);
+    expect(fires().map((fire) => fire.input.issue!.number)).not.toContain(24);
+    await reaches(23, 'started');
+  });
+
+  it('waits for room however long, on the same subthread, with only the oldest asking', async () => {
+    await on();
+    let full = true;
+    noRoom(() => full);
+    issues().put(1, { title: 'One', body: '', author: 'friend' });
+    issues().put(2, { title: 'Two', body: '', author: 'friend' });
+    await look();
+    await says(1, 'insufficient_resources');
+    await says(2, 'insufficient_resources');
+    const child = fireOf(1).childThreadId;
+    const asked = issues().reads.get;
+    world.now += 60 * MINUTE;
+    await hub.parts.runner.recover();
+    expect(fireOf(1)).toMatchObject({ state: 'reserved', childThreadId: child });
+    expect(issues().reads.get - asked).toBe(1);
+    full = false;
+    await hub.parts.runner.recover();
+    await reaches(1, 'started');
+    await hub.parts.runner.recover();
+    await reaches(2, 'started');
+    expect(fireOf(1).childThreadId).toBe(child);
+  });
+
+  it('cancels one that waits for room when its issue is closed', async () => {
+    await on();
+    noRoom(() => true);
+    issues().put(1, { title: 'One', body: '', author: 'friend' });
+    await look();
+    await says(1, 'insufficient_resources');
+    issues().edit(1, { state: 'closed' });
+    await hub.parts.runner.recover();
+    await reaches(1, 'cancelled');
+    expect(fireOf(1).reason).toBe('issue_closed');
+  });
+
+  it('gives back the issue of a rerun that no run was made of, and keeps one dealt with before', async () => {
+    await on([]);
+    issues().put(1, { title: 'One', body: '' });
+    issues().put(2, { title: 'Two', body: '' });
+    await look();
+    const source = automationFireSource({
+      fires: hub.parts.fires, automations: hub.parts.automations, approval: hub.parts.approval, preview: hub.preview, warn: () => undefined,
+    });
+    const item = String(fireOf(1).id);
+    await source.answer(item, { rev: source.read(item)!.rev, answer: { action: 'decline' }, answerId: 'no', actor: OPERATOR_PRINCIPAL });
+    // #2 never ran and is not dealt with: turning off gives it back.
+    await hub.service.disable(automationId, 'keep', OPERATOR_PRINCIPAL);
+    expect(seen()).toEqual([key(1)]);
+    noRoom(() => true);
+    for (const number of [1, 2]) {
+      expect((await tryIssue({ rerunOf: fireOf(number).id })).statusCode).toBe(201);
+      await hub.service.cancelFire(automationId, fireOf(number).id, OPERATOR_PRINCIPAL);
+    }
+    expect(seen()).toEqual([key(1)]);
+  });
+
+  it('records which issue was approved by a try, without its words', async () => {
+    await on([]);
+    issues().put(1, { title: 'One', body: 'the secret plan' });
+    await tryIssue({ issue: 1 });
+    expect(audited('automation.trial_started')).toMatchObject([{ detail: { issue: 1, fireId: fireOf(1).id, rerunOf: null } }]);
+    expect(JSON.stringify(world.audited)).not.toContain('the secret plan');
+  });
+
+  it('does not take what was shown of another host, to try or to run again', async () => {
+    await on([]);
+    issues().put(1, { title: 'One', body: '' });
+    await tryIssue({ issue: 1 });
+    await reaches(1, 'started');
+    await stopRun(1);
+    const { fingerprint } = await tryPreview({ issue: 1 });
+    harness.db.prepare("UPDATE project_repositories SET url = 'https://git.example.test/owner/repo' WHERE id = ?").run(repositoryId);
+    expect((await post('/trial', { issue: 1, fingerprint, requestId: randomUUID() })).json()).toMatchObject({ code: 'workflow_changed' });
+    expect((await post('/trial/preview', { rerunOf: fireOf(1).id })).json()).toMatchObject({ code: 'repository_changed' });
   });
 });
 

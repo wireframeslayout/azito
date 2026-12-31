@@ -103,6 +103,8 @@ export interface NewTrialFire {
   /** The key of the issue tried; null for a request that was written. */
   sourceKey: string | null;
   rerunOf: number | null;
+  /** Whether this fire is what marked the issue as dealt with. */
+  tookKey: boolean;
 }
 
 /** A fire for a scheduled time, not looked at yet. */
@@ -148,10 +150,10 @@ export class SqliteAutomationFireRepository {
   insertTrial(made: NewTrialFire): AutomationFire {
     const inserted = this.db.prepare(`
       INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, input_json, input_hash, approved_hash,
-        start_request_id, snapshot_json, source_key, rerun_of)
-      VALUES (?, ?, 'trial', ?, 'reserved', ?, ?, ?, ?, ?, ?, ?)
+        start_request_id, snapshot_json, source_key, rerun_of, took_key)
+      VALUES (?, ?, 'trial', ?, 'reserved', ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(made.automationId, made.number, made.automationRev, JSON.stringify(made.input), hashFireInput(made.input), made.fingerprint,
-      made.startRequestId, made.snapshot, made.sourceKey, made.rerunOf);
+      made.startRequestId, made.snapshot, made.sourceKey, made.rerunOf, made.tookKey ? 1 : 0);
     return this.find(Number(inserted.lastInsertRowid))!;
   }
 

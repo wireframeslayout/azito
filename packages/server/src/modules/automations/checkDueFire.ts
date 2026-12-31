@@ -26,7 +26,7 @@ export type Refusal =
   }
   | { type: 'skip'; reason: 'hub_was_stopped' | 'superseded' | 'waiting_for_person' | 'busy' | 'input_too_large' }
   /** Not now: something that may yet not happen is under way, the hub may not start anything, or an issue cannot be read. */
-  | { type: 'wait'; reason?: 'issue_unreadable' | 'busy' | 'trial_running' };
+  | { type: 'wait'; reason?: 'issue_unreadable' | 'busy' | 'trial_running' | 'insufficient_resources' };
 
 export type DueVerdict =
   | { type: 'start'; snapshot: WorkflowRunSnapshot; fingerprint: string }
@@ -105,6 +105,16 @@ function beingTried(fire: AutomationFire, work: Pick<FireWork, 'atWork'>): boole
 }
 
 /**
+ * Whether an older fire of an issue waits for room. The ones after it wait their turn without asking: each asking reads the
+ * provider.
+ */
+function behindOneWaitingForRoom(fire: AutomationFire, work: Pick<FireWork, 'atWork'>): boolean {
+  return work.atWork(fire.automationId).some((other) => (
+    other.id < fire.id && other.kind === 'due' && other.state === 'reserved' && other.reason === 'insufficient_resources'
+  ));
+}
+
+/**
  * Everything that can be read without waiting. A fire is held to it before what it would run is read, after, and at the
  * moment its run is made: whatever was waited for in between, the answer is of now. A fire that was tried is a person's
  * own: the automation being on, the time and the other runs have no say in it. Nor do the time and what waits for a person
@@ -123,6 +133,7 @@ export function refusalNow(fireId: number, work: FireWork, deps: DueCheckDeps): 
   if (!due) return null;
   if (fire.input.issue) {
     if (beingTried(fire, work)) return { type: 'wait', reason: 'trial_running' };
+    if (behindOneWaitingForRoom(fire, work)) return { type: 'wait', reason: 'insufficient_resources' };
     return atItsMost(automation, work) ? { type: 'wait', reason: 'busy' } : null;
   }
   return outdated(fire, deps) ?? inTheWay(automation, work, deps);

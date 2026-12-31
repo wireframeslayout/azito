@@ -2,12 +2,20 @@ import { createHash } from 'crypto';
 import type { AutomationFireView } from '@azito/contract';
 import { canonicalJson } from '../workflows/snapshot/fingerprint';
 
+/** The service and host an issue was read from. */
+export interface IssueSource {
+  provider: 'github' | 'gitlab';
+  host: string;
+}
+
 /**
  * The issue a fire is of, as it was copied: these strings are what a person is shown, what the answer is bound to and what
  * `request` is made of.
  */
 export interface FireIssue {
   repositoryId: number;
+  /** Absent in a fire recorded before it was kept. */
+  source?: IssueSource;
   /** `owner/name` as registered when it was read. */
   repository: string;
   number: number;

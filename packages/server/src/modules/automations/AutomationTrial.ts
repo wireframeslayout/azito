@@ -1,14 +1,15 @@
 import type { AutomationFireView, AutomationTrialPreview, AutomationTrialStart } from '@azito/contract';
+import { createHash } from 'crypto';
 import type { Principal } from '../../shared/auth/Principal';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import type { SqliteRunRepository } from '../runs/SqliteRunRepository';
 import type { ThreadGate } from '../threads/ThreadGate';
-import { hashRunSnapshot } from '../workflows/snapshot/fingerprint';
+import { canonicalJson, hashRunSnapshot } from '../workflows/snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
 import { targetView } from '../workflows/start/previewView';
 import { problem } from '../workflows/start/problems';
 import { auditAutomation, AutomationError, automationNotFound, type Automation, type AutomationAudit } from './Automation';
-import { fireView, type AutomationFire, type FireInput } from './AutomationFire';
+import { fireView, type AutomationFire, type FireInput, type FireIssue } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
 import { describeAutomationRun, type DescribeAutomationRunDeps } from './describeAutomationRun';
 import type { IssueReader } from './issues/readOpenIssues';
@@ -40,6 +41,16 @@ interface Built {
 type Subject = Pick<AutomationTrialStart, 'request' | 'issue' | 'rerunOf'>;
 
 const idReused = (): AutomationError => new AutomationError(409, 'id_reused', 'This request ID already started something else');
+
+/**
+ * What a person is shown of a tried issue is bound to where it was read from too, which the run's own fingerprint does not
+ * hold: the same words of the same number on another host are another issue.
+ */
+function trialFingerprint(run: string, issue: FireIssue | undefined): string {
+  if (!issue) return run;
+  const { source, repository } = issue;
+  return createHash('sha256').update(canonicalJson({ format: 'automation-trial/1', run, source, repository })).digest('hex');
+}
 
 /**
  * "Try it once": a person is shown what a run would be and starts exactly that. Whether the automation is on and what was
@@ -75,21 +86,25 @@ export class AutomationTrial {
         this.deps.gate.assertProjectOpen(automation.projectId);
         // Looked at again where it is written: another automation's lock does not keep the same ID out meanwhile.
         if (this.deps.fires.findByRequest(body.requestId)) throw idReused();
-        // One run again is dealt with: the watch does not take it a second time.
-        if (tried && body.rerunOf !== undefined) this.deps.fires.markSeen(id, tried.sourceKey);
+        // One run again is taken from the watch; it is given back if no run is made of it (a trigger of 140).
+        const tookKey = tried !== null && body.rerunOf !== undefined && this.deps.fires.markSeen(id, tried.sourceKey);
         return this.deps.fires.insertTrial({
           automationId: id,
           number: preview.number,
           automationRev: automation.rev,
           input: startable.input,
-          fingerprint: body.fingerprint,
+          fingerprint: hashRunSnapshot(startable.snapshot),
           startRequestId: body.requestId,
           snapshot: JSON.stringify(startable.snapshot),
           sourceKey: tried?.sourceKey ?? null,
           rerunOf: body.rerunOf ?? null,
+          tookKey,
         });
       });
-      auditAutomation(this.deps.auditLog, actor, 'automation.trial_started', automation);
+      // Which issue was approved, never its words.
+      auditAutomation(this.deps.auditLog, actor, 'automation.trial_started', automation, {
+        fireId: fire.id, issue: fire.input.issue?.number ?? null, rerunOf: fire.rerunOf,
+      });
       await this.deps.runner.advance(fire.id);
       return fireView(this.deps.fires.find(fire.id)!);
     });
@@ -97,7 +112,7 @@ export class AutomationTrial {
 
   /** The fire a request made before, if it asked for the same. */
   private sameAsked(before: AutomationFire & { approvedHash: string }, automationId: number, body: AutomationTrialStart): AutomationFire {
-    const same = before.automationId === automationId && before.approvedHash === body.fingerprint
+    const same = before.automationId === automationId && trialFingerprint(before.approvedHash, before.input.issue) === body.fingerprint
       && before.rerunOf === (body.rerunOf ?? null) && sameSubject(before.input, body);
     if (!same) throw idReused();
     return before;
@@ -130,7 +145,7 @@ export class AutomationTrial {
       tried,
       preview: {
         number,
-        fingerprint: startable && hashRunSnapshot(startable.snapshot),
+        fingerprint: startable && trialFingerprint(hashRunSnapshot(startable.snapshot), startable.input.issue),
         workflow: described.workflow,
         steps: described.steps,
         target: targetView(described.target, described.uncommittedFiles),

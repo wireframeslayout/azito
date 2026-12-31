@@ -2,9 +2,9 @@
 import type { RemoteIssue } from '../../git/providers/types';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import { AutomationError, type Automation } from '../Automation';
-import { selectedAuthor, serviceOf } from './allowedAuthors';
+import { selectedAuthor } from './allowedAuthors';
 import { approvalNeed } from './approvalNeed';
-import { issueInput, issueKey, baselineTargetOf, type IssuesTarget } from './issueInput';
+import { issueInput, issueKey, baselineTargetOf, serviceOf, type IssuesTarget } from './issueInput';
 import { readFailure, readOpenIssues, type IssueReader } from './readOpenIssues';
 import type { SqliteAutomationIssueRepository } from './SqliteAutomationIssueRepository';
 

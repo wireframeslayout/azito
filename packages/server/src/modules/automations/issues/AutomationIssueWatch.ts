@@ -16,6 +16,7 @@ import type { SqliteAutomationRepository } from '../SqliteAutomationRepository';
 import { selectedAuthor } from './allowedAuthors';
 import { approvalNeed, type ApprovalNeed, type ApprovalWhy } from './approvalNeed';
 import type { IssuesTarget } from './issueInput';
+import { ReadPlaces, type LeftBehind, type RoomKind } from './ReadPlaces';
 import { isReadHeld, readHoldUntil } from './readHold';
 import { readFailure, type IssueReader } from './readOpenIssues';
 import { readUnseen, type Room, type Unseen, type UnseenRead } from './readUnseen';
@@ -54,7 +55,9 @@ type IssueAutomation = Automation & { target: IssuesTarget };
 /** An issue a read found, with whether a person is asked about it. */
 type Judged = Unseen & { need: ApprovalNeed };
 
-type Read = UnseenRead & { repository: ProjectRepositoryWithToken };
+type Read = UnseenRead & { repository: ProjectRepositoryWithToken; from: number };
+
+type Free = Record<RoomKind, number>;
 
 const ASKED: ApprovalNeed = { required: true, why: null, retryAfterMs: null };
 
@@ -69,8 +72,7 @@ const sinceKey = ({ rev, approvalNo }: Since): string => `${rev}:${approvalNo}`;
 export class AutomationIssueWatch {
   private timer: unknown = null;
   private readonly lookedAt = new Set<number>();
-  /** Where the next read of an automation goes on from, for the settings and approval it was reading for. Memory only. */
-  private readonly places = new Map<number, { since: string; page: number }>();
+  private readonly places = new ReadPlaces();
   /**
    * Issues of allowed authors that have to be asked about and found no room to be: their record is not read again. Memory
    * only, and of the settings and approval as `places`.
@@ -126,23 +128,31 @@ export class AutomationIssueWatch {
     // A time ahead of the clock is of one that was set back since: it says nothing of how long ago the read was.
     const ago = lastCheckedAt === null ? null : this.deps.clock.now() - Date.parse(lastCheckedAt);
     if (ago !== null && ago >= 0 && ago < READ_EVERY_MS) return;
-    const freeToAsk = WAITING_MAX - this.deps.fires.countWaitingApproval(automation.id);
-    const { allowedAuthors } = automation.target;
-    const freeToStart = allowedAuthors.length > 0 ? UNATTENDED_MAX - this.deps.fires.countQueuedUnattended(automation.id) : 0;
+    // Those waiting for a person can be more than the most: one asked about again is not turned away.
+    const free: Free = {
+      toAsk: Math.max(0, WAITING_MAX - this.deps.fires.countWaitingApproval(automation.id)),
+      toStart: automation.target.allowedAuthors.length > 0
+        ? Math.max(0, UNATTENDED_MAX - this.deps.fires.countQueuedUnattended(automation.id)) : 0,
+    };
     // With no room nothing is read: what is there is taken by a later look, oldest first.
-    if (freeToAsk <= 0 && freeToStart <= 0) return;
+    if (free.toAsk === 0 && free.toStart === 0) return;
     const since = this.sinceOf(automation);
-    const read = await this.read(automation, since, (repository) => this.roomFor(automation, since, repository, freeToAsk, freeToStart));
+    const read = await this.read(automation, since, free, (repository) => this.roomFor(automation, since, repository, free));
     if (!read) return;
     const judged = await this.judge(automation, since, read);
     let toStart = false;
     await this.write(automation.id, since, (current) => {
       const taken: number[] = [];
-      let left = judged.length < read.found.length;
+      // Those whose record was not read are of allowed authors.
+      const left: LeftBehind[] = [
+        ...read.left,
+        ...read.found.filter(({ key }) => !judged.some((issue) => issue.key === key))
+          .map(({ page }) => ({ page, kind: 'toStart' as const })),
+      ];
       for (const issue of judged) {
         this.deps.automations.transaction(() => {
           if (!issue.tooLarge && !this.hasRoom(current.id, issue.need)) {
-            left = true;
+            left.push({ page: issue.page, kind: issue.need.required ? 'toAsk' : 'toStart' });
             if (issue.need.required) this.remember(current.id, since, issue.key, issue.need.why);
             return;
           }
@@ -153,8 +163,7 @@ export class AutomationIssueWatch {
           else toStart = true;
         });
       }
-      // What was left has to be read again from the first page.
-      this.keepPlace(current.id, since, left ? null : read.resume);
+      this.keepPlace(current.id, since, read, left);
       this.noteRead(current.id, read, judged);
       this.tell(current, taken, judged.length > 0);
     });
@@ -169,19 +178,17 @@ export class AutomationIssueWatch {
   }
 
   /** An allowed author's issue takes room among those to start, unless it is known to need a person. */
-  private roomFor(
-    { id, target }: IssueAutomation, since: Since, repository: ProjectRepositoryWithToken, toAsk: number, toStart: number,
-  ): Room {
-    const left = { toAsk, toStart };
+  private roomFor({ id, target }: IssueAutomation, since: Since, repository: ProjectRepositoryWithToken, free: Free): Room {
+    const left = { ...free };
     const known = this.knownToAsk(id, since);
     return {
       take: (issue: RemoteIssue, key: string) => {
-        const kind = !known.has(key) && selectedAuthor(repository, target.allowedAuthors, issue.user.id) ? 'toStart' : 'toAsk';
-        if (left[kind] <= 0) return false;
-        left[kind] -= 1;
-        return true;
+        const kind: RoomKind = !known.has(key) && selectedAuthor(repository, target.allowedAuthors, issue.user.id) ? 'toStart' : 'toAsk';
+        const taken = left[kind] > 0;
+        if (taken) left[kind] -= 1;
+        return { kind, taken };
       },
-      full: () => left.toAsk <= 0 && left.toStart <= 0,
+      full: () => left.toAsk === 0 && left.toStart === 0,
     };
   }
 
@@ -235,7 +242,7 @@ export class AutomationIssueWatch {
       if (skipped === null) return;
       passedOver = true;
       // The next time chooses the oldest again, from the first page.
-      this.places.delete(current.id);
+      this.places.forget(current.id);
       this.deps.automations.transaction(() => {
         this.deps.automations.setNextAt(current.id, nextAt);
         if (this.deps.fires.markSeen(current.id, `at:${at}`)) this.recordNothing(current, since, at, skipped);
@@ -245,8 +252,8 @@ export class AutomationIssueWatch {
     if (passedOver) return;
 
     let chosen = false;
-    const oldest: Room = { take: () => !chosen && (chosen = true), full: () => chosen };
-    const read = await this.read(automation, since, () => oldest);
+    const oldest: Room = { take: () => ({ kind: 'toAsk', taken: !chosen && (chosen = true) }), full: () => chosen };
+    const read = await this.read(automation, since, { toAsk: 1, toStart: 1 }, () => oldest);
     if (!read) return;
     const { found } = read;
     const judged = await this.judge(automation, since, read);
@@ -256,14 +263,14 @@ export class AutomationIssueWatch {
       if (this.deps.automations.nextAt(current.id) !== waitingFor) return;
       // Nothing to choose and more to read: the time stays, and the next look goes on before anything is said of it.
       if (read.resume !== null && !found.some((issue) => !issue.tooLarge)) {
-        this.keepPlace(current.id, since, read.resume);
+        this.keepPlace(current.id, since, read, read.left);
         return this.noteRead(current.id, read, judged);
       }
       const taken: number[] = [];
       this.deps.automations.transaction(() => {
         this.deps.automations.setNextAt(current.id, nextAt);
         // The oldest is chosen, so the next time starts from the first page.
-        this.places.delete(current.id);
+        this.places.forget(current.id);
         this.noteRead(current.id, read, judged);
         if (!this.deps.fires.markSeen(current.id, `at:${at}`)) return;
         const skipped = this.skippedAs(current);
@@ -296,28 +303,27 @@ export class AutomationIssueWatch {
    * next read then starts over, as the page it was at may never be read.
    */
   private async read(
-    automation: IssueAutomation, since: Since, roomIn: (repository: ProjectRepositoryWithToken) => Room,
+    automation: IssueAutomation, since: Since, free: Free, roomIn: (repository: ProjectRepositoryWithToken) => Room,
   ): Promise<Read | null> {
     const { id, target } = automation;
-    const place = this.places.get(id);
+    const from = this.places.from(id, sinceKey(since), free);
     try {
       const repository = this.deps.projectRepo.findRepositoryById(target.repositoryId);
       if (!repository) throw new Error('The repository is not registered any more');
       const read = await readUnseen({
-        reader: this.deps.reader, repository, labels: target.labels, from: place?.since === sinceKey(since) ? place.page : 1,
+        reader: this.deps.reader, repository, labels: target.labels, from,
         seen: this.deps.issues.seen(id), room: roomIn(repository), fetchedAt: () => this.isoNow(), warn: this.deps.warn,
       });
-      return { ...read, repository };
+      return { ...read, repository, from };
     } catch (err) {
-      this.places.delete(id);
+      this.places.forget(id);
       await this.readFailed(id, since, err);
       return null;
     }
   }
 
-  private keepPlace(id: number, since: Since, page: number | null): void {
-    if (page === null) this.places.delete(id);
-    else this.places.set(id, { since: sinceKey(since), page });
+  private keepPlace(id: number, since: Since, { from, resume }: Read, left: LeftBehind[]): void {
+    this.places.keep(id, sinceKey(since), { from, resume, left });
   }
 
   /**

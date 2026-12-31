@@ -2,7 +2,7 @@
 import type { AutomationTarget } from '@azito/contract';
 import type { RemoteIssue } from '../../git/providers/types';
 import type { ProjectRepositoryWithToken } from '../../projects/Project';
-import type { FireInput } from '../AutomationFire';
+import type { FireInput, IssueSource } from '../AutomationFire';
 
 export type IssuesTarget = Extract<AutomationTarget, { kind: 'issues' }>;
 
@@ -17,6 +17,17 @@ export const issueKey = (repositoryId: number, number: number): string => `issue
 export const baselineTargetOf = ({ repositoryId, labels }: IssuesTarget): string => JSON.stringify([repositoryId, labels]);
 
 export const repositoryName = ({ owner, repoName }: ProjectRepositoryWithToken): string => `${owner}/${repoName}`;
+
+/** Which service the repository is on, as `GitHubClient` / `GitLabClient` take its address. */
+export function serviceOf({ provider, url }: ProjectRepositoryWithToken): IssueSource {
+  const kind = provider === 'gitlab' ? 'gitlab' : 'github';
+  const dotCom = kind === 'gitlab' ? 'gitlab.com' : 'github.com';
+  try {
+    return { provider: kind, host: url ? new URL(url).host : dotCom };
+  } catch {
+    return { provider: kind, host: dotCom };
+  }
+}
 
 /** Every label asked for is on the issue. GitHub's labels are one whatever their case; GitLab's are not. */
 export function hasAllLabels(provider: string, labels: string[], issue: RemoteIssue): boolean {
@@ -55,6 +66,7 @@ export function issueInput(
       fetchedAt,
       issue: {
         repositoryId: repository.id,
+        source: serviceOf(repository),
         repository: repositoryName(repository),
         number: issue.number,
         title: tooLarge ? cut(title, THREAD_TITLE_MAX) : title,

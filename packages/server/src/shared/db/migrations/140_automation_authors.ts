@@ -8,6 +8,16 @@ export function up(db: Database.Database): void {
     -- The service's number of the author a fire starts without approval for; null where a person approves.
     ALTER TABLE automation_fires ADD COLUMN unattended_author_id INTEGER;
     ALTER TABLE automation_fires ADD COLUMN rerun_of INTEGER;
+    -- Set by a rerun that marked its issue as dealt with.
+    ALTER TABLE automation_fires ADD COLUMN took_key INTEGER NOT NULL DEFAULT 0;
+
+    -- A rerun that ends with no run made gives back what it took, so that the watch comes to the issue again.
+    CREATE TRIGGER automation_rerun_given_back AFTER UPDATE OF state ON automation_fires
+    WHEN NEW.took_key = 1 AND NEW.run_id IS NULL AND NEW.state IN ('failed', 'skipped', 'cancelled')
+      AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.start_request_id = NEW.start_request_id)
+    BEGIN
+      DELETE FROM automation_seen WHERE automation_id = NEW.automation_id AND source_key = NEW.source_key;
+    END;
 
     -- A fire a person tried may be of an issue too: it neither goes off with the automation nor gives the issue back.
     DROP TRIGGER automation_issue_fires_off;

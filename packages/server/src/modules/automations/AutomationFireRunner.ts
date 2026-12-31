@@ -23,7 +23,7 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 /** How often the fires not ended are looked at again. */
 const LOOK_EVERY_MS = 60_000;
-/** How long a fire waits for room on its server. */
+/** How long a fire of a time, or one tried, waits for room on its server. */
 const ROOM_WAIT_MS = 10 * 60_000;
 
 export interface AutomationFireRunnerDeps {
@@ -352,7 +352,8 @@ export class AutomationFireRunner {
       return;
     } else if (err instanceof ResourceExhaustedError) {
       const since = fire.waitingSince === null ? this.deps.now() : Date.parse(fire.waitingSince);
-      if (this.deps.now() - since < ROOM_WAIT_MS) {
+      // A fire of an issue waits its turn: given up, its issue would be taken again, to fail again.
+      if ((fire.kind === 'due' && fire.input.issue) || this.deps.now() - since < ROOM_WAIT_MS) {
         this.deps.fires.setWaiting(fire.id, 'insufficient_resources', err.message, new Date(since).toISOString());
         return this.changed(fire.automationId);
       }
