@@ -30,7 +30,6 @@ import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
-import { pushNotices } from './pushNotices';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
