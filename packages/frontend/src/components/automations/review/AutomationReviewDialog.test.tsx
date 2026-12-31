@@ -115,5 +115,38 @@ it('shows what changed since it was last turned on, or says that what is shown i
   cleanup();
   previews = [read(previewOf({ approved }))];
   await show();
-  expect(screen.getByText(/What is shown here is as before/)).toBeTruthy();
+  expect(screen.getByText('No difference from what you last turned on is found.')).toBeTruthy();
+  cleanup();
+  previews = [read(previewOf({ approved, automation: automation({ pausedReason: 'changed' }) }))];
+  await show();
+  expect(screen.getByText('What changed cannot be shown. Read all of it again.')).toBeTruthy();
+});
+
+const author = (login: string, userId: number) => ({ provider: 'github' as const, host: 'github.com', userId, kind: 'user' as const, login });
+const overIssues = (more: Partial<ReturnType<typeof automation>>, authors: string[]) => automation({
+  trigger: { kind: 'issue' },
+  target: { kind: 'issues', repositoryId: 5, labels: ['ready'], allowedAuthors: authors.map((login, index) => author(login, index + 1)) },
+  ...more,
+});
+
+it.each([
+  ['the request', automation(), automation({ target: { kind: 'fixed', request: 'Delete everything' } }), 'Request', 'Delete everything'],
+  ['the authors who need no approval', overIssues({}, []), overIssues({}, ['mallory']), 'Authors who need no approval', 'mallory'],
+  ['the time it starts', automation(), automation({ trigger: { kind: 'schedule', days: 'daily', times: ['03:00'], timeZone: 'Asia/Tokyo' } }), 'When it starts', '03:00'],
+  ['how many run at once', automation(), automation({ maxParallel: 3 }), 'Runs at once', '3'],
+])('shows that %s changed while it was read', async (_, before, after, title, text) => {
+  previews = [read(previewOf({ automation: before })), read(previewOf({ automation: after, fingerprint: 'b'.repeat(64) }))];
+  enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
+  await show();
+  await press('Turn on');
+  expect(screen.getByRole('list', { name: title }).textContent).toContain(text);
+  expect(button().disabled).toBe(true);
+});
+
+it('does not say it is the same where it cannot show what changed', async () => {
+  previews = [read(previewOf()), read(previewOf({ fingerprint: 'b'.repeat(64) }))];
+  enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
+  await show();
+  await press('Turn on');
+  expect(screen.getByText('What changed cannot be shown. Read all of it again.')).toBeTruthy();
 });

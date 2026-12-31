@@ -205,10 +205,9 @@
       "skills": "スキルへ"
     },
     "changedMeanwhile": "見ている間に中身が変わりました。変わったところを確かめてください。",
-    "changedUnseen": "見ている間に中身が変わりました。ここに出る中身は同じです（追加の引数の値は表示できません）。",
+    "changedUnseen": "何が変わったかを示せません。全部見直してください。",
     "seen": "確かめた",
     "sinceApproved": "前に入れたときから変わったこと",
-    "sameAsApproved": "ここに出る中身は前と同じです（追加の引数の値は表示できません）。",
     "change": {
       "workflow": "ワークフロー",
       "step": "ステップ {{name}}",
@@ -224,7 +223,21 @@
       "review": "見直しの回数",
       "added": "増えた",
       "removed": "なくなった",
-      "changed": "変わった"
+      "changed": "変わった",
+      "name": "名前",
+      "workflowChoice": "ワークフローの指定",
+      "defaultProfile": "既定の実行設定",
+      "serverChoice": "サーバーの指定",
+      "baseBranch": "元の枝",
+      "request": "依頼文",
+      "when": "いつ",
+      "targetKind": "対象",
+      "repositoryChoice": "対象のリポジトリ",
+      "labels": "ラベル",
+      "authors": "承認なしでよい作者",
+      "parallel": "同時に動く数",
+      "issueCounts": "対象になるイシューの数",
+      "includeExisting": "いまあるイシューの扱い"
     },
     "issues": {
       "title": "いま対象になるもの: {{matching}} 件（まだ扱っていないもの {{unhandled}} 件）",
@@ -249,7 +262,8 @@
     "instructions": "プロジェクトの追加の指示",
     "secrets": "秘密の名前: {{names}}",
     "noSecrets": "秘密は使いません",
-    "noAnswer": "返事が分かりません。いまの状態を確かめてください。"
+    "noAnswer": "返事が分かりません。いまの状態を確かめてください。",
+    "noneFound": "前に入れたときとの違いは見つかりません。"
   },
   "code": {
     "workflow_not_standalone": "ほかのワークフローだけが使うものです",

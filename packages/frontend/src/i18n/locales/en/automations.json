@@ -205,10 +205,9 @@
       "skills": "Skills"
     },
     "changedMeanwhile": "The contents changed while you were reading. Check what changed.",
-    "changedUnseen": "The contents changed while you were reading. What is shown here is the same (values of extra arguments cannot be shown).",
+    "changedUnseen": "What changed cannot be shown. Read all of it again.",
     "seen": "I have checked",
     "sinceApproved": "Changed since you last turned it on",
-    "sameAsApproved": "What is shown here is as before (values of extra arguments cannot be shown).",
     "change": {
       "workflow": "Workflow",
       "step": "Step {{name}}",
@@ -224,7 +223,21 @@
       "review": "Review attempts",
       "added": "added",
       "removed": "removed",
-      "changed": "changed"
+      "changed": "changed",
+      "name": "Name",
+      "workflowChoice": "Chosen workflow",
+      "defaultProfile": "Default execution profile",
+      "serverChoice": "Chosen server",
+      "baseBranch": "Base branch",
+      "request": "Request",
+      "when": "When it starts",
+      "targetKind": "Target",
+      "repositoryChoice": "Target repository",
+      "labels": "Labels",
+      "authors": "Authors who need no approval",
+      "parallel": "Runs at once",
+      "issueCounts": "Number of issues it takes",
+      "includeExisting": "Issues open now"
     },
     "issues": {
       "title": "Open now: {{matching}} ({{unhandled}} not yet handled)",
@@ -249,7 +262,8 @@
     "instructions": "Project's additional instructions",
     "secrets": "Secret names: {{names}}",
     "noSecrets": "No secrets are used",
-    "noAnswer": "No answer came. Check the current state."
+    "noAnswer": "No answer came. Check the current state.",
+    "noneFound": "No difference from what you last turned on is found."
   },
   "code": {
     "workflow_not_standalone": "Only other workflows use this one",

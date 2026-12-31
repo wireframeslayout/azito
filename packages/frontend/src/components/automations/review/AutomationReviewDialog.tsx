@@ -9,7 +9,7 @@ import { refusalOf } from '../../chat/sessionErrors';
 import Modal from '../../Modal';
 import { Button, LoadingState, Notice, VisibleText } from '../../ui';
 import '../automations.css';
-import { changesBetween, type Change } from './approvedChanges';
+import { changesBetween, settingsBetween, type Change } from './approvedChanges';
 import ChangeList from './ChangeList';
 import type { Destination } from './destinationOf';
 import { refusalText } from '../refusalText';
@@ -36,10 +36,17 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   /** What was shown when the hub said it is not that any more, until the person has looked at what is there now. */
-  const [outdated, setOutdated] = useState<AutomationPreviewView | null>(null);
+  const [outdated, setOutdated] = useState<{ view: AutomationPreviewView; includeExisting: boolean } | null>(null);
 
   const view = preview.kind === 'read' ? preview.view : null;
-  const sinceShown: Change[] = view && outdated ? changesBetween(outdated, view) : [];
+  // The choice over the issues open now was made of what is gone: it is asked for again.
+  const sinceShown: Change[] = view && outdated ? [
+    ...settingsBetween(t, outdated.view, view),
+    ...(outdated.includeExisting
+      ? [{ id: 'includeExisting', kind: 'includeExisting' as const, before: t('review.issues.existingToo'), after: t('review.issues.newOnly') }]
+      : []),
+    ...changesBetween(outdated.view, view),
+  ] : [];
   const sinceApproved: Change[] = view?.approved && view.contents ? changesBetween(view.approved, view) : [];
   const enableable = !!view?.fingerprint && view.problems.length === 0 && !outdated;
 
@@ -64,7 +71,8 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
       }
       const refusal = refusalOf(answer.body);
       if (refusal?.code === 'settings_changed') {
-        setOutdated(view);
+        setOutdated({ view, includeExisting });
+        setIncludeExisting(false);
       } else {
         setNotice(refusalText(t, refusal?.code, refusal?.error ?? `HTTP ${answer.status}`));
       }
@@ -127,7 +135,10 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
               {!outdated && view.approved && view.contents && (
                 <section aria-label={t('review.sinceApproved')}>
                   <h3 className="automation-subtitle">{t('review.sinceApproved')}</h3>
-                  {sinceApproved.length > 0 ? <ChangeList changes={sinceApproved} /> : <p className="automation-meta">{t('review.sameAsApproved')}</p>}
+                  {sinceApproved.length > 0 ? <ChangeList changes={sinceApproved} /> : (
+                    // Turned off for a change that is not to be seen here: it is not said to be the same.
+                    <p className="automation-meta">{t(view.automation.pausedReason === 'changed' ? 'review.changedUnseen' : 'review.noneFound')}</p>
+                  )}
                 </section>
               )}
               {view.automation.target.kind === 'issues' && view.issues !== undefined && (
