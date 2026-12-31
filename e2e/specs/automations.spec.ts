@@ -103,6 +103,33 @@ test.describe('on a wide screen', () => {
   });
 });
 
+test.describe('the ways in from a project', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test('opens the form from the list of workflows, and from a workflow with it chosen', async ({ page }) => {
+    await page.addInitScript(([token, project]) => {
+      sessionStorage.setItem('azito_ui_token', token);
+      localStorage.setItem('azito-language', 'ja');
+      localStorage.setItem('azito.workspaceFrame', 'next');
+      const id = `project:${project}`;
+      const tab = { id, kind: 'project', title: null, openerId: null, data: { projectId: Number(project), section: 'workflows' } };
+      localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ v: 1, tabs: [tab], activeId: id }));
+    }, [hub.harness.uiToken, String(hub.projectId)] as const);
+    await page.goto(hub.harness.baseUrl);
+    const panel = page.getByRole('tabpanel').filter({ visible: true });
+    const workflow = panel.getByRole('combobox', { name: 'ワークフロー' });
+
+    await panel.getByRole('button', { name: 'オートメーションを作る' }).click();
+    await expect(panel.getByRole('combobox', { name: 'プロジェクト' })).toHaveValue(String(hub.projectId));
+    await expect(workflow).toHaveValue('');
+
+    await page.getByRole('tab', { name: 'chat' }).click();
+    await panel.getByRole('button', { name: /開発の標準/ }).click();
+    // The one of the workflow that is open; the list has its own above it.
+    await panel.getByRole('article').getByRole('button', { name: 'オートメーションを作る' }).click();
+    await expect(workflow).toHaveValue('dev-standard');
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
 
