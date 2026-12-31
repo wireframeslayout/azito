@@ -23,7 +23,7 @@
 @media (max-width: 768px) {
   .files-tab :is(.files-head, .files-list) :is(button, select, input:not([type="checkbox"]), [role="button"], [tabindex="0"], .storage-row) { min-height: var(--touch-target); }
   .files-tab :is(.files-head, .files-list) :is(button, [role="button"]) { min-width: var(--touch-target); }
-  .files-tab .file-tree-row { min-height: var(--touch-target); }
+  .files-tab .files-list { --file-row-min-height: var(--touch-target); }
   .files-toggle { align-items: center; justify-content: center; }
   /* Beside one another inside the field they would leave no room to write: under it. */
   .files-tab .file-search-box { flex-direction: column; align-items: stretch; }
