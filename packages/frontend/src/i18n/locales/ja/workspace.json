@@ -188,7 +188,7 @@
     "window": "ウィンドウ",
     "sessionWindowCount_one": "{{name}} ({{count}} ウィンドウ)",
     "sessionWindowCount_other": "{{name}} ({{count}} ウィンドウ)",
-    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
+    "muxKindUnavailable": "{{kind}} では作れませんでした（{{reason}}）。",
     "addFailed": "ウィンドウを追加できませんでした: {{error}}",
     "incompleteTitle": "ウィンドウの追加が完了していません",
     "createUnknown": "ウィンドウを作成できたか確認できません（{{error}}）。サーバー画面のウィンドウ一覧を確認してください。作成されていて使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録できます。",
@@ -407,6 +407,12 @@
       "tmuxMissing": "tmux が入っていません",
       "unavailable": "利用できません",
       "misaoNotInstalled": "このサーバーには misao が入っていません"
+    },
+    "next": {
+      "misaoUnreachable": "サーバーの設定の「セットアップ」で、misao の状態を確かめてください（そのマシンの端末では misao status）。",
+      "misaoIncompatible": "サーバーの設定の「セットアップ」で、misao を更新してください。",
+      "misaoNotInstalled": "サーバーの設定の「セットアップ」から入れられます。",
+      "tmuxMissing": "サーバーの設定の「セットアップ」から入れられます。"
     }
   },
   "misaoInstall": {

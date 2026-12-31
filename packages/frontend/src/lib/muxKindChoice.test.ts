@@ -144,3 +144,15 @@ describe('muxCreateFailureText', () => {
     expect(muxCreateFailureText({ ok: true, ref: 'x' }, t)).toBeNull();
   });
 });
+
+describe('muxCreateFailureText: what to do next', () => {
+  const t = (key: string): string => key;
+
+  it.each([
+    ['app_control_blocked', 'servers:overview.misaoBlockedSub'],
+    ['daemon_unreachable', 'muxKind.next.misaoUnreachable'],
+    ['not_installed', 'muxKind.next.misaoNotInstalled'],
+  ])('follows %s with it', (reason, next) => {
+    expect(muxCreateFailureText({ error: 'mux_kind_unavailable', kind: 'misao', reason }, t)).toBe(`addWindow.muxKindUnavailable ${next}`);
+  });
+});

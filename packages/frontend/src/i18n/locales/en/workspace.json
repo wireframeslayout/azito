@@ -188,7 +188,7 @@
     "window": "Window",
     "sessionWindowCount_one": "{{name}} ({{count}} window)",
     "sessionWindowCount_other": "{{name}} ({{count}} windows)",
-    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})",
+    "muxKindUnavailable": "Could not create it in {{kind}} ({{reason}}).",
     "addFailed": "Could not add the window: {{error}}",
     "incompleteTitle": "Adding the window did not finish",
     "createUnknown": "Could not confirm that the window was created ({{error}}). Check the window list on the server page. If it is there and you want to use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
@@ -407,6 +407,12 @@
       "tmuxMissing": "tmux is not installed",
       "unavailable": "Unavailable",
       "misaoNotInstalled": "misao is not installed on this server"
+    },
+    "next": {
+      "misaoUnreachable": "Check misao under Setup in the server's settings (or run misao status on that machine).",
+      "misaoIncompatible": "Update misao under Setup in the server's settings.",
+      "misaoNotInstalled": "It can be installed under Setup in the server's settings.",
+      "tmuxMissing": "It can be installed under Setup in the server's settings."
     }
   },
   "misaoInstall": {

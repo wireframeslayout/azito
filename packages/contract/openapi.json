@@ -35850,6 +35850,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -91830,6 +91834,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -92168,6 +92176,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -93160,6 +93172,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
