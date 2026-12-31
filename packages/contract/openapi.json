@@ -3397,7 +3397,8 @@
                                   "index_unreadable",
                                   "server_missing",
                                   "unconfirmed",
-                                  "check_failed"
+                                  "check_failed",
+                                  "in_use_elsewhere"
                                 ]
                               },
                               "detail": {
@@ -9233,7 +9234,8 @@
                             "index_unreadable",
                             "server_missing",
                             "unconfirmed",
-                            "check_failed"
+                            "check_failed",
+                            "in_use_elsewhere"
                           ]
                         },
                         "detail": {
@@ -112922,7 +112924,8 @@
                               "index_unreadable",
                               "server_missing",
                               "unconfirmed",
-                              "check_failed"
+                              "check_failed",
+                              "in_use_elsewhere"
                             ]
                           },
                           "detail": {
