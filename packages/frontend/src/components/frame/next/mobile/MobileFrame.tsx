@@ -38,7 +38,11 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
 
   const choose: Record<Destination, () => void> = {
     threads: layers.showList,
-    actions: () => openActions({}),
+    // Pressed again on the screen it names, with an item over its list: back to the list.
+    actions: () => {
+      if (layers.detail && !layers.list && activeTab?.kind === 'actions') layers.closeDetail();
+      else openActions({});
+    },
     newThread: () => openNewThread({}),
     projects: () => navigate(paths.projects()),
     menu: () => layers.openSheet(MENU_SHEET),

@@ -25,7 +25,7 @@ export function useUnpromptedList(tabCount: number | null): void {
       navigate(to, { replace: true, state: layerState(state, { ...layers, list: false, unprompted: false }) });
     } else if (tabCount === 0 && (!layers.list || isTabsSheet(layers.sheet)) && !asksToOpen(pathname, search, state)) {
       const sheet = isTabsSheet(layers.sheet) ? null : layers.sheet;
-      navigate(to, { replace: true, state: layerState(state, { list: true, unprompted: layers.list ? layers.unprompted : true, sheet }) });
+      navigate(to, { replace: true, state: layerState(state, { ...layers, list: true, unprompted: layers.list ? layers.unprompted : true, sheet }) });
     }
   }, [tabCount, pathname, search, state, navigate]);
 }
@@ -43,7 +43,7 @@ export function useListUnderneath(tabCount: number | null): void {
     done.current = true;
     const layers = readLayers(state);
     if (historyIndex() > 0 || layers.list || layers.sheet !== null || (tabCount === 0 && !isGlobalPagePath(pathname))) return;
-    navigate(paths.root(), { replace: true, state: layerState(null, { list: true, unprompted: false, sheet: null }) });
+    navigate(paths.root(), { replace: true, state: layerState(null, { list: true, unprompted: false, sheet: null, detail: null }) });
     navigate(`${pathname}${search}${hash}`, { state });
   }, [tabCount, pathname, search, hash, state, navigate]);
 }

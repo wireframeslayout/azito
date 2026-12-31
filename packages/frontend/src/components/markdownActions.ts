@@ -63,7 +63,11 @@ export function addTaskBoxes(
     input.type = 'checkbox';
     input.className = 'md-task-box';
     item.classList.add('md-task-item');
-    place.replaceWith(input);
+    // The box is small to the eye; on a phone its label is what a finger presses.
+    const hit = document.createElement('label');
+    hit.className = 'md-task-hit';
+    hit.append(input);
+    place.replaceWith(hit);
     // Read after the place gave way to the box: what stood there is not a word of the item.
     input.setAttribute('aria-label', itemWords(words));
     return [{ input, written: ticked }];

@@ -1357,7 +1357,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .attachment-chip.is-failed, .attachment-retry:hover, .attachment-retry:active, .attachment-tile .reference-remove,
   .reference-chip.is-missing, .reference-remove:hover, .reference-remove:active, .reference-token,
   .storage-row.is-drop-target, .storage-info-name, .md-copy-button, .action-closed-kind, .cm-activeLineGutter, .wiki-card-head:hover, .wiki-diff-line.is-add, .wiki-diff-line.is-remove, .wiki-diff-note, .wiki-diff-gap:hover, .wiki-odd, .wiki-bar,
-  .choice-button, .key-hints kbd, .action-group-head button:hover, .action-detail-foot) { --text-dim: var(--floating-text); }
+  .choice-button, .key-hints kbd, .action-group-head button:hover, .action-detail-foot, .action-detail-send) { --text-dim: var(--floating-text); }
 
 /* Surfaces that stay dark whatever the theme: they keep the default text colors. */
 :root[data-bg-scope="app"] :is(.glass-popover, .fixed-dark-surface),
@@ -1639,6 +1639,9 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 
 /* ---- Upload into the file tree ---- */
 .file-add-btn { border: none; color: var(--text-dim); cursor: pointer; padding: 2px 6px; }
+.file-search-box { position: relative; display: flex; flex: 1; align-items: center; }
+.file-search-box > input { padding: 5px 72px 5px 8px; }
+.file-search-toggles { position: absolute; right: var(--space-1); display: flex; align-items: center; gap: 2px; }
 .row-hover.is-drop-target, .row-hover.is-drop-target:hover { background: var(--accent-a15); outline: 1px solid var(--accent); outline-offset: -1px; }
 .row-hover.is-drop-inside, .row-hover.is-uploaded { background: var(--selected-bg); }
 .file-tree-area.is-drop-target { background: var(--selected-bg); outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }

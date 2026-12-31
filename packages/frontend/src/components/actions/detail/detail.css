@@ -63,7 +63,34 @@
 .action-detail .md-task-item { list-style: none; }
 .md-task-box { width: var(--space-4); height: var(--space-4); margin: 0 var(--space-2) 0 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
 /* In a bulleted list the box stands where the bullet did; a numbered one keeps its number there. */
-li.md-task-item > .md-task-box, li.md-task-item > p > .md-task-box { margin-left: calc(-1 * var(--space-5)); }
+li.md-task-item > .md-task-hit, li.md-task-item > p > .md-task-hit { margin-left: calc(-1 * var(--space-5)); }
 @media (pointer: coarse) { .md-copy-button { min-height: var(--touch-target); } }
 .action-detail-todo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }
 .action-detail-todo p { flex: 1; min-width: 12em; margin: 0; color: var(--text-dim); font-size: var(--font-xs); }
+
+/* A phone is pressed with a finger: the list and the detail, each control at its own size, so that none lies over another. */
+@media (max-width: 768px) {
+  .actions-tab :is(.btn, .segmented-toggle-btn, .choice-button, .action-group-head button, .action-row-read, .action-quote-link, [role="radio"], [role="checkbox"]) {
+    min-width: var(--touch-target); min-height: var(--touch-target);
+  }
+  .actions-tab .btn { justify-content: center; }
+  .actions-tab :is(.action-row-read, .action-quote-link) { display: flex; align-items: center; }
+  .action-row-read > .action-row-title { flex: 1; min-width: 0; }
+  .actions-tab textarea { min-height: var(--touch-target); }
+  .action-detail label:not(.md-task-hit):has(input[type="checkbox"]) { display: flex; align-items: center; width: fit-content; min-height: var(--touch-target); }
+  .action-detail label.md-task-hit { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); vertical-align: middle; }
+  .action-detail a:not(.md-content a, .action-quote-link) { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .action-detail label.md-task-hit > .md-task-box { margin: 0; }
+  /* With the keyboard up there is little room: the title stays, what is said about it does not. */
+  [data-keyboard-open] .action-detail-head .action-meta-line { display: none; }
+}
+/* A phone has no room for three parts one above the other once the title is long, the answers are many, the keyboard is
+   up or it lies on its side: all of it scrolls, and the send button stays at the bottom. */
+@media (max-width: 768px) {
+  .action-detail { overflow-y: auto; }
+  .action-detail > *, .action-detail-guard > * { flex-shrink: 0; }
+  .action-detail-scroll { flex: none; overflow: visible; }
+  .action-detail-foot, .action-detail-controls { display: contents; }
+  .action-detail-controls > * { margin: var(--space-2) var(--space-4) 0; }
+  .action-detail-send { position: sticky; bottom: 0; margin-top: auto; background: var(--bg-elevated); }
+}

@@ -8,6 +8,7 @@ import { isPassedOver, markerOf, takeDropped } from '../mobile/BackCloses';
 import { readLayers } from '../mobile/mobileLayers';
 import { drawnSets, subscribeOpenTabs } from '../tabs/openTabs';
 import type { TabsState } from '../tabs/tabTypes';
+import { setEntryCheck, settleEntry } from './entrySettled';
 import { historyIndex } from './historyIndex';
 import { awaitsThread, lookOf, numbersOf, recordedOf, restorePlan, stepFor, upperLookOf, viewOf, type RestorePlan, type View } from './tabHistory';
 
@@ -18,8 +19,9 @@ const isLayered = (state: unknown): boolean => readLayers(state).sheet !== null 
  * Whether one "back" from the entry closes what is over the screen, and the tabs stay as they are. The entry of a dialog
  * that is gone is not such a one: passing it is judged by what is seen.
  */
-function closesSomething(state: unknown): boolean {
-  if (readLayers(state).sheet !== null) return true;
+function closesSomething(state: unknown, narrow: boolean): boolean {
+  const { sheet, detail } = readLayers(state);
+  if (sheet !== null || (narrow && detail !== null)) return true;
   const marker = markerOf(state);
   return marker !== null && (takeDropped(marker) || isAnythingOpen());
 }
@@ -35,9 +37,10 @@ const select = ({ selections }: RestorePlan): void => selections.forEach(({ set,
 
 /** What is seen on an entry. `narrow`: the list of threads covers the tabs, as a global page does. */
 function screenOf(pathname: string, state: unknown, view: View, narrow: boolean): string {
-  const { list, sheet } = readLayers(state);
+  const { list, sheet, detail } = readLayers(state);
   const covering = narrow && list ? 'list' : isGlobalPagePath(pathname) ? '' : lookOf(view);
-  return `${pathname}|${narrow ? sheet ?? '' : ''}|${covering}`;
+  const over = narrow && detail ? `${detail.list}/${detail.item}` : '';
+  return `${pathname}|${narrow ? sheet ?? '' : ''}|${covering}|${over}`;
 }
 
 /**
@@ -87,7 +90,7 @@ export function useTabHistory(opening: boolean): void {
       const back = historyIndex() <= from;
       const marker = markerOf(state);
       // "Back" to the entry a sheet or dialog was opened over: as it was when the person pressed it.
-      const closes = m.passing ?? (type === 'POP' && historyIndex() === from - 1 && closesSomething(leaving));
+      const closes = m.passing ?? (type === 'POP' && historyIndex() === from - 1 && closesSomething(leaving, narrow));
       // Nothing is taken from an entry that is passed over: what is come to is judged from where the person was.
       if (type === 'POP' && !first && marker !== null && isPassedOver(marker)) {
         Object.assign(m, { key, passing: closes });
@@ -174,21 +177,29 @@ export function useTabHistory(opening: boolean): void {
     }
     const step = stepFor(prev, next, recorded);
     Object.assign(m, { view: next, screen });
-    if (step === 'none') return;
+    // What the entry says is what is on screen, or is about to be written: what was noted for it is not needed any more.
+    m.unwritten.delete(key);
+    if (step === 'none') {
+      settleEntry();
+      return;
+    }
     const to = `${pathname}${search}${hash}`;
     const tabViews = numbersOf(next);
     if (step === 'replace') {
-      navigate(to, { replace: true, state: { ...state, tabViews } });
+      // On a narrow screen, another tab than the entry had (the list's was closed) is not under the item it showed.
+      const another = narrow && recorded !== null && tabViews.some((no) => !recorded.includes(no));
+      navigate(to, { replace: true, state: { ...state, ...(another && { mobileDetail: undefined }), tabViews } });
       return;
     }
-    // The new entry is not one of a sheet or dialog that opened before it.
-    const { closesOnBack: _, ...rest } = state ?? {};
+    // The new entry is not one of a sheet or dialog that opened before it, nor shows the item of the one before.
+    const { closesOnBack: _, mobileDetail: __, ...rest } = state ?? {};
     navigate(to, { state: { ...rest, tabViews } });
   };
   const latest = useRef(tie);
   latest.current = tie;
 
   useEffect(() => latest.current(), [location.key, narrow, opening]);
+  useEffect(() => setEntryCheck(() => latest.current()), []);
   // Right after the draw that changed a set, before anything that waits: a sheet that closed with the change looks for
   // its own entry a moment later, and is not to find it still there.
   useEffect(() => {
