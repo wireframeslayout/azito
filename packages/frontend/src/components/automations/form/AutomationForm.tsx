@@ -8,7 +8,9 @@ import { Button, FormInput, FormSelect, LoadingState, Notice, VisibleText } from
 import { ProfileField, WorkflowField } from '../../threads/workflow/StartFields';
 import { useStartChoices } from '../../threads/workflow/useStartChoices';
 import ChoiceCards from './ChoiceCards';
+import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { takenChoice, targetRefusal, triggerRefusal, workflowRefusal } from './combinations';
+import '../../threads/workflow/workflow.css';
 import {
   clearAutomationDraft, draftOf, draftScope, emptyDraft, loadAutomationDraft, missingFields, saveAutomationDraft, type AutomationDraft,
 } from './draft';
@@ -47,6 +49,8 @@ export default function AutomationForm(props: AutomationFormProps) {
   };
   const { workflows, profiles, rows, servers } = useStartChoices(projectId);
   const project = useProjectDetail(projectId);
+  // Notices and times come in above the buttons: a tap is for what was pressed.
+  const pressed = usePressedTarget();
   const { state, saving, save, reset } = useSaveAutomation(projectId, automation?.id, (saved) => {
     clearAutomationDraft(scope);
     props.onSaved(saved);
@@ -87,7 +91,7 @@ export default function AutomationForm(props: AutomationFormProps) {
   }
 
   return (
-    <form className="automation-form" onSubmit={(event) => { event.preventDefault(); if (!blocked) save(draft); }}>
+    <form className="automation-form" {...pressed} onSubmit={(event) => { event.preventDefault(); if (!blocked) save(draft); }}>
       {readError && <Notice tone="warning" role="alert" action={<Button type="button" size="sm" onClick={retry}>{t('retry')}</Button>}>{t('form.loadFailed')}</Notice>}
       {stale && (
         <Notice tone="warning" role="alert" action={<Button type="button" size="sm" onClick={loadCurrent}>{t('form.loadCurrent')}</Button>}>
@@ -174,7 +178,7 @@ export default function AutomationForm(props: AutomationFormProps) {
         <Notice tone="warning" role="alert">
           <p>{t(state.candidates === null ? 'form.unknown.unread' : state.candidates.length > 0 ? 'form.unknown.found' : 'form.unknown.notFound')}</p>
           {state.candidates?.map((candidate) => (
-            <Button key={candidate.id} type="button" size="sm" data-press={candidate.id}
+            <Button key={candidate.id} type="button" size="sm"
               onClick={() => { clearAutomationDraft(scope); props.onOpenThread(candidate.threadId); }}>
               <VisibleText text={t('form.unknown.open', { name: candidate.name, number: candidate.threadId })} />
             </Button>

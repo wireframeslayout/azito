@@ -26,7 +26,7 @@ export function RequestField({ draft, onChange, errors }: FieldsProps) {
 }
 
 /** The repository's name as the provider says it. */
-export const repositoryName = (repository: ProjectDetail['repositories'][number]): string => (
+const repositoryName = (repository: ProjectDetail['repositories'][number]): string => (
   repository.owner && repository.repoName ? `${repository.owner}/${repository.repoName}` : repository.url ?? `#${repository.id}`
 );
 

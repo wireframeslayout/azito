@@ -262,7 +262,10 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
           if (had) focusWhenUsable(() => document.getElementById(panelDomId('', threadTabId(thread))));
         }}
         onCancel={close}
-        onAutomation={(projectId) => replace('automation', { projectId })}
+        onAutomation={(projectId) => {
+          replace('automation', { projectId });
+          focusWhenUsable(() => document.getElementById(panelDomId('', automationId({ projectId }))));
+        }}
       />
     </ReadScopeGate>
   );

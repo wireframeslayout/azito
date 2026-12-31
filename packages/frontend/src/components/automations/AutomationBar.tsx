@@ -7,6 +7,7 @@ import type { OpenTab } from '../frame/next/tabs/tabTypes';
 import { Button, Chip, Notice, VisibleText } from '../ui';
 import { formatRunTime } from './automationText';
 import './automations.css';
+import { focusScreenTab } from './focusTab';
 import AutomationReviewDialog from './review/AutomationReviewDialog';
 import type { Destination } from './review/destinationOf';
 import RunningChoiceDialog from './RunningChoiceDialog';
@@ -41,7 +42,10 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
       : null;
   }
 
-  const edit = () => open('automation', { automationId: automation.id });
+  const edit = () => {
+    open('automation', { automationId: automation.id });
+    focusScreenTab(`automation:${automation.id}`);
+  };
   const go = (destination: Destination) => {
     setReviewing(false);
     if (destination === 'form') edit();

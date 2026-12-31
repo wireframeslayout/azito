@@ -10,6 +10,7 @@ import FormField from '../../FormField';
 import type { TabBodyProps, TabData } from '../../frame/next/tabs/tabTypes';
 import ProjectChoice from '../../threads/ProjectChoice';
 import { Button, LoadingState, Notice, VisibleText } from '../../ui';
+import { focusScreenTab } from '../focusTab';
 import NewKindToggle from '../NewKindToggle';
 import '../automations.css';
 import AutomationForm from './AutomationForm';
@@ -32,6 +33,7 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
   const openThread = (threadId: number) => {
     open('thread', { threadId });
     close();
+    focusScreenTab(`thread:${threadId}`);
   };
   const settings = {
     onProjectSettings: (project: number) => (section: 'settings' | 'repositories') => open('project', { projectId: project, section }),
@@ -62,7 +64,7 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
 
   return (
     <div className="automation-tab">
-      <NewKindToggle value="automation" onChange={() => replace('new-thread', { projectId: data.projectId })} />
+      <NewKindToggle value="automation" onChange={() => { replace('new-thread', { projectId: data.projectId }); focusScreenTab('new-thread'); }} />
       <h2 className="automation-title">{t('form.newTitle')}</h2>
       <FormField label={t('form.project')} htmlFor={projectId}>
         <ProjectChoice id={projectId} variant="field" value={data.projectId ?? null} onChange={(chosen) => setData({ projectId: chosen })} />
@@ -73,7 +75,7 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
           projectId={data.projectId}
           automation={null}
           workflow={asked}
-          onSaved={(saved) => replace('thread', { threadId: saved.threadId })}
+          onSaved={(saved) => { replace('thread', { threadId: saved.threadId }); focusScreenTab(`thread:${saved.threadId}`); }}
           onCancel={close}
           onOpenThread={openThread}
           onProjectSettings={settings.onProjectSettings(data.projectId)}
