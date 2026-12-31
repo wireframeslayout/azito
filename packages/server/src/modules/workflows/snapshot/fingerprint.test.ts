@@ -177,6 +177,21 @@ describe('hashRunSnapshot', () => {
     expect(read.target.branches).not.toHaveProperty('baseCommit');
     expect(hashRunSnapshot(read)).toBe('801f027f1b2ab3b3824310ace3c545b58b291137d2b67b0532510e97208d15cc');
   });
+  it('takes only a full commit number as a base commit, and holds it in the fingerprint', () => {
+    const withCommit = (baseCommit: string): string => {
+      const stored = JSON.parse(STORED_WITHOUT_BASE_COMMIT);
+      stored.target.branches.baseCommit = baseCommit;
+      return JSON.stringify(stored);
+    };
+    for (const commit of ['a'.repeat(40), 'b'.repeat(64)]) {
+      const read = parseRunSnapshot(withCommit(commit));
+      expect(read.target.branches.baseCommit).toBe(commit);
+      expect(hashRunSnapshot(read)).not.toBe(hashRunSnapshot(parseRunSnapshot(STORED_WITHOUT_BASE_COMMIT)));
+    }
+    for (const commit of ['main', 'a'.repeat(39), 'a'.repeat(41), 'A'.repeat(40), '']) {
+      expect(() => parseRunSnapshot(withCommit(commit))).toThrow('target.branches.baseCommit');
+    }
+  });
   it('is deterministic and changes when any content field changes', () => {
     const base = makeSnapshot();
     expect(hashRunSnapshot(base)).toBe(hashRunSnapshot(makeSnapshot()));
