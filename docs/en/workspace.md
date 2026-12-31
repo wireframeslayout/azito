@@ -110,9 +110,13 @@ The sidebar lists the threads of every project, the one that moved last first (a
 
 ### Project tabs (the new screen)
 
-Choosing a row in the "Projects" list of the sidebar opens that project's tab (one per project); so does opening `/projects/:id`. The first row of the list, "All", is the tab of the threads that belong to no project.
+Choosing a row in the "Projects" list of the sidebar opens that project's tab (one per project); so does opening `/projects/:id`. The first row of the list, "All", is the tab of what belongs to no project.
 
-The sections are Files, Git, Threads and Settings. The chosen section, the place, the open file and the width of the list come back after a reload.
+The sections are Wiki, Skills, Workflows, Files, Git, Repositories, Threads and Settings; "All" has Wiki, Skills, Workflows and Threads. A tab opened for the first time starts with Files for a project and with Threads for "All". The chosen section, the place, the open file, the width of the list, the wiki page and proposal looked at, and the chosen workflow and skill come back after a reload.
+
+- **Wiki**: does what the [wiki](wiki.md) screen does. The scope starts with the project in a project's tab and with "Global" in "All", and can be changed. "Wiki settings" goes to the settings screen. What is being written stays while you look at another section (not across a reload).
+- **Workflows**: the usable definitions (layer, what they override, number of steps) and why the others cannot be used. Choosing one shows its steps, where it is, and its text (TOML). A skill or execution profile that does not exist is marked "Not found". "Start with this workflow" opens the new-thread form of the project (not shown in "All").
+- **Skills**: the list, the body, and the workflows and steps that use a skill ("All" counts only built-in and global definitions). Adding and editing happen on the Sidekick screen.
 
 - **Files and Git**: the same as [inside a thread](#files-and-storage-inside-a-thread), except that the project is fixed and only the server and the folder can be chosen. They start at the first server with a working folder. A diff or a file opens as a tab of the screen.
 - **Reading the lists again**: coming back from another section or tab reads the folder and storage lists again. Open folders and what is being edited stay.
@@ -121,7 +125,7 @@ The sections are Files, Git, Threads and Settings. The chosen section, the place
 - **Threads**: the project's threads, in the order and with the marks of the sidebar. "View archive" at the top goes to the archive.
 - **Settings**: the same as the project settings of the current screen. Choose the section at the top.
 
-An unsaved file stays while you look at another section, and closing the tab asks first; fields of the settings are not asked about. A deleted project is said to be not found (the tab stays, and so does an unsaved file). On a read-only device every section shows a notice and reads nothing, and the saved places and paths are removed.
+An unsaved file or wiki text stays while you look at another section, and closing the tab asks first; fields of the settings are not asked about. A deleted project is said to be not found (the tab stays, and so does an unsaved file). On a read-only device every section shows a notice and reads nothing, and the saved places and paths are removed.
 
 ### Thread tabs (the new screen)
 

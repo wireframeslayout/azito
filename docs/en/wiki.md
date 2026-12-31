@@ -2,7 +2,7 @@
 
 > **Part of the experimental versions.** Available in the pre-releases v0.14 to v0.19. It is not in the general release (v0.13), and may change before v0.20.0 makes it public.
 
-Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is **Settings → Wiki**. The hub's machine needs Git (without it the wiki alone is unavailable, with the reason).
+Knowledge that agents read and propose changes to, and that people apply. There is a global wiki and one per project. The screen is **Settings → Wiki**; the new screen also has it as the "Wiki" section of a project's tab. The hub's machine needs Git (without it the wiki alone is unavailable, with the reason).
 
 ## How to use it
 

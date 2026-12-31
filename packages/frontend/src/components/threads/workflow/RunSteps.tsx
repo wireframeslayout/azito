@@ -10,7 +10,7 @@ import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } fro
 import { Icon, type IconName } from '../../ui/Icon';
 import { readReason } from './reasonText';
 import StepCondition from './StepCondition';
-import { byLevel } from './workflowSteps';
+import { byLevel } from '../../workflows/stepLevels';
 
 type Step = WorkflowRunProgress['steps'][number];
 type Status = Step['status'];
