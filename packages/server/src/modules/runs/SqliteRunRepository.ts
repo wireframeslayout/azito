@@ -147,6 +147,13 @@ export class SqliteRunRepository {
     return row ? { ...row, skipPr: row.skipPr === null ? null : row.skipPr === 1 } : null;
   }
 
+  /** The branch the run of `lastWorktree` started from. */
+  lastWorktreeBase(taskId: number): string | null {
+    const row = this.db.prepare(`SELECT base_branch AS base FROM runs WHERE id = ${lastWorktreeRunSql('?')}`)
+      .get(taskId) as { base: string | null } | undefined;
+    return row?.base ?? null;
+  }
+
   /** Null for a task without workflow runs. */
   stepsHold(taskId: number): StepsHold | null {
     const { runs, unstopped } = this.db.prepare(`

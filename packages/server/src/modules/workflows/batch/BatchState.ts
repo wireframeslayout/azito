@@ -3,7 +3,7 @@ import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { writeStepsRun } from '../../runs/runWrite';
 import type { ThreadGate } from '../../threads/ThreadGate';
-import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotItemResume, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRow } from '../steps/StepRow';
@@ -57,6 +57,14 @@ export class BatchState {
     return { run, row, snapshot: this.store.snapshot(run) };
   }
 
+  /**
+   * What was shown of the sub-thread's work from before. It holds for the first try of the step only: a later one finds
+   * what the first has made of it.
+   */
+  resumeOf({ row, snapshot }: BatchParent, threadId: number): SnapshotItemResume | undefined {
+    return row.attempt === 1 ? snapshot?.batch?.items.find((item) => item.threadId === threadId)?.resume : undefined;
+  }
+
   /** The commit the batch left the parent's branch at; null before it was first looked at. */
   knownHead(rowId: number): string | null {
     const row = this.db.prepare('SELECT batch_head AS head FROM run_steps WHERE id = ?').get(rowId) as { head: string | null } | undefined;
@@ -67,6 +75,16 @@ export class BatchState {
   setKnownHead(rowId: number, head: string): void {
     const { run } = this.parent(rowId)!;
     writeStepsRun(this.db, run, () => this.db.prepare('UPDATE run_steps SET batch_head = ? WHERE id = ?').run(head, rowId));
+  }
+
+  /**
+   * Where the run's own steps have left the parent's branch, as far as that can be followed from what was shown; null when
+   * no step of the run has been followed. Kept in `batch_head` of the steps' rows.
+   */
+  runHead(runId: number): string | null {
+    const row = this.db.prepare('SELECT batch_head AS head FROM run_steps WHERE run_id = ? AND batch_head IS NOT NULL ORDER BY id DESC LIMIT 1')
+      .get(runId) as { head: string } | undefined;
+    return row?.head ?? null;
   }
 
   /** A person asked for the whole batch to be stopped, which a restart of the hub must not forget. */

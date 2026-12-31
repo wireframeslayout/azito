@@ -65,6 +65,7 @@ export class SqliteThreadActivityRepository {
       ...this.questions(threadId, limit, before),
       ...this.runs(threadId, limit, before),
       ...this.steps(threadId, limit, before),
+      ...this.batchItems(threadId, limit, before),
       ...this.actions(threadId, limit, before),
       ...this.references(threadId, limit, before),
       ...this.notes(threadId, limit, before),
@@ -159,6 +160,30 @@ export class SqliteThreadActivityRepository {
       FROM run_steps st JOIN runs r ON r.id = st.run_id
       WHERE r.task_id = ? AND st.ended_at IS NOT NULL AND st.state != 'confirm'`);
     return this.read(rows, (row) => ({ id: eventId('step_ended', row.source_id), at: row.at, kind: 'step_ended', runId: row.run_id, stepId: row.step_id, attempt: row.attempt, lane: row.lane, state: row.state, summary: row.summary, _sourceId: row.source_id }));
+  }
+
+  /**
+   * What became of each sub-thread of the thread's batches: taken in, a merge that conflicted, or gone on without. The
+   * source ID tells the three apart, as an attempt may give two of them.
+   */
+  private batchItems(threadId: number, limit: number, before: ActivityCursor | null): EventWithoutCursor[] {
+    type Row = { at: string; source_id: number; run_id: number; thread_id: number; title: string; outcome: 'merged' | 'skipped' | 'conflict' };
+    const ofItem = `JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      JOIN tasks t ON t.id = i.thread_id JOIN asked ON asked.thread = r.task_id`;
+    const items = `run_items i ${ofItem}`;
+    const attempts = `run_item_attempts a JOIN run_items i ON i.id = a.item_id ${ofItem}`;
+    const columns = 's.run_id, i.thread_id, t.title';
+    const rows = this.select<Row>('batch_item', threadId, limit, before, `
+      WITH asked(thread) AS (SELECT ?)
+      SELECT ${ISO('happened_at')} AS at, happened_at AS event_at, source_id, run_id, thread_id, title, outcome FROM (
+        SELECT a.merged_at AS happened_at, a.id * 3 AS source_id, 'merged' AS outcome, ${columns}
+          FROM ${attempts} WHERE a.merged_at IS NOT NULL
+        UNION ALL SELECT a.ended_at, a.id * 3 + 1, 'conflict', ${columns}
+          FROM ${attempts} WHERE a.ended_at IS NOT NULL AND a.conflict_files != '[]'
+        UNION ALL SELECT i.skipped_at, i.id * 3 + 2, 'skipped', ${columns}
+          FROM ${items} WHERE i.skipped_at IS NOT NULL
+      )`);
+    return this.read(rows, (row) => ({ id: eventId('batch_item', row.source_id), at: row.at, kind: 'batch_item', runId: row.run_id, threadId: row.thread_id, title: row.title, outcome: row.outcome, _sourceId: row.source_id }));
   }
 
   private actions(threadId: number, limit: number, before: ActivityCursor | null): EventWithoutCursor[] {

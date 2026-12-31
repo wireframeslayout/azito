@@ -167,7 +167,19 @@ const workflowCopySchema = z.object({
   steps: z.array(z.unknown()).min(1),
 }).strict();
 
+const commitSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+const worktreeShape = { path: z.string().min(1), branch: z.string().min(1), head: commitSchema };
+
+const itemResumeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('carry'), fromItemId: z.number().int().positive(), fingerprint: z.string().min(1), commit: commitSchema }).strict(),
+  z.object({ kind: z.literal('merge'), childRunId: z.number().int().positive(), ...worktreeShape }).strict(),
+  z.object({
+    kind: z.literal('continue'), lastRunId: z.number().int().positive(), uncommittedFiles: z.number().int().nonnegative(), ...worktreeShape,
+  }).strict(),
+]);
+
 const batchItemSchema = z.object({
+  resume: itemResumeSchema.optional(),
   threadId: z.number().int().positive(),
   title: z.string(),
   request: z.string().min(1),
@@ -183,6 +195,7 @@ const batchSchema = z.object({
   items: z.array(batchItemSchema).min(1).max(MAX_BATCH_ITEMS),
   child: workflowCopySchema,
   fix: workflowCopySchema,
+  resume: z.object({ parentHead: commitSchema, excluded: z.array(z.number().int().positive()) }).strict().optional(),
 }).strict();
 
 const runSnapshotSchema = z.object({

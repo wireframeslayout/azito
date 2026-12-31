@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { RunRef } from '../../runs/Run';
 import type { ThreadGate } from '../../threads/ThreadGate';
+import { isRunAtWork } from '../start/threadProblems';
 import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
 import { StepRequestOutdatedError } from '../steps/errors';
 import type { BatchStart } from '../steps/StepRuntime';
@@ -44,6 +45,13 @@ export interface BatchCoordinatorDeps {
   changed(run: RunRef): void;
   warn(message: string): void;
   timing: BatchTiming;
+}
+
+/** A carried item that is not to be counted as done. */
+interface LostItem {
+  itemId: number;
+  reason: string;
+  childRunId: number | null;
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -89,17 +97,24 @@ export class BatchCoordinator {
   record({ stepRowId, batch }: BatchStart): void {
     if (this.heldBack(batch.items.map((item) => item.threadId)) !== null) return;
     const parent = this.state.parent(stepRowId)!;
-    this.state.items.create(stepRowId, batch.items.map((item, seq) => ({
-      seq, threadId: item.threadId, after: item.after, fingerprint: itemFingerprint(parent.snapshot!, item),
-    })));
+    this.state.items.create(stepRowId, batch.items.map((item, seq) => {
+      const resume = this.state.resumeOf(parent, item.threadId);
+      const base = { seq, threadId: item.threadId, after: item.after };
+      // Done before and in the parent's branch: it keeps what it was done with, so that a change is seen next time too.
+      if (resume?.kind === 'carry') {
+        return { ...base, state: 'done', reason: 'carried', fingerprint: resume.fingerprint, carriedFrom: resume.fromItemId };
+      }
+      return { ...base, state: 'waiting', reason: null, fingerprint: itemFingerprint(parent.snapshot!, item), carriedFrom: null };
+    }));
   }
 
   async start({ stepRowId, runId, taskId, target, batch }: BatchStart): Promise<void> {
     if (this.state.items.list(stepRowId).length === 0) {
       throw new Error(this.heldBack(batch.items.map((item) => item.threadId)) ?? 'The sub-threads of the step were not written down');
     }
-    const { commit } = await this.deps.workspace.head({ taskId, runId }, target);
-    await this.keepHead(stepRowId, commit);
+    // As the real partners do before they ask anything: the run's worktree is there.
+    await this.deps.workspace.head({ taskId, runId }, target);
+    await this.keepHead(stepRowId);
     this.resume(stepRowId);
   }
 
@@ -272,7 +287,10 @@ export class BatchCoordinator {
     const { n } = this.state.db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id IN (SELECT value FROM json_each(?))')
       .get(JSON.stringify(threadIds)) as { n: number };
     if (n !== threadIds.length) return 'item_gone: a sub-thread of the batch is not there any more';
-    return this.state.items.anyOwned(threadIds) ? 'owned_by_batch: a sub-thread is carried out by another batch' : null;
+    if (this.state.items.anyOwned(threadIds)) return 'owned_by_batch: a sub-thread is carried out by another batch';
+    // Started by itself after the batch was shown: it is let finish.
+    const busy = threadIds.find((id) => isRunAtWork(this.state.runs.latest(id)));
+    return busy === undefined ? null : `item_run_active: #${busy} has a run of its own at work`;
   }
 
   private schedule(rowId: number): void {
@@ -305,8 +323,11 @@ export class BatchCoordinator {
       this.again.add(rowId);
       return;
     }
+    // Before anything is counted: what was carried over is looked at here, also after a restart of the hub.
     if (items.length > 0 && this.state.knownHead(rowId) === null) {
-      await this.keepHead(rowId, (await this.deps.workspace.head(parent.run, parent.snapshot!.target)).commit);
+      await this.keepHead(rowId);
+      this.again.add(rowId);
+      return;
     }
     const unstopped = await this.awaitStopped(rowId, items);
     if (items.length > 0 && items.every(isSettledItem)) {
@@ -320,10 +341,46 @@ export class BatchCoordinator {
     if (await this.takeUp(parent, items, unstopped) || await this.startNext(parent, items, unstopped)) this.again.add(rowId);
   }
 
-  private async keepHead(rowId: number, commit: string): Promise<void> {
+  /**
+   * Once for a step's row, before its items are moved on: writes down where the batch takes the parent's branch to be (where
+   * it was shown to the person, gone on by the run's own steps; else where it is now), and puts to a person the carried
+   * items whose work is not in that branch any more.
+   */
+  private async keepHead(rowId: number): Promise<void> {
+    if (this.state.knownHead(rowId) !== null) return;
+    const parent = this.state.parent(rowId)!;
+    const { target, batch } = parent.snapshot!;
+    const now = (await this.deps.workspace.head(parent.run, target)).commit;
+    const known = parent.row.attempt === 1 && batch!.resume ? this.state.runHead(parent.run.runId) ?? batch!.resume.parentHead : now;
+    const lost = await this.lostCarried(parent, now);
     await this.state.write(rowId, () => {
-      if (this.state.knownHead(rowId) === null) this.state.setKnownHead(rowId, commit);
+      if (this.state.knownHead(rowId) !== null) return;
+      for (const { itemId, reason, childRunId } of lost) {
+        this.state.items.demoteCarried(itemId, reason, now === known ? null : now);
+        if (childRunId !== null) this.state.items.insertEarlierRun(itemId, childRunId);
+      }
+      this.state.setKnownHead(rowId, known);
     });
+  }
+
+  /** The carried items whose merged commit cannot be seen in the history of the parent's head. */
+  private async lostCarried(parent: BatchParent, head: string): Promise<LostItem[]> {
+    const lost: LostItem[] = [];
+    for (const item of this.state.items.list(parent.row.id)) {
+      const resume = this.state.resumeOf(parent, item.threadId);
+      if (item.state !== 'done' || resume?.kind !== 'carry') continue;
+      let why: string;
+      try {
+        if (await this.deps.workspace.contains(parent.run, parent.snapshot!.target, resume.commit, head)) continue;
+        why = 'carried_missing';
+      } catch (err) {
+        this.deps.warn(`[batch] what item ${item.id} carries over could not be read: ${redactGitUrlCredentials(messageOf(err))}`);
+        why = 'carried_unreadable';
+      }
+      const childRunId = this.state.items.latestAttempt(this.state.items.origin(resume.fromItemId))?.childRunId ?? null;
+      lost.push({ itemId: item.id, reason: `merge_check: ${why}: ${resume.commit}`, childRunId });
+    }
+    return lost;
   }
 
   /** An item that waits for a sub-thread that was deleted would wait for ever: a person is asked. */

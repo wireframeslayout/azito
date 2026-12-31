@@ -7,10 +7,10 @@ import type { WaitingBatchItem, WaitingBatchItems } from './waitingBatchItems';
 export type ItemDecision = 'remerge' | 'retry' | 'skip' | 'skip_dependents' | 'skip_unlink' | 'stop';
 
 /** The answers an item can be given: with others waiting for it, skipping says what becomes of them. */
-export function itemDecisions({ item, dependents }: WaitingBatchItem): ItemDecision[] {
+export function itemDecisions({ item, dependents, attempt }: WaitingBatchItem): ItemDecision[] {
   const decisions: ItemDecision[] = dependents.length === 0 ? ['retry', 'skip', 'stop'] : ['retry', 'skip_dependents', 'skip_unlink', 'stop'];
   // What stopped at the merge can be merged again, without another run.
-  return item.reason?.startsWith('merge_') ? ['remerge', ...decisions] : decisions;
+  return item.reason?.startsWith('merge_') && attempt?.childRunId ? ['remerge', ...decisions] : decisions;
 }
 
 export interface DecideItemDeps {

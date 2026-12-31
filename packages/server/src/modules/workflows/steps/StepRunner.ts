@@ -167,6 +167,9 @@ export class StepRunner {
     const run = this.runOfRow(stepRowId);
     await this.turnAfter(run, async () => {
       const look = end.outcome === 'question' ? null : await this.lookAtTree(run, stepRowId);
+      if (end.outcome !== 'question' && look !== CALLED_OFF && this.rows.get(stepRowId)?.state === 'running') {
+        await this.runtime.ending(run, stepRowId);
+      }
       return () => (look === CALLED_OFF ? [] : this.recordEnd(run, stepRowId, end, look));
     });
     if (end.outcome !== 'question') this.releaseEnded([stepRowId]);
