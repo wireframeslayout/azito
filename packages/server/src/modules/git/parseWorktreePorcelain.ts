@@ -7,6 +7,7 @@ export interface WorktreeEntry {
   head: string;
   isMain: boolean;
   locked: boolean;
+  prunable: boolean;
 }
 
 /** `platform` is the OS git ran on: its paths are printed with `/` on win32 and are returned in the host's own spelling. */
@@ -27,6 +28,7 @@ export function parseWorktreePorcelain(output: string, platform: HostPlatform): 
       head,
       isMain: index === 0,
       locked: lines.some((line) => line === 'locked' || line.startsWith('locked ')),
+      prunable: lines.some((line) => line === 'prunable' || line.startsWith('prunable ')),
     };
   });
 }

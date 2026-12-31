@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -141,6 +141,23 @@ describe('the files git does not track yet', () => {
       '.worktrees/sub/user.txt',
     ]));
     expect(Object.keys(state)).toContain('.worktrees/g2-714/private-to-worktree.txt');
+  }, 30_000);
+
+  it('keeps leftover files visible when a registered task worktree is prunable', async () => {
+    const repo = makeRepo();
+    const worktrees = join(repo, '.worktrees');
+    const registered = join(worktrees, 'g2-715');
+    git(repo, 'worktree', 'add', '-q', '-b', 'task/715', registered);
+    unlinkSync(join(registered, '.git'));
+    write(registered, 'leftover.txt', 'left behind after the worktree metadata disappeared\n');
+
+    const entries = listed(await service.getDiff(server, repo, '', undefined, { scope: 'uncommitted' }));
+    expect(entries).toEqual([
+      'A .worktrees/g2-715/a.txt ?',
+      'A .worktrees/g2-715/gone.txt ?',
+      'A .worktrees/g2-715/leftover.txt ?',
+    ]);
+    await expect(service.countChanges(server, repo)).resolves.toBe(1);
   }, 30_000);
 
   it('keeps user files beside a task worktree under the requested nested working folder', async () => {

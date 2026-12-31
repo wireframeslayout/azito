@@ -77,6 +77,7 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Absolute epoch-ms deadline for the launch wait, fixed once at mount. */
   const deadlineRef = useRef(0);
+  const paneRef = useRef({ serverName, target });
 
   const setPhaseTracked = (next: LoadingOverlayPhase) => {
     phaseRef.current = next;
@@ -162,6 +163,32 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
     );
 
   useEffect(() => {
+    // A window listing can change after a terminal has already connected (for example, a plain
+    // shell starts `claude`). Keep the existing overlay lifetime in that case; restarting this
+    // effect would cover visible terminal output again and grant it another launch timeout.
+    const samePane = paneRef.current.serverName === serverName && paneRef.current.target === target;
+    paneRef.current = { serverName, target };
+    if (samePane && connectedRef.current) {
+      if (resolvedRef.current) return;
+      if (!supervised) {
+        decisionRef.current = 'skip';
+        applyDecisionIfReady();
+        return;
+      }
+      let cancelled = false;
+      fetchPaneLoadingState().then((state) => {
+        if (cancelled || resolvedRef.current) return;
+        const shouldWait = state.ready === false || (state.ready === null && state.supervised);
+        decisionRef.current = shouldWait ? 'wait' : 'skip';
+        if (shouldWait && state.childCommand) setAgentToken(firstToken(state.childCommand));
+        applyDecisionIfReady();
+      }).catch(() => {
+        if (cancelled || resolvedRef.current) return;
+        decisionRef.current = 'skip';
+        applyDecisionIfReady();
+      });
+      return () => { cancelled = true; };
+    }
     // Reset per server/target change (a new pane mount).
     connectedRef.current = false;
     resolvedRef.current = false;
@@ -205,7 +232,10 @@ export function useSupervisedLoadingOverlay(serverName: string, target: string, 
 
     return () => {
       cancelled = true;
-      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      // Keep the original deadline alive across a supervised-prop update after connection.
+      if (!connectedRef.current) {
+        if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      }
       if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

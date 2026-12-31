@@ -40,17 +40,24 @@ export function taskIdOfWorktreePath(platform: HostPlatform, worktreePath: strin
 
 /** Only a registered task worktree and paths inside it are hidden from the parent repository. */
 export function isTaskWorktreeStatusPath(platform: HostPlatform, repositoryRoot: string, statusPath: string, registered: readonly string[] = []): boolean {
+  return createTaskWorktreeStatusPathMatcher(platform, repositoryRoot, registered)(statusPath);
+}
+
+/** Build once per status listing: convert registered worktrees to root-relative prefixes up front. */
+export function createTaskWorktreeStatusPathMatcher(platform: HostPlatform, repositoryRoot: string, registered: readonly string[] = []): (statusPath: string) => boolean {
   const api = hostPathFor(platform);
   const root = api.normalize(repositoryRoot);
-  const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
-  const fromRoot = api.relative(root, candidate);
-  if (fromRoot === '..' || fromRoot.startsWith(`..${api.sep}`) || api.isAbsolute(fromRoot)) return false;
-  return registered.some((worktree) => {
+  const prefixes = registered.map((worktree) => {
     const tree = api.normalize(worktree);
-    if (api.relative(root, tree) === '') return false;
-    const relative = api.relative(tree, candidate);
-    return relative === '' || (relative !== '..' && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative));
-  });
+    const relative = api.relative(root, tree);
+    return relative === '' || relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative) ? null : relative;
+  }).filter((prefix): prefix is string => prefix !== null && prefix !== '');
+  return (statusPath) => {
+    const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
+    const relative = api.relative(root, candidate);
+    if (relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative)) return false;
+    return prefixes.some((prefix) => relative === prefix || relative.startsWith(`${prefix}${api.sep}`));
+  };
 }
 
 /** Whether an untracked directory row can be hiding a registered task worktree below it. */

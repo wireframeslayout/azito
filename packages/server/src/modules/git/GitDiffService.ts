@@ -6,7 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
-import { containsTaskWorktreeStatusPath, isTaskWorktreeStatusPath, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
+import { containsTaskWorktreeStatusPath, createTaskWorktreeStatusPathMatcher, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
 import { FILTER_CONFIG_PATTERN, filterOverrideArgs } from './filterOverrides';
@@ -191,8 +191,9 @@ export class GitDiffService {
     const root = normalizeGitPath(transport.files().platform, top.stdout);
     const worktrees = await this.taskWorktreePaths(transport, git);
     const platform = transport.files().platform;
+    const isTaskWorktreePath = createTaskWorktreeStatusPathMatcher(platform, root, worktrees);
     const reported = [...parsePorcelainEntries(status.stdout)].filter(([path, state]) =>
-      !state.untracked || !isTaskWorktreeStatusPath(platform, root, path, worktrees));
+      !state.untracked || !isTaskWorktreePath(path));
     // `-unormal` represents an untracked parent directory with one row. If that row contains a registered task worktree,
     // look through only that directory so user files beside the worktree still count.
     const entries: Array<[string, PorcelainState]> = [];
@@ -204,7 +205,7 @@ export class GitDiffService {
       const expanded = await git('status', '--porcelain', '-z', '-uall', '--ignore-submodules=dirty', '--', `:(top,literal)${path}`);
       assertGitSucceeded(expanded, 'git status');
       const leftovers = [...parsePorcelainEntries(expanded.stdout)].some(([child, childState]) =>
-        childState.untracked && !isTaskWorktreeStatusPath(platform, root, child, worktrees));
+        childState.untracked && !isTaskWorktreePath(child));
       if (leftovers) entries.push([path, state]);
     }
     return complete ? new Set([...entries.map(([path]) => path), ...heads.keys()]).size : null;
@@ -217,8 +218,9 @@ export class GitDiffService {
   private async taskWorktreePaths(transport: ReturnType<TransportFactory['getTransport']>, git: ReadGit): Promise<string[]> {
     const listed = await git('worktree', 'list', '--porcelain');
     assertGitSucceeded(listed, 'git worktree list');
-    return parseWorktreePorcelain(listed.stdout, transport.files().platform).map((entry) => entry.path)
-      .filter((path) => taskIdOfWorktreePath(transport.files().platform, path) !== null);
+    return parseWorktreePorcelain(listed.stdout, transport.files().platform)
+      .filter((entry) => !entry.prunable && taskIdOfWorktreePath(transport.files().platform, entry.path) !== null)
+      .map((entry) => entry.path);
   }
 
   /**
@@ -331,8 +333,9 @@ export class GitDiffService {
     assertGitSucceeded(rootResult, 'git rev-parse');
     const rootPath = normalizeGitPath(transport.files().platform, rootResult.stdout);
     const worktrees = await this.taskWorktreePaths(transport, git);
+    const isTaskWorktreePath = createTaskWorktreeStatusPathMatcher(transport.files().platform, rootPath, worktrees);
     const statusSummary = parseStatus(status.stdout, (path) =>
-      isTaskWorktreeStatusPath(transport.files().platform, rootPath, path, worktrees));
+      isTaskWorktreePath(path));
     const { untracked, changed } = statusSummary;
     let nestedRepositories = 0;
     for (const path of statusSummary.untrackedDirectories) {
@@ -504,8 +507,9 @@ export class GitDiffService {
     assertGitSucceeded(top, 'git rev-parse');
     const root = normalizeGitPath(platform, top.stdout);
     const registered = worktrees ?? await this.taskWorktreePaths(transport, git);
+    const isTaskWorktreePath = createTaskWorktreeStatusPathMatcher(platform, root, registered);
     const paths = [...entries].filter(([file, state]) => state.untracked
-      && !isTaskWorktreeStatusPath(platform, root, file, registered)).map(([file]) => file);
+      && !isTaskWorktreePath(file)).map(([file]) => file);
     const files: FileDiff[] = [];
     let truncated = paths.length > MAX_UNTRACKED_FILES;
     if (paths.length === 0) return { files, truncated };

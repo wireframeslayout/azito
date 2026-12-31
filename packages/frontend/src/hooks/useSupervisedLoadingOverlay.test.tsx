@@ -34,3 +34,28 @@ it('keeps the readiness request and launching overlay for a supervised terminal'
   expect(result.current.phase).toBe('launching');
   expect(result.current.agentToken).toBe('claude');
 });
+
+it('does not cover a connected shell again when a late window listing marks it supervised', async () => {
+  const { result, rerender } = renderHook(({ supervised }) => useSupervisedLoadingOverlay('local', 'session:1.1', undefined, supervised), {
+    initialProps: { supervised: false },
+  });
+  act(() => result.current.markConnected());
+  expect(result.current.fadingOut).toBe(true);
+  rerender({ supervised: true });
+  await act(async () => { await Promise.resolve(); });
+  expect(result.current.fadingOut).toBe(true);
+  expect(result.current.mounted).toBe(true);
+  expect(result.current.phase).toBe('connecting');
+});
+
+it('does not restart the launch cover when the supervised flag changes after a connected shell starts claude', async () => {
+  const { result, rerender } = renderHook(({ supervised }) => useSupervisedLoadingOverlay('local', 'session:1.1', undefined, supervised), {
+    initialProps: { supervised: true },
+  });
+  await act(async () => { await Promise.resolve(); });
+  act(() => result.current.markConnected());
+  expect(result.current.phase).toBe('launching');
+  rerender({ supervised: false });
+  expect(result.current.fadingOut).toBe(true);
+  expect(result.current.phase).toBe('launching');
+});
