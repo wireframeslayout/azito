@@ -34,7 +34,27 @@ function Line({ line }: { line: AnnotatedDiffLine }) {
   );
 }
 
-function Block({ block }: { block: DiffBlock }) {
+/** Lines drawn a part at a time, where there is a limit: a very long run would stop the screen. */
+function Lines({ lines, pageSize }: { lines: AnnotatedDiffLine[]; pageSize?: number }) {
+  const [shown, setShown] = useState(pageSize ?? lines.length);
+  return (
+    <>
+      {lines.slice(0, shown).map((line, i) => <Line key={i} line={line} />)}
+      {shown < lines.length && <More rest={lines.length - shown} onMore={() => setShown(shown + pageSize!)} />}
+    </>
+  );
+}
+
+function More({ rest, onMore }: { rest: number; onMore: () => void }) {
+  const { t } = useTranslation('wiki');
+  return (
+    <li>
+      <button type="button" className="wiki-diff-gap" onClick={onMore}>{t('diff.more', { count: rest })}</button>
+    </li>
+  );
+}
+
+function Block({ block, pageSize }: { block: DiffBlock; pageSize?: number }) {
   const { t } = useTranslation('wiki');
   const [open, setOpen] = useState(false);
   if (block.type === 'gap' && !open) {
@@ -44,14 +64,20 @@ function Block({ block }: { block: DiffBlock }) {
       </li>
     );
   }
-  return <>{block.lines.map((line, i) => <Line key={i} line={line} />)}</>;
+  return <Lines lines={block.lines} pageSize={pageSize} />;
 }
 
-/** A difference line by line, long unchanged runs folded. Added and removed lines are told by sign, tint and text. */
-export default function LineDiff({ lines, label }: { lines: AnnotatedDiffLine[]; label: string }) {
+/**
+ * A difference line by line, long unchanged runs folded. Added and removed lines are told by sign, tint and text.
+ * `pageSize`: how many blocks and lines of a block are drawn at first, the rest on asking.
+ */
+export default function LineDiff({ lines, label, pageSize }: { lines: AnnotatedDiffLine[]; label: string; pageSize?: number }) {
+  const blocks = foldDiff(lines);
+  const [shown, setShown] = useState(pageSize ?? blocks.length);
   return (
     <ol className="wiki-diff" aria-label={label} tabIndex={0}>
-      {foldDiff(lines).map((block, i) => <Block key={i} block={block} />)}
+      {blocks.slice(0, shown).map((block, i) => <Block key={i} block={block} pageSize={pageSize} />)}
+      {shown < blocks.length && <More rest={blocks.slice(shown).reduce((sum, block) => sum + block.lines.length, 0)} onMore={() => setShown(shown + pageSize!)} />}
     </ol>
   );
 }

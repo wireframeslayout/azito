@@ -91,5 +91,5 @@ export { compareVersions, isNewer } from './semver';
 export { HUB_VERSION_HEADER } from './hubVersionHeader';
 export * from './repositoryIdentity';
 export { codePointName } from './codePointName';
-export { type DiffLine, type DiffFlags, type AnnotatedDiffLine, splitLines, diffLines, changedLines, annotatedDiff } from './lineDiff';
+export { type DiffLine, type DiffFlags, type AnnotatedDiffLine, splitLines, diffLines, diffCells, changedLines, annotatedDiff } from './lineDiff';
 export { type AutomationRuleWorkflow, type AutomationRuleChoice, type AutomationRuleProblem, type AutomationRuleCode, automationRuleProblems } from './automationRules';

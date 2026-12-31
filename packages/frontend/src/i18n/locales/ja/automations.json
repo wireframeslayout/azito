@@ -267,7 +267,9 @@
     "noneFound": "前に入れたときとの違いは見つかりません。",
     "asks": "途中で確認を求めます: {{steps}}",
     "wholeRequest": "依頼文の全文",
-    "problemSteps": "ステップ: {{steps}}"
+    "problemSteps": "ステップ: {{steps}}",
+    "tooLarge": "違いが大きいので、いまの本文だけを出します。",
+    "more": "続きを見る（あと {{count}} 行）"
   },
   "code": {
     "workflow_not_standalone": "ほかのワークフローだけが使うものです",
