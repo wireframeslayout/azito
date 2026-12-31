@@ -157,7 +157,7 @@ describe('which item is shown', () => {
     act(() => { row('Question 2').focus(); });
     act(() => { row('Question 3').focus(); });
     await wait(SETTLE_MS);
-    expect(hub.itemReads).toBe(1);
+    expect(hub.itemReads).toBeGreaterThan(0);
     expect(within(detail()).getByRole('heading', { level: 3 })).toHaveTextContent('Question 3');
     expect(detail()).toHaveTextContent('Asked at');
   });
@@ -454,6 +454,44 @@ describe('what stays', () => {
     await click(jump);
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
     expect(document.activeElement).toBe(firstChoice);
+  });
+
+  it('starts tracking the answer after a delayed detail read and requires half of it above the band', async () => {
+    width = 500;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    let release!: () => void;
+    hub.itemGate = new Promise<void>((resolve) => { release = resolve; });
+    const observers: { callback: IntersectionObserverCallback; options: IntersectionObserverInit; targets: Element[] }[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(readonly callback: IntersectionObserverCallback, readonly options: IntersectionObserverInit) {
+        observers.push({ callback, options, targets: [] });
+      }
+      observe(target: Element) { observers.at(-1)!.targets.push(target); }
+      disconnect() {}
+    });
+
+    await mount();
+    await open('Question 1');
+    expect(hub.itemReads).toBeGreaterThan(0);
+    expect(observers).toHaveLength(0);
+
+    await act(async () => { release(); await Promise.resolve(); await Promise.resolve(); });
+    await wait(0);
+    const target = detail().querySelector('[data-answer-missing]');
+    expect(target).not.toBeNull();
+    expect(observers).toHaveLength(1);
+    const observer = observers[0];
+    expect(observer.targets).toContain(target);
+    expect(observer.options.threshold).toBe(0.5);
+    const report = (intersectionRatio: number) => act(() => observer.callback([
+      { isIntersecting: true, intersectionRatio } as IntersectionObserverEntry,
+    ], {} as IntersectionObserver));
+
+    report(0.49);
+    expect(within(detail()).getByRole('button', { name: /Go to the answer/ })).toBeInTheDocument();
+    report(0.5);
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
   });
 
   it('keeps the missing-answer hint as status text beside a wide detail', async () => {

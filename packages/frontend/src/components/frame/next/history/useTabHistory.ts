@@ -193,7 +193,9 @@ export function useTabHistory(opening: boolean): void {
       navigate(-1);
       return;
     }
-    const step = resizeOnly ? 'replace' : stepFor(prev, next, recorded);
+    const tabViews = numbersOf(next);
+    const unchangedResize = resizeOnly && recorded !== null && recorded.length === tabViews.length && recorded.every((number, index) => number === tabViews[index]);
+    const step = unchangedResize ? 'none' : resizeOnly ? 'replace' : stepFor(prev, next, recorded);
     Object.assign(m, { view: next, screen });
     // What the entry says is what is on screen, or is about to be written: what was noted for it is not needed any more.
     m.unwritten.delete(key);
@@ -202,7 +204,6 @@ export function useTabHistory(opening: boolean): void {
       return;
     }
     const to = `${pathname}${search}${hash}`;
-    const tabViews = numbersOf(next);
     if (step === 'replace') {
       // On a narrow screen, another tab than the entry had (the list's was closed) is not under the item it showed.
       const another = narrow && recorded !== null && tabViews.some((no) => !recorded.includes(no));

@@ -142,7 +142,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   }
 
   const words = gone ? writtenText(left ?? draft) : '';
-  const { offscreen: targetOffscreen, goToAnswer } = useAnswerTarget(section, send, missing, narrow && selection.covering, answer);
+  const { offscreen: targetOffscreen, goToAnswer } = useAnswerTarget(section, send, missing, narrow && selection.covering, answer, read?.detail);
 
   // Once the answer is gone, keep its outcome and the way forward together in the footer.
   const onward = gone && (

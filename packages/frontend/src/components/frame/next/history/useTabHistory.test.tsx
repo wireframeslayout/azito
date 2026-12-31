@@ -178,6 +178,26 @@ describe('"back" and "forward" over the tabs', () => {
     expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBeUndefined();
   });
 
+  it('does not replace unchanged recorded tabs before an immediate selection', async () => {
+    narrow.value = true;
+    const router = await mount();
+    await open('a');
+    await open('b');
+    const b = now.tabs.find((candidate) => candidate.title === 'b')!.no;
+    const a = now.tabs.find((candidate) => candidate.title === 'a')!.no;
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [b] } }));
+    const before = index();
+
+    const previousKey = (window.history.state as { key: string }).key;
+    act(() => { narrow.value = false; refreshScreen(); });
+    expect((window.history.state as { key: string }).key).toBe(previousKey);
+    act(() => { change((state) => selectTab(state, tab('a').key)); refreshScreen(); });
+    await wait();
+
+    expect(index()).toBe(before + 1);
+    expect(recorded()).toEqual([a]);
+  });
+
   it.each([false, true])('keeps the mobile list through a wide replacement and back on mobile (split panes: %s)', async (split) => {
     const router = await mount();
     for (const name of ['a', 'b', 'c']) await open(name);

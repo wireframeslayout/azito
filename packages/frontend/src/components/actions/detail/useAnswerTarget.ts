@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type RefObject } from 'react';
 import type { MissingKey } from './kindTypes';
 
 /** Tracks the marker placed by the answer control that owns the current missing part. */
-export function useAnswerTarget(root: RefObject<HTMLElement | null>, send: RefObject<HTMLElement | null>, missing: MissingKey | null, enabled: boolean, revision: unknown) {
+export function useAnswerTarget(root: RefObject<HTMLElement | null>, send: RefObject<HTMLElement | null>, missing: MissingKey | null, enabled: boolean, revision: unknown, detail: unknown) {
   const [offscreen, setOffscreen] = useState(false);
   const find = useCallback((): HTMLElement | null => {
     if (!enabled || !missing) return null;
@@ -20,14 +20,14 @@ export function useAnswerTarget(root: RefObject<HTMLElement | null>, send: RefOb
       setOffscreen(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting), {
+    const observer = new IntersectionObserver(([entry]) => setOffscreen(!entry.isIntersecting || entry.intersectionRatio < 0.5), {
       root: panel,
       rootMargin: `0px 0px -${send.current?.offsetHeight ?? 0}px 0px`,
-      threshold: 0,
+      threshold: 0.5,
     });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [enabled, find, missing, revision, root, send]);
+  }, [detail, enabled, find, missing, revision, root, send]);
 
   const goToAnswer = useCallback(() => {
     const target = find();
