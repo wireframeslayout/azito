@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { WorkflowRunRequest } from '@azito/contract';
@@ -21,6 +21,7 @@ import PendingStartView from './PendingStartView';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
 import { ProfileField, ServerField, WorkflowField } from './StartFields';
+import { useChangedPreview } from './useChangedPreview';
 import { useStartChoices } from './useStartChoices';
 import { useWorkflowPreview } from './useWorkflowPreview';
 import { useWorkflowStart, type StartBody, type StartOutcome } from './useWorkflowStart';
@@ -71,7 +72,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const [baseBranch, setBaseBranch] = useState('');
   const [workBranch, setWorkBranch] = useState('');
   const [mode, setMode] = useState<WorkspaceMode>();
-  const [notice, setNotice] = useState<{ changed: true } | { changed: false; text: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [hasPrevious, setHasPrevious] = useState<boolean>();
   /** The outside text the person has said they read, as it was. */
   const [readExternal, setReadExternal] = useState<string | null>(null);
@@ -79,7 +80,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const [abandoning, setAbandoning] = useState(false);
   const submitButton = useRef<HTMLSpanElement>(null);
   const stepList = useRef<HTMLDivElement>(null);
-  const externalCheck = useRef<HTMLInputElement>(null);
+  const externalHead = useRef<HTMLParagraphElement>(null);
   const ids = { workflow: useId(), request: useId(), profile: useId(), server: useId(), base: useId(), work: useId() };
   const shown = useRef(true);
   const close = () => {
@@ -106,11 +107,19 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
   if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
 
+  const { change, refused, seen } = useChangedPreview(body, preview, current);
+  const changed = change !== null;
+  const listed = preview !== null;
+  // The person is taken to what has changed.
+  useEffect(() => {
+    if (changed && listed) stepList.current?.focus();
+  }, [changed, listed]);
+
   const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
   // A text that changed has not been read, also should it change back.
   if (external !== null && readExternal !== null && readExternal !== external) setReadExternal(null);
   const unread = external !== null && readExternal !== external;
-  const startable = current && !!preview?.fingerprint && !unread;
+  const startable = current && !!preview?.fingerprint && !unread && !changed;
 
   const openRun = (runId: number) => {
     const focus = shown.current;
@@ -122,12 +131,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     if (outcome.kind === 'started') {
       openRun(outcome.runId);
     } else if (outcome.kind === 'changed') {
-      const { fingerprint: _fingerprint, ...request } = sent;
+      const { fingerprint, ...request } = sent;
+      refused(preview?.fingerprint === fingerprint ? preview : null);
       replace(request, outcome.preview);
-      setNotice({ changed: true });
     } else if (outcome.kind === 'refused') {
       const { code, error: said } = outcome.refusal;
-      setNotice({ changed: false, text: problemText(t, code) ?? said });
+      setNotice(problemText(t, code) ?? said);
       refresh();
     }
   };
@@ -147,7 +156,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     const sent = { ...body, fingerprint: preview.fingerprint } as StartBody;
     setNotice(null);
     setSubmitting(true);
-    void start.send(sent).then((outcome) => {
+    void start.send(sent, (late) => after(sent, late)).then((outcome) => {
       setSubmitting(false);
       after(sent, outcome);
     });
@@ -155,10 +164,11 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const resend = () => {
     const sent = start.pending!.body;
     setNotice(null);
-    void start.resend().then((outcome) => {
+    const answered = (outcome: StartOutcome) => {
       if (outcome.kind === 'changed' || outcome.kind === 'refused') restore(sent);
       after(sent, outcome);
-    });
+    };
+    void start.resend(answered).then(answered);
   };
   const abandon = async () => {
     const sent = start.pending!.body;
@@ -167,14 +177,21 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     const outcome = await start.abandon();
     setAbandoning(false);
     if (outcome.kind === 'started') openRun(outcome.runId);
-    else if (outcome.kind === 'unknown') setNotice({ changed: false, text: t('workflow.start.abandonFailed', { reason: outcome.reason }) });
+    else if (outcome.kind === 'unknown') setNotice(t('workflow.start.abandonFailed', { reason: outcome.reason }));
     else restore(sent);
   };
   // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
   const submitByKey = () => {
-    if (!startable) return;
-    if (isSeen(submitButton.current!)) submit();
+    if (current && unread) externalHead.current!.focus();
+    else if (current && changed) stepList.current!.focus();
+    else if (!startable) return;
+    else if (isSeen(submitButton.current!)) submit();
     else stepList.current?.focus();
+  };
+  const lookedAt = () => {
+    seen();
+    // The button that was pressed goes away with the notice.
+    requestAnimationFrame(() => submitButton.current?.querySelector('button')?.focus());
   };
 
   const trust = async (path: string) => {
@@ -196,7 +213,6 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const readError = workflows.error ?? profiles.error ?? rows.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
 
-  const noticeText = notice && (notice.changed ? t('workflow.start.changed') : <VisibleText text={notice.text} />);
 
   // A send of this dialog keeps the form, which cannot be changed while it goes; any other stands in its place.
   if (start.pending && !submitting) {
@@ -215,7 +231,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           </>
         )}
       >
-        {noticeText && <Notice tone="warning" role="alert">{noticeText}</Notice>}
+        {notice && <Notice tone="warning" role="alert"><VisibleText text={notice} /></Notice>}
         <PendingStartView
           pending={start.pending}
           sending={start.sending}
@@ -241,9 +257,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
       )}
     >
       <fieldset className="workflow-form" disabled={start.sending}>
-        {notice && (
-          <Notice tone="warning" role="alert">{noticeText}</Notice>
-        )}
+        {notice && <Notice tone="warning" role="alert"><VisibleText text={notice} /></Notice>}
         {readError && (
           <Notice tone="danger" role="alert" sub={readError.error} action={<Button size="sm" onClick={retry}>{t('workflow.retry')}</Button>}>
             {t('workflow.loadFailed')}
@@ -314,13 +328,13 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
                 </ul>
               </Notice>
             )}
-            <StepPreviewList steps={preview.steps} problems={preview.problems} />
+            <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
                 checked={!unread}
                 onChange={(checked) => setReadExternal(checked ? external : null)}
-                checkRef={externalCheck}
+                headRef={externalHead}
               />
             )}
           </div>
@@ -330,8 +344,19 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         </p>
         {unread && (
           <div>
-            <Button size="sm" onClick={() => externalCheck.current!.focus()}>{t('workflow.start.toExternal')}</Button>
+            <Button size="sm" onClick={() => externalHead.current!.focus()}>{t('workflow.start.toExternal')}</Button>
           </div>
+        )}
+        {change && (
+          <Notice
+            tone="warning"
+            role="alert"
+            sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
+              : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
+            action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
+          >
+            {t('workflow.start.changed')}
+          </Notice>
         )}
       </fieldset>
     </Modal>

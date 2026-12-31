@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Chip, VisibleText } from '../../ui';
 import { problemText } from './problemText';
 import StepCondition from './StepCondition';
+import type { StepMark } from './useChangedPreview';
 import { byLevel } from './workflowSteps';
 
 type Step = WorkflowRunPreview['steps'][number];
@@ -32,7 +33,12 @@ export function ProblemText({ problem }: { problem: Problem }) {
 }
 
 /** What would be run: the steps, in the order they can begin. */
-export default function StepPreviewList({ steps, problems }: { steps: Step[]; problems: Problem[] }) {
+export default function StepPreviewList({ steps, problems, marks }: {
+  steps: Step[];
+  problems: Problem[];
+  /** The steps that are not as they were last shown. */
+  marks?: ReadonlyMap<string, StepMark>;
+}) {
   const { t } = useTranslation('workspace');
   const labelOf = (id: string) => steps.find((step) => step.id === id)!.label;
   return (
@@ -45,6 +51,7 @@ export default function StepPreviewList({ steps, problems }: { steps: Step[]; pr
               <li key={step.id} className="workflow-step">
                 <div className="workflow-step-head">
                   <span className="workflow-step-name"><VisibleText text={step.label} /></span>
+                  {marks?.has(step.id) && <Chip tone="red">{t(`workflow.start.mark.${marks.get(step.id)!}`)}</Chip>}
                   {step.kind === 'evaluate' && <Chip tone="purple">{t('workflow.evaluate')}</Chip>}
                   <Chip tone={step.writes ? 'orange' : 'default'}>{t(step.writes ? 'workflow.writes' : 'workflow.readsOnly')}</Chip>
                   {step.confirm && <Chip tone="accent">{t('workflow.confirms')}</Chip>}

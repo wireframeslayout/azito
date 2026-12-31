@@ -172,6 +172,14 @@ export const workflowRunRouteContract = {
     },
     validateInput: true,
   },
+  'POST /api/threads/:id/workflow-runs/withdraw': {
+    summary: 'Give up a start that had no answer: the run it made, or null, and then 409 `start_withdrawn` when it arrives.',
+    params: z.object({ id: idText }),
+    body: z.object({ requestId: z.string().uuid() }).strict(),
+    response: z.object({ run: runSchema.nullable() }),
+    errors: { 400: invalidRequestSchema, 404: errorSchema },
+    validateInput: true,
+  },
   'GET /api/threads/:id/workflow-runs/:runId': {
     summary: 'Where each step of a workflow run stands.',
     params: z.object({ id: idText, runId: idText }),

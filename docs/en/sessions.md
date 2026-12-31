@@ -241,6 +241,7 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 |---|---|
 | `POST /api/threads/:id/workflow-runs/preview` | What would run (steps, profiles, place, branches) and why it cannot be started. A `fingerprint` is given only when it can |
 | `POST /api/threads/:id/workflow-runs` | Starts it, with the `fingerprint` that was shown and a `requestId` (UUID). If anything changed: 409 `workflow_changed` with the new preview. The same `requestId` again answers with the run it started |
+| `POST /api/threads/:id/workflow-runs/withdraw` | Gives up a start that had no answer (`{ requestId }`). `{ run }` if it started, else `{ run: null }`, and the start is refused with 409 `start_withdrawn` when it arrives. Waits for a start under way. Remembered in memory for an hour (a hub that stops drops requests still on their way) |
 | `GET /api/threads/:id/workflow-runs/:runId` | Where each step of the run stands (waiting, running, needs a person, done, failed, skipped, stopped, not run), its attempt, who was asked and in which conversation, and the item to decide. No extra arguments and no repository details |
 | `POST /api/threads/:id/workflow-runs/:runId/stop` | Stops the run and the conversations of its steps. The worktree and branch stay. A run that has ended answers `ok` |
 

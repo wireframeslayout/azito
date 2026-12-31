@@ -1323,7 +1323,7 @@
       "submit": "Start",
       "sending": "Starting",
       "started": "The workflow has started",
-      "changed": "What would run has changed. Check it below and press Start again.",
+      "changed": "What would run has changed. Look at it again.",
       "unanswered": "The start has had no answer. It may have started. Sending it again does not start it twice.",
       "resend": "Send this again",
       "notStarted": "The workflow was not started: {{reason}}",
@@ -1371,7 +1371,16 @@
       "abandonFailed": "Could not check whether it started: {{reason}}",
       "externalRead": "This text goes to the workflow. I have read it.",
       "externalUnread": "You have not confirmed the text written by someone outside.",
-      "toExternal": "Go to that text"
+      "toExternal": "Go to that text",
+      "waiting": "Sending",
+      "noAnswer": "no answer",
+      "seen": "I have seen it",
+      "removed": "Steps that are gone: {{steps}}",
+      "changedBeyondSteps": "The list of steps is the same. Something else changed, such as where it works or what a skill says.",
+      "mark": {
+        "changed": "Changed",
+        "added": "Added"
+      }
     },
     "run": {
       "tab": "Workflow",
@@ -1458,7 +1467,8 @@
       "run_not_found": "There is no such run.",
       "hub_stopping": "The hub is shutting down, so the run was not stopped. Stop it again after it starts.",
       "id_reused": "This request number was used for something else. Press Start again.",
-      "insufficient_resources": "The server does not have enough free resources, so it was not started."
+      "insufficient_resources": "The server does not have enough free resources, so it was not started.",
+      "start_withdrawn": "This start was withdrawn. Press Start again."
     },
     "level": {
       "beside": "Side by side",

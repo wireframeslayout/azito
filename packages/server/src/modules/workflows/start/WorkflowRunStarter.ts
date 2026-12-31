@@ -24,6 +24,7 @@ import { stepViews, targetView } from './previewView';
 import { conversationsNamed, problem, type StartProblem } from './problems';
 import { resolveRunTarget, type RunTargetDeps } from './resolveRunTarget';
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
+import { WithdrawnStarts } from './withdrawnStarts';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
@@ -32,7 +33,7 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   store: Pick<SqliteStepsRunStore, 'isActive' | 'snapshot' | 'questions'>;
   rows: Pick<SqliteRunStepRepository, 'listWaiting' | 'stopPending'>;
   runner: Pick<StepRunner, 'kickoff' | 'stopAndSettle' | 'unstopped' | 'isStopping'>;
-  gate: Pick<ThreadGate, 'withActive' | 'assertProjectOpen'>;
+  gate: Pick<ThreadGate, 'withActive' | 'withThreadLock' | 'assertProjectOpen'>;
   resourceGuard: Pick<ResourceGuard, 'check'>;
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
   isExecuting(taskId: number): boolean;
@@ -57,6 +58,8 @@ const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived'
 
 /** Starts, stops and reads the workflow runs of threads. */
 export class WorkflowRunStarter {
+  private readonly withdrawn = new WithdrawnStarts();
+
   constructor(private readonly deps: WorkflowRunStarterDeps) {}
 
   async preview(threadId: number, request: WorkflowRunRequest): Promise<WorkflowRunPreview> {
@@ -73,6 +76,9 @@ export class WorkflowRunStarter {
           throw new WorkflowRunError(409, 'id_reused', 'This request ID already started another run');
         }
         return this.summary(before);
+      }
+      if (this.withdrawn.has(threadId, requestId)) {
+        throw new WorkflowRunError(409, 'start_withdrawn', 'This start was withdrawn');
       }
 
       const { preview, startable } = await this.build(this.require(threadId), request);
@@ -114,6 +120,20 @@ export class WorkflowRunStarter {
     });
   }
 
+  /**
+   * Gives up a start the sender has had no answer to: the run it made, or none, and then it makes none when it comes.
+   * Waits in the thread's lock, so that a start under way has ended.
+   */
+  async withdraw(threadId: number, requestId: string): Promise<{ run: RunSummary | null }> {
+    this.require(threadId);
+    return this.deps.gate.withThreadLock(threadId, () => {
+      const made = this.deps.runs.findByStartRequest(requestId);
+      if (made?.taskId === threadId) return { run: this.summary(made) };
+      this.withdrawn.add(threadId, requestId);
+      return { run: null };
+    });
+  }
+
   progress(threadId: number, runId: number): WorkflowRunProgress {
     this.require(threadId);
     const run = this.requireStepsRun(threadId, runId);
@@ -148,8 +168,13 @@ export class WorkflowRunStarter {
       if (left.length > 0) throw new WorkflowRunError(409, 'steps_still_running', `Not all of the run has stopped: ${left.join('; ')}`);
       if (this.deps.store.isActive(run)) throw new WorkflowRunError(503, 'hub_stopping', 'The hub is stopping: the run was not stopped');
     } finally {
-      // Other screens show that it is being stopped until they are told.
-      this.deps.announce(threadId, null);
+      // Other screens show that it is being stopped until they are told. Failing to tell them does not take the place
+      // of what the stop came to.
+      try {
+        this.deps.announce(threadId, null);
+      } catch (err) {
+        console.warn(`[steps] the screens were not told of the stop of run ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 

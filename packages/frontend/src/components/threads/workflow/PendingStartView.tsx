@@ -45,7 +45,7 @@ export default function PendingStartView({ pending: { body }, sending, workflowL
         <FormTextarea id={requestId} rows={5} value={body.request} readOnly />
       </FormField>
       <div ref={said} tabIndex={-1} className="workflow-said">
-        <Notice tone="warning" role="alert">{t(sending ? 'workflow.start.sending' : 'workflow.start.unanswered')}</Notice>
+        <Notice tone="warning" role="alert">{t(sending ? 'workflow.start.waiting' : 'workflow.start.unanswered')}</Notice>
       </div>
     </div>
   );

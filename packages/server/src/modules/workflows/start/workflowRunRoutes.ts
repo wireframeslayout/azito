@@ -37,6 +37,10 @@ const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fasti
     return { run };
   }), options);
 
+  registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/withdraw', async (request, reply) => (
+    answer(reply, () => starter.withdraw(Number(request.params.id), request.body.requestId))
+  ), options);
+
   registerRoute(fastify, 'GET /api/threads/:id/workflow-runs/:runId', async (request, reply) => (
     answer(reply, async () => starter.progress(Number(request.params.id), Number(request.params.runId)))
   ), options);

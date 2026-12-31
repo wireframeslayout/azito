@@ -110,6 +110,7 @@ POST /api/threads/:id/unarchive preHandler=1
 POST /api/threads/:id/workflow-runs preHandler=1
 POST /api/threads/:id/workflow-runs/:runId/stop preHandler=1
 POST /api/threads/:id/workflow-runs/preview preHandler=1
+POST /api/threads/:id/workflow-runs/withdraw preHandler=1
 POST /api/wiki/operations/:id/revert preHandler=1
 POST /api/wiki/pages/:pageId/revert-to-seen preHandler=1
 POST /api/wiki/pages/:pageId/review preHandler=1

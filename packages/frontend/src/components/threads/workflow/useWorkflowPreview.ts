@@ -52,6 +52,9 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
   const read = replaced ?? (data || null);
   const [last, setLast] = useState<WorkflowRunPreview | null>(null);
   if (read && read !== last) setLast(read);
+  // Also asked by an answer that comes late, to a screen drawn since.
+  const now = useRef({ asked, dataSeq });
+  now.current = { asked, dataSeq };
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -74,7 +77,8 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
     error: asked === key && key !== '' ? loaded.error : null,
     refresh: () => { refresh(); },
     replace: (sent, preview) => {
-      if (JSON.stringify(sent) === asked) setGiven({ key: asked, seq: dataSeq, preview });
+      const { asked: key, dataSeq: seq } = now.current;
+      if (JSON.stringify(sent) === key) setGiven({ key, seq, preview });
     },
   };
 }

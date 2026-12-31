@@ -241,6 +241,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 |---|---|
 | `POST /api/threads/:id/workflow-runs/preview` | 何が動くか（ステップ・実行設定・場所・枝）と、始められない理由を返す。始められるときだけ `fingerprint` が付く |
 | `POST /api/threads/:id/workflow-runs` | 見せた `fingerprint` と `requestId`（UUID）を付けて始める。中身が変わっていたら 409 `workflow_changed` と新しい preview。同じ `requestId` の送り直しは、始まっている実行を返す |
+| `POST /api/threads/:id/workflow-runs/withdraw` | 返事の無かった開始を取り下げる（`{ requestId }`）。始まっていれば `{ run }`、まだなら `{ run: null }` で、あとから届いた開始は 409 `start_withdrawn`。開始の途中なら終わるのを待つ。覚えるのはメモリの中で 1 時間（ハブが止まれば、届いていない要求も切れる） |
 | `GET /api/threads/:id/workflow-runs/:runId` | 実行の各ステップの状態（待ち・動いている・確認待ち・済み・失敗・とばした・止めた・動かなかった）、何回目か、頼んだ相手と会話、確認の項目。追加の引数やリポジトリの情報は入らない |
 | `POST /api/threads/:id/workflow-runs/:runId/stop` | 実行と、そのステップの会話を止める。作業ツリーと枝は残る。終わっている実行は `ok` |
 

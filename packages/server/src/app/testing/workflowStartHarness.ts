@@ -41,6 +41,8 @@ export let runs: SqliteRunRepository;
 export let threads: SqliteThreadRepository;
 export let profiles: SqliteExecutionProfileRepository;
 export let announced: Array<[number, string | null]>;
+let announcingFails = false;
+export const failAnnouncing = (): void => { announcingFails = true; };
 export let executing: Set<number>;
 
 export const git = (cwd: string, ...args: string[]): string => execFileSync(
@@ -106,6 +108,7 @@ export async function setUp(): Promise<void> {
   harness = await startHarness(fixture, {});
   await harness.sessions.service.trust(1, 'local', fixture.project);
   announced = [];
+  announcingFails = false;
   duringResourceCheck = () => undefined;
   executing = new Set();
   attach();
@@ -162,7 +165,10 @@ export function attach(): void {
     gate,
     resourceGuard: { check: async () => { await duringResourceCheck(); return { ok: true, skipped: null } as never; } },
     isExecuting: (taskId) => executing.has(taskId),
-    announce: (threadId, status) => announced.push([threadId, status]),
+    announce: (threadId, status) => {
+      if (announcingFails) throw new Error('nobody to tell');
+      announced.push([threadId, status]);
+    },
     projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
     projectServerRepo,
     serverRepo: harness.serverRepo,
