@@ -43,10 +43,10 @@ function conversationsRefusal(left: UnendedConversationView[]): ProjectDeletionR
 
 /** Removes the run worktrees that hold nothing, and lists what stays. Asked once everything has stopped. */
 async function clearPlaces(
-  { worktrees, unitPlaces }: ProjectClosingDeps, threadIds: number[], notStopped: UnendedConversationView[],
+  { worktrees, unitPlaces }: ProjectClosingDeps, projectId: number, threadIds: number[], notStopped: UnendedConversationView[],
 ): Promise<ProjectLeftBehindView | null> {
   const places = await mapWithConcurrency(threadIds, THREADS_AT_ONCE, async (threadId) => {
-    const kept = await worktrees.removeStepsWorktreeOf(threadId);
+    const kept = await worktrees.removeStepsWorktreeOf({ taskId: threadId, deletingProjectId: projectId });
     return { threadId, kept, units: await unitPlaces(threadId) };
   });
   const leftBehind: ProjectLeftBehindView = {
@@ -68,7 +68,7 @@ async function stopAndClear(deps: ProjectClosingDeps, projectId: number, threadI
   if (running.length > 0) return { refused: stepsRefusal(running, conversations.heldByTerminals(projectId)) };
   const { left, notStopped } = await conversations.endForDeletion(projectId, options);
   if (left.length > 0) return { refused: conversationsRefusal(left) };
-  return { refused: null, leftBehind: await clearPlaces(deps, threadIds, notStopped) };
+  return { refused: null, leftBehind: await clearPlaces(deps, projectId, threadIds, notStopped) };
 }
 
 /**

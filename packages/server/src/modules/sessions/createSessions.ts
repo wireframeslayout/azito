@@ -106,6 +106,8 @@ export interface SessionsDeps {
   threads: Pick<ThreadConversations, 'add' | 'archiveOne' | 'takeBack'>;
   /** Rejects for a project that is being deleted: nothing is started or sent in it. */
   assertProjectOpen(projectId: number): void;
+  /** Folders being removed: no conversation is begun or started in one. */
+  folders: { isBeingRemoved(serverName: string, folder: string): boolean };
   /** A thread's row changed with one of its conversations. */
   threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
@@ -209,7 +211,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked, assertProjectOpen: deps.assertProjectOpen,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked, assertProjectOpen: deps.assertProjectOpen, folders: deps.folders,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();

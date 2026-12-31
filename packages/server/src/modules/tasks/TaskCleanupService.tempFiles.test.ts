@@ -7,6 +7,7 @@ import type { Task } from './Task';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
 import { LocalFileOps, localFileOpsHost } from '../../shared/fs/LocalFileOps';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 describe('TaskCleanupService temp files', () => {
   let dir: string;
@@ -39,6 +40,7 @@ describe('TaskCleanupService temp files', () => {
       logRepo: { findByTask: () => logs } as never,
       taskRepo: { stepsHold: () => null },
       taskTempFiles: new TaskTempFiles(dir, process.platform === 'win32' ? 'win32' : 'linux'),
+      folders: UNGUARDED_FOLDERS,
     });
   }
   const task = { id: 5, projectId: 1, serverName: 's', worktreePath: null } as unknown as Task;

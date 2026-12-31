@@ -16,6 +16,7 @@ import { runGit } from './runGit';
 import { bringToBase } from './leftoverBranch';
 import { TaskCleanupService, type TaskCleanupDeps } from '../tasks/TaskCleanupService';
 import type { Task } from '../tasks/Task';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 /**
  * Worktree create / remove against the real git of the machine the test runs on (Git for Windows on the Windows CI runner),
@@ -228,6 +229,7 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
       projectRepo: { findById: () => ({ id: 1 }) },
       logRepo: { findByTask: () => [] },
       taskRepo: { stepsHold: () => null },
+      folders: UNGUARDED_FOLDERS,
     } as unknown as TaskCleanupDeps);
     await cleanup.cleanup({ id: 4, projectId: 1, serverName: 's', worktreePath: created.path, workingDirectory: viaLink } as unknown as Task, { warn });
     expect(warn).not.toHaveBeenCalled();

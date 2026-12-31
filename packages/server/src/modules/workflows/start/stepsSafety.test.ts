@@ -36,6 +36,7 @@ import {
   tearDown, threads, whileResourcesAreMeasured, worktreeOf, removeWorktree,
 } from '../../../app/testing/workflowStartHarness';
 import { noAutomation } from '../../../app/testing/noAutomation';
+import { FolderGuard } from '../../tasks/FolderGuard';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -54,6 +55,7 @@ function cleanupService(): TaskCleanupService {
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
+    folders: new FolderGuard(harness.db),
   });
 }
 
@@ -84,6 +86,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
+    folders: new FolderGuard(harness.db),
     executeTaskUseCase: { stopByTaskId, startSettled: async () => null },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
@@ -100,6 +103,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
 const unitExecution = (): ExecuteTaskUseCase => Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
   threadGate: gate,
   startingExecutions: new Map(),
+  unclosedWindows: new Map(),
   unitRepo: { findById: () => ({ id: 1 }) },
   taskRepo: taskRepo(),
   serverRepo: harness.serverRepo,
@@ -315,6 +319,7 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
       taskRepo: taskRepo(), serverRepo: harness.serverRepo, transportFactory: harness.transportFactory,
       threadGate: new ThreadGate(threads, new KeyedMutex()),
       startingExecutions: new Map(),
+      unclosedWindows: new Map(),
     } as unknown as ConstructorParameters<typeof TaskRestoreService>[0]);
     await expect(restore.restore(taskRepo().findById(threadId)!, { warn: () => {} })).rejects.toMatchObject(kept);
 
@@ -643,5 +648,18 @@ describe('a check of the worktree that was cut off', { timeout: 180_000 }, () =>
 
     expect((await deleteTask(threadId)).code).toBe('worktree_has_changes');
     expect(fs.readFileSync(path.join(worktree, 'new.txt'), 'utf8')).toBe('mine');
+  });
+});
+
+describe('a task whose worktree another project works in', { timeout: 180_000 }, () => {
+  it('is not deleted: the worktree is kept, and who uses it is said', async () => {
+    const { threadId, worktree } = await stopped();
+    harness.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'B', 'b')").run();
+    harness.db.prepare("INSERT INTO project_servers (project_id, server_name, working_directory, tmux_session) VALUES (2, 'local', ?, 'b')").run(worktree);
+
+    const answer = await deleteTask(threadId);
+
+    expect(answer).toMatchObject({ statusCode: 409, worktree: { code: 'in_use_elsewhere', detail: 'B' } });
+    expect(fs.existsSync(worktree)).toBe(true);
   });
 });

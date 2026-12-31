@@ -22,9 +22,18 @@ import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../../tasks/TaskCleanupService';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
+import { FolderGuard } from '../../tasks/FolderGuard';
 
 beforeEach(setUp);
 afterEach(tearDown);
+
+/** A second project, and another path to a folder of the worktree as it might register it. */
+function otherProjectIn(worktree: string): string {
+  harness.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'B', 'b')").run();
+  const link = path.join(fixture.root, 'link-to-worktree');
+  fs.symlinkSync(worktree, link, 'junction');
+  return link;
+}
 
 /** The conversation is the CLI's, in a window a `claude` runs in. */
 function heldByClaude(sessionId: number): void {
@@ -54,6 +63,7 @@ async function server() {
     windowRepo,
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
+    folders: new FolderGuard(harness.db),
   });
   const closeProject = closeProjectForDeletion({
     gate, runner: execution.runner, tasks, threads, worktrees, conversations: harness.sessions.putAway,
@@ -116,6 +126,34 @@ describe('deleting a project with work in it', { timeout: 180_000 }, () => {
 
     expect(answer.json().leftBehind.worktrees).toMatchObject([{ path: worktree, code: 'uncommitted_changes' }]);
     expect(fs.existsSync(path.join(worktree, 'new.txt'))).toBe(true);
+  });
+
+  it('keeps a worktree a conversation of another project works in, through whichever path', async () => {
+    const { worktree } = await waitingRun();
+    const link = otherProjectIn(worktree);
+    const other = await chat('hello');
+    harness.db.prepare('UPDATE sessions SET project_id = 2, task_id = NULL, cwd = ? WHERE id = ?').run(link, other);
+    const { delete: deleteProject } = await server();
+
+    const answer = await deleteProject();
+
+    expect(answer.json().leftBehind.worktrees).toMatchObject([{ path: worktree, code: 'in_use_elsewhere', detail: expect.stringMatching(/^B \/ W-\d+$/) }]);
+    expect(fs.existsSync(worktree)).toBe(true);
+  });
+
+  it('keeps a worktree a window of another project is in', async () => {
+    const { worktree } = await waitingRun();
+    const link = otherProjectIn(worktree);
+    new SqliteWindowRepository(harness.db).add({
+      ownerType: 'project', projectId: 2, taskId: null, serverName: 'local', tmuxTarget: 'azito:b', label: 'b-window', isPrimary: false,
+      windowType: 'terminal', workerType: null, workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: link, paneLayout: null, sleeping: false,
+    });
+    const { delete: deleteProject } = await server();
+
+    const answer = await deleteProject();
+
+    expect(answer.json().leftBehind.worktrees).toMatchObject([{ code: 'in_use_elsewhere', detail: 'B / b-window' }]);
+    expect(fs.existsSync(worktree)).toBe(true);
   });
 
   it('deletes nothing while a conversation does not stop, stays open, and goes on when asked again', async () => {

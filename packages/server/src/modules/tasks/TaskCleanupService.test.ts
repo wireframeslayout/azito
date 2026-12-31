@@ -3,6 +3,7 @@ import { TaskCleanupService, type TaskCleanupDeps } from './TaskCleanupService';
 import type { Task } from './Task';
 import type { HostProfile } from '../../shared/os/hostProfile';
 import { FileOpsError } from '../../shared/fs/fileOps';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 const HOME = { linux: '/home/u', win32: 'C:\\Users\\me' } as const;
 
@@ -25,6 +26,7 @@ function setup(hostProfile: HostProfile | null, repoDir: string, gone: (p: strin
     logRepo: { findByTask: () => [] },
     taskRepo: { stepsHold: () => null },
     taskTempFiles: {},
+    folders: UNGUARDED_FOLDERS,
   } as unknown as TaskCleanupDeps;
   const task = (worktreePath: string, worktreeBranch: string | null = 'task/3'): Task =>
     ({ id: 3, projectId: 1, serverName: 's', worktreePath, worktreeBranch } as unknown as Task);

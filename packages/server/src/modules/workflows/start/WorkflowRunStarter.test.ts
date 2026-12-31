@@ -189,6 +189,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const unit = Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
       threadGate: new ThreadGate(threads, new KeyedMutex()),
       startingExecutions: new Map(),
+      unclosedWindows: new Map(),
       unitRepo: { findById: () => ({ id: 1 }) },
       taskRepo: new SqliteTaskRepository(harness.db, null as never),
       serverRepo: harness.serverRepo,

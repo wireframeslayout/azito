@@ -12,6 +12,7 @@ import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { mapAppError } from '../../app/mapAppError';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { noAutomation } from '../../app/testing/noAutomation';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 /**
  * Wires `destroyPrimaryTaskWindow` (kill → reread-gated revoke → cleanup,
@@ -234,6 +235,7 @@ function makeOpts(
     paneEnvService,
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],

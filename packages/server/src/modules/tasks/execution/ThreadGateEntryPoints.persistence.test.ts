@@ -27,6 +27,7 @@ import { RunReplacedError } from '../../../shared/runReplaced';
 import { TuiWorkerRuntime, markWorkerPromptSubmission } from './runtime/TuiWorkerRuntime';
 import { createFakeWorkerPane } from './runtime/fakeWorkerScreen';
 import { NO_CONVERSATIONS } from '../testing/noConversations';
+import { UNGUARDED_FOLDERS } from '../testing/unguardedFolders';
 
 const PREP_RELEASED = 'prep released before start';
 const LEGACY_SESSION = '11111111-1111-1111-1111-111111111111';
@@ -221,6 +222,7 @@ function buildWorld(): World {
     logRepo: logRepo as unknown as IExecutionLogRepository,
     taskRepo: { stepsHold: () => null },
     taskTempFiles,
+    folders: UNGUARDED_FOLDERS,
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
@@ -365,6 +367,7 @@ function buildWorld(): World {
     logRepo,
     routeOptions: () => ({
       taskTempFiles,
+      folders: UNGUARDED_FOLDERS,
       taskRepo,
       muxDriverRegistry,
       projectRepo,

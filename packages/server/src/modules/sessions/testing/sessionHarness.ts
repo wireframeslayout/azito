@@ -111,6 +111,7 @@ export interface HarnessOptions {
   blocked?: () => BlockedReason | null;
   /** Rejects for a project that is being deleted. */
   assertProjectOpen?: (projectId: number) => void;
+  folders?: SessionsDeps['folders'];
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -200,6 +201,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
     assertProjectOpen: options.assertProjectOpen ?? (() => {}),
+    folders: options.folders ?? { isBeingRemoved: () => false },
     threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     answerContinued: options.answerContinued ?? (() => {}),

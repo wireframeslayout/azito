@@ -159,6 +159,7 @@ import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
 import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
+import { FolderGuard } from '../modules/tasks/FolderGuard';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
@@ -425,6 +426,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
   taskCleanupService: TaskCleanupService;
+  folderGuard: FolderGuard;
   threadViews: ThreadViews;
   /** One for the hub: it holds what was counted a moment ago. */
   threadChanges: ThreadChanges;
@@ -1222,7 +1224,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
   repos.threadConversations.adoptLoose();
+  const folderGuard = new FolderGuard(db);
   const sessions = createSessions({
+    folders: folderGuard,
     db,
     windows: repos.windowRepo,
     // Made further below; asked only when a window is moved.
@@ -1388,6 +1392,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     windowRepo: repos.windowRepo,
     logRepo: repos.logRepo,
     taskTempFiles: infra.taskTempFiles,
+    folders: folderGuard,
   });
   const taskThreadRunCloser = new TaskThreadRunCloser({
     taskRepo: repos.taskRepo,
@@ -1638,6 +1643,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     executeTaskUseCase,
     threadArchiveService,
     taskCleanupService,
+    folderGuard,
     threadViews,
     threadChanges,
     threadArtifacts,
