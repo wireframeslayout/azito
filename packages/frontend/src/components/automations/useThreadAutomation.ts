@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AutomationView } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useLoaded } from '../../hooks/useLoaded';
+import type { SessionRefusal } from '../chat/sessionErrors';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 
 /** Notices that come in a row are read for once, no more often than this. */
@@ -14,7 +15,7 @@ const LONGEST_TIMER_MS = 2_147_483_647;
 export interface ThreadAutomation {
   /** `undefined` until it is known. */
   automation: AutomationView | null | undefined;
-  error: string | null;
+  error: SessionRefusal | null;
   /** Reads again; `set` says at once what a request has just answered, until a read made after it arrives. */
   reload: () => void;
   set: (automation: AutomationView) => void;
@@ -69,7 +70,7 @@ export function useThreadAutomation(threadId: number, isVisible: boolean): Threa
 
   return {
     automation,
-    error: loaded.error && !data ? loaded.error.error : null,
+    error: data ? null : loaded.error,
     reload: () => { refresh(); },
     set: (next) => setSaid({ seq: refresh(), automation: next }),
   };

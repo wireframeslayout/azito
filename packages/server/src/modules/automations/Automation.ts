@@ -33,6 +33,8 @@ export interface FieldProblem {
   field: string;
   code: string;
   message: string;
+  /** Which of several entries of the field it is of. */
+  value?: string;
 }
 
 export class AutomationError extends Error {

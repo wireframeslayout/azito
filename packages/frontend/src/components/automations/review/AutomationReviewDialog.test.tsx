@@ -104,7 +104,7 @@ it('says it was turned off elsewhere', async () => {
   enable = () => ({ status: 409, body: { error: 'x', code: 'turned_off_meanwhile' } });
   await show();
   await press('Turn on');
-  expect(screen.getByText('It was turned off on another screen. It is not on.')).toBeTruthy();
+  expect(screen.getByText('It was turned off on another screen. It is not on')).toBeTruthy();
 });
 
 it('shows what changed since it was last turned on, or says that what is shown is the same', async () => {

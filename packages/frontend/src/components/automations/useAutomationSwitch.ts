@@ -5,6 +5,7 @@ import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { refusalOf } from '../chat/sessionErrors';
+import { refusalText } from './refusalText';
 import type { ThreadAutomation } from './useThreadAutomation';
 
 export interface RunningChoice {
@@ -22,8 +23,11 @@ export function useAutomationSwitch({ reload, set }: ThreadAutomation, onDeleted
   const [running, setRunning] = useState<(RunningChoice & { id: number }) | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const failed = (body: unknown, status: number) => refusalOf(body)?.error ?? `HTTP ${status}`;
-  const unsure = (err: unknown) => showToast(t('bar.noAnswer', { reason: err instanceof Error ? err.message : String(err) }), { error: true });
+  const failed = (body: unknown, status: number) => {
+    const refusal = refusalOf(body);
+    return refusalText(t, refusal?.code, refusal?.error ?? `HTTP ${status}`);
+  };
+  const unsure = () => showToast(t('bar.noAnswer'), { error: true });
 
   const disable = async (id: number, choice: 'keep' | 'stop'): Promise<boolean> => {
     const answer = await callApiWithStatus('POST /api/automations/:id/disable', { params: { id: String(id) }, body: { running: choice } });
@@ -46,8 +50,8 @@ export function useAutomationSwitch({ reload, set }: ThreadAutomation, onDeleted
       if (answer.status !== 200) return showToast(t('bar.runsUnknown'), { error: true });
       const count = (answer.body as { fires: { state: string }[] }).fires.filter((fire) => fire.state === 'started').length;
       if (count > 0) setRunning({ purpose: 'disable', count, id });
-    } catch (err) {
-      unsure(err);
+    } catch {
+      unsure();
       reload();
     } finally {
       setTurningOff(null);
@@ -71,8 +75,8 @@ export function useAutomationSwitch({ reload, set }: ThreadAutomation, onDeleted
       }
       showToast(body.code === 'steps_still_running' ? t('bar.notDeletedStillStopping') : failed(answer.body, answer.status), { error: true });
       reload();
-    } catch (err) {
-      unsure(err);
+    } catch {
+      unsure();
       reload();
     } finally {
       setDeleting(false);

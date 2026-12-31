@@ -273,7 +273,7 @@ const fireParams = z.object({ id: idText, fireId: idText });
 /** `code` of each field says why in a way a screen can put into its own words. */
 const errorSchema = apiErrorSchema.extend({
   code: z.string().optional(),
-  fields: z.array(z.object({ field: z.string(), code: z.string(), message: z.string() })).optional(),
+  fields: z.array(z.object({ field: z.string(), code: z.string(), message: z.string(), value: z.string().optional() })).optional(),
 });
 const errors = { 400: z.union([invalidRequestSchema, errorSchema]), 404: errorSchema, 409: errorSchema };
 

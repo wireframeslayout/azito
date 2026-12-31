@@ -8,6 +8,7 @@ import { Button, Chip, Notice, VisibleText } from '../ui';
 import { formatRunTime } from './automationText';
 import './automations.css';
 import { focusScreenTab } from './focusTab';
+import { refusalText } from './refusalText';
 import AutomationReviewDialog from './review/AutomationReviewDialog';
 import type { Destination } from './review/destinationOf';
 import RunningChoiceDialog from './RunningChoiceDialog';
@@ -38,7 +39,7 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
 
   if (!automation) {
     return state.error
-      ? <Notice tone="danger" role="alert" sub={<VisibleText text={state.error} />} action={<Button size="sm" onClick={state.reload}>{t('retry')}</Button>}>{t('bar.loadFailed')}</Notice>
+      ? <Notice tone="danger" role="alert" sub={state.error.code && <VisibleText text={refusalText(t, state.error.code, state.error.error)} />} action={<Button size="sm" onClick={state.reload}>{t('retry')}</Button>}>{t('bar.loadFailed')}</Notice>
       : null;
   }
 

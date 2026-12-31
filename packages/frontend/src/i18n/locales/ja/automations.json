@@ -139,7 +139,7 @@
     "deleteTitle": "「{{name}}」を消しますか",
     "deleteMessage": "オートメーションを消します。スレッドと結果は残ります。",
     "deleted": "消しました。スレッドと結果は残っています。",
-    "noAnswer": "返事が分かりません（{{reason}}）",
+    "noAnswer": "返事が分かりません",
     "stillStopping": "切れていますが、まだ止まりきっていない回があります",
     "notDeletedStillStopping": "まだ止まりきっていない回があるので、消していません",
     "runsUnknown": "切れました。動いている回を読めませんでした。"
@@ -240,14 +240,37 @@
     "instructions": "プロジェクトの追加の指示",
     "secrets": "秘密の名前: {{names}}",
     "noSecrets": "秘密は使いません",
-    "refused": {
-      "turned_off_meanwhile": "ほかの画面で切られました。入っていません。",
-      "thread_archived": "スレッドがしまわれています。戻してから入れてください。",
-      "too_many_issues": "開いているイシューが多すぎます。ラベルを絞ってください。",
-      "issues_unreadable": "イシューを読めませんでした。もう一度試してください。",
-      "approval_too_large": "中身が大きすぎて入れられません。スキルとモジュールを短くしてください。",
-      "repository_not_found": "リポジトリの登録がなくなりました。"
-    },
-    "noAnswer": "返事が分かりません（{{reason}}）。いまの状態を確かめてください。"
+    "noAnswer": "返事が分かりません。いまの状態を確かめてください。"
+  },
+  "code": {
+    "workflow_not_standalone": "ほかのワークフローだけが使うものです",
+    "workflow_many_targets": "まとめて扱うワークフローは使えません",
+    "trigger_not_allowed": "このワークフローは、このきっかけで始められません",
+    "target_needs_issues": "イシューのきっかけには、対象もイシューが要ります",
+    "input_not_accepted": "このワークフローは、この対象を受け取れません",
+    "unknown_time_zone": "知らない時間帯です。選び直してください",
+    "invalid_branch": "この枝の名前は使えません",
+    "workflow_broken": "ワークフローの定義が壊れています",
+    "workflow_not_found": "ワークフローがありません。選び直してください",
+    "repository_not_found": "プロジェクトにないリポジトリです。選び直してください",
+    "invisible_label": "見えない文字だけのラベルは使えません",
+    "reserved_label": "GitLab で使えないラベル名です",
+    "repository_unreadable": "公開かどうかを読めません。ラベルを付けるか、あとでもう一度試してください",
+    "public_repository_needs_label": "公開のリポジトリにはラベルが要ります",
+    "author_not_chosen": "「{{value}}」は、このリポジトリのサービスの人ではありません。名前で選び直してください",
+    "author_not_found": "「{{value}}」という、選べる利用者はいません",
+    "author_unreadable": "「{{value}}」を調べられませんでした。もう一度試してください",
+    "project_not_found": "プロジェクトがありません",
+    "thread_archived": "スレッドがしまわれています。戻してからにしてください",
+    "rev_conflict": "ほかで直されました",
+    "automation_not_found": "このオートメーションはもうありません",
+    "automation_busy": "いま別の操作をしています。少し待ってください",
+    "hub_stopping": "ハブが止まるところです。起動してからもう一度試してください",
+    "steps_still_running": "まだ止まりきっていない回があります",
+    "too_many_issues": "開いているイシューが多すぎます。ラベルを絞ってください",
+    "issues_unreadable": "イシューを読めませんでした。もう一度試してください",
+    "approval_too_large": "中身が大きすぎて入れられません。スキルとモジュールを短くしてください",
+    "turned_off_meanwhile": "ほかの画面で切られました。入っていません",
+    "invalid_automation": "直すところがあります"
   }
 }

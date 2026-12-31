@@ -11,6 +11,7 @@ import type { TabBodyProps, TabData } from '../../frame/next/tabs/tabTypes';
 import ProjectChoice from '../../threads/ProjectChoice';
 import { Button, LoadingState, Notice, VisibleText } from '../../ui';
 import { focusScreenTab } from '../focusTab';
+import { refusalText } from '../refusalText';
 import NewKindToggle from '../NewKindToggle';
 import '../automations.css';
 import AutomationForm from './AutomationForm';
@@ -95,7 +96,7 @@ function Existing({ id, children }: { id: number; children: (automation: Automat
   if (loaded.data) return children(loaded.data);
   if (!loaded.error) return <LoadingState />;
   return (
-    <Notice tone="danger" role="alert" sub={<VisibleText text={loaded.error.error} />} action={<Button size="sm" onClick={loaded.refresh}>{t('retry')}</Button>}>
+    <Notice tone="danger" role="alert" sub={loaded.error.code && <VisibleText text={refusalText(t, loaded.error.code, loaded.error.error)} />} action={<Button size="sm" onClick={loaded.refresh}>{t('retry')}</Button>}>
       {t(loaded.error.code === 'automation_not_found' ? 'form.gone' : 'form.loadFailed')}
     </Notice>
   );

@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { automationRuleProblems, type AutomationRuleCode, type AutomationRuleWorkflow } from '@azito/shared';
 import type { AutomationView } from '@azito/contract';
 import BranchInput from '../../BranchInput';
@@ -7,6 +8,7 @@ import FormField from '../../FormField';
 import { Button, FormInput, FormSelect, LoadingState, Notice, VisibleText } from '../../ui';
 import { ProfileField, WorkflowField } from '../../threads/workflow/StartFields';
 import { useStartChoices } from '../../threads/workflow/useStartChoices';
+import { refusalText } from '../refusalText';
 import ChoiceCards from './ChoiceCards';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { takenChoice, targetRefusal, triggerRefusal, workflowRefusal } from './combinations';
@@ -97,7 +99,12 @@ export default function AutomationForm(props: AutomationFormProps) {
     const taken = next && takenChoice(next, { trigger: draft.triggerKind, target: draft.targetKind });
     change({ workflow: name, ...(taken && { triggerKind: taken.trigger, targetKind: taken.target }) });
   };
-  const errors = state.kind === 'refused' ? state.fields : new Map<string, string>();
+  const errors = new Map<string, string>();
+  if (state.kind === 'refused') {
+    for (const { field, code, message, value } of state.fields) {
+      errors.set(field, [errors.get(field), refusalText(t as unknown as TFunction<'automations'>, code, message, value)].filter(Boolean).join(' / '));
+    }
+  }
   const readError = workflows.error ?? profiles.error ?? rows.error ?? project.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); project.refresh(); };
   /** The draft was written over settings that are not the current ones. */
@@ -111,7 +118,7 @@ export default function AutomationForm(props: AutomationFormProps) {
 
   if (!workflows.data || !profiles.data || !servers || !project.data) {
     return readError
-      ? <Notice tone="danger" role="alert" sub={<VisibleText text={readError.error} />} action={<Button size="sm" onClick={retry}>{t('retry')}</Button>}>{t('form.loadFailed')}</Notice>
+      ? <Notice tone="danger" role="alert" sub={readError.code && <VisibleText text={readError.error} />} action={<Button size="sm" onClick={retry}>{t('retry')}</Button>}>{t('form.loadFailed')}</Notice>
       : <LoadingState />;
   }
 
@@ -197,7 +204,7 @@ export default function AutomationForm(props: AutomationFormProps) {
 
       {state.kind === 'refused' && (
         <Notice tone="danger" role="alert">
-          <VisibleText text={state.fields.size > 0 ? t('form.refused') : state.message} />
+          <VisibleText text={state.fields.length > 0 ? t('form.refused') : refusalText(t as unknown as TFunction<'automations'>, state.code, state.message)} />
         </Notice>
       )}
       {state.kind === 'unknown' && (

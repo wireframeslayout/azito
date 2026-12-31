@@ -12,14 +12,12 @@ import '../automations.css';
 import { changesBetween, type Change } from './approvedChanges';
 import ChangeList from './ChangeList';
 import type { Destination } from './destinationOf';
+import { refusalText } from '../refusalText';
 import IssueCounts from './IssueCounts';
 import ReviewDetails from './ReviewDetails';
 import ReviewProblems from './ReviewProblems';
 import ReviewSummary from './ReviewSummary';
 import { useAutomationPreview } from './useAutomationPreview';
-
-/** Refusals of turning on that have words of their own. */
-const WORDED_REFUSALS = ['turned_off_meanwhile', 'thread_archived', 'too_many_issues', 'issues_unreadable', 'approval_too_large', 'repository_not_found'] as const;
 
 interface ReviewDialogProps {
   automation: AutomationView;
@@ -68,12 +66,11 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
       if (refusal?.code === 'settings_changed') {
         setOutdated(view);
       } else {
-        const worded = WORDED_REFUSALS.find((code) => code === refusal?.code);
-        setNotice(worded ? t(`review.refused.${worded}`) : refusal?.error ?? `HTTP ${answer.status}`);
+        setNotice(refusalText(t, refusal?.code, refusal?.error ?? `HTTP ${answer.status}`));
       }
       read();
-    } catch (err) {
-      setNotice(t('review.noAnswer', { reason: err instanceof Error ? err.message : String(err) }));
+    } catch {
+      setNotice(t('review.noAnswer'));
       read();
     } finally {
       setSending(false);
@@ -113,7 +110,7 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
             </div>
           )}
           {preview.kind === 'failed' && (
-            <Notice tone="danger" role="alert" sub={<VisibleText text={preview.error} />} action={<Button size="sm" onClick={again}>{t('retry')}</Button>}>
+            <Notice tone="danger" role="alert" sub={preview.code && <VisibleText text={refusalText(t, preview.code, preview.error)} />} action={<Button size="sm" onClick={again}>{t('retry')}</Button>}>
               {t('review.failed')}
             </Notice>
           )}

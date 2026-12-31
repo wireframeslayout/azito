@@ -139,7 +139,7 @@
     "deleteTitle": "Delete \"{{name}}\"?",
     "deleteMessage": "The automation is deleted. Its thread and results stay.",
     "deleted": "Deleted. The thread and results are still there.",
-    "noAnswer": "No answer came ({{reason}})",
+    "noAnswer": "No answer came",
     "stillStopping": "It is off, but a run is not yet seen to have stopped",
     "notDeletedStillStopping": "Not deleted: a run is not yet seen to have stopped",
     "runsUnknown": "Turned off. The runs at work could not be read."
@@ -240,14 +240,37 @@
     "instructions": "Project's additional instructions",
     "secrets": "Secret names: {{names}}",
     "noSecrets": "No secrets are used",
-    "refused": {
-      "turned_off_meanwhile": "It was turned off on another screen. It is not on.",
-      "thread_archived": "The thread is archived. Restore it first.",
-      "too_many_issues": "Too many open issues. Narrow the labels.",
-      "issues_unreadable": "The issues could not be read. Try again.",
-      "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules.",
-      "repository_not_found": "The repository is not registered any more."
-    },
-    "noAnswer": "No answer came ({{reason}}). Check the current state."
+    "noAnswer": "No answer came. Check the current state."
+  },
+  "code": {
+    "workflow_not_standalone": "Only other workflows use this one",
+    "workflow_many_targets": "A workflow that works on many at once cannot be used",
+    "trigger_not_allowed": "This workflow cannot be started this way",
+    "target_needs_issues": "Starting on issues needs issues as the target",
+    "input_not_accepted": "This workflow does not take this target",
+    "unknown_time_zone": "Unknown time zone. Choose again",
+    "invalid_branch": "This branch name cannot be used",
+    "workflow_broken": "The workflow's definition is broken",
+    "workflow_not_found": "The workflow is gone. Choose again",
+    "repository_not_found": "The repository is not one of the project. Choose again",
+    "invisible_label": "A label of characters that cannot be seen cannot be used",
+    "reserved_label": "GitLab does not take this label name",
+    "repository_unreadable": "Whether the repository is public cannot be read. Name a label, or try again later",
+    "public_repository_needs_label": "A public repository needs a label",
+    "author_not_chosen": "\"{{value}}\" is not of this repository's service. Choose by name again",
+    "author_not_found": "There is no user \"{{value}}\" who can be chosen",
+    "author_unreadable": "\"{{value}}\" could not be looked up. Try again",
+    "project_not_found": "The project is gone",
+    "thread_archived": "The thread is archived. Restore it first",
+    "rev_conflict": "It was changed elsewhere",
+    "automation_not_found": "This automation is gone",
+    "automation_busy": "Something else is being done with it. Wait a moment",
+    "hub_stopping": "The hub is stopping. Try again once it is up",
+    "steps_still_running": "A run is not yet seen to have stopped",
+    "too_many_issues": "Too many open issues. Narrow the labels",
+    "issues_unreadable": "The issues could not be read. Try again",
+    "approval_too_large": "The contents are too large to turn on. Shorten the skills and modules",
+    "turned_off_meanwhile": "It was turned off on another screen. It is not on",
+    "invalid_automation": "Some fields need a change"
   }
 }

@@ -22,7 +22,7 @@ const repository = { id: 5, provider: 'github', owner: 'o', repoName: 'r', url: 
 let answers: Record<string, () => { status: number; body: unknown }>;
 let publicRepository: boolean;
 let servers: object[];
-const props = { onSaved: vi.fn(), onCancel: vi.fn(), onOpenThread: vi.fn(), onProjectSettings: vi.fn(), onProfileSettings: vi.fn() };
+const props = { onSaved: vi.fn(), onMadeWithMore: vi.fn(), onCancel: vi.fn(), onOpenThread: vi.fn(), onProjectSettings: vi.fn(), onProfileSettings: vi.fn() };
 const bodies = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route)
   .map(([, input]) => (input as { body: Record<string, unknown> }).body);
 
@@ -179,4 +179,16 @@ it('drops the conflict once what is there is loaded, and saves over that', async
   answers['PUT /api/automations/:id'] = () => ({ status: 200, body: automation({ rev: 3 }) });
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
   expect(bodies('PUT /api/automations/:id').at(-1)).toMatchObject({ name: 'Renamed', rev: 2 });
+});
+
+it('says a refused field in the person\'s own language, whatever the hub wrote', async () => {
+  answers['POST /api/automations'] = () => ({
+    status: 400,
+    body: { error: 'x', code: 'invalid_automation', fields: [{ field: 'target.request', code: 'author_not_found', value: 'alice', message: 'raw' }] },
+  });
+  await show();
+  await fill();
+  await act(async () => fireEvent.click(create()));
+  expect(screen.getByText('There is no user "alice" who can be chosen')).toBeTruthy();
+  expect(screen.queryByText('raw')).toBeNull();
 });

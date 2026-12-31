@@ -6,13 +6,13 @@ import { bodyOf } from './draft';
 
 interface Refusal extends ApiError {
   code?: string;
-  fields?: { field: string; code: string; message: string }[];
+  fields?: { field: string; code: string; message: string; value?: string }[];
   automation?: AutomationView;
 }
 
 export type SaveState =
   | { kind: 'idle' }
-  | { kind: 'refused'; message: string; code?: string; fields: ReadonlyMap<string, string> }
+  | { kind: 'refused'; message: string; code?: string; fields: readonly NonNullable<Refusal['fields']>[number][] }
   /** Saved on another screen meanwhile: nothing of it is overwritten. */
   | { kind: 'conflict'; current: AutomationView }
   /** No answer to a create: those of the same name that were not there before may be it. */
@@ -36,7 +36,7 @@ export function useSaveAutomation(projectId: number, automationId: number | unde
     kind: 'refused',
     message: body.error,
     code: body.code,
-    fields: new Map(body.fields?.map((found) => [found.field, found.message])),
+    fields: body.fields ?? [],
   });
 
   const create = async (draft: AutomationDraft): Promise<void> => {
@@ -63,7 +63,7 @@ export function useSaveAutomation(projectId: number, automationId: number | unde
       const body = answer.body as Refusal;
       setState(body.code === 'rev_conflict' && body.automation ? { kind: 'conflict', current: body.automation } : refusedBy(body));
     } catch (err) {
-      setState({ kind: 'refused', message: err instanceof Error ? err.message : String(err), fields: new Map() });
+      setState({ kind: 'refused', message: err instanceof Error ? err.message : String(err), fields: [] });
     }
   };
 
