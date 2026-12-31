@@ -3,7 +3,7 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions,
 } from './types';
 import { GitProviderHttpError } from './types';
 import { retryAfterMs, watchInit } from './watchRead';
@@ -190,11 +190,11 @@ export class GitLabClient implements IGitProviderClient {
     return issue;
   }
 
-  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+  async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
     const token = this.resolveToken(ref.token, new URL(baseUrl).host);
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, token);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, token, watchInit(opts));
     // `internal` lets every signed-in user write an issue, and no visibility at all is not known to be private.
     return raw.visibility !== 'private';
   }

@@ -4,6 +4,7 @@ import { branchProblems } from '../workflows/start/resolveRunTarget';
 import type { Workflow } from '../workflows/Workflow';
 import type { WorkflowLoader } from '../workflows/WorkflowLoader';
 import type { AutomationSettings, FieldProblem } from './Automation';
+import { READ_REQUEST_MS } from './issues/readOpenIssues';
 import { isTimeZone } from './nextRunAt';
 
 export interface SettingsCheckDeps {
@@ -59,7 +60,8 @@ async function issueTargetProblems(projectId: number, { target }: CheckedSetting
   if (target.labels.length > 0) return labelProblems(repository.provider, target.labels);
   let isPublic: boolean;
   try {
-    isPublic = await deps.gitProvider.isPublicRepository(repository);
+    // Also asked in the automation's lock: an answer that never comes must not hold it.
+    isPublic = await deps.gitProvider.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
   } catch (err) {
     console.warn(`[automations] whether repository ${repository.id} is public cannot be read: ${err instanceof Error ? err.message : String(err)}`);
     isPublic = true;

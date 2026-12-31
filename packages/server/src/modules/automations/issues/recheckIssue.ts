@@ -30,7 +30,7 @@ async function refused(err: unknown, repository: ProjectRepositoryWithToken, dep
   if (err.status === 410) return { type: 'gone', reason: 'issue_gone' };
   if (err.status !== 404) return unreadable(err, deps);
   try {
-    await deps.reader.isPublicRepository(repository);
+    await deps.reader.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
   } catch (again) {
     return unreadable(again, deps);
   }
@@ -46,7 +46,7 @@ export async function becamePublic(target: IssuesTarget, deps: RecheckDeps): Pro
   const repository = deps.projectRepo.findRepositoryById(target.repositoryId);
   if (!repository) return null;
   try {
-    return await deps.reader.isPublicRepository(repository);
+    return await deps.reader.isPublicRepository(repository, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
   } catch (err) {
     unreadable(err, deps);
     return null;

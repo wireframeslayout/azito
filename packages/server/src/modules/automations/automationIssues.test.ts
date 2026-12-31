@@ -502,3 +502,18 @@ describe('what never ran is not dealt with', { timeout: 180_000 }, () => {
     expect(threads.list({ parentId })).toEqual([]);
   });
 });
+
+describe('the reads before a start', { timeout: 180_000 }, () => {
+  it('each have a time limit, also the one of whether the repository is public', async () => {
+    await make({ labels: [] });
+    await enable();
+    issues().put(1, { title: 'One', body: '' });
+    await look();
+    const read = vi.spyOn(issues(), 'getIssue');
+    const visibility = vi.spyOn(issues(), 'isPublicRepository');
+    await answer(1, 'start');
+    await reaches(1, 'started');
+    expect(read.mock.calls.at(-1)).toMatchObject([expect.anything(), 1, { fresh: true, signal: expect.any(AbortSignal) }]);
+    expect(visibility.mock.calls).toContainEqual([expect.anything(), { signal: expect.any(AbortSignal) }]);
+  });
+});

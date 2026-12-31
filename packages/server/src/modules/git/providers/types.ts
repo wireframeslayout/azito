@@ -122,7 +122,7 @@ export interface IGitProviderClient {
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
   getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;
   /** Whether someone outside the repository's members can read it, and so write an issue there. Rejects when it cannot be read. */
-  isPublicRepository(ref: RepoRef): Promise<boolean>;
+  isPublicRepository(ref: RepoRef, opts?: WatchReadOptions): Promise<boolean>;
   listPullRequests(ref: RepoRef, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult>;
   getPullRequest(ref: RepoRef, prNumber: number): Promise<RemotePullRequest>;
   /** 指定ブランチをheadとするopen PR/MRを返す（無ければnull） */

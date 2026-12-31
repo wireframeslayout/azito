@@ -3,7 +3,7 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions,
 } from './types';
 import { GitProviderHttpError } from './types';
 import { retryAfterMs, watchInit } from './watchRead';
@@ -196,9 +196,9 @@ export class GitHubClient implements IGitProviderClient {
     return issue;
   }
 
-  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+  async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {
     const { baseUrl, host } = this.getEndpoint(ref.url);
-    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, this.resolveToken(ref.token, host));
+    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, this.resolveToken(ref.token, host), watchInit(opts));
     // `internal` (GitHub Enterprise) is private and yet open to everyone of the enterprise.
     return raw.private !== true || raw.visibility === 'internal';
   }
