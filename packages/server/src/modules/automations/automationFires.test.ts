@@ -536,7 +536,7 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     const fingerprint = (await shown()).fingerprint!;
     fs.writeFileSync(path.join(dir, 'auto.toml'), `name = "auto"\nlabel = "Auto"\n\n[target]\nmany = true\n\n[[steps]]\nid = "items"\nkind = "threads"\nworkflow = "flow"\n`);
     const preview = await shown();
-    expect(preview.problems.map((found) => found.code)).toContain('batch_not_available');
+    expect(preview.problems.map((found) => found.code)).toContain('workflow_many_targets');
     expect(preview.fingerprint).toBeNull();
     expect(JSON.stringify(preview.contents)).not.toContain('"batch"');
     expect((await send({ fingerprint, requestId: randomUUID() })).json()).toMatchObject({ code: 'workflow_changed' });

@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
+import { batchProgress, type BatchProgressDeps } from '../batch/batchProgress';
 import type { RunRef, RunSummary } from '../../runs/Run';
 import { assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -12,7 +13,6 @@ import { ThreadError, type Thread } from '../../threads/Thread';
 import type { ThreadGate } from '../../threads/ThreadGate';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
-import { BATCH_NOT_AVAILABLE } from '../steps/stepKinds';
 import { runProgressView } from '../steps/runProgressView';
 import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
@@ -24,6 +24,7 @@ import { preparedProblems, readPrepared, type PreparedRun } from './preparedProb
 import { pushNotices } from './pushNotices';
 import { problem, type StartProblem } from './problems';
 import { resolveBatch } from './resolveBatch';
+import { resumeBatch, type ResumedBatch, type ResumeBatchDeps } from './resumeBatch';
 import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import type { SnapshotSourceDeps } from './snapshotSources';
 import { startBasis } from './startBasis';
@@ -34,6 +35,7 @@ import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
+  items: ResumeBatchDeps['items'] & BatchProgressDeps['items'];
   runs: SqliteRunRepository;
   store: Pick<SqliteStepsRunStore, 'isActive' | 'snapshot' | 'questions'>;
   rows: Pick<SqliteRunStepRepository, 'listWaiting' | 'stopPending'>;
@@ -61,7 +63,7 @@ interface Built {
 /** Problems of the thread or of the workflow itself, which a start answers as such and not as a changed preview. */
 const OWN_PROBLEMS: ReadonlyMap<string, number> = new Map([
   ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409], ['owned_by_batch', 409],
-  [BATCH_NOT_AVAILABLE, 409], ['workflow_not_standalone', 409],
+  ['workflow_not_standalone', 409],
 ]);
 
 function refuse({ code, message }: StartProblem): never {
@@ -74,6 +76,13 @@ function refuseOwnProblems(problems: WorkflowRunPreview['problems']): void {
 }
 
 const requestHash = (asked: object): string => createHash('sha256').update(canonicalJson(asked)).digest('hex');
+
+const itemIds = (snapshot: WorkflowRunSnapshot): number[] => snapshot.batch?.items.map((item) => item.threadId) ?? [];
+
+/** The batch of the definition, with what is made of each item's work from before. */
+function resumedView(batch: NonNullable<WorkflowRunPreview['batch']>, { views, previous }: ResumedBatch): WorkflowRunPreview['batch'] {
+  return { ...batch, items: batch.items.map((item) => ({ ...item, resume: views.get(item.threadId) ?? null })), previous };
+}
 
 /** Starts, stops and reads the workflow runs of threads. */
 export class WorkflowRunStarter {
@@ -98,7 +107,7 @@ export class WorkflowRunStarter {
 
       const { snapshot, serverName } = startable;
       await this.assertResources(this.deps.serverRepo.findByName(serverName)!);
-      const basis = startBasis(threadId, serverName, this.deps);
+      const basis = startBasis(threadId, serverName, itemIds(snapshot), this.deps);
       // Looked at again: the worktree to go on in may have moved while the resources were measured.
       const now = await this.build(this.require(threadId), request);
       if (now.preview.fingerprint !== fingerprint) {
@@ -121,7 +130,7 @@ export class WorkflowRunStarter {
     const { snapshot } = read;
     const hash = requestHash({ threadId, fingerprint, serverName });
     return this.once(threadId, requestId, hash, async () => {
-      const basis = startBasis(threadId, serverName, this.deps);
+      const basis = startBasis(threadId, serverName, itemIds(snapshot), this.deps);
       const server = this.deps.serverRepo.findByName(serverName);
       const refused = serverProblem(serverName, server);
       if (refused) refuse(refused);
@@ -168,7 +177,7 @@ export class WorkflowRunStarter {
     // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
     const refusal = await this.deps.folderRefusal(this.require(threadId).thread.projectId!, serverName);
     if (refusal) refuse({ stepId: null, ...refusal });
-    if (startBasis(threadId, serverName, this.deps) !== basis) {
+    if (startBasis(threadId, serverName, itemIds(snapshot), this.deps) !== basis) {
       refuse(problem('settings_changed', 'The settings the run was checked against have changed'));
     }
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
@@ -233,8 +242,19 @@ export class WorkflowRunStarter {
       branch: summary.worktreeBranch,
       startedAt: summary.startedAt,
       endedAt: summary.endedAt,
-      steps: snapshot ? runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active) : [],
+      steps: snapshot ? this.stepsProgress(runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active), rows, active) : [],
     };
+  }
+
+  /** The `threads` steps also say where each sub-thread of their latest try stands. */
+  private stepsProgress(
+    steps: WorkflowRunProgress['steps'], rows: ReadonlyArray<{ id: number; stepId: string }>, active: boolean,
+  ): WorkflowRunProgress['steps'] {
+    return steps.map((step) => {
+      if (step.kind !== 'threads') return step;
+      const latest = rows.filter((row) => row.stepId === step.id).map((row) => row.id);
+      return { ...step, items: latest.length === 0 ? [] : batchProgress(Math.max(...latest), active, this.deps) };
+    });
   }
 
   async stop(threadId: number, runId: number): Promise<void> {
@@ -280,14 +300,19 @@ export class WorkflowRunStarter {
       ? undefined
       : (serverName: string | null) => resolveBatch(thread, items ?? [], serverName, this.deps);
     const described = await describeRun(task, request, this.deps, askedItems);
-    const { target, snapshot } = described;
+    const { target } = described;
+    const placed = described.placeProblems.length === 0;
+    const resumed = described.batch
+      ? await resumeBatch({ parentId: thread.id, asked: items ?? [], target, snapshot: described.snapshot, usable: placed }, this.deps)
+      : null;
+    const snapshot = resumed ? resumed.snapshot : described.snapshot;
     const problems = [...threadProblems(thread, this.deps), ...described.placeProblems];
     // A folder that was refused is not looked into.
-    const notices = snapshot && described.placeProblems.length === 0 ? await pushNotices(snapshot, this.deps) : [];
+    const notices = snapshot && placed ? await pushNotices(snapshot, this.deps) : [];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
-    problems.push(...described.contentProblems);
+    problems.push(...described.contentProblems, ...(resumed?.problems ?? []));
 
     const startable = problems.length === 0 && snapshot && target.server.name !== null
       ? { snapshot, serverName: target.server.name }
@@ -298,7 +323,7 @@ export class WorkflowRunStarter {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
         workflow: described.workflow,
         steps: described.steps,
-        ...(described.batch && { batch: described.batch }),
+        ...(described.batch && { batch: resumedView(described.batch, resumed!) }),
         target: targetView(target, described.uncommittedFiles, task.skipPr),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,

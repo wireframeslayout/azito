@@ -242,7 +242,13 @@ export class BatchMerge implements MergePort {
   }
 
   private async takeBack(parent: Folder, into: string, files: string[]): Promise<MergeResult> {
-    await parent.git.abort();
+    try {
+      await parent.git.abort();
+    } catch (err) {
+      this.deps.warn(`[batch] git merge --abort in ${parent.path} failed: ${redactGitUrlCredentials(err instanceof Error ? err.message : String(err))}`);
+    }
+    // Said apart from the rest: the folder is in the middle of the merge until a person ends it.
+    if (await parent.git.mergeHead() !== null) throw new Check(`merge_left_in_progress: git could not take its merge back, which is unfinished in the parent's folder (${named(files)})`);
     const back = await parent.git.head() === into && await parent.git.operation() === null
       && (await parent.git.trackedChanges()).length === 0;
     if (!back) throw new Check(`abort_failed: ${named(files)}`);

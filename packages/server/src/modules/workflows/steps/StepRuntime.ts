@@ -126,6 +126,8 @@ export interface StepRuntime {
    * The message of a rejection is recorded: it must not hold secrets (such as a profile's extra arguments).
    */
   start(step: PartnerStart): Promise<void>;
+  /** Told before the end of a running row is written down. Does not reject. */
+  ending(run: RunRef, stepRowId: number): Promise<void>;
   /** A rejection's message is recorded, under the same rule as `start`. */
   answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
   /**

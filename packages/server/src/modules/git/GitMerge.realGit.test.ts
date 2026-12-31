@@ -87,6 +87,8 @@ async function takeIn({ dir, into, from }: { dir: string; into: string; from: st
   return 'conflict';
 }
 
+const hiddenIndexes = (dir: string): string[] => fs.readdirSync(path.join(dir, '.git')).filter((name) => name.startsWith('azito-hidden-index')).sort();
+
 /** Puts the person's files in the folder, takes the other side in, and says what became of the merge and of them. */
 async function tried(story: Story, mine: Files, how: 'ignored' | 'untracked') {
   const made = repository(story);
@@ -166,7 +168,55 @@ describe('a merge made with nobody looking', { timeout: 120_000 }, () => {
 
     expect(await takeIn(made)).toBe('merged');
     expect(git(made.dir, 'ls-files', '-v', 'same.txt', 'out.txt')).toBe('S out.txt\nh same.txt\n');
-    expect(fs.existsSync(path.join(made.dir, '.git', 'azito-hidden-index'))).toBe(false);
+    expect(hiddenIndexes(made.dir)).toEqual([]);
+  });
+
+  it('is not stopped by the lock an earlier look left, and clears only what is old enough', async () => {
+    const made = repository({ base: { 'same.txt': 'base\n', x: 'x' }, child: (dir) => write(dir, { x: 'child' }) });
+    git(made.dir, 'update-index', '--assume-unchanged', 'same.txt');
+    const fresh = 'azito-hidden-index-00000000000000ff.lock';
+    const ours = ['azito-hidden-index', 'azito-hidden-index.lock', 'azito-hidden-index-0123456789abcdef', 'azito-hidden-index-0123456789abcdef.lock'];
+    // Names near AZITO's that it never gives.
+    const theirs = ['azito-hidden-index-old.lock', 'azito-hidden-index.bak', 'azito-hidden-index-0123456789abcdef.txt', 'azito-hidden-index-notes'];
+    const folder = 'azito-hidden-index-fedcba9876543210';
+    for (const name of [...ours, ...theirs, fresh, `${folder}/kept`]) write(made.dir, { [`.git/${name}`]: '' });
+    const long = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    for (const name of [...ours, ...theirs, folder]) fs.utimesSync(path.join(made.dir, '.git', name), long, long);
+
+    expect(await takeIn(made)).toBe('merged');
+    expect(hiddenIndexes(made.dir)).toEqual([...theirs, fresh, folder].sort());
+  });
+
+  it('looks past a folder the parent made a file of', async () => {
+    const made = repository({
+      base: { 'd/sub/a': LINES },
+      parent: (dir) => {
+        fs.rmSync(path.join(dir, 'd'), { recursive: true });
+        write(dir, { d: 'now a file\n' });
+      },
+      child: (dir) => write(dir, { 'd/sub/new': 'child\n' }),
+    });
+
+    await expect(new GitMerge(transport, made.dir, hooks).atRisk(made.into, made.from)).resolves.toBeInstanceOf(Array);
+    expect(read(made.dir, 'd')).toBe('now a file\n');
+  });
+
+  it('takes in the removal of a file the parent stopped tracking and kept, which stays', async () => {
+    const made = repository({
+      base: { 'kept.txt': LINES, x: 'x' },
+      child: (dir) => void git(dir, 'rm', '-q', 'kept.txt'),
+    });
+    // Not in the story: its commit would take the file in again (`add -A`).
+    git(made.dir, 'rm', '-q', '--cached', 'kept.txt');
+    git(made.dir, 'commit', '-q', '-m', 'untrack');
+    const into = git(made.dir, 'rev-parse', 'HEAD').trim();
+
+    // As it is on the disk: git may have checked it out with other line ends.
+    const before = read(made.dir, 'kept.txt');
+
+    expect(before).not.toBeNull();
+    expect(await takeIn({ ...made, into })).toBe('merged');
+    expect(read(made.dir, 'kept.txt')).toBe(before);
   });
 });
 

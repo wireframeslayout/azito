@@ -36,6 +36,9 @@ import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
+import { DEFAULT_BATCH_TIMING } from '../modules/workflows/batch/BatchCoordinator';
+import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../modules/workflows/batch/BatchMerge';
+import { SqliteRunItemRepository } from '../modules/workflows/batch/SqliteRunItemRepository';
 import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
@@ -251,6 +254,7 @@ import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
+import { findRunningTasks } from '../modules/system/generation/activeWork';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../shared/os/taskScheduler/schtasks';
@@ -969,7 +973,7 @@ function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv
   });
 }
 
-function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
+function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
   const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
@@ -981,7 +985,7 @@ function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misa
   const systemUpdateService = new SystemUpdateService(
     channelResolver, stateManager, deployModeDetector, dataPaths, repos.taskRepo, 'manager' in hubService ? hubService.manager : null,
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
-    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate },
+    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningTasks(db) },
   );
   return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }
@@ -1301,6 +1305,21 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
+    batch: {
+      merge: new BatchMerge({
+        db,
+        serverRepo: repos.serverRepo,
+        transportFactory: infra.transportFactory,
+        hooksArgs: hubGitSupport.hooksPathArgs(),
+        hubGitIdentity,
+        timeoutMs: DEFAULT_MERGE_TIMEOUT_MS,
+        warn: (message) => console.warn(message),
+      }),
+      gate: appServices.threadGate,
+      // Made below, from the runner made here.
+      starter: () => workflowRunStarter,
+      timing: DEFAULT_BATCH_TIMING,
+    },
     changed: (run, moved) => {
       waitingItemsWatcher?.touch();
       announceRun(run.taskId, moved);
@@ -1417,6 +1436,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   };
   const workflowRunStarter = new WorkflowRunStarter({
     ...runSources,
+    items: new SqliteRunItemRepository(db),
     threads: repos.threadRepo,
     tasks: repos.taskRepo,
     store: new SqliteStepsRunStore(db),
@@ -1599,7 +1619,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     new SqliteThreadArtifactRepository(db),
     (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
   );
-  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
+  const systemUpdateModule = buildSystemUpdateModule(db, dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     wiki,

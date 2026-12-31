@@ -308,7 +308,7 @@ describe('automations', { timeout: 120_000 }, () => {
     fs.writeFileSync(workflowFile('auto'), fs.readFileSync(workflowFile('many'), 'utf8')
       .replace('name = "many"', 'name = "auto"').replace('workflow = "auto"', 'workflow = "part"'));
     const batch = await previewOf(automation.id);
-    expect([codes(batch), batch.fingerprint]).toEqual([expect.arrayContaining(['workflow_many_targets', 'batch_not_available']), null]);
+    expect([codes(batch), batch.fingerprint]).toEqual([expect.arrayContaining(['workflow_many_targets', 'items_required']), null]);
     fs.writeFileSync(workflowFile('auto'), AUTO.replace('name = "auto"', 'name = "auto"\nstandalone = false'));
     const part = await previewOf(automation.id);
     expect([codes(part), part.fingerprint]).toEqual([['workflow_not_standalone'], null]);

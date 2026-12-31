@@ -28,6 +28,8 @@ export class FakeStepRuntime implements StepRuntime {
 
   record(_start: BatchStart): void {}
 
+  async ending(_run: RunRef, _stepRowId: number): Promise<void> {}
+
   async start(partnerStart: PartnerStart): Promise<void> {
     // The batch's own rows are not among what these tests ask of conversations.
     const step = partnerStart as StepStart;
