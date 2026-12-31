@@ -123,7 +123,7 @@ describe('KindStepRuntime', () => {
     );
     await runner.begin(run);
     expect([agent.asked(), judge.asked()]).toEqual([[], []]);
-    expect(db.prepare('SELECT state, reason FROM run_steps').all()).toEqual([{ state: 'confirm', reason: 'batch_not_available' }]);
+    expect(db.prepare('SELECT state, reason FROM run_steps').all()).toEqual([{ state: 'confirm', reason: 'start_failed: batch_not_available' }]);
     expect(await runner.stop(run)).toEqual([]);
     expect([agent.cancels, judge.cancels]).toEqual([[], []]);
   });

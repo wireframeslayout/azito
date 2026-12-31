@@ -16,7 +16,8 @@ import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { writesFiles } from './stepKinds';
 import type { StepRow } from './StepRow';
 import { confirmRev, previousSummaries, questionRev } from './waitingRev';
-import { REQUEST_QUESTION_PREFIX, type StepEnd, type StepRuntime, type StepStart } from './StepRuntime';
+import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
+import { isBatchStart, REQUEST_QUESTION_PREFIX, type PartnerStart, type StepEnd, type StepRuntime } from './StepRuntime';
 
 /** The question that was answered, and what the person had read with it (`questionRev`) when that is known. */
 export interface ShownQuestion {
@@ -83,6 +84,7 @@ export class StepRunner {
   private locks = new KeyedMutex();
   private rows: SqliteRunStepRepository;
   private store: SqliteStepsRunStore;
+  private items: SqliteRunItemRepository;
   /** Rows something is being asked about now: a recovery leaves them to whoever asks. */
   private handing = new Set<number>();
   private closed = false;
@@ -101,6 +103,7 @@ export class StepRunner {
   constructor(private db: SqliteDatabase, private runtime: StepRuntime, private changed: (run: RunRef, moved: TaskStatus | null) => void) {
     this.rows = new SqliteRunStepRepository(db);
     this.store = new SqliteStepsRunStore(db);
+    this.items = new SqliteRunItemRepository(db);
   }
 
   /** Starts what can be started. Calling it again asks nothing twice. */
@@ -199,7 +202,7 @@ export class StepRunner {
    */
   private async decision(
     run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null,
-  ): Promise<() => StepStart[]> {
+  ): Promise<() => PartnerStart[]> {
     for (const id of this.rows.stopPending(run.runId).filter((pending) => target.rowIds.includes(pending))) {
       const why = await this.cancel(id);
       // Going on would put the next step beside a partner that may still be at work in the same folder.
@@ -215,7 +218,7 @@ export class StepRunner {
 
   private writeDecision(
     run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string | null, now: TreeState | null,
-  ): StepStart[] {
+  ): PartnerStart[] {
     const all = this.rows.list(run.runId);
     const own = all.filter((row) => row.stepId === target.stepId);
     const attempt = own.filter((row) => row.attempt === target.attempt);
@@ -233,6 +236,10 @@ export class StepRunner {
     const asShown = waiting.length === target.rowIds.length && waiting.every((row) => target.rowIds.includes(row.id))
       && (target.rev === undefined || target.rev === confirmRev(waiting, previousSummaries(snapshot, step, all)));
     if (superseded || waiting.length === 0 || !asShown || attempt.some((row) => row.state === 'running')) throw outdated;
+    // Asked again, the step would take sub-threads in a second time.
+    if (decision.type === 'reject' && step.kind === 'threads' && this.items.hasDone(run.runId, step.id)) {
+      throw new StepRequestOutdatedError('batch_cannot_redo', `Step "${step.id}" has merged sub-threads already: it cannot be sent back`);
+    }
     // An approved row keeps its reason: it says the run went on although the step did not succeed.
     const changes: Array<[number, StepRowChange]> = decision.type === 'approve'
       ? approval(step, waiting, decision.choice)
@@ -402,11 +409,11 @@ export class StepRunner {
     return this.store.refOf(row.runId);
   }
 
-  private async turn(run: RunRef, write: () => StepStart[]): Promise<void> {
+  private async turn(run: RunRef, write: () => PartnerStart[]): Promise<void> {
     await this.turnAfter(run, async () => write);
   }
 
-  private async turnAfter(run: RunRef, look: () => Promise<() => StepStart[]>): Promise<void> {
+  private async turnAfter(run: RunRef, look: () => Promise<() => PartnerStart[]>): Promise<void> {
     const starts = await this.lockedAfter(run, look) ?? [];
     await Promise.all(starts.map((start) => this.request(run, start)));
   }
@@ -415,12 +422,12 @@ export class StepRunner {
    * `write` runs in one transaction, refused for a run that is not `steps`; what it returns is asked after the lock. Null
    * when the hub is stopping and nothing was written.
    */
-  private async locked(run: RunRef, write: () => StepStart[]): Promise<StepStart[] | null> {
+  private async locked(run: RunRef, write: () => PartnerStart[]): Promise<PartnerStart[] | null> {
     return this.lockedAfter(run, async () => write);
   }
 
   /** As `locked`; `look` reads what the write rests on while no other change of the run can come between. */
-  private async lockedAfter(run: RunRef, look: () => Promise<() => StepStart[]>): Promise<StepStart[] | null> {
+  private async lockedAfter(run: RunRef, look: () => Promise<() => PartnerStart[]>): Promise<PartnerStart[] | null> {
     return this.locks.withLock(String(run.runId), async () => {
       if (this.closed) return null;
       const write = await look();
@@ -442,7 +449,7 @@ export class StepRunner {
     }).finally(() => this.handing.delete(stepRowId));
   }
 
-  private advance(run: RunRef, sendBack?: SendBack): StepStart[] {
+  private advance(run: RunRef, sendBack?: SendBack): PartnerStart[] {
     if (!this.store.isActive(run)) return [];
     const snapshot = this.store.snapshot(run);
     this.store.setHold(run, snapshot ? null : 'snapshot_mismatch');
@@ -453,6 +460,7 @@ export class StepRunner {
     }
     const actions = decideNext(snapshot.steps, this.rows.list(run.runId));
     const { starts, finished } = applyDecision(this.rows, run, snapshot, actions, sendBack);
+    for (const start of starts) if (isBatchStart(start)) this.runtime.record(start);
     // What a step that writes does is not held against the read-only steps after it.
     if (starts.some((start) => start.writes)) this.store.setReadOnlyBaseline(run, null);
     this.publishStatus(run, finished ? 'review' : null);
@@ -517,7 +525,7 @@ export class StepRunner {
     else if (approvesChange && now) this.store.setReadOnlyBaseline(run, { ...baseline, state: now, flagged: [] });
   }
 
-  private recordEnd(run: RunRef, stepRowId: number, end: StepEnd, look: TreeLook | null): StepStart[] {
+  private recordEnd(run: RunRef, stepRowId: number, end: StepEnd, look: TreeLook | null): PartnerStart[] {
     const row = this.rows.get(stepRowId);
     if (!row) return [];
     if (row.state !== 'running') {
@@ -567,7 +575,7 @@ export class StepRunner {
     this.store.setQuestions(run, this.store.questions(run).filter((question) => question.stepRowId !== stepRowId));
   }
 
-  private async request(run: RunRef, start: StepStart): Promise<void> {
+  private async request(run: RunRef, start: PartnerStart): Promise<void> {
     try {
       // Nothing is awaited between this look and the call: a row stopped before it is not asked.
       if (this.closed || this.rows.get(start.stepRowId)?.state !== 'running') return;

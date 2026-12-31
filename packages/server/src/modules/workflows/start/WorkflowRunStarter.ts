@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import type { RunRef, RunSummary } from '../../runs/Run';
-import { RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { ResourceGuard } from '../../servers/resources/ResourceGuard';
 import type { ServerConfig } from '../../servers/Server';
@@ -58,7 +58,7 @@ interface Built {
 
 /** Problems of the thread or of the workflow itself, which a start answers as such and not as a changed preview. */
 const OWN_PROBLEMS: ReadonlyMap<string, number> = new Map([
-  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409],
+  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409], ['owned_by_batch', 409],
   [BATCH_NOT_AVAILABLE, 409], ['workflow_not_standalone', 409],
 ]);
 
@@ -87,6 +87,7 @@ export class WorkflowRunStarter {
     const { fingerprint, requestId, ...request } = body;
     const hash = requestHash({ threadId, fingerprint, ...request });
     return this.once(threadId, requestId, hash, async () => {
+      assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId));
       const { preview, startable } = await this.build(this.require(threadId), request);
       refuseOwnProblems(preview.problems);
       if (!startable || preview.fingerprint !== fingerprint) {
@@ -108,9 +109,10 @@ export class WorkflowRunStarter {
   /**
    * Starts a run from a snapshot made before. No definition is read and the snapshot is not made again; what may have
    * changed since (the thread, the server, the folder, the worktree) is looked at. Takes the thread family's lock: a
-   * caller that holds it already waits for ever.
+   * caller that holds it already waits for ever. `beforeCreate` is asked in that lock, with nothing awaited between it
+   * and the writing of the run: a reason it returns keeps the run from being made.
    */
-  async startFromSnapshot(threadId: number, prepared: PreparedRun): Promise<RunSummary> {
+  async startFromSnapshot(threadId: number, prepared: PreparedRun, beforeCreate?: () => StartProblem | null): Promise<RunSummary> {
     const { fingerprint, serverName, requestId } = prepared;
     const read = readPrepared(prepared);
     if ('problem' in read) refuse(read.problem);
@@ -123,11 +125,11 @@ export class WorkflowRunStarter {
       if (refused) refuse(refused);
       await this.assertResources(server!);
       const { thread, task } = this.require(threadId);
-      const [found] = threadProblems(thread, this.deps);
+      const [found] = threadProblems(thread, this.deps, requestId);
       if (found) refuse(found);
       const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
-      return this.launch(threadId, { ...prepared, snapshot }, hash, basis);
+      return this.launch(threadId, { ...prepared, snapshot }, hash, basis, beforeCreate);
     });
   }
 
@@ -159,6 +161,7 @@ export class WorkflowRunStarter {
    */
   private async launch(
     threadId: number, { snapshot, fingerprint, serverName, requestId }: Omit<PreparedRun, 'projectId'>, hash: string, basis: string,
+    beforeCreate?: () => StartProblem | null,
   ): Promise<RunSummary> {
     // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
     const refusal = await this.deps.folderRefusal(this.require(threadId).thread.projectId!, serverName);
@@ -168,6 +171,10 @@ export class WorkflowRunStarter {
     }
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
+    // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
+    assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
+    const calledOff = beforeCreate?.();
+    if (calledOff) refuse(calledOff);
     const { continues, branches } = snapshot.target;
     const run = this.deps.runs.startSteps(threadId, {
       serverName,

@@ -37,7 +37,7 @@ beforeEach(() => {
   clock = new FakeClock();
   source = actionSource({ actions, threads, warn: () => {} });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source }, blocked: () => null,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source }, blocked: () => null,
     clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 });

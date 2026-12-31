@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { expect, vi } from 'vitest';
 import type { WorkflowRunPreview, WorkflowRunStart } from '@azito/contract';
-import { createStepExecution, type StepExecution } from '../createStepExecution';
+import { createStepExecution, type BatchExecutionDeps, type StepExecution } from '../createStepExecution';
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { GitDiffService } from '../../modules/git/GitDiffService';
@@ -130,8 +130,14 @@ export function whileResourcesAreMeasured(work: () => void): void { duringResour
 let duringTrustCheck: () => void = () => undefined;
 export function whileTrustIsAsked(work: () => void): void { duringTrustCheck = work; }
 
-/** The hub's parts over the harness, as `wiring.ts` puts them together. */
-export function attach(): void {
+/** What a test that carries batches out puts in place of what the hub does not have yet. */
+export type TestBatch = Pick<BatchExecutionDeps, 'merge' | 'timing'>;
+
+/**
+ * The hub's parts over the harness, as `wiring.ts` puts them together. With `batch`, also the coordinator of the batches,
+ * which the hub does not have yet.
+ */
+export function attach(batch?: TestBatch): void {
   const { db } = harness;
   const tasks = new SqliteTaskRepository(db, null as never);
   const sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
@@ -143,7 +149,9 @@ export function attach(): void {
   if (!profiles.findByName('std')) {
     profiles.create({ name: 'std', label: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: [] });
   }
+  gate = new ThreadGate(threads, new KeyedMutex());
   execution = createStepExecution({
+    ...(batch && { batch: { ...batch, gate, starter: () => starter } }),
     db,
     sessions: harness.sessions,
     taskRepo: tasks,
@@ -159,7 +167,6 @@ export function attach(): void {
     changed: (run, moved) => { if (moved) announced.push([run.taskId, moved]); },
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
   });
-  gate = new ThreadGate(threads, new KeyedMutex());
   const folderRefusal = projectFolderRefusal(new StartLocationPolicy({
     serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
   }), new SqliteSessionRepository(db));

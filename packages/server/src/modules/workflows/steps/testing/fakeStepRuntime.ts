@@ -1,7 +1,7 @@
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart } from '../StepRuntime';
 
 /** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
 export class FakeStepRuntime implements StepRuntime {
@@ -23,7 +23,11 @@ export class FakeStepRuntime implements StepRuntime {
   changes: (stepRowId: number) => Promise<string | null> = async () => null;
   now: TreeState | null = null;
 
-  async start(step: StepStart): Promise<void> {
+  record(_start: BatchStart): void {}
+
+  async start(partnerStart: PartnerStart): Promise<void> {
+    // The batch's own rows are not among what these tests ask of conversations.
+    const step = partnerStart as StepStart;
     this.starts.push(step);
     await this.onStart(step);
     const failure = this.failStart(step);

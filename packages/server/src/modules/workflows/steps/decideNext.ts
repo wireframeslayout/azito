@@ -1,6 +1,6 @@
 import { collectAncestors } from '../stepRules';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
-import { stepKindOf, unavailableReason } from './stepKinds';
+import { stepKindOf, UNKNOWN_STEP_KIND } from './stepKinds';
 import { isSettled, stepProgress, type StepProgress, type StepStatus } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
 
@@ -26,7 +26,7 @@ function startStep(progress: StepProgress, causes: number[]): StepAction {
   const { step } = progress;
   const attempt = progress.attempt + 1;
   const kind = stepKindOf(step);
-  if (kind === null) return { type: 'hold', stepId: step.id, attempt, reason: unavailableReason(step), causes };
+  if (kind === null) return { type: 'hold', stepId: step.id, attempt, reason: UNKNOWN_STEP_KIND, causes };
   return { type: 'start', stepId: step.id, attempt, profiles: kind.partners(step), causes };
 }
 
