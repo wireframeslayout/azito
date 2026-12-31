@@ -60,6 +60,7 @@ import { PullRequestCreator } from './PullRequestCreator';
 import { PhaseLoopRunner } from './PhaseLoopRunner';
 import { appendLogAndEmit } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
+import { StartStoppedError } from './StartStoppedError';
 import { TaskNotFoundError } from './TaskNotFoundError';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
@@ -102,6 +103,17 @@ function sleep(ms: number): Promise<void> {
 interface ExecutionAttempt {
   pending: RunRef | null;
   started: RunRef | null;
+  /** What the call has made on the host so far, to be taken back when it is stopped while starting. */
+  window: { server: ServerConfig; muxWorkspace: string; windowName: string; tokenId: number } | null;
+  /** Only a worktree the task had none of before this call. */
+  worktree: { server: ServerConfig; workingDir: string; path: string } | null;
+}
+
+/** An execution that has not reached its worker yet: what stops one sees it from the moment it begins. */
+interface StartingExecution {
+  unitId: number;
+  abortController: AbortController;
+  settled: Promise<void>;
 }
 
 interface RunningExecution {
@@ -161,6 +173,7 @@ interface AnswerAttempt {
 
 export class ExecuteTaskUseCase {
   private runningExecutions = new Map<number, RunningExecution[]>();
+  private startingExecutions = new Map<number, StartingExecution>();
 
   private hasRunningExecution(taskId: number): boolean {
     return [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === taskId);
@@ -960,15 +973,49 @@ export class ExecuteTaskUseCase {
   }
 
   private async executeLocked(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
-    const attempt: ExecutionAttempt = { pending: null, started: null };
+    const attempt: ExecutionAttempt = { pending: null, started: null, window: null, worktree: null };
+    const abortController = new AbortController();
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    this.startingExecutions.set(taskId, { unitId, abortController, settled });
     try {
-      await this.runExecution(unitId, taskId, attempt, options);
+      await this.runExecution(unitId, taskId, attempt, abortController.signal, options);
     } catch (err) {
       const run = attempt.started ?? attempt.pending;
       if (!run) throw err;
       const recorded = attempt.started ? this.failLeftWorking(attempt.started, unitId, err) : false;
+      if (err instanceof StartStoppedError) await this.discardStoppedStart(attempt, unitId);
       throw failedInRun(err, run, { recorded });
+    } finally {
+      this.startingExecutions.delete(taskId);
+      settle();
     }
+  }
+
+  /** Asked after each wait of a start, before it goes on to make or send something. */
+  private assertStartWanted(taskId: number, signal: AbortSignal): void {
+    if (signal.aborted || !this.taskRepo.findById(taskId)) throw new StartStoppedError(taskId);
+  }
+
+  /** Closes the window of a stopped start and removes the worktree it made, unless something is in it. */
+  private async discardStoppedStart({ started, window, worktree }: ExecutionAttempt, unitId: number): Promise<void> {
+    if (!started) return;
+    if (window) {
+      await this.rollbackWindowAfterPostCreationFailure(started, window.server, window.muxWorkspace, window.windowName, window.tokenId, 'start_stopped_rollback');
+    }
+    if (!worktree) return;
+    try {
+      const kept = await this.getWorktreeService(worktree.server).removeIfClean(worktree.workingDir, worktree.path);
+      if (kept) this.appendLog(started, unitId, 'command', { type: 'worktree_kept', path: worktree.path, message: kept.reason });
+      else this.taskRepo.updateRun(started, { worktreePath: null, worktreeBranch: null });
+    } catch (err) {
+      this.appendLog(started, unitId, 'command', { type: 'worktree_cleanup_failed', message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** Resolves once no start of the task is under way. */
+  startSettled(taskId: number): Promise<void> {
+    return this.startingExecutions.get(taskId)?.settled ?? Promise.resolve();
   }
 
   /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */
@@ -997,7 +1044,7 @@ export class ExecuteTaskUseCase {
     return this.hasRunningExecution(taskId);
   }
 
-  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
+  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, signal: AbortSignal, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -1153,6 +1200,7 @@ export class ExecuteTaskUseCase {
     // superseded. `server` is reassigned to the fresh row so every
     // subsequent use in this function (including the real task-window
     // creation below) sees it too.
+    this.assertStartWanted(taskId, signal);
     let sessionResult: { created: boolean; server: ServerConfig };
     try {
       sessionResult = await ensureSessionWithLock(this.resolveDriver(server), this.serverIsolationLock, server, muxWorkspace);
@@ -1261,8 +1309,9 @@ export class ExecuteTaskUseCase {
               : preWorkspaces.find((ws) => ws.name === muxWorkspace && (ws.kind ?? oldKind) === oldKind)?.windows.find((w) => w.name === currentTask.tmuxWindow);
             // The server lock and the listing were waited for: another run may be the current one by now, and its task's window stays.
             const beforeClosing = this.taskRepo.findById(taskId);
-            if (!beforeClosing) throw new Error(`Task ${taskId} not found`);
+            if (!beforeClosing) throw new StartStoppedError(taskId);
             assertLegacyStart(beforeClosing);
+            this.assertStartWanted(taskId, signal);
             await confirmOldWindowGone(
               killDriver,
               freshServer,
@@ -1305,6 +1354,7 @@ export class ExecuteTaskUseCase {
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
+                this.assertStartWanted(taskId, signal);
                 assertLaunchValuesHold(this.projectServerRepo, launch);
                 this.reverifyGateInLock(currentTask, unitId, { operation: 'execute', run: beforeStart }, fs, detectedBaseBranch);
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
@@ -1359,7 +1409,7 @@ export class ExecuteTaskUseCase {
       // (routes.ts) to translate correctly, not be swallowed into the
       // generic "Failed to create tmux window" wrap below.
       if (err instanceof ExecutionGateDeniedError || err instanceof ExecutionGatePendingApprovalError) throw err;
-      if (err instanceof RunEngineUnsupportedError) throw err;
+      if (err instanceof RunEngineUnsupportedError || err instanceof StartStoppedError) throw err;
       if (err instanceof LaunchValuesGoneError) {
         this.appendLog(beforeStart(), unitId, 'command', { type: 'launch_aborted', message: err.message });
         throw err;
@@ -1368,6 +1418,9 @@ export class ExecuteTaskUseCase {
     }
     server = createdServer;
     const run = prepared.run!;
+    attempt.window = { server, muxWorkspace, windowName, tokenId };
+    if (prepared.worktree && workingDir && !task.worktreePath) attempt.worktree = { server, workingDir, path: prepared.worktree.path };
+    this.assertStartWanted(taskId, signal);
 
     const executeDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: executeDriver.kind, workspace: muxWorkspace, window: windowName };
@@ -1514,6 +1567,7 @@ export class ExecuteTaskUseCase {
     // whether worktree creation below resolves `origin/<baseBranch>` instead
     // of the plain `baseBranch`.
     const distStatus: 'distributed' | 'already_current' | null = distOutcome.required ? distOutcome.distStatus : null;
+    this.assertStartWanted(taskId, signal);
 
     if (startedAsProgram) {
       // The worktree was made before the window (see the window creation above): the window already starts in it.
@@ -1529,6 +1583,8 @@ export class ExecuteTaskUseCase {
           reason === 'worktree_path_rejected_rollback' ? { worktreePath: null, worktreeBranch: null } : undefined);
       });
       effectiveDir = wt.path;
+      if (!task.worktreePath) attempt.worktree = { server, workingDir, path: wt.path };
+      this.assertStartWanted(taskId, signal);
 
       try {
         // effectiveDir is a resolved (symlink-free) real path (see PathContainment.ts) and is shell-quoted before it is typed into the
@@ -1674,6 +1730,7 @@ export class ExecuteTaskUseCase {
         this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
       } catch (launchErr) {
         if (launchErr instanceof RunReplacedError) throw launchErr;
+        this.assertStartWanted(taskId, signal);
         if (launchErr instanceof TuiNotReadyError && launchErr.reason === 'bypass_permissions_dialog') {
           this.appendLog(run, unitId, 'command', {
             type: 'bypass_permissions_dialog',
@@ -1704,6 +1761,7 @@ export class ExecuteTaskUseCase {
       }
     }
 
+    this.assertStartWanted(taskId, signal);
     const abortController = new AbortController();
     const executions = this.runningExecutions.get(unitId) || [];
     executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
@@ -2748,29 +2806,19 @@ export class ExecuteTaskUseCase {
   }
 
   stop(unitId: number, taskId?: number): boolean {
-    const executions = this.runningExecutions.get(unitId);
-    if (!executions || executions.length === 0) return false;
-    if (taskId !== undefined) {
-      const exec = executions.find((e) => e.taskId === taskId);
-      if (!exec) return false;
-      exec.abortController.abort();
-    } else {
-      for (const exec of executions) {
-        exec.abortController.abort();
-      }
-    }
-    return true;
+    const executions = [
+      ...(this.runningExecutions.get(unitId) ?? []),
+      ...[...this.startingExecutions].filter(([, start]) => start.unitId === unitId).map(([id, start]) => ({ taskId: id, ...start })),
+    ].filter((execution) => taskId === undefined || execution.taskId === taskId);
+    for (const execution of executions) execution.abortController.abort();
+    return executions.length > 0;
   }
 
   stopByTaskId(taskId: number): boolean {
-    for (const [, executions] of this.runningExecutions) {
-      const exec = executions.find((e) => e.taskId === taskId);
-      if (exec) {
-        exec.abortController.abort();
-        return true;
-      }
-    }
-    return false;
+    const executions = [...this.runningExecutions.values()].flat().filter((execution) => execution.taskId === taskId);
+    const starting = this.startingExecutions.get(taskId);
+    for (const execution of starting ? [...executions, starting] : executions) execution.abortController.abort();
+    return executions.length > 0 || starting !== undefined;
   }
 
   /** Backing data for GET /api/operations (running execution runs), keyed by unitId. */

@@ -114,6 +114,7 @@ function makeOpts(taskOverrides?: Partial<Task>): WithTaskKeyedRepo<TasksRouteOp
     },
     executeTaskUseCase: {
       stopByTaskId: vi.fn(() => false),
+      startSettled: vi.fn(async () => undefined),
       execute: vi.fn(),
       followUp: vi.fn(),
       events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },

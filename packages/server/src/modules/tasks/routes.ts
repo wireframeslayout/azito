@@ -747,8 +747,12 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const deleteIt = async () => {
         // Before any lock: a start in progress holds the thread's until its worker is up, and is to be stopped now.
         executeTaskUseCase.stopByTaskId(id);
+        // What that start made is taken back by the start itself, which knows it.
+        await executeTaskUseCase.startSettled(id);
         if (!taskRepo.stepsHold(id)) {
-          const refused = await remove(task);
+          const started = taskRepo.findById(id);
+          if (!started) return gone;
+          const refused = await remove(started);
           if (refused) return kept409(refused);
           // A workflow run started meanwhile has a partner that must not be left without its task.
           return taskRepo.stepsHold(id) ? stillAtWork(['it was started while the task was being deleted']) : forget();

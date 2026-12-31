@@ -14,6 +14,7 @@ import { resolvePhaseSidekick } from '../sidekicks/resolvePhaseSidekick';
 import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
+import { StartStoppedError } from '../tasks/execution/StartStoppedError';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
@@ -280,6 +281,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (err instanceof StartStoppedError) return reply.status(409).send({ error: err.message, code: 'start_stopped' });
         if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'thread_closing' || err.code === 'project_closing'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)

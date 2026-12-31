@@ -130,7 +130,7 @@ async function deleteThread(threadId: number, query = '') {
     windowRepo: new SqliteWindowRepository(db),
     logRepo: new SqliteExecutionLogRepository(db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    executeTaskUseCase: { stopByTaskId: () => false },
+    executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => undefined },
     threadGate: gate,
     threadConversations: new ThreadConversations(db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),

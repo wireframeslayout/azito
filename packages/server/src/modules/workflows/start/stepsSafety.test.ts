@@ -60,7 +60,7 @@ function archiveService(): ThreadArchiveService {
   const closer = new TaskThreadRunCloser({
     taskRepo: taskRepo(),
     taskCleanupService: cleanupService(),
-    executeTaskUseCase: { stopByTaskId: () => false },
+    executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => undefined },
     windowRepo: new SqliteWindowRepository(harness.db),
     log: { warn: () => {} },
     stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),
@@ -83,7 +83,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    executeTaskUseCase: { stopByTaskId },
+    executeTaskUseCase: { stopByTaskId, startSettled: async () => undefined },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
     deleteThread: noAutomation,
@@ -98,6 +98,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
 /** The hub's Unit execution, as far as it goes before anything of a Unit is needed. */
 const unitExecution = (): ExecuteTaskUseCase => Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
   threadGate: gate,
+  startingExecutions: new Map(),
   unitRepo: { findById: () => ({ id: 1 }) },
   taskRepo: taskRepo(),
   serverRepo: harness.serverRepo,
@@ -312,6 +313,7 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
     const restore = new TaskRestoreService({
       taskRepo: taskRepo(), serverRepo: harness.serverRepo, transportFactory: harness.transportFactory,
       threadGate: new ThreadGate(threads, new KeyedMutex()),
+      startingExecutions: new Map(),
     } as unknown as ConstructorParameters<typeof TaskRestoreService>[0]);
     await expect(restore.restore(taskRepo().findById(threadId)!, { warn: () => {} })).rejects.toMatchObject(kept);
 

@@ -80,7 +80,7 @@ export const unitRouteContract = {
       403: z.object({ error: z.string(), message: z.string().optional(), operation: z.string().optional() }),
       404: apiErrorSchema,
       /**
-       * `parent_archived`, `thread_archived`, `project_closing`, `run_engine_unsupported` (a steps run), `insufficient_resources` (with the
+       * `parent_archived`, `thread_archived`, `project_closing`, `start_stopped`, `run_engine_unsupported` (a steps run), `insufficient_resources` (with the
        * measurement) or `execution_pending_approval` (with a message).
        */
       409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional(), resources: z.unknown().optional() }),

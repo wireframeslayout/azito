@@ -47,7 +47,7 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     windowRepo: windows,
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    executeTaskUseCase: { stopByTaskId: () => false },
+    executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => undefined },
     threadArchiveService: { hasOpenConversations: () => false },
     threadGate: gate,
     deleteThread: noAutomation,

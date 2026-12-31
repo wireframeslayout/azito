@@ -53,6 +53,9 @@ interface World {
     released: () => boolean;
   };
   closeCalls: Array<{ released: boolean }>;
+  /** The worktree service an execution makes and takes back worktrees with. */
+  worktrees: { create: ReturnType<typeof vi.fn>; removeIfClean: ReturnType<typeof vi.fn> };
+  setWorkerType: (workerType: string) => void;
   stopByTaskId: ReturnType<typeof vi.fn>;
   server: Record<string, unknown>;
   openWindow: ReturnType<typeof vi.fn>;
@@ -111,6 +114,10 @@ function buildWorld(): World {
   });
   const removeWorktree = vi.fn(async () => undefined);
   const stopByTaskId = vi.fn(() => false);
+  const worktrees = {
+    create: vi.fn(async (_dir: string, taskId: number) => ({ path: `/repo/.worktrees/g2-${taskId}`, branch: `task/g2-${taskId}-slug` })),
+    removeIfClean: vi.fn(async () => null),
+  };
   const logRepo = new SqliteExecutionLogRepository(db);
   const auditLog = { record: vi.fn() };
   const events = new EventEmitter();
@@ -237,7 +244,7 @@ function buildWorld(): World {
     projectServerRepo as never,
     sidekickLoader as never,
     logRepo as never,
-    { create: vi.fn(() => ({ remove: removeWorktree })) } as never,
+    { create: vi.fn(() => ({ remove: removeWorktree, ...worktrees })) } as never,
     { findPullRequestByBranch: vi.fn(async () => null) } as never,
     transportFactory as never,
     {} as never,
@@ -246,7 +253,7 @@ function buildWorld(): World {
     windowRepo,
     sessionStrategyFactory as never,
     { sync: vi.fn(async () => {}) } as never,
-    {} as never,
+    { supersedeRunning: vi.fn() } as never,
     { emitSignal: vi.fn(), subscribe: vi.fn(() => () => {}) } as never,
     { isConnected: vi.fn(() => false), isBoundConnected: vi.fn(() => false), sendCommand: vi.fn(async () => {}), clearExitMarker: vi.fn(), issueLaunch: vi.fn(() => undefined) } as never,
     unitTypeLoader as never,
@@ -394,7 +401,8 @@ function buildWorld(): World {
       unitTypeLoader,
       muxDriverRegistry,
     }) as unknown as UnitsRouteOptions,
-    transport, closeCalls, stopByTaskId, server, openWindow, listWorkspaces, muxDriver,
+    transport, closeCalls, worktrees, stopByTaskId, server,
+    setWorkerType: (workerType) => { Object.assign(unit, { workerType, workerRuntime: 'tui' }); }, openWindow, listWorkspaces, muxDriver,
     setServerMissing: (name) => { missingServerName = name; },
     setDefaultUnitId: (unitId) => { project.defaultUnitId = unitId; },
     setClosePause: (pause) => { closePause = pause; },
@@ -1805,3 +1813,75 @@ function addPrimaryWindowForFollowUp(id: number): void {
     name: 'azito', kind: 'tmux', windows: [{ name: windowName }],
   }]);
 }
+
+/** A wait of a start, held until the test lets it go. */
+function held<T>(value: () => T): { entered: Promise<void>; release: () => void; wait: () => Promise<T> } {
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => { enter = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  return { entered, release, wait: async () => { enter(); await released; return value(); } };
+}
+
+describe('a start that is stopped before its worker is at work', () => {
+  const stops: Array<[string, (id: number) => Promise<unknown>]> = [
+    ['the task is deleted', async (id) => {
+      const app = Fastify();
+      await app.register(tasksRoutes, {
+        ...world.routeOptions(), executeTaskUseCase: world.executeUseCase,
+        deleteThread: async (_id, _running, _principal, work) => { await work(); return undefined; },
+        threadConversations: { adoptLoose: () => 0 } as never,
+      });
+      const res = await app.inject({ method: 'DELETE', url: `/api/tasks/${id}` });
+      expect(res.body).toBe('{"ok":true}');
+      expect(res.statusCode).toBe(200);
+      await app.close();
+    }],
+    ['the Unit is stopped', async (id) => { expect(world.executeUseCase.stop(10, id)).toBe(true); }],
+    ['its project is being deleted', async (id) => { expect(world.executeUseCase.stopByTaskId(id)).toBe(true); }],
+  ];
+
+  const waits = {
+    'the window is being made': () => {
+      const hold = held(() => ({ ref: { kind: 'tmux' as const, workspace: 'azito', window: 'w-srv' }, result: { stdout: '', stderr: '', code: 0 }, windowName: 'w-srv' }));
+      world.openWindow.mockImplementation(hold.wait);
+      return hold;
+    },
+    'the worktree is being made': () => {
+      const hold = held(() => ({ path: '/repo/.worktrees/g2-1', branch: 'task/g2-1-slug' }));
+      world.worktrees.create.mockImplementation(hold.wait);
+      return hold;
+    },
+    'the worker is coming up': () => {
+      world.setWorkerType('claude');
+      const hold = held(() => 'claude');
+      vi.spyOn(TuiWorkerRuntime.prototype, 'launch').mockImplementation(hold.wait);
+      return hold;
+    },
+  };
+
+  describe.each(Object.entries(waits))('while %s', (wait, holdAt) => {
+    it.each(stops)('takes back the window and the worktree when %s', async (_name, stop) => {
+      const id = world.createTask('t');
+      world.transport.run.mockImplementation(async () => ({ stdout: '', stderr: '', exitCode: 0, code: 0 }));
+      world.taskRepo.update(id, { baseBranch: 'main' });
+      // The window's ref is made from the kind of the driver.
+      Object.assign(world.muxDriver, { kind: 'tmux' });
+      const hold = holdAt();
+      const starting = world.executeUseCase.execute(10, id).then(() => null, (err: unknown) => err);
+      await Promise.race([hold.entered, starting.then((err) => { throw new Error(`the start ended before the wait: ${String(err)}`); })]);
+
+      const stopping = stop(id);
+      // The request is taken in before the wait ends; a deletion then waits for the start.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      hold.release();
+      await stopping;
+      expect(await starting).toMatchObject({ name: 'StartStoppedError' });
+
+      expect(world.closeCalls.length).toBeGreaterThan(0);
+      expect(world.executeUseCase.getRunning()).toEqual({});
+      expect(world.windowRepo.findByTask(id)).toEqual([]);
+      if (wait !== 'the window is being made') expect(world.worktrees.removeIfClean).toHaveBeenCalledWith('/repo', expect.stringContaining('.worktrees'));
+    });
+  });
+});
