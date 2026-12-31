@@ -131,7 +131,7 @@ const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')
  * The subthread `t` of a fire that is over, with nothing left in it for a person: the list of the automation's fires leads
  * to it. An automation that runs often makes thousands, which every read of the threads would carry.
  */
-const DONE_FIRE = `EXISTS (SELECT 1 FROM automation_fires f WHERE f.child_thread_id = t.id AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
+const DONE_FIRE = `t.id IN (SELECT f.child_thread_id FROM automation_fires f WHERE f.child_thread_id IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
   AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.thread_id = t.id AND a.state = 'open')
   AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0 AND s.archived_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_steps p ON p.run_id = r.id WHERE r.task_id = t.id AND p.stop_pending = 1)`;
