@@ -12,9 +12,11 @@ export interface ThreadSignals {
   mine: number;
   working: boolean;
   fresh: boolean;
+  /** A person stopped the thread's own run. Said of that row alone: there is nothing to attend to. */
+  halted: boolean;
 }
 
-type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh';
+type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh' | 'halted';
 
 /** The activity of windows and the endings not seen yet, looked up by what a thread has. */
 interface MarkSources {
@@ -63,26 +65,29 @@ export function chatSignals(chat: ChatSession, sources: MarkSources): ThreadSign
     mine: waiting ? 1 : 0,
     working: isWorking(mark) || window?.status === 'working',
     fresh: sources.freshSessions.has(chat.id) || (windowId !== null && sources.freshWindows.has(windowId)),
+    halted: false,
   };
 }
 
 function addSignals(a: ThreadSignals, b: ThreadSignals): ThreadSignals {
-  return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh };
+  return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh, halted: a.halted };
 }
 
 /** A thread with its conversations, without its subthreads. */
 export function ownSignals({ thread, chats }: ThreadNode, sources: MarkSources): ThreadSignals {
   const run = thread.run?.status;
+  const halted = thread.run?.stoppedByPerson ?? false;
   const inChats = new Set(chats.map(cliWindowOf));
   const windows = (sources.windowsByTask.get(thread.id) ?? []).filter((w) => w.windowId === undefined || !inChats.has(w.windowId));
   // A run that waits and its window that waits are the same question: counted once.
   const runWaits = run === 'waiting_input' || run === 'phase_review' || run === 'pending_approval'
     || windows.some((w) => w.status === 'blocked');
   return chats.map((chat) => chatSignals(chat, sources)).reduce(addSignals, {
-    stopped: run === 'failed',
+    stopped: run === 'failed' && !halted,
     mine: thread.openActions.confirm + thread.openActions.todo + (runWaits ? 1 : 0),
     working: run === 'running' || run === 'in_progress' || windows.some((w) => w.status === 'working'),
     fresh: sources.freshTasks.has(thread.id),
+    halted,
   });
 }
 
@@ -100,20 +105,21 @@ export function rowSignals(node: ThreadNode, sources: MarkSources, isDrawn: (thr
 export function undrawnWaiting(nodes: ThreadNode[], sources: MarkSources, isDrawn: (threadId: number) => boolean): ThreadSignals {
   const undrawn = nodes.filter((node) => !isDrawn(node.thread.id));
   const mine = undrawn.reduce((sum, node) => sum + rowSignals(node, sources, isDrawn).mine, 0);
-  return { stopped: false, mine, working: false, fresh: false };
+  return { stopped: false, mine, working: false, fresh: false, halted: false };
 }
 
 /** What waits and what is new in all the threads, said where none of them is drawn. */
 export function waitingInAll(nodes: ThreadNode[], sources: MarkSources): ThreadSignals {
   const all = nodes.map((node) => totalSignals(node, sources));
-  return { stopped: false, mine: all.reduce((sum, s) => sum + s.mine, 0), working: false, fresh: all.some((s) => s.fresh) };
+  return { stopped: false, mine: all.reduce((sum, s) => sum + s.mine, 0), working: false, fresh: all.some((s) => s.fresh), halted: false };
 }
 
-export function pickMark({ stopped, mine, working, fresh }: ThreadSignals): ThreadMarkKind | null {
+export function pickMark({ stopped, mine, working, fresh, halted }: ThreadSignals): ThreadMarkKind | null {
   if (stopped) return 'stopped';
   if (mine > 0) return 'mine';
   if (working) return 'working';
-  return fresh ? 'fresh' : null;
+  if (fresh) return 'fresh';
+  return halted ? 'halted' : null;
 }
 
 /** A row that is shown however far down it is. One that only stopped is not: old failures would fill the list. */

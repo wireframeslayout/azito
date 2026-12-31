@@ -36064,6 +36064,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -51098,12 +51102,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -51552,12 +51560,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -51736,12 +51748,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -52862,12 +52878,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -53046,12 +53066,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -53488,12 +53512,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -53672,12 +53700,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -54322,6 +54354,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "stoppedByPerson": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -54331,7 +54366,8 @@
                               "runId",
                               "number",
                               "status",
-                              "endReason"
+                              "endReason",
+                              "stoppedByPerson"
                             ]
                           },
                           {
@@ -61020,6 +61056,9 @@
                     "status": {
                       "type": "string"
                     },
+                    "stoppedByPerson": {
+                      "type": "boolean"
+                    },
                     "active": {
                       "type": "boolean"
                     },
@@ -61229,6 +61268,7 @@
                     "runId",
                     "number",
                     "status",
+                    "stoppedByPerson",
                     "active",
                     "stopping",
                     "unstopped",
@@ -95703,6 +95743,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -96041,6 +96085,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -97033,6 +97081,10 @@
                     },
                     "holder": {
                       "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "const": false
                     }
                   },
                   "required": [
@@ -111347,12 +111399,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -111531,12 +111587,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -113387,12 +113447,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -113571,12 +113635,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -114085,12 +114153,16 @@
                                 "legacy",
                                 "steps"
                               ]
+                            },
+                            "stoppedByPerson": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
-                            "engine"
+                            "engine",
+                            "stoppedByPerson"
                           ]
                         },
                         {
@@ -114269,12 +114341,16 @@
                                       "legacy",
                                       "steps"
                                     ]
+                                  },
+                                  "stoppedByPerson": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
-                                  "engine"
+                                  "engine",
+                                  "stoppedByPerson"
                                 ]
                               },
                               {
@@ -115871,6 +115947,29 @@
                               "message"
                             ]
                           }
+                        },
+                        "notices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "push_no_remote",
+                                  "pr_not_possible",
+                                  "pr_uncertain"
+                                ]
+                              },
+                              "stepId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "stepId"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -115880,7 +115979,8 @@
                         "target",
                         "previousWorktree",
                         "externalText",
-                        "problems"
+                        "problems",
+                        "notices"
                       ]
                     },
                     "parentThreadId": {
@@ -117130,6 +117230,29 @@
                           "message"
                         ]
                       }
+                    },
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "push_no_remote",
+                              "pr_not_possible",
+                              "pr_uncertain"
+                            ]
+                          },
+                          "stepId": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "stepId"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -117139,7 +117262,8 @@
                     "target",
                     "previousWorktree",
                     "externalText",
-                    "problems"
+                    "problems",
+                    "notices"
                   ]
                 }
               }

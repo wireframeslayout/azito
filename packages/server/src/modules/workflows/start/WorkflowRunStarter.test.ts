@@ -169,6 +169,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked()))).not.toEqual([]);
     await stops;
     await starter.stop(threadId, first.id);
+    expect(starter.progress(threadId, first.id)).toMatchObject({ status: 'failed', stoppedByPerson: true });
     expect(statusOf(first.id)).toBe('failed');
     expect(rowOf(first.id, 'plan')!.state).toBe('cancelled');
     await until(() => harness.sessions.service.detail(plan.sessionId!).turns[0].state === 'interrupted', 'the turn to be interrupted');

@@ -184,6 +184,7 @@ describe('a confirmation in the list', () => {
     await act(run);
     await send();
     expect(stateOf(id)).toEqual({ state: 'returned', code: 'already_answered' });
+    expect(listed()).toEqual([]);
   });
 
   it('leaves nothing behind when the write fails, and can be given again', async () => {

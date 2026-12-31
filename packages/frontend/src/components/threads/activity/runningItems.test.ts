@@ -18,7 +18,7 @@ describe('runningItems', () => {
   it('lists what works and what waits, the waiting first', () => {
     const thread = detail({
       subthreads: [aThread(4, { conversations: { open: 1, working: 1, waiting: 0 } }), aThread(5)],
-      run: { id: 7, status: 'waiting_input', engine: 'legacy' },
+      run: { id: 7, status: 'waiting_input', engine: 'legacy', stoppedByPerson: false },
     });
     const chats = [aChat(2, 1, { activity: 'running' }), aChat(3, 1)];
     expect(runningItems(thread, chats, sources).map((item) => [item.kind, item.id, item.state])).toEqual([
@@ -27,7 +27,7 @@ describe('runningItems', () => {
   });
 
   it('lists nothing for an archived thread', () => {
-    const thread = detail({ archivedAt: '2027-01-01 00:00:00', run: { id: 7, status: 'running', engine: 'legacy' } });
+    const thread = detail({ archivedAt: '2027-01-01 00:00:00', run: { id: 7, status: 'running', engine: 'legacy', stoppedByPerson: false } });
     expect(runningItems(thread, [aChat(2, 1, { activity: 'running' })], sources)).toEqual([]);
   });
 });

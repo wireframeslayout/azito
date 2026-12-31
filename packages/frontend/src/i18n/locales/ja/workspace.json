@@ -188,7 +188,7 @@
     "window": "ウィンドウ",
     "sessionWindowCount_one": "{{name}} ({{count}} ウィンドウ)",
     "sessionWindowCount_other": "{{name}} ({{count}} ウィンドウ)",
-    "muxKindUnavailable": "{{kind}} では作成できません（{{reason}}）",
+    "muxKindUnavailable": "{{kind}} では作れませんでした（{{reason}}）。",
     "addFailed": "ウィンドウを追加できませんでした: {{error}}",
     "incompleteTitle": "ウィンドウの追加が完了していません",
     "createUnknown": "ウィンドウを作成できたか確認できません（{{error}}）。サーバー画面のウィンドウ一覧を確認してください。作成されていて使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録できます。",
@@ -407,6 +407,12 @@
       "tmuxMissing": "tmux が入っていません",
       "unavailable": "利用できません",
       "misaoNotInstalled": "このサーバーには misao が入っていません"
+    },
+    "next": {
+      "misaoUnreachable": "サーバーの設定の「セットアップ」で、misao の状態を確かめてください（そのマシンの端末では misao status）。",
+      "misaoIncompatible": "サーバーの設定の「セットアップ」で、misao を更新してください。",
+      "misaoNotInstalled": "サーバーの設定の「セットアップ」から入れられます。",
+      "tmuxMissing": "サーバーの設定の「セットアップ」から入れられます。"
     }
   },
   "misaoInstall": {
@@ -449,7 +455,8 @@
           "stopped": "止まっています",
           "mine": "自分の番が {{count}} 件",
           "working": "動いています",
-          "fresh": "新しい返事があります"
+          "fresh": "新しい返事があります",
+          "halted": "止めました"
         }
       },
       "addEnvironment": "環境を追加",
@@ -1407,11 +1414,18 @@
       "failed": "失敗",
       "cancelled": "止めた"
     },
+    "pushNotice": {
+      "push_no_remote": "このリポジトリにはリモート origin がありません。push と PR 作成は「{{step}}」のステップで止まります。",
+      "push_only_no_remote": "このリポジトリにはリモート origin がありません。push は「{{step}}」のステップで止まります。",
+      "pr_not_possible": "origin はこのマシンのフォルダーです。「{{step}}」のステップは push まで行います。PR は作れません。",
+      "pr_uncertain": "origin に PR を作れるかを確かめられません。「{{step}}」のステップで push はしますが、PR は作れないことがあります。"
+    },
     "outcome": {
       "running": "動いています",
       "waiting_input": "質問の答えを待っています",
       "phase_review": "確認を待っています",
       "finished": "終わりました",
+      "stopped": "止めました",
       "ended": "終わりました（止めたか、失敗しました）",
       "stopping": "止めています",
       "unstopped": "止まったことを確かめられていません"

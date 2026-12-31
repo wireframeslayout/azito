@@ -255,6 +255,14 @@ export class MisaoWindowsInstaller {
     return isBlockedByPolicy(result.stdout);
   }
 
+  /** `isBlockedByAppControl` of the release the host has, or of `bundledVersion` where none was switched to. */
+  async isReleaseBlocked(target: WindowsTarget, bundledVersion: string | undefined): Promise<boolean> {
+    const { host, installedVersion } = await target.fetchMisaoStatus();
+    const version = installedVersion ?? bundledVersion;
+    if (!version || !host.windows) return false;
+    return this.isBlockedByAppControl(target, win32.join(host.windows.misaoRoot, version, 'misao.exe'));
+  }
+
   private async assertMayRun(session: Session): Promise<void> {
     const { exe } = this.layout(session, session.bundle.version);
     if (await this.isBlockedByAppControl(session.target, exe)) throw new MisaoServiceError('app_control_blocked', APP_CONTROL_MESSAGE);

@@ -18,6 +18,7 @@ import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
 import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
+import PushNotices from './PushNotices';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
 import { ProfileField, ServerField, WorkflowField } from './StartFields';
@@ -323,6 +324,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           </Notice>
         )}
         {body && !preview && !error && <LoadingState />}
+        {preview && <PushNotices preview={preview} />}
         {preview && (
           <div ref={stepList} tabIndex={-1} role="group" aria-label={t('workflow.start.previewLabel')} className="workflow-preview" aria-busy={!current || undefined}>
             {general.length > 0 && (

@@ -415,6 +415,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentBundler: AgentBundler;
   agentUpdater: AgentUpdater;
   agentRecoveryWatchdog: AgentRecoveryWatchdog;
+  /** Whether Windows refuses to run misao on a server (an application control setting). */
+  appControlBlocksMisao: (server: ServerConfig) => Promise<boolean>;
   /** Brings back the hub's own misao when its daemon died; present only where that misao is a Windows task AZITO installs. */
   localMisaoWatchdog: LocalMisaoWatchdog | undefined;
   harnessUpdater: HarnessUpdater;
@@ -658,11 +660,27 @@ function buildAgentRecoveryWatchdog(infra: SharedInfra, repos: Repositories): Ag
     isMisaoDown: async (server) => {
       return isManagedMisaoDown(await infra.transportFactory.getAgentTransport(server).fetchMisaoStatus());
     },
-    reviveMisao: (server, force) => infra.misaoAgentInstaller.reviveWindowsDaemon(infra.transportFactory.getAgentTransport(server), force),
+    reviveMisao: async (server, force) => {
+      const outcome = await infra.misaoAgentInstaller.reviveWindowsDaemon(infra.transportFactory.getAgentTransport(server), force);
+      // The server's page says what keeps its misao down.
+      if (outcome === 'app_control_blocked') infra.misao.servers.agentNode(server.name)?.connection.setBlockedByAppControl(true);
+      return outcome;
+    },
     lock: infra.serverIsolationMutex,
     now: Date.now,
     logger: { info: (m) => console.log(`[agent-recovery] ${m}`), warn: (m) => console.warn(`[agent-recovery] ${m}`) },
   });
+}
+
+/** Asks the server's host whether Windows refuses to run misao there, and has its connection say so from then on. */
+function buildAppControlProbe(infra: SharedInfra, misaoService: MisaoServiceService): (server: ServerConfig) => Promise<boolean> {
+  return async (server) => {
+    // The hub's own service tells its connection by itself.
+    if (server.type === 'local') return misaoService.isBlockedByAppControl();
+    const blocked = await infra.misaoAgentInstaller.isBlockedByAppControl(infra.transportFactory.getAgentTransport(server));
+    infra.misao.servers.agentNode(server.name)?.connection.setBlockedByAppControl(blocked);
+    return blocked;
+  };
 }
 
 function buildLocalMisaoWatchdog(misaoService: MisaoServiceService): LocalMisaoWatchdog | undefined {
@@ -1609,6 +1627,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     agentUpdater,
     agentRecoveryWatchdog,
     localMisaoWatchdog: buildLocalMisaoWatchdog(systemUpdateModule.misaoService),
+    appControlBlocksMisao: buildAppControlProbe(infra, systemUpdateModule.misaoService),
     harnessUpdater,
     agentHostRecorder,
     ...appServices,

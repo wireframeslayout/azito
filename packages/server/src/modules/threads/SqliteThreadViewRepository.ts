@@ -2,6 +2,7 @@ import type { RunEngine } from '../runs/Run';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { TaskStatus } from '@azito/contract';
 import { currentRunSql } from '../../shared/db/currentRun';
+import { runStoppedByPersonSql } from '../../shared/db/stoppedByPerson';
 import type { ActionKind } from '../actions/Action';
 
 export interface ThreadViewRow {
@@ -17,7 +18,7 @@ export interface ThreadViewRow {
   lastActivityAt: string;
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
-  run: { id: number; status: TaskStatus; engine: RunEngine } | null;
+  run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean } | null;
 }
 
 export interface ThreadConversationRow {
@@ -55,6 +56,7 @@ interface ThreadDbRow {
   run_id: number | null;
   run_status: TaskStatus | null;
   run_engine: RunEngine | null;
+  run_stopped_by_person: number;
 }
 
 interface ConversationDbRow {
@@ -81,7 +83,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     lastActivityAt: row.last_activity_at,
     openSubthreads: row.open_subthreads,
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
-    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine },
+    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
   };
 }
 
@@ -99,7 +101,8 @@ const THREAD_SELECT = `
     ${openActionCount('todo')} AS open_todos,
     run.id AS run_id,
     run.status AS run_status,
-    run.engine AS run_engine
+    run.engine AS run_engine,
+    ${runStoppedByPersonSql('run')} AS run_stopped_by_person
   FROM tasks t ${CURRENT_RUN_JOIN}`;
 
 export class SqliteThreadViewRepository {

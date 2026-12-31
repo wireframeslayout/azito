@@ -173,6 +173,8 @@ export default function SetupSection({ server, installStatus, installStatusError
   const closedRows = closedSetupRows(server.hostProfile);
   const chromiumBlockReason = hostFeatureBlockReason(server.hostProfile, 'browserRuntime', t);
   const tmuxBlockReason = hostFeatureBlockReason(server.hostProfile, 'tmux', t);
+  // A Windows agent runs the browser, only Setup cannot put Chromium there: the Browser tab says how.
+  const chromiumByHand = chromiumBlockReason !== null && isRemote;
 
   if (!installStatus) {
     if (installStatusError === 'failed') {
@@ -403,8 +405,8 @@ export default function SetupSection({ server, installStatus, installStatusError
           label={t('setup.browserRuntime')}
           item={chromiumBlockReason ? { installed: false } : installStatus.chromium!}
           optional
-          stateOverride={chromiumBlockReason ? { label: t('setup.stateUnavailable'), tone: 'default' } : undefined}
-          description={chromiumBlockReason ?? t('setup.browserRuntimeDesc')}
+          stateOverride={chromiumBlockReason ? { label: t(chromiumByHand ? 'setup.stateByHand' : 'setup.stateUnavailable'), tone: 'default' } : undefined}
+          description={chromiumByHand ? t('setup.browserRuntimeByHand') : chromiumBlockReason ?? t('setup.browserRuntimeDesc')}
           running={installingChromium}
           action={chromiumBlockReason ? undefined : (
             <InstallActionButton

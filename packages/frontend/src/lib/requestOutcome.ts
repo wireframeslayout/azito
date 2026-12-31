@@ -19,7 +19,9 @@ const MUX_NOT_USED = ['driver_not_registered', 'protocol_incompatible', 'not_ins
 const UNSUPPORTED = ['unsupported_os', 'unsupported_host', 'git_not_found'];
 
 function wasNotDone(status: number, body: unknown): boolean {
-  const { error, reason, code } = (body ?? {}) as { error?: unknown; reason?: unknown; code?: unknown };
+  const { error, reason, code, created } = (body ?? {}) as { error?: unknown; reason?: unknown; code?: unknown; created?: unknown };
+  // The hub says so itself: it turned the request down before asking anything of the host.
+  if (created === false) return true;
   if (error === 'agent_unreachable') return NOT_SENT.includes(String(reason));
   if (error === 'mux_driver_unavailable' || error === 'mux_kind_unavailable') return MUX_NOT_USED.includes(String(reason));
   if (status === 501) return error === 'mux_operation_unsupported' || UNSUPPORTED.includes(String(code));

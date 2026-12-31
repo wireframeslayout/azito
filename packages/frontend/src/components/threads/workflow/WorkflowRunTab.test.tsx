@@ -21,7 +21,7 @@ vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.
 const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
-  runId: 9, number: 2, status: 'running', active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
+  runId: 9, number: 2, status: 'running', stoppedByPerson: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
   worktreePath: '/p/.worktrees/g2-612', branch: 'task/g2-612', startedAt: '2026-12-31 00:00:00', endedAt: null, steps, ...more,
 });
 
@@ -69,6 +69,15 @@ it('shows where the run stands and opens the item that waits', async () => {
   expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 612 });
   await click(/Conversation W-1/);
   expect(open).toHaveBeenCalledWith('chat', { projectId: 1, sessionId: 41 });
+});
+
+it.each([
+  [true, 'Stopped'],
+  [false, 'Ended (stopped or failed)'],
+])('says of a run that is over whether a person stopped it (%s)', async (stoppedByPerson, said) => {
+  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled' })] })], { active: false, status: 'failed', stoppedByPerson });
+  await mount();
+  expect(screen.getByRole('status').textContent).toBe(said);
 });
 
 it('says that it is stopping, and waits for the same stop when pressed again', async () => {

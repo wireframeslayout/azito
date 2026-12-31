@@ -1,3 +1,4 @@
+import { isStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 import type { TaskStatus } from '../../tasks/TaskStatus';
 import { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { BatchState } from './BatchState';
@@ -10,7 +11,7 @@ export function childOutcome(state: BatchState, threadId: number, childRunId: nu
   if (!run) return 'child_lost';
   if (run.status === 'review') return 'done';
   if (run.status === 'failed') {
-    const stopped = new SqliteRunStepRepository(state.db).list(childRunId).some((row) => row.reason?.startsWith('stopped_by_user'));
+    const stopped = new SqliteRunStepRepository(state.db).list(childRunId).some((row) => isStoppedByPerson(row.reason));
     return stopped ? 'child_stopped' : 'child_failed';
   }
   return state.store.isActive({ taskId: threadId, runId: childRunId }) ? 'working' : 'child_lost';
