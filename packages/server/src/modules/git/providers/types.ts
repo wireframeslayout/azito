@@ -14,7 +14,13 @@ export interface RemoteIssue {
   body: string | null;
   state: string;
   labels: { name: string; color: string }[];
-  user: { login: string; avatarUrl: string };
+  /** `id` is the service's number for the user, which stays when the name changes. Null where it is not said. */
+  user: { login: string; avatarUrl: string; id: number | null };
+  /** Written through an app, or possibly: also where the service does not say. */
+  viaApp: boolean;
+  /** Brought in from elsewhere (an import, a mail), or possibly: also where the service does not say. */
+  fromElsewhere: boolean;
+  isPullRequest: boolean;
   createdAt: string;
   updatedAt: string;
   htmlUrl: string;
@@ -49,6 +55,27 @@ export interface ListIssuesOptions extends WatchReadOptions {
   perPage?: number;
   /** trueの場合キャッシュ読み取りをスキップして常に最新を取得する */
   fresh?: boolean;
+}
+
+export type RemoteUserKind = 'user' | 'bot';
+
+export interface RemoteUser {
+  id: number;
+  login: string;
+  kind: RemoteUserKind;
+}
+
+/**
+ * Who wrote an issue's words, with the words as they were in the same answer. `clean`: the service's record shows that
+ * nobody but the author has written the title or the body, and that the issue was opened where it is. Anything that
+ * cannot be told is `unknown`.
+ */
+export interface IssueProvenance {
+  title: string;
+  body: string | null;
+  authorId: number | null;
+  authorKind: RemoteUserKind | null;
+  verdict: 'clean' | 'edited_by_other' | 'moved' | 'unknown';
 }
 
 export interface ListIssuesResult {
@@ -121,6 +148,10 @@ export interface IGitProviderClient {
   listIssues(ref: RepoRef, opts?: ListIssuesOptions): Promise<ListIssuesResult>;
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
   getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;
+  /** Null when there is no such user, or one with no number: an organization is none. Rejects when it cannot be read. */
+  getUserByLogin(ref: RepoRef, login: string, opts?: WatchReadOptions): Promise<RemoteUser | null>;
+  /** Never cached. Rejects when it cannot be read, also without a key. */
+  getIssueProvenance(ref: RepoRef, issueNumber: number, opts?: WatchReadOptions): Promise<IssueProvenance>;
   /** Whether someone outside the repository's members can read it, and so write an issue there. Rejects when it cannot be read. */
   isPublicRepository(ref: RepoRef, opts?: WatchReadOptions): Promise<boolean>;
   listPullRequests(ref: RepoRef, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult>;

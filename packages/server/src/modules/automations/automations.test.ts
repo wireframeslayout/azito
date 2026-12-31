@@ -81,7 +81,7 @@ beforeEach(async () => {
   const repo = new SqliteAutomationRepository(db);
   const auditLog = { record: (entry: { event: string; detail?: unknown }) => { recorded.push({ event: entry.event, detail: entry.detail }); return recorded.length; } };
   const workflowLoader = new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') });
-  const gitProvider = { isPublicRepository: isPublic };
+  const gitProvider = { isPublicRepository: isPublic, getUserByLogin: async () => null };
   sources = {
     repo, threads, runs, projectRepo, projectServerRepo, serverRepo: harness.serverRepo, projectSecretRepo: { findByProject: () => secrets.map((name) => ({ name })) as never },
     folderRefusal: projectFolderRefusal(new StartLocationPolicy({
@@ -103,7 +103,7 @@ beforeEach(async () => {
     const header = request.headers['x-principal'];
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
-  const trial = new AutomationTrial({ ...sources, runs, fires, runner, gate, now: () => 0 });
+  const trial = new AutomationTrial({ ...sources, runs, fires, runner, reader: new FakeIssues(), gate, now: () => 0 });
   await app.register(automationRoutes, { service, preview, trial });
 });
 

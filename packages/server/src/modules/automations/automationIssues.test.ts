@@ -55,7 +55,10 @@ const settings = (more: { labels?: string[]; maxParallel?: number; schedule?: bo
   trigger: more.schedule
     ? { kind: 'schedule' as const, days: 'daily' as const, times: ['09:00'], timeZone: 'Asia/Tokyo' }
     : { kind: 'issue' as const },
-  target: { kind: 'issues' as const, repositoryId, labels: more.labels ?? ['ready'], allowedAuthors: more.allowedAuthors ?? [] },
+  target: {
+    kind: 'issues' as const, repositoryId, labels: more.labels ?? ['ready'],
+    allowedAuthors: (more.allowedAuthors ?? []).map((login) => ({ login })),
+  },
 });
 
 async function make(more: Parameters<typeof settings>[0] = {}): Promise<void> {
@@ -125,7 +128,7 @@ describe('turning on over issues', { timeout: 180_000 }, () => {
   it('leaves out what is open then, and takes what gets the label after', async () => {
     issues().put(1, { title: 'Old', body: 'old' });
     await make();
-    expect((await preview()).issues).toEqual({ matching: 1, unhandled: 1, overLimit: false });
+    expect((await preview()).issues).toMatchObject({ matching: 1, unhandled: 1, overLimit: false, unattended: { count: 0 } });
     await enable();
     expect(seen()).toEqual([key(1)]);
     issues().put(2, { title: 'New', body: 'new' });
@@ -143,11 +146,7 @@ describe('turning on over issues', { timeout: 180_000 }, () => {
     expect(states()).toEqual([[1, 'waiting_approval', null]]);
   });
 
-  it('is refused while authors are allowed, when a page fails, and over the limit only for a baseline', async () => {
-    await make({ allowedAuthors: ['friend'] });
-    expect((await tryEnable()).json()).toMatchObject({ code: 'authors_not_available' });
-
-    await hub.service.delete(automationId, undefined, OPERATOR_PRINCIPAL);
+  it('is refused when a page fails, and over the limit only for a baseline', async () => {
     await make();
     for (let number = 1; number <= 3; number += 1) issues().put(number, { title: `${number}`, body: '' });
     issues().pageSize = 2;

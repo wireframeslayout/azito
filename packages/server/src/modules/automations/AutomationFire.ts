@@ -2,12 +2,20 @@ import { createHash } from 'crypto';
 import type { AutomationFireView } from '@azito/contract';
 import { canonicalJson } from '../workflows/snapshot/fingerprint';
 
+/** The service and host an issue was read from. */
+export interface IssueSource {
+  provider: 'github' | 'gitlab';
+  host: string;
+}
+
 /**
  * The issue a fire is of, as it was copied: these strings are what a person is shown, what the answer is bound to and what
  * `request` is made of.
  */
 export interface FireIssue {
   repositoryId: number;
+  /** Absent in a fire recorded before it was kept. */
+  source?: IssueSource;
   /** `owner/name` as registered when it was read. */
   repository: string;
   number: number;
@@ -31,7 +39,7 @@ export interface FireInput {
  * One time an automation runs. The state of its run is not copied here: a fire holds the way to the start, and what the
  * run came to once it has ended.
  */
-export interface AutomationFire extends Omit<AutomationFireView, 'issue'> {
+export interface AutomationFire extends Omit<AutomationFireView, 'issue' | 'unattendedAuthor'> {
   automationId: number;
   /** Counts what a person has been asked to approve: the same fire asked again has a higher one. */
   rev: number;
@@ -44,6 +52,8 @@ export interface AutomationFire extends Omit<AutomationFireView, 'issue'> {
   /** The scheduled time of a `due` fire. */
   dueAt: string | null;
   input: FireInput;
+  /** The service's number of the author it starts without approval for; null where a person approves. */
+  unattendedAuthorId: number | null;
   /** The ID the run is started with: a run that holds it is this fire's run. */
   startRequestId: string;
   /** Since when there has been no room on the server; null when it has not been short of it. */
@@ -55,7 +65,8 @@ export const hashFireInput = ({ title, request, author }: FireInput): string => 
 );
 
 export function fireView(fire: AutomationFire): AutomationFireView {
-  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, input } = fire;
+  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, rerunOf, input } = fire;
   const issue = input.issue ? { number: input.issue.number, title: input.issue.title, author: input.author } : null;
-  return { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, issue };
+  const unattendedAuthor = fire.unattendedAuthorId === null ? null : input.author;
+  return { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, issue, unattendedAuthor, rerunOf };
 }

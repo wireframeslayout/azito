@@ -3,8 +3,9 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
 } from './types';
+import { readGitLabProvenance } from './gitlabProvenance';
 import { GitProviderHttpError } from './types';
 import { retryAfterMs, watchInit } from './watchRead';
 
@@ -107,7 +108,11 @@ export class GitLabClient implements IGitProviderClient {
       user: {
         login: raw.author?.username || '',
         avatarUrl: raw.author?.avatar_url || '',
+        id: typeof raw.author?.id === 'number' ? raw.author.id : null,
       },
+      viaApp: false,
+      fromElsewhere: raw.imported !== false || raw.service_desk_reply_to !== null,
+      isPullRequest: false,
       createdAt: raw.created_at,
       updatedAt: raw.updated_at,
       htmlUrl: raw.web_url || `${baseUrl}/${owner}/${repo}/-/issues/${raw.iid}`,
@@ -188,6 +193,24 @@ export class GitLabClient implements IGitProviderClient {
 
     this.setCache(cacheKey, issue);
     return issue;
+  }
+
+  async getUserByLogin(ref: RepoRef, login: string, opts: WatchReadOptions = {}): Promise<RemoteUser | null> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const token = this.resolveToken(ref.token, new URL(baseUrl).host);
+    const found = await this.request<any[]>(baseUrl, `/users?${new URLSearchParams({ username: login })}`, token, watchInit(opts));
+    const id: unknown = found[0]?.id;
+    if (typeof id !== 'number') return null;
+    // The list does not say whether it is a bot.
+    const raw = await this.request<any>(baseUrl, `/users/${id}`, token, watchInit(opts));
+    return typeof raw.bot === 'boolean' && typeof raw.username === 'string'
+      ? { id, login: raw.username, kind: raw.bot ? 'bot' : 'user' }
+      : null;
+  }
+
+  async getIssueProvenance(ref: RepoRef, issueNumber: number, opts: WatchReadOptions = {}): Promise<IssueProvenance> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    return readGitLabProvenance(`${baseUrl}/api/graphql`, this.resolveToken(ref.token, new URL(baseUrl).host), ref, issueNumber, opts);
   }
 
   async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {

@@ -23,13 +23,29 @@ const scheduleTrigger = z.object({
 const issueTrigger = z.object({ kind: z.literal('issue') });
 
 const fixedTarget = z.object({ kind: z.literal('fixed'), request: z.string().trim().min(1).max(100_000) });
+/** A user of the repository's service, told by its number: a name can be given up and taken by another. */
+const authorIdentity = z.object({
+  provider: z.enum(['github', 'gitlab']),
+  host: z.string().min(1).max(253),
+  userId: z.number().int().positive(),
+  kind: z.enum(['user', 'bot']),
+  /** As it read when the author was chosen; shown, never compared. */
+  login: z.string().min(1).max(100),
+});
+/** One to be looked up, by the name it has now. */
+const authorName = z.object({ login: z.string().trim().min(1).max(100) });
+
 const issuesTarget = z.object({
   kind: z.literal('issues'),
   repositoryId: z.number().int().positive(),
   /** Empty: every issue, which a public repository cannot be asked for. */
   labels: z.array(z.string().trim().min(1).max(100).regex(/^[^,]+$/)).max(20),
   /** Authors whose issues start without a person's approval. */
-  allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(100),
+  allowedAuthors: z.array(authorIdentity).max(100),
+});
+/** As it is sent: an author already chosen comes back as it was given, a new one by name alone. */
+const issuesTargetBody = issuesTarget.extend({
+  allowedAuthors: z.array(z.union([authorIdentity.strict(), authorName.strict()])).max(100),
 });
 
 const triggerSchema = z.discriminatedUnion('kind', [scheduleTrigger, issueTrigger]);
@@ -51,7 +67,7 @@ const settingsShape = {
 const bodyShape = {
   ...settingsShape,
   trigger: z.discriminatedUnion('kind', [scheduleTrigger.strict(), issueTrigger.strict()]),
-  target: z.discriminatedUnion('kind', [fixedTarget.strict(), issuesTarget.strict()]),
+  target: z.discriminatedUnion('kind', [fixedTarget.strict(), issuesTargetBody.strict()]),
 };
 
 const createBodySchema = z.object({
@@ -159,7 +175,20 @@ export const automationPreviewSchema = z.object({
    * Of an automation over issues, from `POST /api/automations/:id/preview` alone: the open issues that bear the labels, and
    * those of them nothing was made of, which turning on with `includeExisting` takes. Null when they cannot be read.
    */
-  issues: z.object({ matching: z.number(), unhandled: z.number(), overLimit: z.boolean() }).nullable().optional(),
+  issues: z.object({
+    matching: z.number(),
+    unhandled: z.number(),
+    overLimit: z.boolean(),
+    /** Of the unhandled, those that would start without a person's approval. */
+    unattended: z.object({
+      count: z.number(),
+      authors: z.array(z.object({ userId: z.number(), login: z.string(), count: z.number() })),
+      /** Of the allowed authors but not looked at: there were too many, or looking took too long. */
+      unchecked: z.number(),
+      /** The service does not show every move: one from a project the key cannot read goes unnoticed (GitLab). */
+      movesPartlyHidden: z.boolean(),
+    }),
+  }).nullable().optional(),
   /** What was shown when it was last turned on; kept when the hub turned it off, to be compared with. */
   approved: approvedSchema.nullable(),
   problems: z.array(z.object({
@@ -200,6 +229,10 @@ export const automationFireSchema = z.object({
   endedAt: z.string().nullable(),
   /** Of a fire of an issue. */
   issue: z.object({ number: z.number(), title: z.string(), author: z.string().nullable() }).nullable(),
+  /** Set for a fire started, or to be started, without a person's approval because of who wrote the issue. */
+  unattendedAuthor: z.string().nullable(),
+  /** The fire a person had run again. */
+  rerunOf: z.number().nullable(),
 });
 
 const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, contents: true, problems: true }).extend({
@@ -207,11 +240,29 @@ const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps:
   number: z.number(),
   /** Of the run, with its title and request. Null while there are problems. */
   fingerprint: z.string().nullable(),
+  /** The issue as it reads now, where one is tried: `text` is what the run is given. */
+  issue: z.object({
+    number: z.number(),
+    title: z.string(),
+    author: z.string().nullable(),
+    url: z.string().nullable(),
+    text: z.string(),
+    /** What would keep it from being taken on its own. */
+    notes: z.array(z.enum(['closed', 'label_missing'])),
+  }).nullable(),
 });
 
-const trialStartSchema = z.object({
-  /** Left out: the fixed request of the automation. */
+/** At most one is said; with none it is the fixed request of the automation. */
+const trialSubject = {
   request: requestText.optional(),
+  /** The number of an issue of an automation over issues. */
+  issue: z.number().int().positive().optional(),
+  /** An ended fire of an issue: that issue is run again, on what it says now. */
+  rerunOf: z.number().int().positive().optional(),
+};
+
+const trialStartSchema = z.object({
+  ...trialSubject,
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   /** The same ID again answers with the fire it made. */
   requestId: z.string().uuid(),
@@ -270,7 +321,7 @@ export const automationRouteContract = {
   'POST /api/automations/:id/trial/preview': {
     summary: 'What trying the automation once would run, why it could not, and the fingerprint of that run.',
     params,
-    body: z.object({ request: requestText.optional() }).strict(),
+    body: z.object(trialSubject).strict(),
     response: trialPreviewSchema,
     errors,
     validateInput: true,
