@@ -20,7 +20,7 @@ export interface ProjectClosingDeps {
   /** Every row of a project, also a thread never run, which the task lists leave out. */
   threads: Pick<SqliteThreadRepository, 'list'>;
   executions: Pick<ExecuteTaskUseCase, 'stopByTaskId' | 'startSettled'>;
-  conversations: Pick<SessionPutAway, 'endForDeletion' | 'heldByTerminals'>;
+  conversations: Pick<SessionPutAway, 'endForDeletion' | 'heldByTerminals' | 'refusingByTerminals'>;
   worktrees: Pick<TaskCleanupService, 'removeStepsWorktreeOf'>;
   unitPlaces(taskId: number): Promise<UnitPlaceView[]>;
 }
@@ -74,6 +74,9 @@ async function stopAndClear(deps: ProjectClosingDeps, projectId: number, threadI
 export function closeProjectForDeletion(deps: ProjectClosingDeps): (projectId: number, options: ProjectClosingOptions) => Promise<ProjectClosing> {
   const { gate, tasks, threads, executions } = deps;
   return async (projectId, options) => {
+    // A refusal that can be known now stops nothing: what is at work would be lost for a deletion that does not happen.
+    const held = await deps.conversations.refusingByTerminals(projectId);
+    if (held.length > 0) return { refused: conversationsRefusal(held), reopen: () => {} };
     // Before any lock: a start in progress holds its thread's until its worker is up, and is to be stopped now.
     for (const thread of threads.list({ projectId })) executions.stopByTaskId(thread.id);
     // Only a task with a workflow run is waited for; a first run being made looks again where it is written down.

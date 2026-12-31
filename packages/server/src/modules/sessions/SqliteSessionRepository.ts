@@ -369,6 +369,11 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE id = ?").run(id);
   }
 
+  /** Whether a step of a workflow run is at work in the conversation. */
+  atStepWork(sessionId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM run_steps WHERE session_id = ? AND state = 'running' LIMIT 1").get(sessionId) !== undefined;
+  }
+
   /** The conversations of a project that are not archived, steps' included. */
   openOfProject(projectId: number): Session[] {
     return (this.db.prepare('SELECT * FROM sessions WHERE project_id = ? AND archived_at IS NULL ORDER BY id').all(projectId) as SessionRow[]).map(toSession);

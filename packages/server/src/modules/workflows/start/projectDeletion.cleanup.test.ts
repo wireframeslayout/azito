@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { mapAppError } from '../../../app/mapAppError';
 import { closeProjectForDeletion } from '../../../app/projectClosing';
 import {
-  begin, execution, fixture, gate, handedOver, harness, newThread, release, report, rowOf, setUp, tearDown, threads, worktreeOf,
+  begin, execution, fixture, flag, gate, handedOver, harness, newThread, release, report, rowOf, setUp, tearDown, threads, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { RemoteWorktreeService } from '../../git/RemoteWorktreeService';
@@ -15,7 +15,6 @@ import projectsRoutes, { type ProjectsRouteOptions } from '../../projects/routes
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServerRepository';
 import { AgentUnreachableError } from '../../servers/transport/AgentUnreachableError';
-import { SessionError } from '../../sessions/Session';
 import { liveClaudes, newConversation, until } from '../../sessions/testing/sessionHarness';
 import { remainingUnitPlaces } from '../../tasks/remainingUnitPlaces';
 import { SqliteExecutionLogRepository } from '../../tasks/SqliteExecutionLogRepository';
@@ -26,6 +25,17 @@ import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 
 beforeEach(setUp);
 afterEach(tearDown);
+
+/** The conversation is the CLI's, in a window a `claude` runs in. */
+function heldByClaude(sessionId: number): void {
+  const windowId = new SqliteWindowRepository(harness.db).add({
+    ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:cli', muxRef: null, label: 'cli', isPrimary: false,
+    windowType: 'agent', workerType: null, workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: null, paneLayout: null, sleeping: false,
+  });
+  harness.db.prepare("UPDATE sessions SET owner = 'cli', window_id = ? WHERE id = ?").run(windowId, sessionId);
+  const { deps } = harness.sessions.handoff as unknown as { deps: { terminal: { find(): Promise<unknown> } } };
+  vi.spyOn(deps.terminal, 'find').mockResolvedValue({ windowId, claudes: [{ pid: 1, startMs: 1 }], others: [], otherClaude: false });
+}
 
 async function server() {
   const tasks = new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db));
@@ -138,17 +148,26 @@ describe('deleting a project with work in it', { timeout: 180_000 }, () => {
     vi.restoreAllMocks();
   });
 
-  it('does not end what runs in a terminal, and names the conversation', async () => {
-    const id = await chat('hello');
-    harness.db.prepare("UPDATE sessions SET owner = 'cli' WHERE id = ?").run(id);
-    const { deps } = harness.sessions.putAway as unknown as { deps: { handoff: { toChat(): Promise<void> } } };
-    vi.spyOn(deps.handoff, 'toChat').mockRejectedValue(new SessionError(409, 'terminal_running', 'claude is at work there', { running: '1234.5' }));
+  it('stops nothing when a claude in a terminal will refuse it, and names the conversation', async () => {
+    const threadId = newThread();
+    const run = await begin(threadId);
+    await handedOver(run.id, 'plan');
+    const busy = await newConversation(harness.sessions, fixture);
+    await harness.sessions.service.send(busy, { id: randomUUID(), text: `hold:${flag('chat')}`, kind: 'typed' });
+    const turn = () => harness.sessions.service.detail(busy).turns.at(-1)!.state;
+    await until(() => turn() === 'running', 'the chat to be at work');
+    const inTerminal = await chat('hello');
+    heldByClaude(inTerminal);
     const { delete: deleteProject } = await server();
 
     const refused = await deleteProject();
 
-    expect(refused.json()).toMatchObject({ code: 'conversations_still_running', conversations: [{ sessionId: id, reason: 'in_terminal' }] });
-    harness.db.prepare("UPDATE sessions SET owner = 'chat' WHERE id = ?").run(id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'conversations_still_running', conversations: [{ sessionId: inTerminal, reason: 'in_terminal' }] });
+    expect(turn()).toBe('running');
+    expect(rowOf(run.id, 'plan')!.state).toBe('running');
+    release('chat');
+    release('plan');
   });
 
   it('takes no message while the project is being deleted', async () => {

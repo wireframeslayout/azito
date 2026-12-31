@@ -27,7 +27,7 @@ export interface SessionPutAwayDeps extends RemoveStoppedDeps {
   requests: SessionRequests;
   delivery: SessionDelivery;
   service: Pick<SessionService, 'halt'>;
-  handoff: Pick<SessionHandoff, 'toChat'>;
+  handoff: Pick<SessionHandoff, 'toChat' | 'hasClaudeInWindow'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   windows: Pick<IWindowRepository, 'findById'>;
 }
@@ -94,6 +94,31 @@ export class SessionPutAway implements ThreadConversationCloser {
       this.deps.tools.archived(sessionId);
     }
     return { left: failed.filter((result) => !notStopped.includes(result)), notStopped };
+  }
+
+  /**
+   * Those of a project whose terminal is known, before anything is stopped, to refuse its deletion: a `claude` runs there,
+   * or a workflow step at work is in it.
+   */
+  async refusingByTerminals(projectId: number): Promise<UnendedConversationView[]> {
+    const refusing: UnendedConversationView[] = [];
+    for (const session of this.deps.sessions.openOfProject(projectId)) {
+      if (session.owner !== 'cli' || !this.deps.serverRepo.findByName(session.serverName)) continue;
+      if (this.deps.sessions.atStepWork(session.id) || await this.hasClaude(session.id)) {
+        refusing.push(this.unended(session, 'in_terminal', 'open in a terminal'));
+      }
+    }
+    return refusing;
+  }
+
+  /** A window that cannot be looked at is found out when the conversation is ended. */
+  private async hasClaude(sessionId: number): Promise<boolean> {
+    try {
+      return await this.deps.handoff.hasClaudeInWindow(sessionId);
+    } catch (err) {
+      if (err instanceof HubStoppingError) throw err;
+      return false;
+    }
   }
 
   /** Those of a project a CLI has in a window that is still there. */
