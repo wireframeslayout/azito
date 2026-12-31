@@ -129,7 +129,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 - `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
 - `run_step` の答えは、確認なら `{ action: 'approve', choice? }` か `{ action: 'reject', comment }`（指示は必須）、質問なら `{ action: 'answer', text }`。`comment` と `text` は空白だけにできず、4000 文字まで。`itemId` と `rev` は `GET /api/waiting-items` が返す。
-- `run_item`（まとめて進めるで止まったサブスレッド）の答えは `{ action }`。`retry`（新しい試行）、`skip`（とばす）、頼っている件があるときは `skip` の代わりに `skip_dependents`（頼っているものも一緒にとばす）か `skip_unlink`（頼りを外して始める）、`stop`（まとめ全体を止める）。詳細に、頼っている件の名前と、作業フォルダーの続きになるか・コミットしていないファイルの数が出る。まとめて進めるは、この版ではまだ始められない。
+- `run_item`（まとめて進めるで止まったサブスレッド）の答えは `{ action }`。`retry`（新しい試行）、`skip`（とばす）、頼っている件があるときは `skip` の代わりに `skip_dependents`（頼っているものも一緒にとばす）か `skip_unlink`（頼りを外して始める）、`stop`（まとめ全体を止める）。詳細に、頼っている件の名前と、作業フォルダーの続きになるか・コミットしていないファイルの数が出る。とばす・もう一度を選んでも、そのサブスレッドの実行が止まったと確かめられるまでは離さず、新しい試行も始めない（親の進み具合に「サブスレッドが止まるのを待っています」と出る）。まとめて進めるは、この版ではまだ始められない。
 - `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
 - `execution_approval` は、外から来た文を使うタスクの、承認待ちの実行。`itemId` は実行の番号。答えは `{ action: 'approve', fingerprint }`（`fingerprint` は読んだ詳細のもの）か `{ action: 'deny' }`。承認待ちの回ごとに番号を持ち、渡すときに、答えがその回のもので、人が見た依頼と同じかを確かめる。違えば動かさずに `returned`（`changed`）。承認も拒否も、タスクの画面と同じ扱いになる。監査の記録には、預けた端末が残る。
 - `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。

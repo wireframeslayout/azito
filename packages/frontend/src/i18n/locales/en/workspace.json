@@ -1595,6 +1595,7 @@
       "also_caused_by": "There are other causes too.",
       "in_terminal": "The conversation is in use in a terminal.",
       "no_question": "There is no question to answer.",
+      "waiting_to_stop": "Waiting for sub-threads to stop:",
       "waiting_for_place": "Waiting for a place for a conversation."
     },
     "threads": "Sub-threads",

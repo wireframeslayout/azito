@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { childRuns, item, setUpBatch, startBatch, started, sub, tearDownBatch } from '../../../app/testing/batchHarness';
 import { asked, execution, fixture, gate, harness, newThread, starter } from '../../../app/testing/workflowStartHarness';
+import { noAutomation } from '../../../app/testing/noAutomation';
 import { mapAppError } from '../../../app/mapAppError';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
@@ -48,6 +49,7 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     executeTaskUseCase: { stopByTaskId: () => false },
     threadArchiveService: { hasOpenConversations: () => false },
     threadGate: gate,
+    deleteThread: noAutomation,
     threadConversations: new ThreadConversations(harness.db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
   } as unknown as TasksRouteOptions);

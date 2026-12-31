@@ -3,12 +3,14 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  assemble, childRow, childRuns, finish, item, itemOf, itemsOf, merge, parentIs, parentRow, setUpBatch, startBatch, started,
+  TIMING, assemble, childRow, childRuns, finish, item, itemOf, itemsOf, merge, parentIs, parentRow, setUpBatch, startBatch, started,
   stateIs, states, stubborn, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import {
   asked, execution, fixture, gate, harness, newThread, starter, threads, whileResourcesAreMeasured, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
+import { parseRunSnapshot } from '../snapshot/fingerprint';
+import type { RunRef } from '../../runs/Run';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { closeProjectForDeletion } from '../../../app/projectClosing';
 import { until } from '../../sessions/testing/sessionHarness';
@@ -59,7 +61,7 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     await parentIs(run, 'done');
 
     expect(merge.merged).toEqual([a, b, c]);
-    expect(parentRow(run).summary).toContain('3 件を取り込み、0 件をとばした');
+    expect(parentRow(run).summary).toContain('3 merged, 0 skipped');
     expect([owner(a), owner(b), owner(c)]).toEqual([null, null, null]);
     // The sub-thread's branch starts where the parent's work branch was, and opens no PR of its own.
     const made = harness.db.prepare("SELECT content FROM run_snapshots s JOIN runs r ON r.id = s.run_id WHERE r.task_id = ?").get(a) as { content: string };
@@ -102,7 +104,7 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     await answer(Number(shown.itemId), 'skip_dependents');
     await parentIs(run, 'done');
     expect(states(run)).toEqual(['skipped', 'skipped', 'skipped']);
-    expect(parentRow(run).summary).toContain('0 件を取り込み');
+    expect(parentRow(run).summary).toContain('0 merged');
   });
 
   it('starts what waited for a skipped one when the dependency is dropped, and takes one answer only', async () => {
@@ -222,7 +224,7 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     const run = await startBatch(parent, [item(a)]);
     await started(a);
     await finish(a);
-    await stateIs(run, a, 'merging');
+    await until(() => merge.merged.length === 1, 'the merge to be asked');
 
     const stopping = execution.runner.stop(run);
     release();
@@ -319,7 +321,8 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
   it('starts nothing in the family while the thread is being archived or deleted', async () => {
     const { parent, a } = threeOf();
     let during: unknown;
-    await gate.withStopped(parent, {
+    await gate.withBatchStopped(parent, {
+      holdsBatch: () => true,
       check: () => {},
       stop: async () => {
         during = await gate.withActive(a, () => 'started').catch((err: unknown) => err);
@@ -329,6 +332,35 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     });
     expect(during).toMatchObject({ code: 'thread_closing' });
     expect(await gate.withActive(a, () => 'started')).toBe('started');
+  });
+
+  it('is found when it began while the lock was waited for, and stopped before the work', async () => {
+    const parent = newThread();
+    const done: string[] = [];
+    let looked = 0;
+
+    await gate.withBatchStopped(parent, {
+      holdsBatch: () => ++looked > 1,
+      check: () => { done.push('check'); },
+      stop: async () => { done.push('stop'); return []; },
+      work: async () => { done.push('work'); },
+    });
+
+    expect(done).toEqual(['check', 'stop', 'work']);
+  });
+
+  it('refuses a run from a snapshot, an automation\'s door, on a sub-thread it holds', async () => {
+    const { parent, a } = threeOf();
+    await startBatch(parent, [item(a)]);
+    await started(a);
+    const { content, fingerprint } = harness.db.prepare(
+      'SELECT s.content, s.fingerprint FROM run_snapshots s JOIN runs r ON r.id = s.run_id WHERE r.task_id = ?',
+    ).get(a) as { content: string; fingerprint: string };
+
+    await expect(starter.startFromSnapshot(a, {
+      snapshot: parseRunSnapshot(content), fingerprint, serverName: 'local', projectId: 1, requestId: randomUUID(),
+    })).rejects.toMatchObject({ code: 'owned_by_batch' });
+    expect(childRuns(a)).toHaveLength(1);
   });
 
   it('is stopped when its project is being deleted', async () => {
@@ -475,5 +507,90 @@ describe('a batch that a person confirms', { timeout: 120_000 }, () => {
       .rejects.toMatchObject({ code: 'batch_cannot_redo' });
     await execution.runner.confirm(run, target, { type: 'approve' });
     expect(parentRow(run).state).toBe('done');
+  });
+});
+
+/** A sub-thread whose partner goes on when its run is stopped: the run is `failed` and not seen to have stopped. */
+async function withStubbornFailure(run: RunRef, threadId: number): Promise<void> {
+  stubborn.add(childRow(threadId).id);
+  await expect(starter.stop(threadId, childRuns(threadId)[0].id)).rejects.toMatchObject({ code: 'steps_still_running' });
+  await stateIs(run, threadId, 'confirm');
+}
+
+const settleDown = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, TIMING.retryMs * 4));
+
+describe('a sub-thread that has not been seen to stop', { timeout: 120_000 }, () => {
+  it('is skipped, and kept until it has stopped', async () => {
+    const { parent, a } = threeOf();
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    await withStubbornFailure(run, a);
+    await answer(itemOf(run, a).id, 'skip');
+    await settleDown();
+
+    expect(parentRow(run)).toMatchObject({ state: 'running', reason: `waiting_to_stop: #${a}` });
+    expect(owner(a)).toBe(parent);
+
+    stubborn.clear();
+    await parentIs(run, 'done');
+    expect(owner(a)).toBeNull();
+    expect(parentRow(run).reason).toBeNull();
+  });
+
+  it('is asked again only once it has stopped', async () => {
+    const { parent, a } = threeOf();
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    await withStubbornFailure(run, a);
+    await answer(itemOf(run, a).id, 'retry');
+    await settleDown();
+
+    expect(childRuns(a)).toHaveLength(1);
+    expect(itemOf(run, a).state).toBe('waiting');
+    expect(parentRow(run).reason).toBe(`waiting_to_stop: #${a}`);
+
+    stubborn.clear();
+    await started(a, 2);
+    await until(() => parentRow(run).reason === null, 'the reason to go');
+  });
+
+  it('is no longer said not to have stopped once it has, without another press', async () => {
+    const { parent, a } = threeOf();
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    stubborn.add(childRow(a).id);
+    expect(await execution.runner.stop(run)).toHaveLength(1);
+    expect(parentRow(run).pending).toBe(1);
+
+    stubborn.clear();
+    await until(() => parentRow(run).pending === 0, () => `the mark to be taken off: ${JSON.stringify(parentRow(run))}`);
+    expect(parentRow(run).reason).toBe('stopped_by_user');
+    expect(owner(a)).toBeNull();
+  });
+});
+
+describe('the answer to stop the whole batch', { timeout: 120_000 }, () => {
+  it('is carried out after a hub that goes away right after writing it, and nothing more is started', async () => {
+    const { parent, a, b, c } = threeOf();
+    const d = sub(parent, 'd');
+    const run = await startBatch(parent, [item(a), item(b), item(c), item(d)]);
+    await started(a);
+    await started(b);
+    await starter.stop(a, childRuns(a)[0].id);
+    await stateIs(run, a, 'confirm');
+    await started(c);
+    vi.spyOn(execution.runner, 'stop').mockImplementationOnce(() => {
+      execution.close();
+      return Promise.reject(new Error('the hub goes away'));
+    });
+
+    await expect(answer(itemOf(run, a).id, 'stop')).rejects.toThrow('the hub goes away');
+    assemble();
+    await execution.recover();
+
+    await until(() => owner(d) === null, 'the batch to be stopped');
+    expect([childRuns(b)[0].status, childRuns(c)[0].status]).toEqual(['failed', 'failed']);
+    expect(childRuns(d)).toEqual([]);
+    expect(parentRow(run).state).toBe('cancelled');
   });
 });

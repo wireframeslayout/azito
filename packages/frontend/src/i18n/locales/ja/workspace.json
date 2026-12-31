@@ -1595,6 +1595,7 @@
       "also_caused_by": "ほかの原因もあります。",
       "in_terminal": "会話が端末で使われています。",
       "no_question": "答える質問がありません。",
+      "waiting_to_stop": "サブスレッドが止まるのを待っています:",
       "waiting_for_place": "会話の空きを待っています。"
     },
     "threads": "サブスレッド",

@@ -89,10 +89,13 @@ export class SqliteRunItemRepository {
       WHERE s.run_id = ? AND s.step_id = ? AND i.state = 'done' LIMIT 1`).get(runId, stepId) !== undefined;
   }
 
-  /** The rows with something left to do: sub-threads still held, or a step that has let go of them and has not ended. */
+  /**
+   * The rows with something left to do: sub-threads still held, a step that has let go of them and has not ended, or one
+   * called off that is not known to have stopped.
+   */
   openRows(): number[] {
     return (this.db.prepare(`SELECT DISTINCT i.run_step_id AS id FROM run_items i JOIN run_steps s ON s.id = i.run_step_id
-      WHERE i.ended_at IS NULL OR s.state = 'running' ORDER BY i.run_step_id`).all() as Array<{ id: number }>)
+      WHERE i.ended_at IS NULL OR s.state = 'running' OR s.stop_pending = 1 ORDER BY i.run_step_id`).all() as Array<{ id: number }>)
       .map((row) => row.id);
   }
 

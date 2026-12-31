@@ -40,6 +40,6 @@ describe('dependentsOf', () => {
 
 describe('batchSummary', () => {
   it('says how many were taken in, also none', () => {
-    expect(batchSummary([item(1, 'skipped')], () => 'a')).toBe('0 件を取り込み、1 件をとばした\n\n- #1 a: とばした');
+    expect(batchSummary([item(1, 'skipped')], () => 'a')).toBe('0 merged, 1 skipped\n\n- #1 a: skipped');
   });
 });

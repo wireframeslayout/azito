@@ -32,6 +32,6 @@ export function dependentsOf(items: readonly RunItem[], threadId: number): RunIt
 /** What the step returns once every item is settled. */
 export function batchSummary(items: readonly RunItem[], titleOf: (threadId: number) => string): string {
   const merged = items.filter((item) => item.state === 'done').length;
-  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${item.state === 'done' ? '取り込み済み' : 'とばした'}`);
-  return [`${merged} 件を取り込み、${items.length - merged} 件をとばした`, '', ...lines].join('\n');
+  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${item.state === 'done' ? 'merged' : 'skipped'}`);
+  return [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n');
 }

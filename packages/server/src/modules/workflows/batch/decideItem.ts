@@ -35,8 +35,10 @@ export async function decideItem(
       if (now.item.decisionAnswerId === answerId) return true;
       if (!now.open || now.rev !== rev || !state.wanted(rowId) || !itemDecisions(now).includes(decision)) return false;
       state.items.setAnswer(itemId, answerId);
-      if (decision === 'retry') state.items.setState(itemId, 'waiting', null);
-      else if (decision !== 'stop') state.items.setState(itemId, 'skipped', now.item.reason);
+      // With the answer, so that a hub that goes away before the run is stopped does not go on with the batch.
+      if (decision === 'stop') state.requestStop(rowId);
+      else if (decision === 'retry') state.items.setState(itemId, 'waiting', null);
+      else state.items.setState(itemId, 'skipped', now.item.reason);
       if (decision === 'skip_dependents') {
         const along = new Set(now.dependents.map((each) => each.threadId));
         for (const item of state.items.list(rowId).filter((each) => along.has(each.threadId))) {

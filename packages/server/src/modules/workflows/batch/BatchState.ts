@@ -1,6 +1,7 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
+import { writeStepsRun } from '../../runs/runWrite';
 import type { ThreadGate } from '../../threads/ThreadGate';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
@@ -56,9 +57,47 @@ export class BatchState {
     return { run, row, snapshot: this.store.snapshot(run) };
   }
 
+  /** A person asked for the whole batch to be stopped, which a restart of the hub must not forget. */
+  stopRequested(rowId: number): boolean {
+    return this.db.prepare('SELECT 1 FROM run_steps WHERE id = ? AND stop_requested = 1').get(rowId) !== undefined;
+  }
+
+  /** Written in the transaction of the answer that asks for it. */
+  requestStop(rowId: number): void {
+    const { run } = this.parent(rowId)!;
+    writeStepsRun(this.db, run, () => this.db.prepare('UPDATE run_steps SET stop_requested = 1 WHERE id = ?').run(rowId));
+  }
+
+  /** Whether the row's run is over, with the row called off and not all of it known to have stopped. */
+  stopPending(rowId: number): boolean {
+    const parent = this.parent(rowId);
+    return parent !== null && parent.row.state === 'cancelled' && !this.store.isActive(parent.run)
+      && this.rows.stopPending(parent.run.runId).includes(rowId);
+  }
+
+  /** Says on the step's row which sub-threads are waited for to stop, beside what else the row says. */
+  async setWaitingToStop(rowId: number, threadIds: number[]): Promise<void> {
+    const waiting = threadIds.length === 0 ? [] : [`waiting_to_stop: ${threadIds.map((id) => `#${id}`).join(', ')}`];
+    const said = (reason: string | null): string | null => (
+      [...(reason?.split('; ') ?? []).filter((part) => !part.startsWith('waiting_to_stop: ')), ...waiting].join('; ') || null
+    );
+    const current = this.parent(rowId)?.row;
+    if (!current || said(current.reason) === current.reason) return;
+    await this.write(rowId, () => {
+      const { run, row } = this.parent(rowId)!;
+      writeStepsRun(this.db, run, () => this.rows.update(rowId, { reason: said(row.reason) }));
+    });
+  }
+
+  /** Tells the screens that what they show of the step's run may be different. */
+  announce(rowId: number): void {
+    const parent = this.parent(rowId);
+    if (parent) this.changed(parent.run);
+  }
+
   /** Whether the step still asks for its items to be carried out. */
   wanted(rowId: number): boolean {
-    if (this.closed || this.calledOff.has(rowId)) return false;
+    if (this.closed || this.calledOff.has(rowId) || this.stopRequested(rowId)) return false;
     const parent = this.parent(rowId);
     return parent !== null && parent.snapshot !== null && parent.row.state === 'running'
       && this.store.isActive(parent.run) && !this.gate.isClosing(parent.run.taskId);
