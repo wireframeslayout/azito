@@ -138,7 +138,7 @@ it('says which automation archiving would turn off', async () => {
 });
 
 it('names the workflow run and its conversation that archiving would stop', async () => {
-  current = thread({ run: { id: 9, status: 'running', engine: 'steps' } });
+  current = thread({ run: { id: 9, status: 'running', engine: 'steps', stoppedByPerson: false } });
   answers['GET /api/threads/:id/workflow-runs/:runId'] = [{
     status: 200,
     body: {

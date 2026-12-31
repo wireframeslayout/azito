@@ -129,6 +129,11 @@ export const workflowRunPreviewSchema = z.object({
     /** The sub-thread the reason is about. */
     threadId: z.number().optional(),
   })),
+  /** What the person is to know before the start, of a step that pushes. Refuses nothing. */
+  notices: z.array(z.object({
+    code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain']),
+    stepId: z.string(),
+  })),
 });
 
 const stepProgressSchema = z.object({
@@ -161,6 +166,8 @@ export const workflowRunProgressSchema = z.object({
   runId: z.number(),
   number: z.number(),
   status: z.string(),
+  /** It ended because a person stopped it. */
+  stoppedByPerson: z.boolean(),
   /** It may still move on. */
   active: z.boolean(),
   /** A stop is under way. */

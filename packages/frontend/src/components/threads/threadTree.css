@@ -24,6 +24,7 @@
 .thread-mark { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--space-4); }
 .thread-mark-visual { display: inline-flex; align-items: center; }
 .thread-mark.is-stopped { color: var(--danger); }
+.thread-mark.is-halted { color: var(--text-dim); }
 .thread-more-label { flex: 1; min-width: 0; }
 .thread-more { min-height: var(--row-height); padding: 0 var(--space-2) 0 var(--space-6); font-size: var(--font-sm); color: var(--text-dim); }
 

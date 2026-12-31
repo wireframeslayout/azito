@@ -74,7 +74,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
   const projectId = host.detail.data?.projectId;
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
-  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : 'ended';
+  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : data.stoppedByPerson ? 'stopped' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
       <header className="workflow-run-head">

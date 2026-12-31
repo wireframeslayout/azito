@@ -110,14 +110,26 @@ export function isMisaoNotInstalled(res: unknown): boolean {
 /** Translates `key` (i18n options are strings only here). */
 export type MuxTranslate = (key: string, options?: Record<string, string>) => string;
 
+/** What the person can do about a kind that cannot be used; a reason without an entry has nothing to offer. */
+const NEXT_STEP: Partial<Record<MuxKindReason, string>> = {
+  misaoBlocked: 'servers:overview.misaoBlockedSub',
+  misaoUnreachable: 'muxKind.next.misaoUnreachable',
+  misaoIncompatible: 'muxKind.next.misaoIncompatible',
+  misaoNotInstalled: 'muxKind.next.misaoNotInstalled',
+  tmuxMissing: 'muxKind.next.tmuxMissing',
+};
+
 /**
  * The text to show for a failed mux create call (`api()` resolves with the error body whatever the status), or null
- * when the body is not an error. The 409 for an unusable kind reads "cannot create in <kind> (<reason>)"; any other
- * error shows its own message. `t` translates against the `workspace` namespace.
+ * when the body is not an error. The 409 for an unusable kind reads "could not create in <kind> (<reason>)" and what to
+ * do next; any other error shows its own message. `t` translates against the `workspace` namespace.
  */
 export function muxCreateFailureText(res: unknown, t: MuxTranslate): string | null {
   if (isMuxKindUnavailable(res)) {
-    return t('addWindow.muxKindUnavailable', { kind: t(`muxKind.${res.kind}`), reason: t(`muxKind.reason.${muxKindReason(res.kind, res.reason)}`) });
+    const reason = muxKindReason(res.kind, res.reason);
+    const next = NEXT_STEP[reason];
+    const said = t('addWindow.muxKindUnavailable', { kind: t(`muxKind.${res.kind}`), reason: t(`muxKind.reason.${reason}`) });
+    return next ? `${said} ${t(next)}` : said;
   }
   return errorMessageOf(res);
 }

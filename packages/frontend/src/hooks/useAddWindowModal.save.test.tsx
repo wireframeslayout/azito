@@ -243,6 +243,10 @@ const CUT_OFF = [
 const NOT_SENT = [
   { httpStatus: 503, error: 'agent_unreachable', reason: 'circuit_open' },
   { httpStatus: 503, error: 'agent_unreachable', reason: 'refused' },
+  // Refused before anything was asked of the mux: no misao, one that does not run, and one Windows does not let run.
+  { httpStatus: 409, error: 'mux_kind_unavailable', kind: 'misao', reason: 'not_installed', created: false },
+  { httpStatus: 409, error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable', created: false },
+  { httpStatus: 409, error: 'mux_kind_unavailable', kind: 'misao', reason: 'app_control_blocked', created: false },
 ];
 
 function answering(broken: 'create' | 'launch', answer: object) {

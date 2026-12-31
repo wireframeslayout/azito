@@ -124,6 +124,12 @@ export class MisaoAgentInstaller {
     }
   }
 
+  /** Whether Windows refuses to run misao on the agent's host. Only a Windows host has such a setting. */
+  async isBlockedByAppControl(target: MisaoInstallTarget): Promise<boolean> {
+    if (target.hostProfile?.platform !== 'win32') return false;
+    return this.windows().isReleaseBlocked(target, this.bundle?.version);
+  }
+
   /**
    * Runs a change to a Windows agent's misao. When the agent's folder is the hub's own (same machine, same user, same daemon), it holds the
    * folder's cross-process slot meanwhile, so the hub's watchdog, `azito misao ...` and the Setup row cannot touch the daemon in the middle
