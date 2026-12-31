@@ -8,7 +8,7 @@ const WORDED: ReadonlySet<string> = new Set([
   'worktree_other_server', 'branch_changed', 'worktree_unavailable', 'input_policy_deny', 'harness_unsupported', 'extra_args_unsupported',
   'unknown_variables', 'workflow_not_found', 'workflow_broken', 'profile_not_found', 'conversation_profiles', 'skill_not_found',
   'skill_broken', 'skill_unreadable', 'module_not_found', 'too_large', 'target_invalid', 'run_not_found', 'hub_stopping', 'id_reused',
-  'insufficient_resources', 'start_withdrawn',
+  'insufficient_resources', 'start_withdrawn', 'batch_not_available', 'items_required', 'workflow_not_standalone',
 ]);
 
 /** What is wrong and how to put it right, or null for a reason this screen has no words for. */

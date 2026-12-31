@@ -16,6 +16,11 @@ export interface StepRuleInput {
   when?: Record<string, string>;
   /** Present on an `evaluate` step. */
   choices?: string[];
+  /**
+   * A `threads` step: its writes are made by runs of another workflow, which is held to these rules itself
+   * (`childWorkflowProblem`), so it needs no confirmation before it.
+   */
+  runsThreads?: boolean;
   /** What the definition has but could not be read: the rules that rest on it say nothing of this step. */
   unread?: ReadonlySet<UnreadField>;
 }
@@ -189,6 +194,16 @@ function areParallel(steps: readonly StepRuleInput[], deps: StepDependencies, i:
   return !deps.ancestors[i].has(b) && !deps.ancestors[j].has(a);
 }
 
+/** Going back to a `threads` step, or to one before it, would run it again over what it has merged. */
+function checkBackOverThreads(steps: readonly StepRuleInput[], deps: StepDependencies, onFailField: string, addIssue: AddIssue): void {
+  steps.forEach((step, i) => {
+    const { onFail } = step;
+    if (onFail === undefined) return;
+    const over = steps.some((other, j) => other.runsThreads && (other.id === onFail || deps.ancestors[j].has(onFail)));
+    if (over) addIssue({ message: `"${onFail}" is a threads step or before one: it cannot be gone back to`, path: ['steps', i, onFailField] });
+  });
+}
+
 function checkChoices(steps: readonly StepRuleInput[], addIssue: AddIssue): void {
   steps.forEach((step, i) => {
     step.choices?.forEach((choice, j) => {
@@ -278,7 +293,7 @@ function checkStepAlongRoutes(
       addIssue({ message: `"${onFail}" is skipped while this step runs${describeRoute(skipped)}`, path: ['steps', i, onFailField] });
     }
   }
-  if (step.writes && hasConfirmAncestor(i, steps, deps)) {
+  if (step.writes && !step.runsThreads && hasConfirmAncestor(i, steps, deps)) {
     const confirms = [...deps.ancestors[i]].filter((id) => steps[deps.idIndex.get(id)!].confirm);
     const unconfirmed = running.find((route) => !confirms.some((id) => route.running.has(id)));
     if (unconfirmed) {
@@ -354,7 +369,7 @@ export function checkStepRules(steps: readonly StepRuleInput[], form: StepRuleFo
           path: ['steps', i, fields.onFail],
         });
       }
-      if (step.writes && !deps.unknownAncestry[i] && !hasConfirmAncestor(i, steps, deps)) {
+      if (step.writes && !step.runsThreads && !deps.unknownAncestry[i] && !hasConfirmAncestor(i, steps, deps)) {
         addIssue({
           message: 'writes = true needs a confirm = true step before it (reachable through after)',
           path: ['steps', i, 'writes'],
@@ -365,6 +380,7 @@ export function checkStepRules(steps: readonly StepRuleInput[], form: StepRuleFo
     checkPartners(step, i, form, addIssue);
   });
 
+  if (deps !== undefined) checkBackOverThreads(steps, deps, fields.onFail, addIssue);
   if (deps !== undefined && routes !== null) {
     checkAlwaysSkipped(steps, deps, routes, addIssue);
     checkParallelSteps(steps, deps, routes, addIssue);

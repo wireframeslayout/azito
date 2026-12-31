@@ -26,6 +26,16 @@ const previewBodySchema = z.object({
   skipPr: z.boolean().optional(),
   /** Left out, as `workspace`. */
   request: z.string().trim().min(1).max(100_000).optional(),
+  /** The sub-threads of a `many` workflow, in the order they are started in as far as `after` allows. */
+  items: z.array(z.object({
+    threadId: z.number().int().positive(),
+    /** What its run is to do. An empty one is answered as a problem of that item. */
+    request: z.string().trim().max(100_000),
+    /** The sub-threads that have to be done first. */
+    after: z.array(z.number().int().positive()).max(200),
+  }).strict()).max(200).optional(),
+  /** How many sub-threads at once. Left out, as the definition says. */
+  maxParallel: z.number().int().min(1).max(3).optional(),
 }).strict();
 
 const startBodySchema = previewBodySchema.required({ workspace: true, request: true }).extend({
@@ -38,12 +48,14 @@ const startBodySchema = previewBodySchema.required({ workspace: true, request: t
 const stepViewSchema = z.object({
   id: z.string(),
   label: z.string(),
-  kind: z.enum(['agent', 'evaluate']),
+  kind: z.enum(['agent', 'evaluate', 'threads']),
   after: z.array(z.string()),
   when: z.record(z.string(), z.string()).optional(),
   skill: z.string().nullable(),
   question: z.string().optional(),
   choices: z.array(z.string()).optional(),
+  /** Of a `threads` step: the workflow each sub-thread is run with. */
+  workflow: z.string().optional(),
   /** One entry for each partner of the step. The settings are null for a profile that does not exist. */
   profiles: z.array(z.object({
     name: z.string(),
@@ -59,10 +71,18 @@ const stepViewSchema = z.object({
   maxRetries: z.number().optional(),
 });
 
+const externalTextSchema = z.object({ title: z.string(), description: z.string() });
+const layerSchema = z.enum(['builtin', 'global', 'project']);
+
+/** A workflow a batch runs. Null when it cannot be read: the problems say why. */
+const ranWorkflowSchema = z.object({
+  name: z.string(), label: z.string(), layer: layerSchema, steps: z.array(stepViewSchema),
+}).nullable();
+
 export const workflowRunPreviewSchema = z.object({
   /** Null while there are problems: it cannot be started. */
   fingerprint: z.string().nullable(),
-  workflow: z.object({ name: z.string(), label: z.string(), layer: z.enum(['builtin', 'global', 'project']) }).nullable(),
+  workflow: z.object({ name: z.string(), label: z.string(), layer: layerSchema }).nullable(),
   steps: z.array(stepViewSchema),
   target: z.object({
     serverName: z.string().nullable(),
@@ -81,20 +101,38 @@ export const workflowRunPreviewSchema = z.object({
   /** The worktree an earlier run of the thread left, which `continue` would go on in. */
   previousWorktree: z.object({ path: z.string(), branch: z.string(), serverName: z.string().nullable() }).nullable(),
   /** Set when someone outside wrote the thread's text: all of it. */
-  externalText: z.object({ title: z.string(), description: z.string() }).nullable(),
+  externalText: externalTextSchema.nullable(),
+  /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */
+  batch: z.object({
+    maxParallel: z.number(),
+    items: z.array(z.object({
+      threadId: z.number(),
+      title: z.string(),
+      request: z.string(),
+      after: z.array(z.number()),
+      /** Set when someone outside wrote the sub-thread's text: all of it. */
+      external: externalTextSchema.nullable(),
+    })),
+    /** What each sub-thread is run with. */
+    workflow: ranWorkflowSchema,
+    /** What is run, once, for a sub-thread whose merge conflicts. */
+    fix: ranWorkflowSchema,
+  }).optional(),
   problems: z.array(z.object({
     stepId: z.string().nullable(),
     code: z.string(),
     message: z.string(),
     /** The folder, branch or name the reason is about; the folder to be trusted for `trust_required`. */
     detail: z.string().optional(),
+    /** The sub-thread the reason is about. */
+    threadId: z.number().optional(),
   })),
 });
 
 const stepProgressSchema = z.object({
   id: z.string(),
   label: z.string(),
-  kind: z.enum(['agent', 'evaluate']),
+  kind: z.enum(['agent', 'evaluate', 'threads']),
   after: z.array(z.string()),
   when: z.record(z.string(), z.string()).optional(),
   question: z.string().optional(),

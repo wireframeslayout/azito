@@ -17,6 +17,7 @@ import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunSt
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
 import { KindStepRuntime } from '../modules/workflows/steps/KindStepRuntime';
+import { unavailableStepPartner } from '../modules/workflows/steps/unavailableStepPartner';
 import { stepConversations } from './stepConversations';
 
 export interface StepExecutionTiming {
@@ -91,7 +92,9 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace: new StepWorkspace(deps), stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
-  const runtime = new KindStepRuntime({ db, partners: { agent: conversation, evaluate: conversation }, worktree: conversation });
+  const runtime = new KindStepRuntime({
+    db, partners: { agent: conversation, evaluate: conversation, threads: unavailableStepPartner }, worktree: conversation,
+  });
   const runner: StepRunner = new StepRunner(db, runtime, deps.changed);
   const store = new SqliteStepsRunStore(db);
   return {

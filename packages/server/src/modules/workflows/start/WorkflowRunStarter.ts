@@ -13,16 +13,20 @@ import type { ThreadGate } from '../../threads/ThreadGate';
 import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
 import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { BATCH_NOT_AVAILABLE } from '../steps/stepKinds';
+import type { LoadedWorkflow } from '../WorkflowLoader';
 import { runProgressView } from '../steps/runProgressView';
 import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
-import { stepViews, targetView } from './previewView';
+import { batchView, stepViews, targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
 import { problem, type StartProblem } from './problems';
+import { resolveBatch } from './resolveBatch';
 import { inputPolicyProblem, resolveRunTarget, serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
+import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { unsupportedProblems } from './unsupportedProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
@@ -54,16 +58,32 @@ interface Built {
   startable: { snapshot: WorkflowRunSnapshot; serverName: string } | null;
 }
 
-/** Problems of the thread itself, which a start answers as such and not as a changed preview. */
-const THREAD_PROBLEMS: ReadonlyMap<string, number> = new Map([['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409]]);
+/** Problems of the thread or of the workflow itself, which a start answers as such and not as a changed preview. */
+const OWN_PROBLEMS: ReadonlyMap<string, number> = new Map([
+  ['thread_archived', 409], ['project_required', 400], ['run_active', 409], ['steps_still_running', 409],
+  [BATCH_NOT_AVAILABLE, 409], ['workflow_not_standalone', 409],
+]);
 
 function refuse({ code, message }: StartProblem): never {
-  throw new WorkflowRunError(THREAD_PROBLEMS.get(code) ?? 409, code, message);
+  throw new WorkflowRunError(OWN_PROBLEMS.get(code) ?? 409, code, message);
 }
 
-function refuseThreadProblems(problems: WorkflowRunPreview['problems']): void {
-  const found = problems.find(({ code }) => THREAD_PROBLEMS.has(code));
+function refuseOwnProblems(problems: WorkflowRunPreview['problems']): void {
+  const found = problems.find(({ code }) => OWN_PROBLEMS.has(code));
   if (found) refuse(found);
+}
+
+/** Why the workflow as defined cannot be started by itself here, whatever it is asked to do. */
+function definitionProblems({ workflow }: LoadedWorkflow): StartProblem[] {
+  const problems: StartProblem[] = [];
+  if (!workflow.standalone) {
+    problems.push(problem('workflow_not_standalone', `Workflow "${workflow.name}" is run by other workflows only`, workflow.name));
+  }
+  const threads = workflow.steps.find((step) => step.kind === 'threads');
+  if (threads) {
+    problems.push(problem(BATCH_NOT_AVAILABLE, 'This version cannot carry out a batch of sub-threads yet', undefined, threads.id));
+  }
+  return problems;
 }
 
 const requestHash = (asked: object): string => createHash('sha256').update(canonicalJson(asked)).digest('hex');
@@ -83,19 +103,20 @@ export class WorkflowRunStarter {
     const hash = requestHash({ threadId, fingerprint, ...request });
     return this.once(threadId, requestId, hash, async () => {
       const { preview, startable } = await this.build(this.require(threadId), request);
-      refuseThreadProblems(preview.problems);
+      refuseOwnProblems(preview.problems);
       if (!startable || preview.fingerprint !== fingerprint) {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', preview);
       }
 
       const { snapshot, serverName } = startable;
       await this.assertResources(this.deps.serverRepo.findByName(serverName)!);
+      const basis = startBasis(threadId, serverName, this.deps);
       // Looked at again: the worktree to go on in may have moved while the resources were measured.
       const now = await this.build(this.require(threadId), request);
       if (now.preview.fingerprint !== fingerprint) {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
       }
-      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash);
+      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash, basis);
     });
   }
 
@@ -111,6 +132,7 @@ export class WorkflowRunStarter {
     const { snapshot } = read;
     const hash = requestHash({ threadId, fingerprint, serverName });
     return this.once(threadId, requestId, hash, async () => {
+      const basis = startBasis(threadId, serverName, this.deps);
       const server = this.deps.serverRepo.findByName(serverName);
       const refused = serverProblem(serverName, server);
       if (refused) refuse(refused);
@@ -118,9 +140,9 @@ export class WorkflowRunStarter {
       const { thread, task } = this.require(threadId);
       const [found] = threadProblems(thread, this.deps);
       if (found) refuse(found);
-      const [changed] = await preparedProblems(task, snapshot, this.deps);
+      const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
-      return this.launch(threadId, { ...prepared, snapshot }, hash);
+      return this.launch(threadId, { ...prepared, snapshot }, hash, basis);
     });
   }
 
@@ -146,8 +168,19 @@ export class WorkflowRunStarter {
     if (!resources.ok) throw new ResourceExhaustedError(server.name, resources);
   }
 
-  /** Writes the run down and sets it going. Called inside `once`, after everything has been looked at. */
-  private async launch(threadId: number, { snapshot, fingerprint, serverName, requestId }: PreparedRun, hash: string): Promise<RunSummary> {
+  /**
+   * Writes the run down and sets it going. Called inside `once`, after everything has been looked at, with what that
+   * rested on (`startBasis`).
+   */
+  private async launch(
+    threadId: number, { snapshot, fingerprint, serverName, requestId }: Omit<PreparedRun, 'projectId'>, hash: string, basis: string,
+  ): Promise<RunSummary> {
+    // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
+    const refusal = await this.deps.folderRefusal(this.require(threadId).thread.projectId!, serverName);
+    if (refusal) refuse({ stepId: null, ...refusal });
+    if (startBasis(threadId, serverName, this.deps) !== basis) {
+      refuse(problem('settings_changed', 'The settings the run was checked against have changed'));
+    }
     // Looked at where the run is written down: the deletion of its project does not wait for a thread without a run.
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
     const { continues, branches } = snapshot.target;
@@ -250,20 +283,30 @@ export class WorkflowRunStarter {
     const sources = snapshotSources(this.deps);
     const resolved = await resolveRunTarget(task, request, this.deps);
     const { target } = resolved;
-    const result = buildRunSnapshot(
-      { workflowName: request.workflow, projectId: task.projectId, defaultProfile: request.defaultProfile, target }, sources,
-    );
-    const problems = [...threadProblems(thread, this.deps), ...resolved.problems];
+    const { items, maxParallel, workflow, defaultProfile } = request;
+    const batch = items === undefined && maxParallel === undefined
+      ? undefined
+      : resolveBatch(thread, items ?? [], target.server.name, this.deps);
+    const result = buildRunSnapshot({
+      workflowName: workflow, projectId: task.projectId, defaultProfile, target,
+      ...(batch && { batch: { items: batch.items, maxParallel } }),
+    }, sources);
+    const lookup = sources.workflow(workflow, task.projectId);
+    const loaded = lookup.kind === 'found' ? lookup.loaded : null;
+    const problems = [...threadProblems(thread, this.deps), ...resolved.problems, ...(batch?.problems ?? [])];
     // Without both there is no fingerprint: what would run is not yet what was asked for.
     if (request.workspace === undefined) problems.push(problem('workspace_required', 'Choose whether to go on in the worktree of the run before'));
     if (request.request === undefined) problems.push(problem('request_required', 'Write what the run is to do'));
     const policy = inputPolicyProblem(task, target.server.name, target.task.external, this.deps.projectServerRepo);
     if (policy) problems.push(policy);
+    if (loaded) problems.push(...definitionProblems(loaded));
     if (result.ok) problems.push(...unsupportedProblems(result.snapshot, task.id, problems));
-    else problems.push(...result.problems.map(({ stepId, code, name, message }) => ({ stepId, code, message, detail: name })));
+    else {
+      problems.push(...result.problems.map(({ stepId, code, name, message, threadId }) => (
+        { stepId, code, message, detail: name, ...(threadId !== undefined && { threadId }) }
+      )));
+    }
 
-    const lookup = sources.workflow(request.workflow, task.projectId);
-    const loaded = lookup.kind === 'found' ? lookup.loaded : null;
     const startable = problems.length === 0 && result.ok && target.server.name !== null
       ? { snapshot: result.snapshot, serverName: target.server.name }
       : null;
@@ -272,7 +315,10 @@ export class WorkflowRunStarter {
       preview: {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
         workflow: loaded ? { name: loaded.workflow.name, label: loaded.workflow.label, layer: loaded.layer } : null,
-        steps: loaded ? stepViews(loaded, request.defaultProfile, sources) : [],
+        steps: loaded ? stepViews(loaded, defaultProfile, sources) : [],
+        ...(loaded && {
+          batch: batchView(loaded, { items: batch?.items ?? [], maxParallel, defaultProfile, projectId: task.projectId }, sources),
+        }),
         target: targetView(target, resolved.uncommittedFiles),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,

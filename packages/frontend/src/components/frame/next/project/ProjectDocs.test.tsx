@@ -30,7 +30,7 @@ const PAGE = { scope: { type: 'project', projectId: 1 }, pageId: 'ports', title:
 const agent = (id: string, extra: object = {}) => ({ id, label: `Step ${id}`, kind: 'agent', after: [], confirm: false, skill: 'plan', writes: false, conversation: 'run', ...extra });
 const definition = (name: string, extra: object = {}) => ({
   workflow: {
-    name, label: `Flow ${name}`,
+    name, label: `Flow ${name}`, standalone: true,
     steps: [agent('a', { profiles: ['gone-profile'] }), agent('b', { after: ['a'], skill: 'no-such-skill', writes: true, onFail: 'a', maxRetries: 2 })],
     ...extra,
   },

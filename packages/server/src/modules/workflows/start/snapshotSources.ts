@@ -1,7 +1,7 @@
 import type { SqliteExecutionProfileRepository } from '../../profiles/SqliteExecutionProfileRepository';
 import { loadPromptModules } from '../../prompt/PromptModuleLoader';
 import type { SidekickPackageLoader } from '../../sidekicks/SidekickPackageLoader';
-import type { RunSnapshotSources } from '../snapshot/buildRunSnapshot';
+import type { RunSnapshotSources } from '../snapshot/snapshotSourceTypes';
 import type { WorkflowLoader } from '../WorkflowLoader';
 
 export interface SnapshotSourceDeps {

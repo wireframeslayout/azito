@@ -5,6 +5,8 @@ export interface StartProblem {
   message: string;
   /** The folder, branch or name the reason is about, for a screen that says the reason in its own words. */
   detail?: string;
+  /** The sub-thread of a `many` workflow the reason is about. */
+  threadId?: number;
 }
 
 export const problem = (code: string, message: string, detail?: string, stepId: string | null = null): StartProblem => (

@@ -58,7 +58,7 @@ beforeEach(async () => {
   withdraw = async () => ({ status: 200, body: { run: null } });
   start = async () => ({ status: 201, body: { run: { id: 9 } } });
   vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input?: { body?: object }) => {
-    if (route === 'GET /api/workflows') return { status: 200, body: { workflows: [{ workflow: { name: 'flow', label: 'Flow' } }], problems: [{ name: 'bad', layer: 'global', reason: 'no steps' }] } };
+    if (route === 'GET /api/workflows') return { status: 200, body: { workflows: [{ workflow: { name: 'flow', label: 'Flow', standalone: true } }, { workflow: { name: 'part', label: 'Part', standalone: false } }], problems: [{ name: 'bad', layer: 'global', reason: 'no steps' }] } };
     if (route === 'GET /api/execution-profiles') return { status: 200, body: profiles };
     if (route === 'GET /api/tasks/:id/runs') return { status: 200, body: runs };
     if (route === 'POST /api/threads/:id/workflow-runs/preview') return { status: 200, body: preview(input!.body!, previewMore) };

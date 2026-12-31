@@ -89,7 +89,9 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     onClose();
   };
 
-  const workflowName = chosenOf(workflow, workflows.data?.workflows.map((entry) => entry.workflow.name) ?? []);
+  // What only other workflows run cannot be started by itself.
+  const offered = workflows.data && { ...workflows.data, workflows: workflows.data.workflows.filter((entry) => entry.workflow.standalone) };
+  const workflowName = chosenOf(workflow, offered?.workflows.map((entry) => entry.workflow.name) ?? []);
   const profileName = chosenOf(profile, profiles.data?.map((entry) => entry.name) ?? []);
   const usable = servers?.filter((entry) => entry.unusable === null) ?? [];
   const serverName = usable.some((entry) => entry.name === server) ? server : usable[0]?.name ?? '';
@@ -273,7 +275,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           </Notice>
         )}
         {(!workflows.data || !profiles.data || !servers) && !readError && <LoadingState />}
-        {workflows.data && <WorkflowField id={ids.workflow} list={workflows.data} value={workflowName} onChange={setWorkflow} />}
+        {offered && <WorkflowField id={ids.workflow} list={offered} value={workflowName} onChange={setWorkflow} />}
         <FormField label={t('workflow.start.request')} htmlFor={ids.request}>
           <FormTextarea
             id={ids.request}

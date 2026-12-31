@@ -1,0 +1,29 @@
+name = "merge-fix"
+label = "ぶつかりを直す"
+description = "「まとめて進める」の取り込みがぶつかった時に、その 1 件で 1 回だけ動く"
+standalone = false
+
+[input]
+kind = "request"
+label = "直す内容"
+required = true
+
+[[steps]]
+id = "plan"
+label = "計画"
+skill = "planning-default"
+confirm = true
+
+[[steps]]
+id = "implement"
+label = "直す"
+skill = "implementing-default"
+writes = true
+
+[[steps]]
+id = "review"
+label = "レビュー"
+skill = "reviewing-default"
+conversation = "new"
+on_fail = "implement"
+max_retries = 2

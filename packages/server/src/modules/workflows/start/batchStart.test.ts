@@ -1,0 +1,101 @@
+// A `many` workflow asked of the hub: the sub-threads are checked one by one, what would run is shown, and nothing starts.
+import { randomUUID } from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  asked, fixture, harness, newThread, runCount, runs, setUp, starter, tearDown, threads, WORKFLOW,
+} from '../../../app/testing/workflowStartHarness';
+
+const BATCH = `
+name = "batch"
+label = "Batch"
+
+[target]
+many = true
+
+[[steps]]
+id = "items"
+kind = "threads"
+workflow = "flow"
+`;
+
+beforeEach(async () => {
+  await setUp();
+  const dir = path.join(fixture.root, 'workflows');
+  fs.writeFileSync(path.join(dir, 'batch.toml'), BATCH);
+  fs.writeFileSync(path.join(dir, 'merge-fix.toml'), WORKFLOW.replace('name = "flow"', 'name = "merge-fix"\nstandalone = false'));
+});
+afterEach(tearDown);
+
+const sub = (parent: number, title: string): number => threads.create({ title, projectId: 1, parentId: parent }).id;
+const item = (threadId: number, after: number[] = []) => ({ threadId, request: `do ${threadId}`, after });
+const batch = (items: ReturnType<typeof item>[]) => asked({ workflow: 'batch', items });
+const found = async (threadId: number, items: ReturnType<typeof item>[]) => (
+  (await starter.preview(threadId, batch(items))).problems.map((p) => [p.code, p.threadId ?? null])
+);
+
+describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
+  it('shows each item and what would run, without a fingerprint, and is not started', async () => {
+    const parent = newThread();
+    const [first, second] = [sub(parent, 'First'), sub(parent, 'Second')];
+    harness.db.prepare("UPDATE project_servers SET input_policy = 'allow' WHERE project_id = 1").run();
+    harness.db.prepare("UPDATE tasks SET input_trust = 'untrusted', description = 'from outside' WHERE id = ?").run(second);
+    const body = batch([item(first), item(second, [first])]);
+    const preview = await starter.preview(parent, body);
+
+    expect(preview.problems.map((p) => [p.code, p.stepId])).toEqual([['batch_not_available', 'items']]);
+    expect(preview.fingerprint).toBeNull();
+    expect(preview.steps).toMatchObject([{ kind: 'threads', workflow: 'flow', profiles: [], writes: true }]);
+    expect(preview.batch).toMatchObject({
+      maxParallel: 3,
+      items: [
+        { threadId: first, title: 'First', request: `do ${first}`, after: [], external: null },
+        { threadId: second, title: 'Second', after: [first], external: { title: 'Second', description: 'from outside' } },
+      ],
+      workflow: { name: 'flow', layer: 'builtin' },
+      fix: { name: 'merge-fix', layer: 'builtin' },
+    });
+    expect(preview.batch!.workflow!.steps.map((s) => s.id)).toEqual(['plan', 'implement', 'review']);
+    expect(preview.target.baseBranch).toBe('main');
+
+    await expect(starter.start(parent, { ...body, fingerprint: '0'.repeat(64), requestId: randomUUID() }))
+      .rejects.toMatchObject({ status: 409, code: 'batch_not_available' });
+    // Also with other reasons against it.
+    await expect(starter.start(parent, { ...batch([]), fingerprint: '0'.repeat(64), requestId: randomUUID() }))
+      .rejects.toMatchObject({ status: 409, code: 'batch_not_available' });
+    expect(runCount(parent)).toBe(0);
+  });
+
+  it('says of each sub-thread why it cannot be carried out', async () => {
+    const parent = newThread();
+    const other = newThread();
+    const [archived, running, stranger, denied] = [sub(parent, 'a'), sub(parent, 'b'), sub(other, 'c'), sub(parent, 'd')];
+    harness.db.prepare("UPDATE tasks SET archived_at = datetime('now') WHERE id = ?").run(archived);
+    runs.start(running, { unitId: null, serverName: 'local' });
+    harness.db.prepare("UPDATE runs SET status = 'pending_approval' WHERE task_id = ?").run(running);
+    harness.db.prepare("UPDATE tasks SET input_trust = 'untrusted' WHERE id = ?").run(denied);
+    harness.db.prepare("UPDATE project_servers SET input_policy = 'deny' WHERE project_id = 1").run();
+
+    expect(await found(parent, [item(parent), item(archived), item(running), item(stranger), item(denied), item(999_999)])).toEqual([
+      ['item_is_self', parent], ['item_archived', archived], ['item_run_active', running], ['item_not_child', stranger],
+      ['input_policy_deny', denied], ['item_not_child', 999_999],
+      ['batch_not_available', null],
+    ]);
+  });
+
+  it('refuses another project, a list for a single workflow, and a workflow that does not stand alone', async () => {
+    const parent = newThread();
+    const moved = sub(parent, 'moved');
+    harness.db.prepare("INSERT INTO projects (id, name) VALUES (2, 'other')").run();
+    harness.db.prepare('UPDATE tasks SET project_id = 2 WHERE id = ?').run(moved);
+    expect(await found(parent, [item(moved)])).toContainEqual(['item_project_mismatch', moved]);
+    const listed = await starter.preview(parent, asked({ items: [item(sub(parent, 'x'))] }));
+    expect(listed.problems.map((p) => p.code)).toEqual(['items_not_allowed']);
+    expect(listed.batch).toBeUndefined();
+    const alone = asked({ workflow: 'merge-fix' });
+    expect((await starter.preview(parent, alone)).problems.map((p) => p.code)).toEqual(['workflow_not_standalone']);
+    await expect(starter.start(parent, { ...alone, fingerprint: '0'.repeat(64), requestId: randomUUID() }))
+      .rejects.toMatchObject({ status: 409, code: 'workflow_not_standalone' });
+  });
+});

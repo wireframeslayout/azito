@@ -12,7 +12,7 @@ import { hashRunSnapshot, parseRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { StepWorkspace } from '../steps/runtime/StepWorkspace';
 import {
-  begin, fixture, git, handedOver, harness, newThread, runCount, runs, setUp, starter, tearDown, threads, worktreeOf,
+  begin, fixture, git, handedOver, harness, newThread, runCount, runs, setUp, starter, tearDown, threads, whileTrustIsAsked, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
 import type { PreparedRun } from './preparedProblems';
 
@@ -30,7 +30,7 @@ async function storedSnapshot(): Promise<WorkflowRunSnapshot> {
 
 function prepared(snapshot: WorkflowRunSnapshot, branches: Partial<WorkflowRunSnapshot['target']['branches']> = {}): PreparedRun {
   const made = { ...snapshot, target: { ...snapshot.target, branches: { ...snapshot.target.branches, ...branches } } };
-  return { snapshot: made, fingerprint: hashRunSnapshot(made), serverName: 'local', requestId: randomUUID() };
+  return { snapshot: made, projectId: 1, fingerprint: hashRunSnapshot(made), serverName: 'local', requestId: randomUUID() };
 }
 
 const head = (cwd: string, ref = 'HEAD'): string => git(cwd, 'rev-parse', ref).trim();
@@ -76,6 +76,7 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
     await refused(prepared(snapshot, { baseCommit: 'main' }), 'invalid_snapshot');
     const unknown = { ...snapshot, steps: snapshot.steps.map((s) => ({ ...s, kind: 'mystery' })) } as unknown as WorkflowRunSnapshot;
     await refused(prepared(unknown), 'unknown_step_kind');
+    await refused({ ...prepared(snapshot), projectId: 2 }, 'project_mismatch');
     // A tag of the branch's name that holds the commit does not speak for the branch.
     git(fixture.project, 'tag', 'behind', tip);
     await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
@@ -97,6 +98,28 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
     await refused(prepared(withProfile), 'extra_args_unsupported');
     const elsewhere = { ...snapshot, target: { ...snapshot.target, server: { ...snapshot.target.server, name: 'gone' } } };
     await refused({ ...prepared(elsewhere), serverName: 'gone' }, 'server_not_found');
+    expect(runCount(threadId)).toBe(0);
+  });
+
+  it('refuses when what it was checked against changes before the run is written down', async () => {
+    const snapshot = await storedSnapshot();
+    const threadId = newThread();
+    const changes = [
+      () => harness.db.prepare("UPDATE project_servers SET working_directory = ? WHERE project_id = 1").run(fixture.root),
+      () => harness.db.prepare("UPDATE project_servers SET input_policy = 'allow' WHERE project_id = 1").run(),
+      () => harness.db.prepare("UPDATE tasks SET input_trust = 'untrusted' WHERE id = ?").run(threadId),
+    ];
+    const registered = harness.db.prepare('SELECT working_directory AS folder, input_policy AS policy FROM project_servers WHERE project_id = 1')
+      .get() as { folder: string; policy: string };
+    for (const change of changes) {
+      // After every other check: the trust of the folder is the last thing waited for.
+      let asked = 0;
+      whileTrustIsAsked(() => { if ((asked += 1) === 2) change(); });
+      await expect(starter.startFromSnapshot(threadId, prepared(snapshot))).rejects.toMatchObject({ code: 'settings_changed' });
+      harness.db.prepare('UPDATE project_servers SET working_directory = ?, input_policy = ? WHERE project_id = 1')
+        .run(registered.folder, registered.policy);
+      harness.db.prepare("UPDATE tasks SET input_trust = 'trusted' WHERE id = ?").run(threadId);
+    }
     expect(runCount(threadId)).toBe(0);
   });
 

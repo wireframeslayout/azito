@@ -36,6 +36,7 @@ export default function WorkflowList({ definitions: { workflows, problems }, sel
     chips: (
       <>
         <LayerChips definition={definition} />
+        {!definition.workflow.standalone && <Chip tone="purple">{t('projectTab.definitions.usedByOthers')}</Chip>}
         <Chip>{t('projectTab.definitions.stepCount', { count: definition.workflow.steps.length })}</Chip>
       </>
     ),
