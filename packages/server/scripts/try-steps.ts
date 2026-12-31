@@ -137,7 +137,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), assertProjectOpen: () => {}, threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {
