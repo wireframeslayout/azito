@@ -43,13 +43,27 @@ function fakeFiles(model: FilesModel, calls: string[]): IFileOps {
   } as unknown as IFileOps;
 }
 
+/** git's answer for the branch of the worktree the last `worktree add` made, asked in that worktree. */
+function headOf(added: CommandSpec[], spec: CommandSpec): CommandResult | null {
+  if (spec.args[0] !== 'symbolic-ref') return null;
+  const add = added.findLast((c) => c.args[0] === 'worktree' && c.args[1] === 'add');
+  const flag = add?.args.indexOf('-b') ?? -1;
+  const [path, branch] = !add ? [] : flag >= 0 ? add.args.slice(flag + 1, flag + 3).reverse() : add.args.slice(-2);
+  return spec.cwd === path ? ok(`refs/heads/${branch}\n`) : null;
+}
+
 /** git goes through `run`, the file operations (mkdir / test / rm / realpath) through the host's `files()`. Both are recorded in order. */
 function setup(onGit: GitResponder = () => ok(), files: Partial<FilesModel> = {}) {
   const gitCalls: CommandSpec[] = [];
   const fileCalls: string[] = [];
   const hostFiles = fakeFiles({ ...defaultFiles(), ...files }, fileCalls);
   const transport = {
-    run: async (spec: CommandSpec) => { gitCalls.push(spec); return onGit(spec); },
+    run: async (spec: CommandSpec) => {
+      const head = headOf(gitCalls, spec);
+      if (head) return head;
+      gitCalls.push(spec);
+      return onGit(spec);
+    },
     files: () => hostFiles,
   } as unknown as IServerTransport;
   return { svc: new RemoteWorktreeService(transport), gitCalls, fileCalls, gitTexts: () => gitCalls.map(specText) };
@@ -94,8 +108,9 @@ describe('RemoteWorktreeService', () => {
       expect(result).toEqual({ path: `${WD}/.worktrees/g2-42`, branch: 'task/g2-42-my-task' });
       expect(fileCalls.slice(0, 2)).toEqual([`realpath ${WD}`, `create ${WD}/.worktrees`]);
       expect(gitTexts()).toEqual([
+        'git rev-parse --verify --quiet refs/heads/main',
         'git rev-parse --verify --quiet refs/heads/task/g2-42-my-task',
-        `git worktree add -b task/g2-42-my-task ${WD}/.worktrees/g2-42 main`,
+        `git worktree add -b task/g2-42-my-task ${WD}/.worktrees/g2-42 refs/heads/main`,
       ]);
     });
 
@@ -138,38 +153,39 @@ describe('RemoteWorktreeService', () => {
     });
 
     it('uses -b when branchName is specified and neither the local nor the remote branch exists', async () => {
-      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128, 'fatal: Needed a single revision') : ok()));
+      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' && spec.args[3]?.endsWith('feature/new-branch') ? failed(1) : ok()));
       const result = await svc.create(WD, 1, 'slug', 'main', 'feature/new-branch', NONE);
 
       expect(result.branch).toBe('feature/new-branch');
       expect(gitTexts()).toEqual([
-        'git rev-parse --verify feature/new-branch',
-        'git rev-parse --verify origin/feature/new-branch',
-        `git worktree add -b feature/new-branch ${WT} main`,
+        'git rev-parse --verify --quiet refs/heads/feature/new-branch',
+        'git rev-parse --verify --quiet refs/remotes/origin/feature/new-branch',
+        'git rev-parse --verify --quiet refs/heads/main',
+        `git worktree add -b feature/new-branch ${WT} refs/heads/main`,
       ]);
     });
 
-    it('reuses the existing local branch when rev-parse --verify exits 0', async () => {
+    it('reuses the existing local branch when refs/heads/<branch> exists', async () => {
       const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? ok('a'.repeat(40) + '\n') : ok()));
       const result = await svc.create(WD, 1, 'slug', 'main', 'feature/existing-branch', NONE);
 
       expect(result.branch).toBe('feature/existing-branch');
       expect(gitTexts()).toEqual([
-        'git rev-parse --verify feature/existing-branch',
+        'git rev-parse --verify --quiet refs/heads/feature/existing-branch',
         `git worktree add ${WT} feature/existing-branch`,
       ]);
     });
 
     it('uses the remote branch when only origin/<branch> exists', async () => {
-      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' && spec.args[2] === 'feature/x' ? failed(128) : ok()));
+      const { svc, gitTexts } = setup((spec) => (spec.args[3] === 'refs/heads/feature/x' && spec.args[0] === 'rev-parse' ? failed(1) : ok()));
       await svc.create(WD, 1, 'slug', 'main', 'feature/x', NONE);
-      expect(gitTexts()[2]).toBe(`git worktree add ${WT} feature/x`);
+      expect(gitTexts().at(-1)).toBe(`git worktree add --track -b feature/x ${WT} refs/remotes/origin/feature/x`);
     });
 
     it('treats the exit code alone as "branch does not exist", with no text in the output', async () => {
-      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128) : ok()));
+      const { svc, gitTexts } = setup((spec) => (spec.args[0] === 'rev-parse' && spec.args[3]?.endsWith('feature/missing-branch') ? failed(1) : ok()));
       await svc.create(WD, 1, 'slug', 'main', 'feature/missing-branch', NONE);
-      expect(gitTexts()).toContain(`git worktree add -b feature/missing-branch ${WT} main`);
+      expect(gitTexts()).toContain(`git worktree add -b feature/missing-branch ${WT} refs/heads/main`);
     });
 
     it('prunes and retries, then forces, when the branch is already used by another worktree', async () => {
@@ -297,7 +313,7 @@ describe('RemoteWorktreeService', () => {
       const { svc, gitCalls } = setup();
       const result = await svc.create(dir, 1, 'slug', 'main', undefined, NONE);
       expect(result.path).toBe(`${dir}/.worktrees/g2-1`);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', `${dir}/.worktrees/g2-1`, 'main']);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', `${dir}/.worktrees/g2-1`, 'refs/heads/main']);
       expect(gitCalls.every((c) => c.cwd === dir)).toBe(true);
     });
 
@@ -336,9 +352,9 @@ describe('RemoteWorktreeService', () => {
     });
 
     it('does not reject a fully-qualified ref (refs/heads/main) as branchName — back-compat for persisted task.branch values', async () => {
-      const { svc } = setup((spec) => (spec.args[0] === 'rev-parse' ? failed(128) : ok()));
+      const { svc } = setup();
       const result = await svc.create(WD, 1, 'slug', 'main', 'refs/heads/main', NONE);
-      expect(result.branch).toBe('refs/heads/main');
+      expect(result.branch).toBe('main');
     });
 
     it('still rejects a baseBranch containing shell metacharacters, refs/-qualified or not', async () => {
@@ -362,7 +378,7 @@ describe('RemoteWorktreeService', () => {
         stat: async (p: string) => { fileCalls.push(`stat ${p}`); return fileCalls.filter((c) => c === `stat ${p}`).length > 1 ? { kind: 'directory', size: 0, mtimeMs: 0, mode: 0 } : null; },
         realpath: async (p: string) => { fileCalls.push(`realpath ${p}`); return p === '~' || p.startsWith('~\\') || p.startsWith('~/') ? `${WIN_HOME}${p.slice(1).replace(/\//g, '\\')}` : p; },
       } as unknown as IFileOps;
-      const transport = { run: async (spec: CommandSpec) => { gitCalls.push(spec); return onGit(spec); }, files: () => files } as unknown as IServerTransport;
+      const transport = { run: async (spec: CommandSpec) => { const head = headOf(gitCalls, spec); if (head) return head; gitCalls.push(spec); return onGit(spec); }, files: () => files } as unknown as IServerTransport;
       return { svc: new RemoteWorktreeService(transport), gitCalls, fileCalls };
     }
 
@@ -371,7 +387,7 @@ describe('RemoteWorktreeService', () => {
       const result = await svc.create(WIN_WD, 1, 'slug', 'main', undefined, NONE);
       expect(result.path).toBe(WIN_WT);
       expect(fileCalls).toContain(`create ${WIN_WD}\\.worktrees`);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', WIN_WT, 'main']);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-1-slug', WIN_WT, 'refs/heads/main']);
       expect(gitCalls.every((c) => c.cwd === WIN_WD)).toBe(true);
     });
 
@@ -421,7 +437,7 @@ describe('RemoteWorktreeService', () => {
       expect(result.path).toBe(`${REAL_DIR}/.worktrees/g2-5`);
       expect(fileCalls).toContain(`create ${REAL_DIR}/.worktrees`);
       expect(gitCalls.every((c) => c.cwd === REAL_DIR)).toBe(true);
-      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-5-slug', `${REAL_DIR}/.worktrees/g2-5`, 'main']);
+      expect(gitCalls.at(-1)!.args).toEqual(['worktree', 'add', '-b', 'task/g2-5-slug', `${REAL_DIR}/.worktrees/g2-5`, 'refs/heads/main']);
       expect(JSON.stringify([gitCalls, fileCalls.filter((c) => !c.startsWith('realpath'))])).not.toContain('~');
     });
 
@@ -474,7 +490,7 @@ describe('RemoteWorktreeService', () => {
 
       const expected = [
         `git worktree remove ${WT} --force`,
-        `git rev-parse --verify feature/x`,
+        `git rev-parse --verify --quiet refs/heads/feature/x`,
         `git worktree add ${WT} feature/x`,
         `git worktree remove ${WT} --force`,
         `git worktree prune`,
