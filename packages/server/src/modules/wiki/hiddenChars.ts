@@ -1,3 +1,5 @@
+import { codePointName } from '@azito/shared';
+
 // Characters a person cannot see in a difference but a model can read: zero width, direction overrides, tag characters,
 // fillers, control characters. They are refused. The few that ordinary text needs are allowed only where it needs them:
 // a joiner between emoji, the emoji / keycap variation selectors, and one ideographic variation selector after a kanji.
@@ -15,10 +17,6 @@ function isNeeded(chars: string[], i: number): boolean {
   if (code === 0xfe0f || code === 0xfe0e) return PICTOGRAPH.test(before) || /[0-9#*]/.test(before);
   if (code >= 0xe0100 && code <= 0xe01ef) return HAN.test(before);
   return false;
-}
-
-export function codePointName(char: string): string {
-  return `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
 /** The hidden characters of the text that nothing explains, by 1-based line. */

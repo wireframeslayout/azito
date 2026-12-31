@@ -1,4 +1,4 @@
-import { codePointName } from './hiddenChars';
+import { codePointName } from './codePointName';
 
 export interface DiffLine {
   type: 'same' | 'add' | 'remove';
