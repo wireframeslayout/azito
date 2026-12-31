@@ -117,7 +117,10 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), approvals of task executions (`execution_approval`), and the confirmations and questions of workflows (`run_step`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), approvals of task executions (`execution_approval`), the confirmations and questions of workflows (`run_step`), and the sub-threads of a batch that wait (`run_item`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+
+- An answer of `run_item` (a sub-thread a batch waits about) is `{ action }`: `retry` (a new attempt), `skip`, `stop` (the whole batch), and where other sub-threads wait for it `skip_dependents` (skip them too) or `skip_unlink` (start them anyway) in place of `skip`. The detail names those sub-threads, and says whether a new attempt goes on in the worktree and how many files there are not committed. A batch cannot be started in this version yet.
+- While a batch holds a sub-thread, starting a run of it, archiving it and deleting it are refused with 409 `owned_by_batch` (`parentThreadId`). Archiving or deleting the parent stops the batch first.
 
 | API | What it does |
 |---|---|
