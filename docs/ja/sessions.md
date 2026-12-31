@@ -129,7 +129,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 - `id` は送る側が作る UUID。`itemId` は、`session_request` なら `GET /api/sessions/:id` の `requests[].id`、`action` なら確認・ToDo の `id`、`wiki_proposal` なら提案の `id`。
 - `run_step` の答えは、確認なら `{ action: 'approve', choice? }` か `{ action: 'reject', comment }`（指示は必須）、質問なら `{ action: 'answer', text }`。`comment` と `text` は空白だけにできず、4000 文字まで。`itemId` と `rev` は `GET /api/waiting-items` が返す。
-- `run_item`（まとめて進めるで止まったサブスレッド）の答えは `{ action }`。`remerge`（取り込みで止まった件だけ。もう一度取り込む）、`retry`（新しい試行）、`skip`（とばす）、頼っている件があるときは `skip` の代わりに `skip_dependents`（頼っているものも一緒にとばす）か `skip_unlink`（頼りを外して始める）、`stop`（まとめ全体を止める）。詳細に、頼っている件の名前と、作業フォルダーの続きになるか・コミットしていないファイルの数が出る。とばす・もう一度を選んでも、そのサブスレッドの実行が止まったと確かめられるまでは離さず、新しい試行も始めない（親の進み具合に「サブスレッドが止まるのを待っています」と出る）。まとめて進めるは、この版ではまだ始められない。
+- `run_item`（まとめて進めるで止まったサブスレッド）の答えは `{ action }`。`remerge`（取り込みで止まった件だけ。もう一度取り込む）、`retry`（新しい試行）、`skip`（とばす）、頼っている件があるときは `skip` の代わりに `skip_dependents`（頼っているものも一緒にとばす）か `skip_unlink`（頼りを外して始める）、`stop`（まとめ全体を止める）。詳細に、頼っている件の名前と、作業フォルダーの続きになるか・コミットしていないファイルの数が出る。とばす・もう一度を選んでも、そのサブスレッドの実行が止まったと確かめられるまでは離さず、新しい試行も始めない（親の進み具合に「サブスレッドが止まるのを待っています」と出る）。
 - `wiki_proposal` の答えは `{ action: 'apply', acknowledgeSecrets?, confirmUnseen? }` か `{ action: 'reject' }`。`rev` は提案の `revision`。
 - `execution_approval` は、外から来た文を使うタスクの、承認待ちの実行。`itemId` は実行の番号。答えは `{ action: 'approve', fingerprint }`（`fingerprint` は読んだ詳細のもの）か `{ action: 'deny' }`。承認待ちの回ごとに番号を持ち、渡すときに、答えがその回のもので、人が見た依頼と同じかを確かめる。違えば動かさずに `returned`（`changed`）。承認も拒否も、タスクの画面と同じ扱いになる。監査の記録には、預けた端末が残る。
 - `rev` は読んだときの中身を表す文字で、預けるときと渡すときの両方で比べる。`action` は `GET /api/actions` の `rev` を文字にしたもの。`session_request` の `rev` は `GET /api/waiting-items` が返す。
@@ -263,14 +263,47 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
 
-#### まとめて進める（まだ始められません）
+#### まとめて進める
 
-複数のサブスレッドを順に進めて 1 つの枝にまとめるステップ（`kind = "threads"`）は、定義と preview だけがあります。**この版では始められません**（409 `batch_not_available`）。
+複数のサブスレッドを順に進めて 1 つの枝にまとめるステップ（`kind = "threads"`）です。いまは API から始めます（画面の対象の欄は、まだありません）。
 
-- 定義: `workflow`（サブスレッドを 1 件ずつ進めるワークフローの名前）が必須。`target.many = true` のワークフローに 1 つだけ書く。そのワークフローは `input.kind = "request"` で、`threads` を含まないこと。`on_fail` で `threads` のステップやその前へは戻れない。
-- ぶつかった時の直しは、組み込みの `merge-fix`（`standalone = false`。ほかのワークフローから使われるだけで、単独では始められない: 409 `workflow_not_standalone`）。
-- 取り込み（ハブの手元の git で `merge --no-ff`。開始できるようになるまでは動かない）: 1 件ずつ取り込む。サブの作業フォルダーに未コミットの変更がある・枝が違う、親の追跡中のファイルに変更がある・先頭がまとめの知らないコミットにある・git の操作の途中、取り込むと git が黙って失いうるファイル（追跡していないもの・無視したもの）がある、`assume-unchanged` / `skip-worktree` を付けたファイルに編集がある、のどれかなら何もせず人に確認する（`merge_check: …`）。リポジトリのフック・署名・エディター・autostash・rerere は使わない。ぶつかったら `merge --abort` して、1 件につき 1 回だけ `merge-fix` を動かし、2 回目は `merge_conflict`。確認では `remerge`（もう一度取り込む。新しい実行は作らない）を選べる。親の先頭が動いていた時は、表示されたコミットを受け入れたことになる。フォルダーの改名は追わず、改名されたフォルダーに足されたファイルは元の名前の下に残る。取り込みの git が終わったと分からない間は、その件を離さず（しまう・消す・次の取り込みはしない）、60 秒ごとに見直す。
-- preview と開始の本文: `items`（`threadId`・`request`・先に終わるもの `after`）と `maxParallel`（1〜3）。preview は `batch` に、1 件ごとの依頼文と外の人の文、1 件ずつに使うワークフローと直しのワークフロー（どの層のものか）を返す。問題には、どのサブスレッドのものか `threadId` が付く。
+前提:
+
+- 取り込みは、ハブのあるマシンの手元の git で行う。動くのはハブ自身のサーバーだけ
+- サブスレッドごとの PR は作らない（サブの実行は常に `skipPr`）。PR は、親のワークフローの最後の「PR 作成」で 1 つ
+- サブのコミットと取り込みには、リポジトリかハブの git の利用者名が要る（無ければ `merge_check: identity_missing`）
+
+決まり:
+
+- 定義: `workflow`（サブスレッドを 1 件ずつ進めるワークフローの名前）が必須。`target.many = true` のワークフローに 1 つだけ書く。そのワークフローは `input.kind = "request"` で、`threads` を含まないこと。`on_fail` で `threads` のステップやその前へは戻れない
+- preview と開始の本文: `items`（`threadId`・`request`・先に終わるもの `after`・`previous`）と `maxParallel`（1〜3）。preview は `batch` に、1 件ごとの依頼文と外の人の文、1 件ずつに使うワークフローと直しのワークフロー（どの層のものか）、下の `resume` と `previous` を返す。問題には、どのサブスレッドのものか `threadId` が付く
+- 始められないもの: ハブと別のマシン（`server_unsupported`）・隔離したサーバー・対象が 0 件（`items_required`）・親と違うプロジェクト・別のまとめが持つサブ・しまわれたサブ・実行が動いているサブ・輪になる順番・まとめの中のまとめ。オートメーションからは始められない
+- 取り込み（`merge --no-ff`）は 1 件ずつ。サブの作業フォルダーに未コミットの変更がある・枝が違う、親の追跡中のファイルに変更がある・先頭がまとめの知らないコミットにある・git の操作の途中、取り込むと git が黙って失いうるファイル（追跡していないもの・無視したもの）がある、`assume-unchanged` / `skip-worktree` を付けたファイルに編集がある、のどれかなら何もせず人に確認する（`merge_check: …`）。リポジトリのフック・署名・エディター・autostash・rerere は使わない。フォルダーの改名は追わず、改名されたフォルダーに足されたファイルは元の名前の下に残る。取り込みの git が終わったと分からない間は、その件を離さず、60 秒ごとに見直す
+- ぶつかったら `merge --abort` して、1 件につき 1 回だけ組み込みの `merge-fix`（`standalone = false`: 単独では始められない）を動かし、2 回目は `merge_conflict`。確認では `remerge`（もう一度取り込む。新しい実行は作らない）を選べる。親の先頭が動いていた時は、表示されたコミットを受け入れたことになる。`merge --abort` が失敗して途中で残ったら `merge_left_in_progress`
+- 進み具合（`GET …/workflow-runs/:runId`）の `threads` のステップは、`items` に 1 件ずつの状態（`waiting`・`running`・`merging`・`confirm`・`done`・`skipped`・`carried`）、頼り先、いまの試行、サブの実行、取り込んだコミット、待っている確認を返す。親のスレッドのアクティビティには、取り込み・とばし・ぶつかりが残る（`batch_item`）
+
+##### 前の続きから
+
+親を `workspace: "continue"` で始めると、同じ作業ツリーで動いた前のまとめを見て、1 件ずつの扱いを決めます。preview の `batch.previous` は前のまとめの件（状態・依頼文・頼り先）、`batch.items[].resume` は扱い（`verdict`）です。**外す**ときは `items` に入れません。
+
+| 前の様子 | `verdict` | `previous` に指定できるもの |
+|---|---|---|
+| 済みで、依頼文・ワークフロー・設定が同じ。取り込んだコミットが親の枝にある | `carry`（動かさない） | 省略・`redo` |
+| 済みだが、依頼文などが変わった | `carry`（`changed: ["fingerprint"]`） | 省略・`redo` |
+| 済みだが、そのあとサブで別の実行がある（`ran_since`）、または取り込んでいないコミットがサブの枝にある（`committed_since`） | `choose` | `carry`・`redo`（必須） |
+| 済みだが、取り込んだコミットが親の枝に無い | 取り込みだけで済めば `merge`、そうでなければ `continue` | 省略・`redo` |
+| とばした・確認待ち・失敗・止めた・待っていた | `continue`（作業フォルダーが無ければ `new`） | 省略・`continue` |
+| 前のまとめに無く、単独で動かした作業フォルダーが残る | `choose` | `continue`（必須） |
+| 前のまとめに無く、何も無い | `new` | 省略 |
+
+- `resume.worktree` は、そのサブの枝・元の枝・親に入ることになるコミットの数と、元の枝が親と違う印（`otherBase`）。違っていても断らない
+- `resume.laterCommits` は、引き継ぐ件を取り込んだあとに親の枝へ積まれたコミットの数（マージは数えない）。**`git revert` で打ち消してあっても引き継ぐ**ので、数があれば中身を確かめること
+- 扱いと、サブ・親の先頭は、写しと指紋に入る。見せたあとで変われば 409 `workflow_changed`
+- まとめのステップが始まるとき、引き継ぐ 1 件ごとに、取り込んだコミットが親の先頭からたどれるかを見る。たどれなければ（`merge_check: carried_missing`）、読めなければ（`merge_check: carried_unreadable`）人に確認する。`remerge`（もう一度取り込む）・`retry`（やり直す）・`skip` を選べる
+- 前に実行するステップが親の枝に積んだコミットは、受け入れる。ステップの始まりと終わりの先頭を記録してつなぐので、確認を待つ間に人が足した・戻したコミットは受け入れず、取り込みの前に `parent_moved` で確認する。ステップが動いている間に人が足したコミットは、そのステップのものと区別できない
+- 順番を待つ間にサブの作業フォルダー（場所・枝・先頭・コミットしていないファイルの数）が変わったら、何もせず人に確認する。取り込みだけの件は `merge_check: sub_changed`（`remerge` はいまの先頭を取り込む）、続きで進める件は `resume_changed`。`retry` はいまの状態のまま進める
+- 前のまとめに、終わったと分からないサブや git があれば `previous_batch_unsettled`
+- 続きからで作った実行は、前の版に戻すと進み具合が読めない（一覧とスレッドは開ける）
 
 #### ワークフローが残したものの扱い
 

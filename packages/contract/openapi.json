@@ -55105,6 +55105,53 @@
                               },
                               "kind": {
                                 "type": "string",
+                                "const": "batch_item"
+                              },
+                              "runId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "threadId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "merged",
+                                  "skipped",
+                                  "conflict"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "at",
+                              "kind",
+                              "runId",
+                              "threadId",
+                              "title",
+                              "outcome"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "kind": {
+                                "type": "string",
                                 "const": "action_created"
                               },
                               "actionId": {
@@ -61849,6 +61896,132 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "threadId": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "waiting",
+                                    "running",
+                                    "merging",
+                                    "confirm",
+                                    "done",
+                                    "skipped",
+                                    "carried"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "after": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                },
+                                "attempt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "number": {
+                                          "type": "number"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "work",
+                                            "fix"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "number",
+                                        "kind"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "run": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "number"
+                                        },
+                                        "number": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "number"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "mergedCommit": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "waitingItem": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "source": {
+                                          "type": "string",
+                                          "const": "run_item"
+                                        },
+                                        "id": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "id"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "threadId",
+                                "title",
+                                "state",
+                                "reason",
+                                "after",
+                                "attempt",
+                                "run",
+                                "mergedCommit",
+                                "waitingItem"
+                              ]
+                            }
                           },
                           "partners": {
                             "type": "array",
@@ -116277,6 +116450,14 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           }
+                        },
+                        "previous": {
+                          "type": "string",
+                          "enum": [
+                            "continue",
+                            "carry",
+                            "redo"
+                          ]
                         }
                       },
                       "required": [
@@ -117030,6 +117211,93 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "resume": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "verdict": {
+                                            "type": "string",
+                                            "enum": [
+                                              "carry",
+                                              "merge",
+                                              "continue",
+                                              "new",
+                                              "choose"
+                                            ]
+                                          },
+                                          "changed": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "fingerprint",
+                                                "ran_since",
+                                                "committed_since",
+                                                "merge_missing"
+                                              ]
+                                            }
+                                          },
+                                          "worktree": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "branch": {
+                                                    "type": "string"
+                                                  },
+                                                  "baseBranch": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  },
+                                                  "commits": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "otherBase": {
+                                                    "type": "boolean"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "branch",
+                                                  "baseBranch",
+                                                  "commits",
+                                                  "otherBase"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "laterCommits": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "verdict",
+                                          "changed",
+                                          "worktree",
+                                          "laterCommits"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -117037,7 +117305,52 @@
                                   "title",
                                   "request",
                                   "after",
-                                  "external"
+                                  "external",
+                                  "resume"
+                                ]
+                              }
+                            },
+                            "previous": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "threadId": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "merging",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  },
+                                  "request": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "after": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "threadId",
+                                  "title",
+                                  "state",
+                                  "request",
+                                  "after"
                                 ]
                               }
                             },
@@ -117417,6 +117730,7 @@
                           "required": [
                             "maxParallel",
                             "items",
+                            "previous",
                             "workflow",
                             "fix"
                           ]
@@ -117876,6 +118190,14 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           }
+                        },
+                        "previous": {
+                          "type": "string",
+                          "enum": [
+                            "continue",
+                            "carry",
+                            "redo"
+                          ]
                         }
                       },
                       "required": [
@@ -118324,6 +118646,93 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "resume": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "verdict": {
+                                        "type": "string",
+                                        "enum": [
+                                          "carry",
+                                          "merge",
+                                          "continue",
+                                          "new",
+                                          "choose"
+                                        ]
+                                      },
+                                      "changed": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "fingerprint",
+                                            "ran_since",
+                                            "committed_since",
+                                            "merge_missing"
+                                          ]
+                                        }
+                                      },
+                                      "worktree": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "branch": {
+                                                "type": "string"
+                                              },
+                                              "baseBranch": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              },
+                                              "commits": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "otherBase": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "required": [
+                                              "branch",
+                                              "baseBranch",
+                                              "commits",
+                                              "otherBase"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "laterCommits": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "verdict",
+                                      "changed",
+                                      "worktree",
+                                      "laterCommits"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -118331,7 +118740,52 @@
                               "title",
                               "request",
                               "after",
-                              "external"
+                              "external",
+                              "resume"
+                            ]
+                          }
+                        },
+                        "previous": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "running",
+                                  "merging",
+                                  "confirm",
+                                  "done",
+                                  "skipped"
+                                ]
+                              },
+                              "request": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "after": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "title",
+                              "state",
+                              "request",
+                              "after"
                             ]
                           }
                         },
@@ -118711,6 +119165,7 @@
                       "required": [
                         "maxParallel",
                         "items",
+                        "previous",
                         "workflow",
                         "fix"
                       ]

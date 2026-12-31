@@ -91,8 +91,6 @@ const threads: StepKind<SnapshotThreadsStep, BatchStart> = {
   }),
 };
 
-/** Why a run with a `threads` step is not started yet, and what a row of one is held with where nothing carries it out. */
-export const BATCH_NOT_AVAILABLE = 'batch_not_available';
 /** What a step of a kind this build does not know is held with. */
 export const UNKNOWN_STEP_KIND = 'unknown_step_kind';
 

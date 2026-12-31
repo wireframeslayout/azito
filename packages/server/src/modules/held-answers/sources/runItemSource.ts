@@ -9,7 +9,7 @@ import { itemNumber, SourceRefusal, type AnswerChoice, type AnswerSource, type S
 
 export type RunItemAnswer = z.infer<typeof runItemAnswerSchema>;
 
-/** What the coordinator does with the items: there only where batches are carried out. */
+/** What the coordinator does with the items. */
 export interface BatchAnswers {
   decide(itemId: number, input: { rev: string; decision: ItemDecision; answerId: string }): Promise<void>;
   retryPlace(item: RunItem): Promise<RetryPlace>;
@@ -17,7 +17,7 @@ export interface BatchAnswers {
 
 export interface RunItemSourceDeps {
   waiting: WaitingBatchItems;
-  batch: BatchAnswers | null;
+  batch: BatchAnswers;
 }
 
 const CHOICES: Record<ItemDecision, Pick<AnswerChoice, 'label' | 'labelKey'>> = {
@@ -58,11 +58,6 @@ export function runItemSource({ waiting, batch }: RunItemSourceDeps): AnswerSour
     if (!entry) throw new SourceRefusal('not_found', 'No such item');
     return entry;
   };
-  const carried = (): BatchAnswers => {
-    if (!batch) throw new SourceRefusal('batch_not_available', 'This version cannot carry out a batch of sub-threads yet');
-    return batch;
-  };
-
   return {
     list: () => waiting.list().map(itemOf),
     read: (itemId) => {
@@ -78,12 +73,11 @@ export function runItemSource({ waiting, batch }: RunItemSourceDeps): AnswerSour
         attempt: entry.attempt?.number ?? 0,
         dependents: entry.dependents,
         merge: waiting.merge(entry),
-        retry: await carried().retryPlace(entry.item),
+        retry: await batch.retryPlace(entry.item),
       };
     },
     check: (itemId, answer) => {
       const entry = require(itemId);
-      carried();
       if (!entry.open) throw new SourceRefusal('already_answered', 'It does not wait for an answer any more');
       if (!itemDecisions(entry).includes(answer.action)) {
         throw new SourceRefusal('answer_mismatch', 'This answer is not one the sub-thread can be given now');
@@ -92,7 +86,7 @@ export function runItemSource({ waiting, batch }: RunItemSourceDeps): AnswerSour
     answer: async (itemId, { rev, answer, answerId }) => {
       const { item } = require(itemId);
       try {
-        await carried().decide(item.id, { rev, decision: answer.action, answerId });
+        await batch.decide(item.id, { rev, decision: answer.action, answerId });
       } catch (err) {
         if (!(err instanceof StepRequestOutdatedError)) throw err;
         throw new SourceRefusal(err.code, err.message);

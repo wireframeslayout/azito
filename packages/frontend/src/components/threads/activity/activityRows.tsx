@@ -139,6 +139,11 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
       icon: 'fork', title: e.title, kind: event(e.kind),
       target: opening(() => openThread({ threadId: e.threadId, title: e.title, focus: true })),
     }),
+    batch_item: (e) => ({
+      icon: e.outcome === 'merged' ? 'check' : e.outcome === 'skipped' ? 'stop' : 'question',
+      title: e.title, kind: t(`threadActivity.batchItem.${e.outcome}`),
+      target: opening(() => openThread({ threadId: e.threadId, title: e.title, focus: true })),
+    }),
     thread_archived: (e) => ({ icon: 'archive', title: e.title, kind: event(e.kind), target: null }),
   };
 
