@@ -1,6 +1,6 @@
 // A subthread made from an issue: one per issue, `untrusted`, and nothing of its text for a `read` client that an
 // imported task would not give.
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { OPERATOR_PRINCIPAL, type Principal } from '../../shared/auth/Principal';
@@ -23,7 +23,7 @@ import { ThreadViews } from './ThreadViews';
 const ISSUE = { url: 'https://github.com/Acme/App/issues/12', title: 'Fix the thing', body: 'written outside' };
 
 let harness: Awaited<ReturnType<typeof startHarness>>;
-let app: ReturnType<typeof Fastify>;
+let app: FastifyInstance;
 let threads: SqliteThreadRepository;
 let archive: ThreadArchiveService;
 let notifications: NotificationBus;
