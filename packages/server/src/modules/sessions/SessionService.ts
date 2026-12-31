@@ -491,6 +491,7 @@ export class SessionService {
       conversationHarness(this.require(sessionId).harness);
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
+      this.deps.runners.assertProjectOpen(this.require(sessionId).projectId);
       await this.deps.delivery.catchUp(this.require(sessionId));
       const session = this.require(sessionId);
       assertNoProblem(session);

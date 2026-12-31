@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { mapAppError } from '../../../app/mapAppError';
 import { closeProjectForDeletion } from '../../../app/projectClosing';
+import { NOTHING_TO_CLEAR } from '../../../app/testing/nothingToClear';
 import {
   asked, execution, gate, harness, newThread, runCount, setUp, starter, tearDown, threads, whileResourcesAreMeasured,
 } from '../../../app/testing/workflowStartHarness';
@@ -27,7 +28,7 @@ async function server() {
     const mapped = mapAppError(err);
     return mapped ? reply.status(mapped.status).send(mapped.body) : reply.send(err);
   });
-  const closeProject = closeProjectForDeletion({ gate, runner: execution.runner, tasks, threads, executions: { stopByTaskId } });
+  const closeProject = closeProjectForDeletion({ gate, runner: execution.runner, tasks, threads, executions: { stopByTaskId, startSettled: async () => {} }, ...NOTHING_TO_CLEAR });
   await app.register(projectsRoutes, { projectRepo, closeProject } as unknown as ProjectsRouteOptions);
   return { app, remove, delete: () => app.inject({ method: 'DELETE', url: '/api/projects/1' }) };
 }

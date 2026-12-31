@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { closeProjectForDeletion, conversationsOfOpenProjects } from '../../../app/projectClosing';
+import { NOTHING_TO_CLEAR } from '../../../app/testing/nothingToClear';
 import { KeyedMutex } from '../../../shared/keyedMutex';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { RemoteWorktreeService } from '../../git/RemoteWorktreeService';
@@ -409,7 +410,7 @@ describe('ignored and unseen files', { timeout: 180_000 }, () => {
   });
 });
 
-const closing = () => closeProjectForDeletion({ gate, runner: execution.runner, tasks: taskRepo(), threads, executions: { stopByTaskId: () => false } });
+const closing = () => closeProjectForDeletion({ gate, runner: execution.runner, tasks: taskRepo(), threads, executions: { stopByTaskId: () => false, startSettled: async () => {} }, ...NOTHING_TO_CLEAR });
 
 describe('a project being deleted', { timeout: 180_000 }, () => {
   it('takes no start of any kind until the deletion is over', async () => {

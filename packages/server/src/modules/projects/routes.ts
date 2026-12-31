@@ -35,6 +35,7 @@ import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
 import { createWithFreeSlug, isSlugTaken } from './projectSlug';
+import type { ProjectClosing, ProjectClosingOptions } from './ProjectClosing';
 import type { Window } from '../windows/Window';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';
 import { LocalCloneTargetNotEmptyError, type LocalRepoCloneService } from '../git/LocalRepoCloneService';
@@ -55,10 +56,10 @@ import { requireOperator } from '../../shared/auth/requireOperator';
 
 export interface ProjectsRouteOptions {
   /**
-   * Takes no more starts in the project and stops the workflow runs of its threads; resolves with what is not known to
-   * have stopped, and the call that takes starts again.
+   * Takes no more starts in the project and stops what runs of its threads; resolves with why it is not to be deleted, or
+   * what deleting it leaves behind, and the call that takes starts again.
    */
-  closeProject(projectId: number): Promise<{ left: string[]; reopen: () => void }>;
+  closeProject(projectId: number, options: ProjectClosingOptions): Promise<ProjectClosing>;
   projectRepo: IProjectRepository;
   projectServerRepo: IProjectServerRepository;
   taskRepo: ITaskRepository;
@@ -241,13 +242,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
       // Its threads go with it: a workflow conversation left working would have nothing to show it by.
-      const { left, reopen } = await closeProject(id);
+      const { evenIfUnreachable } = (request.body ?? {}) as { evenIfUnreachable?: unknown };
+      const closing = await closeProject(id, { evenIfUnreachable: evenIfUnreachable === true });
       try {
-        if (left.length > 0) return reply.status(409).send({ error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+        if (closing.refused) return reply.status(409).send(closing.refused);
         projectRepo.delete(id);
-        return { ok: true as const };
+        return { ok: true as const, ...(closing.leftBehind ? { leftBehind: closing.leftBehind } : {}) };
       } finally {
-        reopen();
+        closing.reopen();
       }
     },
   );

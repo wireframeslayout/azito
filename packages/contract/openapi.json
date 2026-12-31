@@ -3153,7 +3153,7 @@
     },
     "/api/projects/{id}": {
       "delete": {
-        "summary": "Delete a project. 409 while a workflow run of one of its threads has not stopped.",
+        "summary": "Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.",
         "parameters": [
           {
             "name": "id",
@@ -3164,6 +3164,21 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "evenIfUnreachable": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3175,6 +3190,174 @@
                     "ok": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "leftBehind": {
+                      "type": "object",
+                      "properties": {
+                        "worktrees": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "not_on_branch",
+                                  "uncommitted_changes",
+                                  "ignored_files",
+                                  "unseen_changes",
+                                  "nested_worktree",
+                                  "nested_repository",
+                                  "in_use",
+                                  "git_refused",
+                                  "changes_unreadable",
+                                  "index_unreadable",
+                                  "server_missing",
+                                  "unconfirmed",
+                                  "check_failed"
+                                ]
+                              },
+                              "detail": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "threadId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason",
+                              "code",
+                              "detail",
+                              "threadId"
+                            ]
+                          }
+                        },
+                        "unitPlaces": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "worktree",
+                                  "window"
+                                ]
+                              },
+                              "serverName": {
+                                "type": "string"
+                              },
+                              "place": {
+                                "type": "string"
+                              },
+                              "checked": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "kind",
+                              "serverName",
+                              "place",
+                              "checked"
+                            ]
+                          }
+                        },
+                        "conversations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "sessionId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "number": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "threadId": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "serverName": {
+                                "type": "string"
+                              },
+                              "windowId": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "in_terminal",
+                                  "unreachable",
+                                  "not_stopped"
+                                ]
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sessionId",
+                              "number",
+                              "title",
+                              "threadId",
+                              "serverName",
+                              "windowId",
+                              "reason",
+                              "detail"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "worktrees",
+                        "unitPlaces",
+                        "conversations"
+                      ]
                     }
                   },
                   "required": [
@@ -3235,6 +3418,78 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sessionId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "number": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "title": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "threadId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "serverName": {
+                            "type": "string"
+                          },
+                          "windowId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "in_terminal",
+                              "unreachable",
+                              "not_stopped"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sessionId",
+                          "number",
+                          "title",
+                          "threadId",
+                          "serverName",
+                          "windowId",
+                          "reason",
+                          "detail"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -3853,6 +4108,36 @@
             }
           },
           "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Error",
             "content": {
               "application/json": {
@@ -23488,6 +23773,36 @@
             }
           },
           "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Error",
             "content": {
               "application/json": {

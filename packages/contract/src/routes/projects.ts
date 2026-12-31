@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { apiErrorSchema, okSchema } from '../common';
+import { projectLeftBehindSchema, unendedConversationSchema } from '../projectDeletion';
 import type { RouteDefinition } from '../route';
 import { repositoryProviderSchema, windowSchema } from './shapes';
 
@@ -85,8 +86,11 @@ export const projectRouteContract = {
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema, 500: apiErrorSchema },
   },
   'DELETE /api/projects/:id': {
-    summary: 'Delete a project. 409 while a workflow run of one of its threads has not stopped.',
-    params: id, response: okSchema, errors: { 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string() }) },
+    summary: 'Delete a project once its executions, runs and conversations have stopped; `leftBehind` is what stays on its servers. 409 (deleting nothing) while something has not stopped: `steps_still_running`, `conversations_still_running`, or `conversations_unreachable` when only a server cannot be reached, which `evenIfUnreachable` deletes past.',
+    params: id,
+    body: z.object({ evenIfUnreachable: z.boolean().optional() }).optional(),
+    response: z.object({ ok: z.literal(true), leftBehind: projectLeftBehindSchema.optional() }),
+    errors: { 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string(), conversations: z.array(unendedConversationSchema).optional() }) },
   },
   'POST /api/projects/:id/repositories': {
     summary: 'Register a repository; the row of the same remote is reused (`reused`).',

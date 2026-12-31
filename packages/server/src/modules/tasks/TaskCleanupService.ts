@@ -205,7 +205,7 @@ export class TaskCleanupService {
 
     // A workflow run's worktree is judged by what it holds, not by the path the current run happens to carry.
     const made = this.deps.taskRepo.stepsHold(task.id)?.worktree ?? null;
-    const kept = made ? await this.removeStepsWorktree(task, made) : null;
+    const kept = made ? await this.removeStepsWorktree(task.id, made) : null;
     if (kept) log.warn(`[task-cleanup] Keeping the worktree ${kept.path} of task ${task.id}: ${kept.reason}`);
 
     if (!server || !resolvedServerName) return { kept };
@@ -246,8 +246,16 @@ export class TaskCleanupService {
     return { kept };
   }
 
-  /** Removes the worktree only when nothing in it would be lost; its branch stays. Null when it is gone. */
-  private async removeStepsWorktree(task: Task, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
+  /**
+   * Removes a workflow run's worktree of the task, only when nothing in it would be lost; its branch stays. Null when it is
+   * gone, or there is none.
+   */
+  async removeStepsWorktreeOf(taskId: number): Promise<KeptWorktree | null> {
+    const made = this.deps.taskRepo.stepsHold(taskId)?.worktree;
+    return made ? this.removeStepsWorktree(taskId, made) : null;
+  }
+
+  private async removeStepsWorktree(taskId: number, { path: worktreePath, branch, plannedBranch, serverName }: NonNullable<StepsHold['worktree']>): Promise<KeptWorktree | null> {
     const keep = (why: KeptReason, unverifiable = false): KeptWorktree => ({ path: worktreePath, ...why, unverifiable });
     const server = this.deps.serverRepo.findByName(serverName);
     if (!server) return keep(keptFor('server_missing', `its place cannot be checked: server ${serverName} is not registered`, serverName), true);
@@ -261,7 +269,7 @@ export class TaskCleanupService {
       const api = hostPathFor(platform);
       const worktrees = api.dirname(worktreePath);
       const unconfirmed = keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree');
-      if (taskIdOfWorktreePath(platform, worktreePath) !== task.id || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
+      if (taskIdOfWorktreePath(platform, worktreePath) !== taskId || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
       const service = this.deps.worktreeServiceFactory.create(transport);
       if (branch === null) {
         // The hub went away before it wrote down that the worktree was made: what git says is there is held to the plan.

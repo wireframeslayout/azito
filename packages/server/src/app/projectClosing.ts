@@ -1,30 +1,88 @@
+import type { ProjectLeftBehindView, UnendedConversationView, UnitPlaceView } from '@azito/contract';
+import type { ProjectClosing, ProjectClosingOptions, ProjectDeletionRefusal } from '../modules/projects/ProjectClosing';
+import type { SessionPutAway } from '../modules/sessions/SessionPutAway';
 import type { ITaskRepository } from '../modules/tasks/Task';
+import type { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import type { ExecuteTaskUseCase } from '../modules/tasks/execution/ExecuteTaskUseCase';
 import type { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import type { ThreadConversations } from '../modules/threads/ThreadConversations';
 import type { ThreadGate } from '../modules/threads/ThreadGate';
 import type { StepRunner } from '../modules/workflows/steps/StepRunner';
+import { mapWithConcurrency } from '../shared/utils/mapWithConcurrency';
+
+/** How many threads are looked at with git at once. */
+const THREADS_AT_ONCE = 4;
 
 export interface ProjectClosingDeps {
   gate: Pick<ThreadGate, 'closeProject'>;
-  runner: Pick<StepRunner, 'stopProject'>;
+  runner: Pick<StepRunner, 'stopProject' | 'stopAndLetGo'>;
   tasks: Pick<ITaskRepository, 'stepsHold'>;
   /** Every row of a project, also a thread never run, which the task lists leave out. */
   threads: Pick<SqliteThreadRepository, 'list'>;
-  executions: Pick<ExecuteTaskUseCase, 'stopByTaskId'>;
+  executions: Pick<ExecuteTaskUseCase, 'stopByTaskId' | 'startSettled'>;
+  conversations: Pick<SessionPutAway, 'endForDeletion' | 'heldByTerminals'>;
+  worktrees: Pick<TaskCleanupService, 'removeStepsWorktreeOf'>;
+  unitPlaces(taskId: number): Promise<UnitPlaceView[]>;
 }
 
-/** How a project is closed to starts while it is deleted: Unit executions and workflow runs go through the thread gate. */
-export function closeProjectForDeletion(
-  { gate, runner, tasks, threads, executions }: ProjectClosingDeps,
-): (projectId: number) => Promise<{ left: string[]; reopen: () => void }> {
-  return async (projectId) => {
+const stepsRefusal = (left: string[], conversations: UnendedConversationView[]): ProjectDeletionRefusal => ({
+  error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running', conversations,
+});
+
+function conversationsRefusal(left: UnendedConversationView[]): ProjectDeletionRefusal {
+  return {
+    error: `Conversations could not be stopped: ${left.map((c) => `W-${c.number} on ${c.serverName} (${c.detail})`).join('; ')}`,
+    code: left.every((c) => c.reason === 'unreachable') ? 'conversations_unreachable' : 'conversations_still_running',
+    conversations: left,
+  };
+}
+
+/** Removes the run worktrees that hold nothing, and lists what stays. Asked once everything has stopped. */
+async function clearPlaces(
+  { worktrees, unitPlaces }: ProjectClosingDeps, threadIds: number[], notStopped: UnendedConversationView[],
+): Promise<ProjectLeftBehindView | null> {
+  const places = await mapWithConcurrency(threadIds, THREADS_AT_ONCE, async (threadId) => {
+    const kept = await worktrees.removeStepsWorktreeOf(threadId);
+    return { threadId, kept, units: await unitPlaces(threadId) };
+  });
+  const leftBehind: ProjectLeftBehindView = {
+    worktrees: places.flatMap(({ threadId, kept }) => (kept
+      ? [{ threadId, path: kept.path, reason: kept.reason, code: kept.code, detail: kept.detail }]
+      : [])),
+    unitPlaces: places.flatMap(({ units }) => units),
+    conversations: notStopped,
+  };
+  return Object.values(leftBehind).some((list) => list.length > 0) ? leftBehind : null;
+}
+
+/** Stops the runs, then ends the conversations, then clears the folders: each only once the one before is done. */
+async function stopAndClear(deps: ProjectClosingDeps, projectId: number, threadIds: number[], options: ProjectClosingOptions) {
+  const { runner, conversations } = deps;
+  const running = await runner.stopProject(projectId);
+  // One thread after another: all that was running has stopped, and this only ends what is left idle.
+  for (const threadId of running.length > 0 ? [] : threadIds) running.push(...await runner.stopAndLetGo(threadId));
+  if (running.length > 0) return { refused: stepsRefusal(running, conversations.heldByTerminals(projectId)) };
+  const { left, notStopped } = await conversations.endForDeletion(projectId, options);
+  if (left.length > 0) return { refused: conversationsRefusal(left) };
+  return { refused: null, leftBehind: await clearPlaces(deps, threadIds, notStopped) };
+}
+
+/**
+ * How a project is closed to starts while it is deleted: Unit executions and workflow runs go through the thread gate.
+ * The caller deletes it unless refused, and calls `reopen` either way.
+ */
+export function closeProjectForDeletion(deps: ProjectClosingDeps): (projectId: number, options: ProjectClosingOptions) => Promise<ProjectClosing> {
+  const { gate, tasks, threads, executions } = deps;
+  return async (projectId, options) => {
     // Before any lock: a start in progress holds its thread's until its worker is up, and is to be stopped now.
     for (const thread of threads.list({ projectId })) executions.stopByTaskId(thread.id);
     // Only a task with a workflow run is waited for; a first run being made looks again where it is written down.
     const reopen = await gate.closeProject(projectId, (threadId) => tasks.stepsHold(threadId) !== null);
     try {
-      return { left: await runner.stopProject(projectId), reopen };
+      const threadIds = threads.list({ projectId }).map((thread) => thread.id);
+      // A stopped start takes back what it made before the rows that say so are deleted.
+      await Promise.all(threadIds.map((threadId) => executions.startSettled(threadId)));
+      return { ...await stopAndClear(deps, projectId, threadIds, options), reopen };
     } catch (err) {
       reopen();
       throw err;

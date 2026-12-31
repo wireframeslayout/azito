@@ -1,4 +1,7 @@
+import type { UnendedConversationView } from '@azito/contract';
 import { hasSchedules } from '../../shared/sessionRunner/protocol';
+import { mapWithConcurrency } from '../../shared/utils/mapWithConcurrency';
+import { AgentUnreachableError } from '../servers/transport/AgentUnreachableError';
 import type { IServerRepository } from '../servers/Server';
 import type { ArchiveOptions, ThreadConversationCloser } from '../threads/ThreadArchiveService';
 import { removeStopped, type RemoveStoppedDeps } from './removeStopped';
@@ -14,6 +17,8 @@ import type { SqliteTurnRepository } from './SqliteTurnRepository';
 
 /** How long a conversation is given to stop by itself before its process is ended. */
 const HALT_GRACE_MS = 10_000;
+/** How many conversations of a project are ended at once. */
+const ENDED_AT_ONCE = 4;
 
 export interface SessionPutAwayDeps extends RemoveStoppedDeps {
   sessions: SqliteSessionRepository;
@@ -29,6 +34,17 @@ type Running = 'responding' | 'background' | 'scheduled' | 'in_terminal';
 
 /** Why a command that has not ended is cut off: `archived` only where it is certain that `claude` never had it. */
 type Cut = 'archived' | 'delivery_unknown';
+
+const unended = (session: Session, reason: UnendedConversationView['reason'], detail: string): UnendedConversationView => ({
+  sessionId: session.id,
+  number: session.number,
+  title: session.title,
+  threadId: session.taskId,
+  serverName: session.serverName,
+  windowId: session.owner === 'cli' ? session.windowId : null,
+  reason,
+  detail,
+});
 
 const atWork = (session: Session, running: Running[]) => ({ number: session.number, title: session.title, running });
 
@@ -70,6 +86,57 @@ export class SessionPutAway implements ThreadConversationCloser {
     }
   }
 
+  /**
+   * Ends the processes of a project's conversations before it is deleted, without archiving them: a deletion that is
+   * refused leaves them as they were, to be gone on with. A CLI that has something running is not ended. `left` is what
+   * keeps the project from being deleted; `notStopped` is what `evenIfUnreachable` lets go of on a server out of reach.
+   */
+  async endForDeletion(projectId: number, { evenIfUnreachable }: { evenIfUnreachable: boolean }): Promise<{
+    left: UnendedConversationView[];
+    notStopped: UnendedConversationView[];
+  }> {
+    const results = await mapWithConcurrency(this.deps.sessions.openOfProject(projectId), ENDED_AT_ONCE, (session) => this.endOne(session));
+    const failed = results.filter((result) => result !== null);
+    const notStopped = evenIfUnreachable ? failed.filter((result) => result.reason === 'unreachable') : [];
+    for (const { sessionId } of notStopped) {
+      this.deps.runners.drop(sessionId);
+      this.deps.tools.archived(sessionId);
+    }
+    return { left: failed.filter((result) => !notStopped.includes(result)), notStopped };
+  }
+
+  /** Those of a project a CLI has in a window that is still there. */
+  heldByTerminals(projectId: number): UnendedConversationView[] {
+    return this.deps.sessions.openOfProject(projectId)
+      .filter((session) => session.owner === 'cli' && this.inTerminal(session).length > 0)
+      .map((session) => unended(session, 'in_terminal', 'open in a terminal'));
+  }
+
+  /** Null once nothing of the conversation runs. */
+  private async endOne({ id }: Session): Promise<UnendedConversationView | null> {
+    const session = this.deps.sessions.find(id);
+    if (!session || session.archivedAt) return null;
+    // There is no one to stop on a server that is not registered any more, and nothing that never had a runner.
+    if (!this.deps.serverRepo.findByName(session.serverName)) return null;
+    if (session.owner === 'chat' && session.runnerInstance === 0 && !this.deps.runners.get(id)) return null;
+    try {
+      // Asked first: what follows may wait long on a server that cannot be reached.
+      await this.deps.host.isRunning(id);
+      if (session.owner === 'cli') await this.takeBack(id, { endConversations: false });
+      const ended = await this.stopAndRemove(id, () => {
+        this.cutOff(id);
+        this.deps.requests.expireAll(id, 'archived');
+      });
+      return ended ? null : unended(session, 'not_stopped', 'it began something again while it was being stopped');
+    } catch (err) {
+      if (err instanceof HubStoppingError) throw err;
+      const detail = err instanceof Error ? err.message : String(err);
+      if (err instanceof AgentUnreachableError) return unended(session, 'unreachable', detail);
+      const held = err instanceof SessionError && err.code === 'conversations_active';
+      return unended(this.deps.sessions.find(id)!, held ? 'in_terminal' : 'not_stopped', detail);
+    }
+  }
+
   reopened(threadId: number): void {
     for (const session of this.deps.sessions.openOfThread(threadId)) this.deps.changed(session.id);
   }
@@ -96,7 +163,12 @@ export class SessionPutAway implements ThreadConversationCloser {
     // There is no one to stop on a server that is not registered any more.
     if (!this.deps.serverRepo.findByName(session.serverName)) return this.archiveRow(sessionId);
     if (session.owner === 'cli') await this.takeBack(sessionId, options);
-    await this.stopAndRemove(sessionId);
+    // One that began something again is left to the next round.
+    await this.stopAndRemove(sessionId, () => {
+      this.cutOff(sessionId);
+      this.deps.requests.expireAll(sessionId, 'archived');
+      this.deps.sessions.archiveWithThread(sessionId);
+    });
   }
 
   private archiveRow(sessionId: number): Promise<void> {
@@ -140,24 +212,24 @@ export class SessionPutAway implements ThreadConversationCloser {
     }
   }
 
-  /** Leaves a conversation that began something again to the next round. */
-  private async stopAndRemove(sessionId: number): Promise<void> {
-    const { sessions, turns, requests, runners, delivery, service } = this.deps;
+  /**
+   * Stops it, ends its runner and marks it as `mark` does. False when it began something again, or is not the chat's to
+   * stop any more: nothing was removed then.
+   */
+  private async stopAndRemove(sessionId: number, mark: () => void): Promise<boolean> {
+    const { sessions, turns, runners, delivery, service } = this.deps;
     // Before the stop, which would send what is still waiting.
     await delivery.exclusive(sessionId, () => this.breakUndelivered(sessionId));
     await service.halt(sessionId, HALT_GRACE_MS);
-    await delivery.exclusive(sessionId, async () => {
+    return delivery.exclusive(sessionId, async () => {
       const session = sessions.find(sessionId);
-      if (!session || session.archivedAt || session.owner !== 'chat') return;
+      if (!session || session.archivedAt || session.owner !== 'chat') return false;
       await this.breakUndelivered(sessionId);
       await delivery.catchUp(session);
       const { selfTurn, background } = runners.work(sessionId);
-      if (runners.get(sessionId) && (selfTurn !== null || background.length > 0 || turns.unfinished(sessionId).length > 0)) return;
-      await removeStopped(this.deps, sessionId, () => {
-        this.cutOff(sessionId);
-        requests.expireAll(sessionId, 'archived');
-        sessions.archiveWithThread(sessionId);
-      });
+      if (runners.get(sessionId) && (selfTurn !== null || background.length > 0 || turns.unfinished(sessionId).length > 0)) return false;
+      await removeStopped(this.deps, sessionId, mark);
+      return true;
     });
   }
 

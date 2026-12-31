@@ -424,6 +424,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
+  taskCleanupService: TaskCleanupService;
   threadViews: ThreadViews;
   /** One for the hub: it holds what was counted a moment ago. */
   threadChanges: ThreadChanges;
@@ -1277,6 +1278,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     threads: conversationsOfOpenProjects(appServices.threadGate, repos.threadConversations),
+    assertProjectOpen: (projectId) => appServices.threadGate.assertProjectOpen(projectId),
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     answerContinued: (from, to) => actionService.answerContinued(from, to),
@@ -1633,6 +1635,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     ...appServices,
     executeTaskUseCase,
     threadArchiveService,
+    taskCleanupService,
     threadViews,
     threadChanges,
     threadArtifacts,

@@ -369,6 +369,11 @@ export class SqliteSessionRepository {
     this.db.prepare("UPDATE sessions SET archived_at = datetime('now'), archived_with_thread = 1 WHERE id = ?").run(id);
   }
 
+  /** The conversations of a project that are not archived, steps' included. */
+  openOfProject(projectId: number): Session[] {
+    return (this.db.prepare('SELECT * FROM sessions WHERE project_id = ? AND archived_at IS NULL ORDER BY id').all(projectId) as SessionRow[]).map(toSession);
+  }
+
   /** The conversations of a thread that are not archived, steps' included. */
   openOfThread(threadId: number): Session[] {
     return (this.db.prepare('SELECT * FROM sessions WHERE task_id = ? AND archived_at IS NULL ORDER BY id').all(threadId) as SessionRow[]).map(toSession);

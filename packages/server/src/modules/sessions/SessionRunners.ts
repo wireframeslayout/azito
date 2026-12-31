@@ -74,6 +74,8 @@ export interface SessionRunnersDeps {
   /** What the hub adds to the environment of a conversation's `claude` on this server, read as of now. */
   claudeEnv(server: ServerConfig): Record<string, string>;
   blocked(): BlockedReason | null;
+  /** Rejects for a project that is being deleted. */
+  assertProjectOpen(projectId: number): void;
   /** How many chats may run at once on a server; null = unlimited. */
   maxChatsOf(serverName: string): number | null;
   warn(message: string): void;
@@ -203,6 +205,11 @@ export class SessionRunners {
   holdsRemote(sessionId: number): boolean {
     const runner = this.live.get(sessionId);
     return this.starting.has(sessionId) || (runner !== undefined && runner.instance === this.deps.sessions.find(sessionId)?.runnerInstance);
+  }
+
+  /** A conversation takes no lock of a thread: its project's deletion refuses it here. */
+  assertProjectOpen(projectId: number): void {
+    this.deps.assertProjectOpen(projectId);
   }
 
   /** Throws while an upgrade is not confirmed (or a rollback is under way): nothing is started or sent then. */
@@ -511,6 +518,7 @@ export class SessionRunners {
   /** What any start of an agent for this conversation needs, by the chat or in a CLI window. */
   async assertMayRun(session: Session): Promise<{ server: ServerConfig; skipped: ResourceUnavailable | null }> {
     this.assertNotBlocked();
+    this.assertProjectOpen(session.projectId);
     const harness = conversationHarness(session.harness);
     const location = await this.locate(session);
     await this.deps.assertServerReady(location.server, harness);
