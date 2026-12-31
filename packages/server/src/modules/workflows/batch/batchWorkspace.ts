@@ -40,6 +40,14 @@ export function createBatchWorkspace(
   const uncommittedFiles = async (serverName: string, path: string): Promise<number> => (
     (await git(serverName, path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter((line) => line !== '').length
   );
+  /** `HEAD`, which no branch can be named, when none is checked out. */
+  const branchOf = async (serverName: string, path: string): Promise<string> => {
+    const result = await runGit(transportOf(serverName), path, ['symbolic-ref', '--quiet', 'HEAD']);
+    if (result.exitCode === 1) return 'HEAD';
+    if (result.exitCode !== 0) throw new Error(`git symbolic-ref failed: ${combinedOutput(result)}`);
+    // The full name: the short one of a branch that shares its name with a tag is `heads/<name>`.
+    return result.stdout.trim().replace(/^refs\/heads\//, '');
+  };
   return {
     async head(run, target) {
       const { server, path, branch } = await workspace.ensureWorktree(run, target);
@@ -53,7 +61,7 @@ export function createBatchWorkspace(
     },
     async state(serverName, path) {
       return {
-        branch: (await git(serverName, path, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim(),
+        branch: await branchOf(serverName, path),
         head: await headOf(serverName, path),
         uncommittedFiles: await uncommittedFiles(serverName, path),
       };

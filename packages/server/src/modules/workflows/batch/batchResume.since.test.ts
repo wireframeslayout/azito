@@ -257,6 +257,63 @@ describe('a sub-thread\'s worktree that changed while its item waited', { timeou
   });
 });
 
+/** A batch of two that took both in, gone on from after a person took both merges off the parent's branch. */
+async function bothLost(): Promise<{ run: RunRef; a: number; b: number; dir: string }> {
+  const parent = newThread();
+  const [a, b] = [sub(parent, 'a'), sub(parent, 'b')];
+  const list = [listed(a), listed(b, { after: [a] })];
+  const first = await begin(parent, list, 'batch', 'new');
+  await work(a, { 'a.txt': 'a\n' });
+  await stateIs(first, a, 'done');
+  await work(b, { 'b.txt': 'b\n' });
+  await parentIs(first, 'done');
+  const dir = parentDir(first);
+  const run = await begin(parent, [listed(a), listed(b)], 'prepared');
+  await preparing(run);
+  await prepared(run);
+  git(dir, 'reset', '-q', '--hard', 'HEAD~2');
+  await approve(run);
+  await stateIs(run, a, 'confirm');
+  await stateIs(run, b, 'confirm');
+  return { run, a, b, dir };
+}
+
+describe('two carried sub-threads that the parent has lost', { timeout: 180_000 }, () => {
+  it('are each merged again with one answer', async () => {
+    const { run, a, b, dir } = await bothLost();
+    await decide(run, a, 'remerge');
+    await stateIs(run, a, 'done');
+    await decide(run, b, 'remerge');
+
+    await parentIs(run, 'done');
+    for (const file of ['a.txt', 'b.txt']) expect(fs.existsSync(path.join(dir, file))).toBe(true);
+  });
+
+  it('stops the second when a person committed after the first was merged', async () => {
+    const { run, a, b, dir } = await bothLost();
+    await decide(run, a, 'remerge');
+    await stateIs(run, a, 'done');
+    commit(dir, { 'mine.txt': 'mine\n' });
+    await decide(run, b, 'remerge');
+
+    await stateIs(run, b, 'confirm');
+    expect(itemOf(run, b).reason).toBe(`merge_check: parent_moved: ${head(dir)}`);
+    expect(fs.existsSync(path.join(dir, 'b.txt'))).toBe(false);
+  });
+});
+
+describe('a sub-thread whose branch shares its name with a tag', { timeout: 180_000 }, () => {
+  it('is gone on in: nothing has changed', async () => {
+    const tag = (own: string) => git(own, 'tag', git(own, 'symbolic-ref', 'HEAD').trim().replace('refs/heads/', ''));
+    const { run, a } = await waitingBehind(tag);
+
+    await atWork(a, 2);
+    await finish(a);
+    await parentIs(run, 'done');
+    expect(itemOf(run, a).state).toBe('done');
+  });
+});
+
 describe('a sub-thread whose branch has commits that were not taken in', { timeout: 180_000 }, () => {
   it('is shown as changed, and left to the person', async () => {
     const { parent, a } = await takenIn();

@@ -130,6 +130,12 @@ export class SqliteRunItemRepository {
       .run(reason, seenHead, id);
   }
 
+  /** The batch has moved the branch from `from`: who was shown it there, and still waits, has now been shown `to`. */
+  advanceSeenHead(runStepId: number, from: string, to: string): void {
+    this.db.prepare("UPDATE run_items SET seen_head = ? WHERE run_step_id = ? AND state = 'confirm' AND seen_head = ?")
+      .run(to, runStepId, from);
+  }
+
   /** What an item is carried out with, when that is not what it was written down with. */
   setFingerprint(id: number, fingerprint: string): void {
     this.db.prepare('UPDATE run_items SET fingerprint = ? WHERE id = ?').run(fingerprint, id);
