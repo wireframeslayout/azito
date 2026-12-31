@@ -118,7 +118,8 @@
     "cancel": "Cancel",
     "create": "Create",
     "save": "Save",
-    "saved": "Saved. It is off."
+    "saved": "Saved. It is off.",
+    "changedAfterSave": "You changed things after saving. Carry on, and save again."
   },
   "bar": {
     "label": "Automation",

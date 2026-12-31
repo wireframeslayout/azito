@@ -51,6 +51,8 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
               projectId={automation.projectId}
               automation={automation}
               onSaved={(saved) => { showToast(t('form.saved')); openThread(saved.threadId); }}
+              // One that is there already stays in its form.
+              onMadeWithMore={() => undefined}
               onCancel={() => { clearAutomationDraft(draftScope(automation.id, automation.projectId)); openThread(automation.threadId); }}
               onOpenThread={openThread}
               onProjectSettings={settings.onProjectSettings(automation.projectId)}
@@ -76,6 +78,7 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
           automation={null}
           workflow={asked}
           onSaved={(saved) => { replace('thread', { threadId: saved.threadId }); focusScreenTab(`thread:${saved.threadId}`); }}
+          onMadeWithMore={(saved) => replace('automation', { automationId: saved.id })}
           onCancel={close}
           onOpenThread={openThread}
           onProjectSettings={settings.onProjectSettings(data.projectId)}

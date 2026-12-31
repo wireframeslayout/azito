@@ -34,6 +34,8 @@ export interface AutomationDraft {
   maxParallel: number | null;
   /** The revision the text was written over; absent for a new one. */
   rev?: number;
+  /** Written while a save was on its way: it was not part of what was saved. */
+  afterSave?: boolean;
 }
 
 export const emptyDraft = (workflow = ''): AutomationDraft => ({
@@ -107,6 +109,12 @@ export function bodyOf(draft: AutomationDraft): Omit<AutomationCreate, 'projectI
       },
     ...(draft.maxParallel !== null && { maxParallel: draft.maxParallel }),
   };
+}
+
+/** Whether two drafts say different things; the revision they are written over is not part of that. */
+export function isSameText(a: AutomationDraft, b: AutomationDraft): boolean {
+  const text = ({ rev: _rev, afterSave: _after, ...written }: AutomationDraft) => JSON.stringify(written);
+  return text(a) === text(b);
 }
 
 const keyOf = (scope: string): string => `${AUTOMATION_DRAFT_PREFIX}${scope}`;

@@ -149,3 +149,34 @@ it('does not overwrite what was saved elsewhere, and loads it when asked', async
   fireEvent.click(screen.getByRole('button', { name: 'Load what is there now' }));
   expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Renamed');
 });
+
+it('keeps what is written while a save is on its way, and does not close', async () => {
+  let answer!: (value: { status: number; body: unknown }) => void;
+  answers['PUT /api/automations/:id'] = () => new Promise((resolve) => { answer = resolve; }) as never;
+  await show(automation());
+  type('Name', 'Sent');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  type('Name', 'Written since');
+  await act(async () => answer({ status: 200, body: automation({ rev: 2, name: 'Sent' }) }));
+  expect(props.onSaved).not.toHaveBeenCalled();
+  expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Written since');
+  expect(screen.getByText(/You changed things after saving/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Load what is there now' })).toBeNull();
+  answers['PUT /api/automations/:id'] = () => ({ status: 200, body: automation({ rev: 3, name: 'Written since' }) });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(bodies('PUT /api/automations/:id').at(-1)).toMatchObject({ name: 'Written since', rev: 2 });
+  expect(props.onSaved).toHaveBeenCalled();
+});
+
+it('drops the conflict once what is there is loaded, and saves over that', async () => {
+  answers['PUT /api/automations/:id'] = () => ({ status: 409, body: { error: 'changed', code: 'rev_conflict', automation: automation({ rev: 2, name: 'Renamed' }) } });
+  await show(automation());
+  type('Name', 'Mine');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  fireEvent.click(screen.getByRole('button', { name: 'Load what is there now' }));
+  expect(screen.queryByRole('button', { name: 'Load what is there now' })).toBeNull();
+  expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Renamed');
+  answers['PUT /api/automations/:id'] = () => ({ status: 200, body: automation({ rev: 3 }) });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(bodies('PUT /api/automations/:id').at(-1)).toMatchObject({ name: 'Renamed', rev: 2 });
+});

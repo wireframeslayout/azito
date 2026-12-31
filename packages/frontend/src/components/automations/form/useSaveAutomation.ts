@@ -28,7 +28,7 @@ async function listOf(projectId: number): Promise<AutomationView[] | null> {
 }
 
 /** Writes the form to the hub. `onSaved` is told what was written. */
-export function useSaveAutomation(projectId: number, automationId: number | undefined, onSaved: (saved: AutomationView) => void) {
+export function useSaveAutomation(projectId: number, automationId: number | undefined, onSaved: (saved: AutomationView, sent: AutomationDraft) => void) {
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const [saving, setSaving] = useState(false);
 
@@ -45,7 +45,7 @@ export function useSaveAutomation(projectId: number, automationId: number | unde
     const known = new Set(before?.map((automation) => automation.id));
     try {
       const answer = await callApiWithStatus('POST /api/automations', { body: { ...bodyOf(draft), projectId } });
-      if (answer.status === 201) return onSaved(answer.body as AutomationView);
+      if (answer.status === 201) return onSaved(answer.body as AutomationView, draft);
       if (answer.status < 500) return setState(refusedBy(answer.body as Refusal));
     } catch {
       // Whether it was made cannot be told: looked for below.
@@ -59,7 +59,7 @@ export function useSaveAutomation(projectId: number, automationId: number | unde
       const answer = await callApiWithStatus('PUT /api/automations/:id', {
         params: { id: String(id) }, body: { ...bodyOf(draft), maxParallel: draft.maxParallel!, rev: draft.rev! } as AutomationUpdate,
       });
-      if (answer.status === 200) return onSaved(answer.body as AutomationView);
+      if (answer.status === 200) return onSaved(answer.body as AutomationView, draft);
       const body = answer.body as Refusal;
       setState(body.code === 'rev_conflict' && body.automation ? { kind: 'conflict', current: body.automation } : refusedBy(body));
     } catch (err) {

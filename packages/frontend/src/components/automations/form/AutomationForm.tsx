@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { automationRuleProblems, type AutomationRuleCode, type AutomationRuleWorkflow } from '@azito/shared';
 import type { AutomationView } from '@azito/contract';
@@ -12,7 +12,7 @@ import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { takenChoice, targetRefusal, triggerRefusal, workflowRefusal } from './combinations';
 import '../../threads/workflow/workflow.css';
 import {
-  clearAutomationDraft, draftOf, draftScope, emptyDraft, loadAutomationDraft, missingFields, saveAutomationDraft, type AutomationDraft,
+  clearAutomationDraft, draftOf, draftScope, emptyDraft, isSameText, loadAutomationDraft, missingFields, saveAutomationDraft, type AutomationDraft,
 } from './draft';
 import ScheduleFields from './ScheduleFields';
 import { IssueFields, RequestField } from './TargetFields';
@@ -26,6 +26,8 @@ interface AutomationFormProps {
   /** The workflow the form was asked for with. */
   workflow?: string;
   onSaved: (saved: AutomationView) => void;
+  /** A new one was made while more was being written: the form goes on as the one of what was made. */
+  onMadeWithMore: (saved: AutomationView) => void;
   onCancel: () => void;
   onOpenThread: (threadId: number) => void;
   onProjectSettings: (section: 'settings' | 'repositories') => void;
@@ -42,18 +44,40 @@ export default function AutomationForm(props: AutomationFormProps) {
     const base = kept ?? (automation ? draftOf(automation) : emptyDraft());
     return props.workflow ? { ...base, workflow: props.workflow } : base;
   });
+  /** What is written now, for the answer to a save to be held against. */
+  const latest = useRef(draft);
+  latest.current = draft;
   const change = (changed: Partial<AutomationDraft>) => {
-    const next = { ...draft, ...changed };
+    const next = { ...latest.current, ...changed };
+    latest.current = next;
     setDraft(next);
     saveAutomationDraft(scope, next);
   };
+  /** A later state of it than the one the form was given: of a save or of a conflict. */
+  const [known, setKnown] = useState<AutomationView | null>(null);
+  const current = known && (!automation || known.rev > automation.rev) ? known : automation;
   const { workflows, profiles, rows, servers } = useStartChoices(projectId);
   const project = useProjectDetail(projectId);
   // Notices and times come in above the buttons: a tap is for what was pressed.
   const pressed = usePressedTarget();
-  const { state, saving, save, reset } = useSaveAutomation(projectId, automation?.id, (saved) => {
+  const { state, saving, save, reset } = useSaveAutomation(projectId, current?.id, (saved, sent) => {
+    if (isSameText(latest.current, sent)) {
+      clearAutomationDraft(scope);
+      props.onSaved(saved);
+      return;
+    }
+    // More was written meanwhile: it is kept, over what has been saved.
+    const rest = { ...latest.current, rev: saved.rev, maxParallel: latest.current.maxParallel ?? saved.maxParallel, afterSave: true };
+    if (current) {
+      latest.current = rest;
+      setDraft(rest);
+      setKnown(saved);
+      saveAutomationDraft(scope, rest);
+      return;
+    }
     clearAutomationDraft(scope);
-    props.onSaved(saved);
+    saveAutomationDraft(draftScope(saved.id, projectId), rest);
+    props.onMadeWithMore(saved);
   });
 
   const chosen = workflows.data?.workflows.find((entry) => entry.workflow.name === draft.workflow)?.workflow;
@@ -77,9 +101,10 @@ export default function AutomationForm(props: AutomationFormProps) {
   const readError = workflows.error ?? profiles.error ?? rows.error ?? project.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); project.refresh(); };
   /** The draft was written over settings that are not the current ones. */
-  const stale = state.kind === 'conflict' ? state.current : automation && draft.rev !== automation.rev ? automation : null;
+  const stale = state.kind === 'conflict' ? state.current : current && draft.rev !== current.rev ? current : null;
   const loadCurrent = () => {
     clearAutomationDraft(scope);
+    setKnown(stale);
     setDraft(draftOf(stale!));
     reset();
   };
@@ -91,7 +116,7 @@ export default function AutomationForm(props: AutomationFormProps) {
   }
 
   return (
-    <form className="automation-form" {...pressed} onSubmit={(event) => { event.preventDefault(); if (!blocked) save(draft); }}>
+    <form className="automation-form" {...pressed} onSubmit={(event) => { event.preventDefault(); if (!blocked) { const sent = { ...draft, afterSave: undefined }; change({ afterSave: undefined }); save(sent); } }}>
       {readError && <Notice tone="warning" role="alert" action={<Button type="button" size="sm" onClick={retry}>{t('retry')}</Button>}>{t('form.loadFailed')}</Notice>}
       {stale && (
         <Notice tone="warning" role="alert" action={<Button type="button" size="sm" onClick={loadCurrent}>{t('form.loadCurrent')}</Button>}>
@@ -103,7 +128,8 @@ export default function AutomationForm(props: AutomationFormProps) {
           {t('form.missing.server')}
         </Notice>
       )}
-      <FormField label={t('form.name')} htmlFor={ids.name} error={errors.get('name')} hint={automation ? t('form.nameKeepsTitle') : undefined}>
+      {draft.afterSave && <Notice tone="info">{t('form.changedAfterSave')}</Notice>}
+      <FormField label={t('form.name')} htmlFor={ids.name} error={errors.get('name')} hint={current ? t('form.nameKeepsTitle') : undefined}>
         <FormInput id={ids.name} value={draft.name} maxLength={100} onChange={(event) => change({ name: event.target.value })} />
       </FormField>
       <WorkflowField id={ids.workflow} list={workflows.data} value={chosen ? draft.workflow : ''} onChange={chooseWorkflow} reasonOf={reasonOf} error={errors.get('workflow')} />
@@ -187,13 +213,13 @@ export default function AutomationForm(props: AutomationFormProps) {
       )}
 
       <div className="automation-actions">
-        {automation?.enabled && <p className="automation-meta">{t('form.savingTurnsOff')}</p>}
+        {current?.enabled && <p className="automation-meta">{t('form.savingTurnsOff')}</p>}
         <p className="automation-meta" role="status">
           {missing.length > 0 ? t('form.stillMissing', { fields: missing.map((field) => t(`form.fieldName.${field}`)).join(t('form.separator')) }) : ''}
         </p>
         <div className="automation-buttons">
           <Button type="button" onClick={props.onCancel}>{t('form.cancel')}</Button>
-          <Button type="submit" variant="primary" loading={saving} disabled={blocked}>{t(automation ? 'form.save' : 'form.create')}</Button>
+          <Button type="submit" variant="primary" loading={saving} disabled={blocked}>{t(current ? 'form.save' : 'form.create')}</Button>
         </div>
       </div>
     </form>
