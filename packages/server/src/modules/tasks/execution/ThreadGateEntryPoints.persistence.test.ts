@@ -277,6 +277,7 @@ function buildWorld(): World {
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' })) } as never,
     gate,
+    { assertStays: () => {} },
   );
 
   const restoreService = new TaskRestoreService({

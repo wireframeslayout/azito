@@ -76,7 +76,7 @@ export interface SessionRunnersDeps {
   blocked(): BlockedReason | null;
   /** Rejects for a project that is being deleted. */
   assertProjectOpen(projectId: number): void;
-  folders: { isBeingRemoved(serverName: string, folder: string): boolean };
+  folders: { assertStays(serverName: string, folder: string): void };
   /** How many chats may run at once on a server; null = unlimited. */
   maxChatsOf(serverName: string): number | null;
   warn(message: string): void;
@@ -210,9 +210,7 @@ export class SessionRunners {
 
   /** Asked with nothing awaited before what is written down or started in the folder. */
   assertFolderStays(serverName: string, folder: string): void {
-    if (this.deps.folders.isBeingRemoved(serverName, folder)) {
-      throw new SessionError(409, 'folder_being_removed', 'This folder is being removed: nothing is started in it');
-    }
+    this.deps.folders.assertStays(serverName, folder);
   }
 
   /** A conversation takes no lock of a thread: its project's deletion refuses it here. */

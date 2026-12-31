@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FolderBeingRemovedError } from '../../shared/folderBeingRemoved';
 import { createFixture, destroyFixture, newConversation, startHarness, type Fixture, type Harness } from './testing/sessionHarness';
 
 let fixture: Fixture;
@@ -8,7 +9,7 @@ let removing = false;
 beforeEach(async () => {
   fixture = createFixture();
   removing = false;
-  harness = await startHarness(fixture, { folders: { isBeingRemoved: () => removing } });
+  harness = await startHarness(fixture, { folders: { assertStays: (_server, folder) => { if (removing) throw new FolderBeingRemovedError(folder); } } });
 });
 
 afterEach(async () => {

@@ -55,7 +55,7 @@ function cleanupService(): TaskCleanupService {
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    folders: new FolderGuard(harness.db),
+    folders: new FolderGuard(harness.db, async () => true),
   });
 }
 
@@ -86,7 +86,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     windowRepo: new SqliteWindowRepository(harness.db),
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    folders: new FolderGuard(harness.db),
+    folders: new FolderGuard(harness.db, async () => true),
     executeTaskUseCase: { stopByTaskId, stopSettled: async () => null },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),

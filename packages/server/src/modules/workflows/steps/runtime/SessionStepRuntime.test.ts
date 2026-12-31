@@ -60,6 +60,7 @@ afterEach(async () => {
 
 function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): void {
   execution = createStepExecution({
+    folders: { assertStays: () => {} },
     db: harness.db,
     sessions: harness.sessions,
     taskRepo: new SqliteTaskRepository(harness.db, null as never),

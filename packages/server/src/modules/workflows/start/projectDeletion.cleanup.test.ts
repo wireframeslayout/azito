@@ -46,7 +46,8 @@ function heldByClaude(sessionId: number): void {
   vi.spyOn(deps.terminal, 'find').mockResolvedValue({ windowId, claudes: [{ pid: 1, startMs: 1 }], others: [], otherClaude: false });
 }
 
-async function server() {
+/** `windowGone`: whether the windows of the project being deleted are off their server. */
+async function server({ windowGone = true } = {}) {
   const tasks = new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db));
   const windowRepo = new SqliteWindowRepository(harness.db);
   const projectRepo = new SqliteProjectRepository(harness.db, windowRepo);
@@ -63,7 +64,7 @@ async function server() {
     windowRepo,
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    folders: new FolderGuard(harness.db),
+    folders: new FolderGuard(harness.db, async () => windowGone),
   });
   const closeProject = closeProjectForDeletion({
     gate, runner: execution.runner, tasks, threads, worktrees, conversations: harness.sessions.putAway,
@@ -138,6 +139,20 @@ describe('deleting a project with work in it', { timeout: 180_000 }, () => {
     const answer = await deleteProject();
 
     expect(answer.json().leftBehind.worktrees).toMatchObject([{ path: worktree, code: 'in_use_elsewhere', detail: expect.stringMatching(/^B \/ W-\d+$/) }]);
+    expect(fs.existsSync(worktree)).toBe(true);
+  });
+
+  it('keeps a worktree a window of its own is in, which stays on its server', async () => {
+    const { worktree } = await waitingRun();
+    new SqliteWindowRepository(harness.db).add({
+      ownerType: 'project', projectId: 1, taskId: null, serverName: 'local', tmuxTarget: 'azito:own', label: 'own', isPrimary: false,
+      windowType: 'terminal', workerType: null, workerModel: null, agentSessionId: null, launchCommand: null, workingDirectory: worktree, paneLayout: null, sleeping: false,
+    });
+    const { delete: deleteProject } = await server({ windowGone: false });
+
+    const answer = await deleteProject();
+
+    expect(answer.json().leftBehind.worktrees).toMatchObject([{ path: worktree, code: 'in_use_elsewhere' }]);
     expect(fs.existsSync(worktree)).toBe(true);
   });
 

@@ -160,6 +160,7 @@ import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExec
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
 import { FolderGuard } from '../modules/tasks/FolderGuard';
+import { windowPresence } from '../modules/tasks/windowPresence';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
@@ -856,6 +857,7 @@ function buildExecuteTaskUseCase(
   hubGitSupport: HubGitSupport,
   hubGitIdentity: GitIdentity | null,
   harnessPrefix: string,
+  folders: FolderGuard,
 ): ExecuteTaskUseCase {
 
   const sftpService = new SftpService(infra.sshClient);
@@ -911,6 +913,7 @@ function buildExecuteTaskUseCase(
     localAgentHomesFromEnv(process.env),
     appServices.daemonSessionChecker,
     appServices.threadGate,
+    folders,
   );
 }
 
@@ -1090,8 +1093,15 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
   const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
   const blocked = () => confirmationGate.blockedReason();
-  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
-  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
+  const folderGuard = new FolderGuard(db, async (windowId) => {
+    const window = repos.windowRepo.findById(windowId);
+    return !window || await windowPresence({ serverRepo: repos.serverRepo, muxDriverRegistry: built.muxDriverRegistry }, window) === 'gone';
+  });
+  // What registers a window or opens one goes through these, whichever route or service asks.
+  const assertFolderStays = (serverName: string, folder: string): void => folderGuard.assertStays(serverName, folder);
+  repos.windowRepo.refuseFoldersBeingRemoved(assertFolderStays);
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked, assertFolderStays));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked, assertFolderStays) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -1139,7 +1149,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     cliCertain: (server, session) => sessions.cliCertain(server, session),
   });
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
-  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix, folderGuard);
   // Made after what it lists; the wiki, made first, tells it through this.
   let waitingItemsWatcher: WaitingItemsWatcher | null = null;
   const wiki = createWikiModule({
@@ -1224,7 +1234,6 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   });
   // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
   repos.threadConversations.adoptLoose();
-  const folderGuard = new FolderGuard(db);
   const sessions = createSessions({
     folders: folderGuard,
     db,
@@ -1294,6 +1303,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const announceRun = runAnnouncer(infra.notificationBus, repos.taskRepo);
   let automationFires: AutomationFireRunner | null = null;
   const stepExecution = createStepExecution({
+    folders: folderGuard,
     db,
     sessions,
     taskRepo: repos.taskRepo,
@@ -1423,6 +1433,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     sidekickLoader: infra.sidekickPackageLoader,
   };
   const workflowRunStarter = new WorkflowRunStarter({
+    folders: folderGuard,
     ...runSources,
     threads: repos.threadRepo,
     tasks: repos.taskRepo,

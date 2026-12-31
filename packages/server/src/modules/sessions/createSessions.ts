@@ -107,7 +107,7 @@ export interface SessionsDeps {
   /** Rejects for a project that is being deleted: nothing is started or sent in it. */
   assertProjectOpen(projectId: number): void;
   /** Folders being removed: no conversation is begun or started in one. */
-  folders: { isBeingRemoved(serverName: string, folder: string): boolean };
+  folders: { assertStays(serverName: string, folder: string): void };
   /** A thread's row changed with one of its conversations. */
   threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];

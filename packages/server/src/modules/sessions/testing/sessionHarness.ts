@@ -201,7 +201,7 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
     assertProjectOpen: options.assertProjectOpen ?? (() => {}),
-    folders: options.folders ?? { isBeingRemoved: () => false },
+    folders: options.folders ?? { assertStays: () => {} },
     threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     answerContinued: options.answerContinued ?? (() => {}),

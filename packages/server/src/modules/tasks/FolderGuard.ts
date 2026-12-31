@@ -1,4 +1,7 @@
+import { realpathSync } from 'fs';
 import type { SqliteDatabase } from '../../shared/db/Database';
+import { FolderBeingRemovedError } from '../../shared/folderBeingRemoved';
+import { LocalFileOps } from '../../shared/fs/LocalFileOps';
 import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
 import { isHostPathContained } from '../../shared/os/hostPath';
 import type { HostPlatform } from '../../shared/os/hostEnv';
@@ -10,12 +13,30 @@ export interface Removal {
   taskId: number;
   /** Set when the whole project is being deleted. */
   deletingProjectId?: number;
+  /** A window the caller is about to close. */
+  closingWindowId?: number;
 }
 
 interface FolderUser {
   path: string;
   /** Names it to the person, in no language: the project, and what of it. */
   what: string;
+  /** Set for a window. */
+  windowId: number | null;
+  /**
+   * 1 for a window of what is being removed: unlike a record that goes with the deletion, the window itself stays on its
+   * server unless it is closed.
+   */
+  leaving: number;
+}
+
+interface Claim {
+  serverName: string;
+  platform: HostPlatform;
+  /** The real path, and the one it was asked by. */
+  paths: string[];
+  /** Whether the folder is on this machine, where another spelling can be resolved at once. */
+  local: boolean;
 }
 
 /**
@@ -23,21 +44,22 @@ interface FolderUser {
  * of another task), windows, the registered folders of projects, and the folders and run worktrees of other threads.
  */
 const USERS = `
-  SELECT s.cwd AS path, p.name || ' / W-' || s.number AS what FROM sessions s JOIN projects p ON p.id = s.project_id
+  SELECT s.cwd AS path, p.name || ' / W-' || s.number AS what, NULL AS windowId, 0 AS leaving FROM sessions s JOIN projects p ON p.id = s.project_id
     WHERE s.server_name = @server AND s.archived_at IS NULL AND s.project_id IS NOT @project AND (s.for_step = 0 OR s.task_id IS NOT @task)
   UNION ALL
-  SELECT w.working_directory, COALESCE(p.name, '-') || ' / ' || w.label FROM windows w
+  SELECT w.working_directory, COALESCE(p.name, '-') || ' / ' || w.label, w.id,
+      w.task_id IS @task OR (@project IS NOT NULL AND p.id IS @project) FROM windows w
     LEFT JOIN tasks t ON t.id = w.task_id LEFT JOIN projects p ON p.id = COALESCE(w.project_id, t.project_id)
-    WHERE w.server_name = @server AND w.working_directory IS NOT NULL AND w.task_id IS NOT @task AND (@project IS NULL OR p.id IS NOT @project)
+    WHERE w.server_name = @server AND w.working_directory IS NOT NULL AND w.id IS NOT @closing
   UNION ALL
-  SELECT ps.working_directory, p.name FROM project_servers ps JOIN projects p ON p.id = ps.project_id
+  SELECT ps.working_directory, p.name, NULL, 0 FROM project_servers ps JOIN projects p ON p.id = ps.project_id
     WHERE ps.server_name = @server AND ps.working_directory IS NOT NULL AND ps.project_id IS NOT @project
   UNION ALL
-  SELECT t.working_directory, COALESCE(p.name, '-') || ' / #' || t.id FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
+  SELECT t.working_directory, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0 FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
     WHERE (t.server_name = @server OR t.server_name IS NULL) AND t.working_directory IS NOT NULL AND t.archived_at IS NULL
       AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
   UNION ALL
-  SELECT r.worktree_path, COALESCE(p.name, '-') || ' / #' || t.id FROM runs r JOIN tasks t ON t.id = r.task_id
+  SELECT r.worktree_path, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0 FROM runs r JOIN tasks t ON t.id = r.task_id
     LEFT JOIN projects p ON p.id = t.project_id
     WHERE r.server_name = @server AND r.worktree_path IS NOT NULL AND t.archived_at IS NULL
       AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
@@ -45,15 +67,28 @@ const USERS = `
 
 /** The one judgement of whether a task's folder may be removed while others could be working in it. */
 export class FolderGuard {
-  /** The folders being removed, by their real paths. */
-  private readonly removing = new Set<{ serverName: string; platform: HostPlatform; path: string }>();
+  /** The folders being removed. */
+  private readonly removing = new Set<Claim>();
 
-  constructor(private readonly db: SqliteDatabase) {}
+  /** `isWindowGone`: true only for a window certainly not on its server any more. */
+  constructor(private readonly db: SqliteDatabase, private readonly isWindowGone: (windowId: number) => Promise<boolean>) {}
 
-  /** Whether `folder` (a real path on the server) is in one that is being removed: nothing is to begin there. */
+  /** Whether `folder` on the server is in one that is being removed. */
   isBeingRemoved(serverName: string, folder: string): boolean {
     return [...this.removing].some((claim) => claim.serverName === serverName
-      && isHostPathContained(claim.platform, { target: folder, allowedRoot: claim.path }));
+      && [folder, ...(claim.local ? resolvedNow(folder) : [])].some((spelling) =>
+        claim.paths.some((root) => isHostPathContained(claim.platform, { target: spelling, allowedRoot: root }))));
+  }
+
+  /** Asked, with nothing awaited after it, before something is written down or begun in `folder`. */
+  assertStays(serverName: string, folder: string): void {
+    if (this.isBeingRemoved(serverName, folder)) throw new FolderBeingRemovedError(folder);
+  }
+
+  /** What keeps the folder from being removed, or null. Reads only. */
+  async holderOf(serverName: string, files: Pick<IFileOps, 'platform' | 'realpath'>, folder: string, removal: Removal): Promise<KeptReason | null> {
+    const target = await realpathIfThere(files, folder);
+    return target === null ? null : this.userWithin(serverName, files, target, removal);
   }
 
   /**
@@ -61,26 +96,47 @@ export class FolderGuard {
    * there meanwhile. What holds it is answered instead. Rejects when that cannot be told.
    */
   async whileUnused(
-    serverName: string, files: Pick<IFileOps, 'platform' | 'realpath'>, folder: string, { taskId, deletingProjectId }: Removal,
+    serverName: string, files: IFileOps | Pick<IFileOps, 'platform' | 'realpath'>, folder: string, removal: Removal,
     remove: () => Promise<KeptReason | null>,
   ): Promise<KeptReason | null> {
     const target = await realpathIfThere(files, folder);
     if (target === null) return remove();
-    const claim = { serverName, platform: files.platform, path: target };
+    const claim: Claim = { serverName, platform: files.platform, paths: [target, folder], local: files instanceof LocalFileOps };
     // Before the users are read: one written down after that finds the claim.
     this.removing.add(claim);
     try {
-      const users = this.db.prepare(USERS).all({ server: serverName, task: taskId, project: deletingProjectId ?? null }) as FolderUser[];
-      for (const user of users) {
-        const real = await realpathIfThere(files, user.path);
-        if (real !== null && isHostPathContained(files.platform, { target: real, allowedRoot: target })) {
-          return keptFor('in_use_elsewhere', `it is used by ${user.what}`, user.what);
-        }
-      }
-      return await remove();
+      return await this.userWithin(serverName, files, target, removal) ?? await remove();
     } finally {
       this.removing.delete(claim);
     }
+  }
+
+  private async userWithin(
+    serverName: string, files: Pick<IFileOps, 'platform' | 'realpath'>, target: string, { taskId, deletingProjectId, closingWindowId }: Removal,
+  ): Promise<KeptReason | null> {
+    const users = this.db.prepare(USERS)
+      .all({ server: serverName, task: taskId, project: deletingProjectId ?? null, closing: closingWindowId ?? null }) as FolderUser[];
+    for (const user of users) {
+      // One that cannot be resolved is compared as it is written: a folder of no concern must not keep every other one.
+      const real = await realpathIfThere(files, user.path).catch((err: unknown) => {
+        console.warn(`[folders] ${user.path} of ${user.what} could not be resolved: ${err instanceof Error ? err.message : String(err)}`);
+        return user.path;
+      });
+      if (real === null || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
+      if (user.leaving === 1 && await this.isWindowGone(user.windowId!)) continue;
+      return keptFor('in_use_elsewhere', `it is used by ${user.what}`, user.what);
+    }
+    return null;
+  }
+}
+
+/** The real path of a folder of this machine, when there is one to be had. */
+function resolvedNow(folder: string): string[] {
+  try {
+    return [realpathSync.native(folder)];
+  } catch {
+    // Nothing there, or not readable: it is compared as it is written.
+    return [];
   }
 }
 

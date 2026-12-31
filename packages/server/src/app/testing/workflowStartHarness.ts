@@ -156,6 +156,7 @@ export function attach(batch?: TestBatch): void {
   }
   gate = new ThreadGate(threads, new KeyedMutex());
   execution = createStepExecution({
+    folders: { assertStays: () => {} },
     ...(batch && { batch: { ...batch, gate, starter: () => starter } }),
     db,
     sessions: harness.sessions,
@@ -179,6 +180,7 @@ export function attach(batch?: TestBatch): void {
     serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
+    folders: { assertStays: () => {} },
     threads,
     tasks,
     runs,

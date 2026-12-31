@@ -437,6 +437,7 @@ function buildExecuteUseCase(ctx: Ctx, options: ExecuteUseCaseOptions = {}) {
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' as const })) } as never,
     threadGateOf(ctx),
+    { assertStays: () => {} },
   );
   return { useCase, tmux, windowRepo, paneEnvService };
 }

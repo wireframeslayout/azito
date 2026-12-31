@@ -167,6 +167,7 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
 
 describe('StepWorkspace.ensureWorktree', { timeout: 120_000 }, () => {
   const workspace = (): StepWorkspace => new StepWorkspace({
+    folders: { assertStays: () => {} },
     db: harness.db,
     taskRepo: new SqliteTaskRepository(harness.db, null as never),
     serverRepo: harness.serverRepo,

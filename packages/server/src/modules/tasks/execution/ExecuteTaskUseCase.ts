@@ -348,6 +348,8 @@ export class ExecuteTaskUseCase {
     private daemonSessionChecker: DaemonSessionChecker,
     // Serializes every start of a thread with archiving it; one instance for the whole hub.
     private threadGate: ThreadGate,
+    /** No worktree of a task is made from a folder that is being removed. */
+    private folders: TaskWorktreeDeps['folders'],
   ) {
     this.gitInfoCollector = new GitInfoCollector(this.transportFactory);
     this.pushVerifier = new PushVerifier(this.transportFactory, this.gitProvider);
@@ -429,6 +431,7 @@ export class ExecuteTaskUseCase {
   /** What the worktree step uses of this use case (it is shared with the follow-up and restore paths, which are not methods of it). */
   private get worktreeDeps(): TaskWorktreeDeps {
     return {
+      folders: this.folders,
       taskRepo: this.taskRepo,
       contentExtractor: this.contentExtractor,
       transportFactory: this.transportFactory,

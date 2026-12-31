@@ -54,7 +54,7 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     deleteThread: noAutomation,
     threadConversations: new ThreadConversations(harness.db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
-    folders: new FolderGuard(harness.db),
+    folders: new FolderGuard(harness.db, async () => true),
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method, url: `/api/tasks/${taskId}`, ...(payload && { payload }) });
   await app.close();
