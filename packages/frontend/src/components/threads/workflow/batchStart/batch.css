@@ -10,6 +10,7 @@
 .batch-item input[type="checkbox"], .batch-issue input[type="checkbox"] { flex: 0 0 auto; margin: 0; accent-color: var(--accent); }
 .batch-item-title, .batch-issue-title, .batch-after-choice > span { min-width: 0; overflow-wrap: anywhere; }
 .batch-item-title { font-weight: 600; }
+.batch-item-title, .batch-after-choice, .batch-issue label { font-size: var(--font-base); }
 .batch-item-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); align-self: flex-start; min-height: var(--control-size); padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: var(--font-sm); cursor: pointer; }
 .batch-item-more::before { content: '▸'; transition: transform 0.15s; }
 .batch-item-more[aria-expanded="true"]::before { transform: rotate(90deg); }

@@ -157,6 +157,8 @@ describe('choosing the sub-threads', () => {
     expect(within(summary).getByText('On conflict: Fix (1 step)')).toBeInTheDocument();
     expect(within(summary).getByText('No PR for each sub-thread: one for the whole.')).toBeInTheDocument();
     expect(submit()).toBeEnabled();
+    // The screen closes as soon as the run is started.
+    close.mockImplementationOnce(() => cleanup());
     await press(submit());
     expect(sent()[0]).toMatchObject({ items: [{ threadId: 1, request: 'text of 1', after: [] }, { threadId: 2, request: 'text of 2', after: [] }] });
     expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();

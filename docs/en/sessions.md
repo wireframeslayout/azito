@@ -266,7 +266,7 @@ Main reasons it cannot start: `thread_archived`, `project_required`, `run_active
 
 #### Carrying out several sub-threads
 
-A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`). For now it is started through the API (the screen has no field for the sub-threads yet).
+A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`). It is started from “Start workflow” on the screen, or through the API.
 
 What it takes for granted:
 
@@ -283,9 +283,19 @@ Rules:
 - A conflicting merge is taken back (`merge --abort`) and the built-in `merge-fix` (`standalone = false`: it cannot be started by itself) is run once per item; the second conflict is `merge_conflict`. Such a confirmation offers `remerge` (merge again, no new run); where the parent's head had moved, this accepts the commit that was shown. When `merge --abort` itself fails and the merge is left, the reason is `merge_left_in_progress`
 - In the run's progress (`GET …/workflow-runs/:runId`) the `threads` step has `items`: each one's state (`waiting`, `running`, `merging`, `confirm`, `done`, `skipped`, `carried`), what it waits for, its attempt, the sub-thread's run, the merged commit and the confirmation that waits. The parent thread's activity keeps what was taken in, gone on without and conflicted (`batch_item`)
 
+##### Starting it from the screen
+
+A workflow with `target.many = true` adds a field for the sub-threads.
+
+- Choose sub-threads. One that cannot be chosen (archived, a run at work, held by another batch) says why. The list is `GET /api/threads/:id/batch-candidates` (title, description and that reason; no git is read, so the preview is what decides whether a run can be started)
+- **Add from issues**: each chosen issue of a registered repository gets one sub-thread (`POST /api/threads/:id/subthreads/from-issue { url, title, body }`). A child of the same issue (host, repository, number) is returned instead of a second one being made (`archived: true` when it is archived). A new one is `untrusted` with the issue's body as its description, so all of it has to be read before the start. A `read` client is given nothing of it until it has run; afterwards it sees what it sees of an imported task
+- Each has its own request (at first that of the batch before when going on, else the description) and what it starts after. The overall request is used by the steps after the batch and is not passed to the sub-threads
+- A request that was rewritten is part of what has to be read where the sub-thread holds text from outside
+- The choice is kept in that browser until the start (and deleted if the device becomes read-only)
+
 ##### Going on from the batch before
 
-Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens. To **leave one out**, do not list it in `items`.
+Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens, and `resume.choices` what `previous` may say. To **leave one out**, do not list it in `items`.
 
 | How it was | `verdict` | `previous` it takes |
 |---|---|---|

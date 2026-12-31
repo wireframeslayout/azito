@@ -43,7 +43,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
   const { still, pressed, handlers: hold } = useHeldStill();
   const guard = usePressGuard(() => {});
   const preview = useUnmoved(props.preview, pressed);
-  const candidates = batch.candidates;
+  const candidates = useUnmoved(batch.candidates, pressed);
   const [group] = useKeptPlaces(
     [{ id: 'candidates', rows: (candidates ?? []).map((candidate) => ({ key: String(candidate.threadId), candidate, gone: false })) }],
     still, String(threadId),
@@ -54,6 +54,10 @@ export default function BatchTargets(props: BatchTargetsProps) {
   const toChoose = views.filter((view) => view.resume?.verdict === 'choose' && items.some((item) => item.threadId === view.threadId)).length;
   const shownParallel = maxParallel ?? preview?.batch?.maxParallel;
   const press = (action: string) => pressValue(action, 'targets');
+  // The workflow's own name says nothing about one sub-thread; a batch before that is not over is said above the list.
+  const problemsOf = (id: number) => preview?.problems
+    .filter((problem) => problem.threadId === id && problem.code !== 'previous_batch_unsettled')
+    .map(({ detail, ...problem }) => ({ ...problem, ...(detail !== preview.workflow?.name && { detail }) })) ?? [];
 
   const adders = (
     <div className="workflow-actions">
@@ -106,7 +110,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
               item={item}
               items={items}
               view={view}
-              problems={item ? preview?.problems.filter((problem) => problem.threadId === id && problem.code !== 'previous_batch_unsettled') ?? [] : []}
+              problems={item ? problemsOf(id) : []}
               request={batch.textOf(id)}
               changed={marks?.has(id) ?? false}
               read={view !== undefined && batch.read.get(id) === outsideKey(view)}

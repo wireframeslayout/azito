@@ -130,7 +130,11 @@ export function useBatchTarget(threadId: number, active: boolean) {
     setAfter: (id: number, after: number[]) => update((held) => change(held, id, { after })),
     setPrevious: (id: number, choice: PreviousChoice | undefined) => update((held) => change(held, id, { previous: choice })),
     setMaxParallel: (maxParallel: number) => update((held) => ({ ...held, maxParallel })),
-    clear: () => update(() => EMPTY_SELECTION),
+    // Written at once: the screen that started closes before an effect would run.
+    clear: () => {
+      saveBatchDraft(threadId, EMPTY_SELECTION);
+      update(() => EMPTY_SELECTION);
+    },
   };
 }
 

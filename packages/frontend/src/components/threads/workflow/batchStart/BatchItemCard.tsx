@@ -55,7 +55,8 @@ export default function BatchItemCard(props: BatchItemCardProps) {
         {changed && <Chip tone="red">{t('workflow.start.mark.changed')}</Chip>}
         <Button size="sm" data-press={press('open')} onClick={props.onOpen}>{t('workflow.batchStart.open')}</Button>
       </div>
-      {reason && <p className="workflow-meta">{reason}</p>}
+      {/* The preview says the same of a chosen one. */}
+      {reason && !problems.some((problem) => problem.code === unavailable!.code) && <p className="workflow-meta">{reason}</p>}
       {problems.map((problem, index) => (
         <p key={index} className="batch-problem"><ProblemText problem={problem} /></p>
       ))}
