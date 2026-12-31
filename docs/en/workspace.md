@@ -382,6 +382,10 @@ Project configuration panel with sections for:
 - **Secrets** -- Manage project secrets (injected as `AZITO_SECRET_*` environment variables during task execution)
 - **Danger Zone** -- Delete the project
 
+Deleting a project first stops its runs and conversations. A workflow run's work folder is removed only when it is certain to hold no change. The folders kept, and the work folders and windows of Units (which the deletion does not touch), are listed in a dialog afterwards. While something does not stop, nothing is deleted: the dialog says why and leads to the conversation or terminal. When only a conversation's server cannot be reached, you can choose "Delete without checking".
+
+A project made without a slug gets one from its name (`project` when the name has no letter or digit), with `-2`, `-3` when it is taken. A slug you name yourself that another project uses is refused.
+
 ## Switching projects
 
 The project bar at the left edge shows an icon for each registered project (its emoji if set, otherwise its first letter) in the project's color. Click one to switch the workspace at once. Tapping the project name at the top of the sidebar opens a menu of the projects to switch from, on desktop and phone.
