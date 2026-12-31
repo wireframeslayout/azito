@@ -144,6 +144,18 @@ describe('the merge of a sub-thread', { timeout: 120_000 }, () => {
     expect(state(at.parent)).toBe(before);
     expect(fs.existsSync(path.join(git(at.parent, 'rev-parse', '--absolute-git-dir').trim(), 'MERGE_HEAD'))).toBe(false);
   });
+
+  it('says that the merge is left unfinished where git cannot take it back', async () => {
+    base({ 'shared.txt': 'base\n' });
+    const at = await ready({ 'shared.txt': 'child\n' });
+    commit(at.parent, { 'shared.txt': 'parent\n' });
+    takeHeadAsKnown(at.run);
+    vi.spyOn(GitMerge.prototype, 'abort').mockRejectedValue(new Error('git merge failed'));
+
+    expect(await at.real.merge(at.subject)).toEqual({
+      type: 'check', reason: expect.stringMatching(/^merge_left_in_progress: .*\(shared\.txt\)$/),
+    });
+  });
 });
 
 describe('before a merge, nothing is touched when something is not as it has to be', { timeout: 120_000 }, () => {

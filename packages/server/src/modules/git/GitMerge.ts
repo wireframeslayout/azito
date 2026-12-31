@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { hostPathFor } from '@azito/shared';
 import type { CommandResult, CommandSpecOptions } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
@@ -7,6 +7,9 @@ import { combinedOutput, runGit } from './runGit';
 const READ_TIMEOUT_MS = 60_000;
 const OUTPUT_BYTES = 64 * 1024 * 1024;
 const QUIET_POLL_MS = 500;
+/** The start of the name of every index made to look behind the marks; one older than this was left by a hub that went away. */
+const HIDDEN_INDEX = 'azito-hidden-index';
+const HIDDEN_INDEX_STALE_MS = 10 * READ_TIMEOUT_MS;
 
 /** What is left of an operation git was in the middle of, by its path under the Git folder. */
 const OPERATIONS: ReadonlyArray<readonly [string, string]> = [
@@ -28,6 +31,14 @@ function byFolder(paths: Iterable<string>): Map<string, string[]> {
     folders.set(folder, [...folders.get(folder) ?? [], path.slice(at + 1)]);
   }
   return folders;
+}
+
+/** Whether the name is one git gives a changed path out of the way: the path's name, a mark, and maybe a number. */
+function isAliasOf(name: string, changed: ReadonlySet<string>, marks: readonly string[]): boolean {
+  for (let at = name.indexOf('~'); at >= 0; at = name.indexOf('~', at + 1)) {
+    if (marks.some((mark) => name.startsWith(mark, at)) && changed.has(name.slice(0, at))) return true;
+  }
+  return false;
 }
 
 /**
@@ -134,8 +145,13 @@ export class GitMerge {
     const api = hostPathFor(files.platform);
     const absolute = (path: string): string => (path === '' ? this.dir : api.join(this.dir, ...path.split('/')));
     const kinds = new Map<string, string | null>();
+    // Nothing is below what is not a folder, and it is not asked for: the file system would refuse the question.
     const kindOf = async (path: string): Promise<string | null> => {
-      if (!kinds.has(path)) kinds.set(path, (await files.stat(absolute(path), { followLinks: false }))?.kind ?? null);
+      if (!kinds.has(path)) {
+        const at = path.lastIndexOf('/');
+        const below = at < 0 || await kindOf(path.slice(0, at)) === 'directory';
+        kinds.set(path, below ? (await files.stat(absolute(path), { followLinks: false }))?.kind ?? null : null);
+      }
       return kinds.get(path)!;
     };
     const untrackedUnder = async (path: string): Promise<boolean> => (
@@ -162,17 +178,18 @@ export class GitMerge {
       }
     }
     // A name the other side no longer tracks: a merge that is taken back removes what lies there now.
+    const untouched = await this.goneOnBothSides(into, from);
     for (const path of removed) {
-      if (tracked.has(fold(path))) continue;
+      if (tracked.has(fold(path)) || untouched.has(path)) continue;
       const kind = await kindOf(path);
       if (kind !== null && (kind !== 'directory' || await untrackedUnder(path))) risk.add(path);
     }
     for (const [folder, names] of byFolder(either)) {
       if (folder !== '' && await kindOf(folder) !== 'directory') continue;
-      const aliases = names.flatMap((name) => [fold(`${name}~HEAD`), fold(`${name}~${from}`)]);
+      const changed = new Set(names.map(fold));
       for (const { name } of await files.list(absolute(folder))) {
         const path = folder === '' ? name : `${folder}/${name}`;
-        if (!tracked.has(fold(path)) && aliases.some((alias) => fold(name).startsWith(alias))) risk.add(path);
+        if (!tracked.has(fold(path)) && isAliasOf(fold(name), changed, [fold('~HEAD'), fold(`~${from}`)])) risk.add(path);
       }
     }
     return [...risk];
@@ -191,13 +208,15 @@ export class GitMerge {
     const entries = nul(await this.read('ls-files', '-s', '-z')).filter((entry) => hidden.has(entry.slice(entry.indexOf('\t') + 1)));
     const files = this.transport.files();
     const api = hostPathFor(files.platform);
-    const found = (await this.read('rev-parse', '--git-path', 'azito-hidden-index')).replace(/\r?\n$/, '');
-    const index = api.isAbsolute(found) ? found : api.join(this.dir, found);
+    // A name of its own each time: a lock that a git of an earlier one left stands in no later one's way.
+    const [index] = await this.gitPaths([`${HIDDEN_INDEX}-${randomBytes(8).toString('hex')}`]);
     const discard = async (): Promise<void> => {
-      if (await files.stat(index) !== null) await files.remove(index);
+      for (const path of [index, `${index}.lock`]) {
+        if (await files.stat(path) !== null) await files.remove(path);
+      }
     };
     const inIt = { env: { GIT_INDEX_FILE: index } };
-    await discard();
+    await this.discardStaleIndexes(api.dirname(index));
     try {
       await this.readWith({ ...inIt, stdin: entries.map((entry) => `${entry}\0`).join('') }, 'update-index', '-z', '--index-info');
       await this.readWith(inIt, 'update-index', '-q', '--refresh');
@@ -207,13 +226,51 @@ export class GitMerge {
     }
   }
 
+  private async discardStaleIndexes(folder: string): Promise<void> {
+    const files = this.transport.files();
+    const api = hostPathFor(files.platform);
+    for (const { name } of await files.list(folder)) {
+      if (!name.startsWith(HIDDEN_INDEX)) continue;
+      const path = api.join(folder, name);
+      // By the clock of the machine that holds it.
+      const found = await files.stat(path, { followLinks: false, withAge: true });
+      if (found !== null && found.ageMs! > HIDDEN_INDEX_STALE_MS) await files.remove(path);
+    }
+  }
+
+  /**
+   * The paths both sides removed without moving them anywhere, when they parted in one place: taking `from` in neither
+   * writes nor removes them, so what lies there now is left alone. A file a side renamed is not one: git may hold its old
+   * name in the index of a conflict, and take the file with it when the merge is taken back.
+   */
+  private async goneOnBothSides(into: string, from: string): Promise<Set<string>> {
+    const bases = await this.mergeBases(into, from);
+    if (bases.length !== 1) return new Set();
+    const gone = async (tip: string): Promise<string[]> => {
+      const listed = nul(await this.read('diff', '--name-status', '--find-renames', '-l0', '--ignore-submodules=none', '-z', bases[0], tip, '--'));
+      const removed: string[] = [];
+      for (let at = 0; at < listed.length;) {
+        // A rename or a copy names two paths.
+        const renamed = listed[at][0] === 'R' || listed[at][0] === 'C';
+        if (listed[at] === 'D') removed.push(listed[at + 1]);
+        at += renamed ? 3 : 2;
+      }
+      return removed;
+    };
+    const here = new Set(await gone(into));
+    return new Set((await gone(from)).filter((path) => here.has(path)));
+  }
+
+  private async mergeBases(into: string, from: string): Promise<string[]> {
+    return (await this.read('merge-base', '--all', into, from)).split('\n').filter((line) => line !== '');
+  }
+
   /** What each side changed since where they parted; more than one such commit can be found, and all of them count. */
   private async changes(into: string, from: string): Promise<{ written: Set<string>; removed: Set<string>; either: Set<string> }> {
     const written = new Set<string>();
     const removed = new Set<string>();
     const either = new Set<string>();
-    const bases = (await this.read('merge-base', '--all', into, from)).split('\n').filter((line) => line !== '');
-    for (const base of bases) {
+    for (const base of await this.mergeBases(into, from)) {
       for (const tip of [from, into]) {
         const listed = nul(await this.read('diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, tip, '--'));
         for (let at = 0; at < listed.length; at += 2) {
