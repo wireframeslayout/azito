@@ -19,7 +19,7 @@ export interface ProjectClosingDeps {
   tasks: Pick<ITaskRepository, 'stepsHold'>;
   /** Every row of a project, also a thread never run, which the task lists leave out. */
   threads: Pick<SqliteThreadRepository, 'list'>;
-  executions: Pick<ExecuteTaskUseCase, 'stopByTaskId' | 'startSettled'>;
+  executions: Pick<ExecuteTaskUseCase, 'stopByTaskId' | 'stopSettled'>;
   conversations: Pick<SessionPutAway, 'endForDeletion' | 'heldByTerminals' | 'refusingByTerminals'>;
   worktrees: Pick<TaskCleanupService, 'removeStepsWorktreeOf'>;
   unitPlaces(taskId: number): Promise<UnitPlaceView[]>;
@@ -90,7 +90,7 @@ export function closeProjectForDeletion(deps: ProjectClosingDeps): (projectId: n
       // Once more, for one that began before the project was closed. A stopped start takes back what it made before the rows
       // that say so are deleted.
       for (const threadId of threadIds) executions.stopByTaskId(threadId);
-      const unstopped = (await Promise.all(threadIds.map((threadId) => executions.startSettled(threadId)))).filter((said) => said !== null);
+      const unstopped = (await Promise.all(threadIds.map((threadId) => executions.stopSettled(threadId)))).filter((said) => said !== null);
       if (unstopped.length > 0) return { refused: startRefusal(unstopped), reopen };
       return { ...await stopAndClear(deps, projectId, threadIds, options), reopen };
     } catch (err) {

@@ -750,7 +750,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         // Before any lock: a start in progress holds the thread's until its worker is up, and is to be stopped now.
         executeTaskUseCase.stopByTaskId(id);
         // What that start made is taken back by the start itself, which knows it.
-        const unstopped = await executeTaskUseCase.startSettled(id);
+        const unstopped = await executeTaskUseCase.stopSettled(id);
         if (unstopped !== null) return { status: 409 as const, body: { error: `The task was not deleted: ${unstopped}`, code: 'start_not_stopped' } };
         if (!taskRepo.stepsHold(id)) {
           const started = taskRepo.findById(id);

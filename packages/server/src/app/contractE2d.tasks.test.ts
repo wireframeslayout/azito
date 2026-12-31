@@ -42,7 +42,7 @@ beforeAll(async () => {
     muxDriverRegistry: {}, transportFactory: {}, worktreeServiceFactory: {}, respawnService: { resumeLegacySession: async () => ({ windowName: 'w' }) },
     taskRestoreService: { restore: async () => ({ tmuxTarget: 'azito:w', worktreePath: null }) },
     executeTaskUseCase: {
-      stopByTaskId: () => {}, startSettled: async () => null, events: { emit: () => true }, enforceExecutionGate: () => {}, followUp: async () => {},
+      stopByTaskId: () => {}, stopSettled: async () => null, events: { emit: () => true }, enforceExecutionGate: () => {}, followUp: async () => {},
     },
     unitTypeLoader: { get: () => null }, sidekickLoader: {}, projectSecretRepo: { findByProject: () => [] },
     auditLogService: audit,

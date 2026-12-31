@@ -67,7 +67,7 @@ async function server() {
   });
   const closeProject = closeProjectForDeletion({
     gate, runner: execution.runner, tasks, threads, worktrees, conversations: harness.sessions.putAway,
-    executions: { stopByTaskId: () => false, startSettled: async () => null },
+    executions: { stopByTaskId: () => false, stopSettled: async () => null },
     unitPlaces: (taskId) => remainingUnitPlaces({
       taskRepo: tasks, serverRepo: harness.serverRepo, transportFactory: harness.transportFactory, muxDriverRegistry, windowRepo, projectServerRepo,
     }, taskId),

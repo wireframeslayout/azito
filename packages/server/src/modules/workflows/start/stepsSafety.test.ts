@@ -63,7 +63,7 @@ function archiveService(): ThreadArchiveService {
   const closer = new TaskThreadRunCloser({
     taskRepo: taskRepo(),
     taskCleanupService: cleanupService(),
-    executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => null },
+    executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
     windowRepo: new SqliteWindowRepository(harness.db),
     log: { warn: () => {} },
     stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),
@@ -87,7 +87,7 @@ async function deleteTask(taskId: number, query = '', stopByTaskId: () => boolea
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
     folders: new FolderGuard(harness.db),
-    executeTaskUseCase: { stopByTaskId, startSettled: async () => null },
+    executeTaskUseCase: { stopByTaskId, stopSettled: async () => null },
     threadGate: gate,
     threadConversations: new ThreadConversations(harness.db),
     deleteThread: noAutomation,
@@ -415,7 +415,7 @@ describe('ignored and unseen files', { timeout: 180_000 }, () => {
   });
 });
 
-const closing = () => closeProjectForDeletion({ gate, runner: execution.runner, tasks: taskRepo(), threads, executions: { stopByTaskId: () => false, startSettled: async () => null }, ...NOTHING_TO_CLEAR });
+const closing = () => closeProjectForDeletion({ gate, runner: execution.runner, tasks: taskRepo(), threads, executions: { stopByTaskId: () => false, stopSettled: async () => null }, ...NOTHING_TO_CLEAR });
 
 describe('a project being deleted', { timeout: 180_000 }, () => {
   it('takes no start of any kind until the deletion is over', async () => {

@@ -434,7 +434,7 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     const closing = closeProjectForDeletion({
       gate, runner: execution.runner, threads, ...NOTHING_TO_CLEAR,
       tasks: { stepsHold: (id) => new SqliteRunRepository(harness.db).stepsHold(id) },
-      executions: { stopByTaskId: () => false, startSettled: async () => null },
+      executions: { stopByTaskId: () => false, stopSettled: async () => null },
     });
 
     expect(await closing(1, { evenIfUnreachable: false })).toMatchObject({ refused: null });

@@ -228,7 +228,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const closer = new TaskThreadRunCloser({
       taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
       taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => ({ kept: null }) },
-      executeTaskUseCase: { stopByTaskId: () => false, startSettled: async () => null },
+      executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
       windowRepo: new SqliteWindowRepository(harness.db),
       log: { warn: () => {} },
       stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),

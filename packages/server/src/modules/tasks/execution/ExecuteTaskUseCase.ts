@@ -109,6 +109,9 @@ interface ExecutionAttempt {
   worktree: { server: ServerConfig; workingDir: string; path: string } | null;
 }
 
+/** How long a deletion waits for the loop of a stopped run to end. */
+const LOOP_END_WAIT_MS = 10_000;
+
 /** An execution that has not reached its worker yet: what stops one sees it from the moment it begins. */
 interface StartingExecution {
   unitId: number;
@@ -124,6 +127,8 @@ interface RunningExecution {
   muxRef: MuxRef;
   serverName: string;
   abortController: AbortController;
+  /** Resolves when the loop of the run has ended. */
+  ended: Promise<void>;
 }
 
 /** What a start saw when it was asked for, and what it does once its thread lock is held. */
@@ -1028,11 +1033,12 @@ export class ExecuteTaskUseCase {
   }
 
   /**
-   * Once no start of the task is under way: null, or what of a stopped one is not known to have stopped. Asking again looks
-   * again.
+   * Once no start of the task is under way and its stopped runs have ended: null, or what of a stopped start is not known to
+   * have stopped. Asking again looks again.
    */
-  async startSettled(taskId: number): Promise<string | null> {
+  async stopSettled(taskId: number): Promise<string | null> {
     await this.startingExecutions.get(taskId)?.settled;
+    await this.stoppedLoopsEnded(taskId);
     const left = this.unclosedWindows.get(taskId);
     if (!left) return null;
     const said = `task ${taskId}: its window ${left.ref.window} on ${left.server.name} is not known to have closed`;
@@ -1052,6 +1058,42 @@ export class ExecuteTaskUseCase {
     this.taskRepo.updateStatus(run, 'failed');
     this.appendLog(run, unitId, 'status_change', { status: 'failed', message: err instanceof Error ? err.message : String(err) });
     return true;
+  }
+
+  /**
+   * Keeps a run on the list of running executions while its loop goes on. A loop, and what it does when it fails, never
+   * ends in an unhandled rejection: that would end the hub.
+   */
+  private followLoop(
+    unitId: number, execution: Omit<RunningExecution, 'ended'>, loop: () => Promise<void>, failed: (err: Error) => void, after?: () => void,
+  ): void {
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    this.runningExecutions.set(unitId, [...(this.runningExecutions.get(unitId) ?? []), { ...execution, ended }]);
+    const report = (err: unknown): void => console.error(`[ExecuteTask] the end of the run of task ${execution.taskId} could not be handled`, err);
+    void loop()
+      .catch(failed)
+      .catch(report)
+      .finally(() => {
+        const remaining = (this.runningExecutions.get(unitId) ?? []).filter((e) => e.runId !== execution.runId);
+        if (remaining.length > 0) this.runningExecutions.set(unitId, remaining);
+        else this.runningExecutions.delete(unitId);
+        end();
+        after?.();
+      })
+      .catch(report);
+  }
+
+  /** Waits, for a while at most, for the loops of the task's stopped runs: they still write to its rows. */
+  private async stoppedLoopsEnded(taskId: number): Promise<void> {
+    const loops = [...this.runningExecutions.values()].flat()
+      .filter((execution) => execution.taskId === taskId && execution.abortController.signal.aborted);
+    if (loops.length === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), LOOP_END_WAIT_MS); });
+    const outcome = await Promise.race([Promise.all(loops.map((execution) => execution.ended)), waited]);
+    clearTimeout(timer);
+    if (outcome === 'late') console.warn(`[ExecuteTask] the stopped run of task ${taskId} has not ended after ${LOOP_END_WAIT_MS}ms`);
   }
 
   /** Before anything of a run is sent, registered or removed after an await: a later run may have taken its place. */
@@ -1732,7 +1774,7 @@ export class ExecuteTaskUseCase {
                 break;
               }
             }
-          })();
+          })().catch((err: unknown) => console.warn(`[ExecuteTask] the session ID of task ${taskId} was not recorded`, err));
         }
       }
       const runtime = this.runtimeRegistry.get(unit.workerRuntime);
@@ -1792,9 +1834,6 @@ export class ExecuteTaskUseCase {
 
     this.assertStartWanted(taskId, signal);
     const abortController = new AbortController();
-    const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, executions);
     this.appendLog(run, unitId, 'status_change', { status: 'started' });
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
@@ -1817,33 +1856,27 @@ export class ExecuteTaskUseCase {
     // doc comment.
     const distributionRequired = isDistributionRequired(server, lockedProjectServer);
 
-    const runLoop = this.phaseLoopRunner.stateMachineLoop(
-      { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
-      serverName,
-      { ...task, run },
-      server,
-      handle,
-      executeDriver,
-      abortController.signal,
-      windowTarget,
-      distributionRepoEntry,
-      distributionRequired,
-      { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
-    );
-
-    runLoop
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      () => this.phaseLoopRunner.stateMachineLoop(
+        { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
+        serverName,
+        { ...task, run },
+        server,
+        handle,
+        executeDriver,
+        abortController.signal,
+        windowTarget,
+        distributionRepoEntry,
+        distributionRequired,
+        { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
+    ),
+      (err) => {
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remaining.length > 0) {
-          this.runningExecutions.set(unitId, remaining);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-
+      },
+      () => {
         // Issue #87 review (forge/87-mirror follow-up), Minor finding 3:
         // reuse the SAME `distributionRepoEntry` already resolved above
         // against the fully-locked `lockedProject`/`lockedProjectServer`
@@ -1904,7 +1937,8 @@ export class ExecuteTaskUseCase {
             }
           } catch {}
         })();
-      });
+      },
+    );
   }
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
@@ -2405,9 +2439,6 @@ export class ExecuteTaskUseCase {
     }
 
     const abortController = new AbortController();
-    const followUpExecutions = this.runningExecutions.get(unitId) || [];
-    followUpExecutions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, followUpExecutions);
     this.appendLog(run, unitId, 'status_change', { status: 'follow_up_started', comment });
 
     const runFollowUp = async () => {
@@ -2629,20 +2660,16 @@ export class ExecuteTaskUseCase {
       this.taskRepo.updateStatus(run, 'review');
     };
 
-    runFollowUp()
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      runFollowUp,
+      (err) => {
         if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remainingFollowUp.length > 0) {
-          this.runningExecutions.set(unitId, remainingFollowUp);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-      });
+      },
+    );
   }
 
   /** Goes on with `run`, which the caller fixed when it decided to resume: never with whatever run is newest by now. */
@@ -2763,9 +2790,6 @@ export class ExecuteTaskUseCase {
     // Again: everything above awaited, and a run may have started or a loop registered meanwhile.
     if (this.cannotResume(run)) return;
     const abortController = new AbortController();
-    const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, executions);
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
 
@@ -2808,30 +2832,26 @@ export class ExecuteTaskUseCase {
     // parameter doc comment.
     const resumeDistributionRequired = isDistributionRequiredForContinuation(task.distributionRepositoryId, server, resumeProjectServer);
 
-    this.phaseLoopRunner.stateMachineLoop(
-      { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
-      serverName,
-      { ...task, run },
-      server,
-      handle,
-      resumeDriver,
-      abortController.signal,
-      windowTarget,
-      resumeDistributionRepoEntry,
-      resumeDistributionRequired,
-    )
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      () => this.phaseLoopRunner.stateMachineLoop(
+        { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
+        serverName,
+        { ...task, run },
+        server,
+        handle,
+        resumeDriver,
+        abortController.signal,
+        windowTarget,
+        resumeDistributionRepoEntry,
+        resumeDistributionRequired,
+      ),
+      (err) => {
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remaining.length > 0) {
-          this.runningExecutions.set(unitId, remaining);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-      });
+      },
+    );
   }
 
   stop(unitId: number, taskId?: number): boolean {
