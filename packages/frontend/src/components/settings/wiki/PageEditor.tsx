@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useToast } from '../../../hooks/useToast';
@@ -20,6 +20,8 @@ interface EditorProps {
   onSaved: (ref: PageRef) => void;
   /** The change is waiting as a proposal: something has to be judged before it goes in. */
   onNeedsReview: (proposalId: number) => void;
+  /** Whether closing this would lose something written. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 interface FormProps extends EditorProps {
@@ -127,9 +129,16 @@ function Fields({ draft, set, isNew, projects }: { draft: Draft; set: (patch: Pa
   );
 }
 
-function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsReview }: FormProps) {
-  const { t } = useTranslation(['wiki', 'common']);
+/** Asks before what was written is thrown away. */
+export function useConfirmDiscard(): () => Promise<boolean> {
+  const { t } = useTranslation('wiki');
   const confirm = useConfirm();
+  return () => confirm({ title: t('editor.discard'), confirmLabel: t('editor.discardConfirm'), danger: true });
+}
+
+function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsReview, onDirtyChange }: FormProps) {
+  const { t } = useTranslation(['wiki', 'common']);
+  const confirmDiscard = useConfirmDiscard();
   const { showToast } = useToast();
   const [initial] = useState<Draft>(() => ({
     scope: page?.scope ?? initialScope,
@@ -147,6 +156,13 @@ function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsRe
   const set = (patch: Partial<Draft>) => setDraft((old) => ({ ...old, ...patch }));
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const complete = draft.title.trim() !== '' && draft.source.trim() !== '' && draft.body.trim() !== '';
+  useEffect(() => {
+    if (!dirty) return;
+    onDirtyChange?.(true);
+    return () => onDirtyChange?.(false);
+    // Told when it changes, not each time the caller makes the function anew.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
 
   const submit = async () => {
     setSaving(true);
@@ -169,7 +185,7 @@ function EditorForm({ page, initialScope, projects, onCancel, onSaved, onNeedsRe
     }
   };
   const cancel = async () => {
-    if (!dirty || await confirm({ title: t('editor.discard'), confirmLabel: t('editor.discardConfirm'), danger: true })) onCancel();
+    if (!dirty || await confirmDiscard()) onCancel();
   };
 
   return (

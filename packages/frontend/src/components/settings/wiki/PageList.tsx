@@ -16,6 +16,8 @@ interface PageListProps {
   pending: Map<string, number>;
   onOpen: (ref: PageRef) => void;
   onNew: () => void;
+  /** Changes when the list is to be read again. */
+  revision: number;
 }
 
 function useDebounced(value: string): string {
@@ -29,13 +31,13 @@ function useDebounced(value: string): string {
 
 const projectQuery = (scope: ScopeFilter): { projectId?: string } => (scope === 'all' || scope === 'global' ? {} : { projectId: scope });
 
-export function PageList({ scope, projects, pending, onOpen, onNew }: PageListProps) {
+export function PageList({ scope, projects, pending, onOpen, onNew, revision }: PageListProps) {
   const { t } = useTranslation('wiki');
   const [query, setQuery] = useState('');
   const q = useDebounced(query.trim());
   const loaded = useLoad<Array<PageSummary | SearchHit>>(
     () => (q ? wikiCall('GET /api/wiki/search', { query: { q, limit: '50', ...projectQuery(scope) } }) : wikiCall('GET /api/wiki/pages', { query: projectQuery(scope) })),
-    `${scope}|${q}`,
+    `${scope}|${q}|${revision}`,
     { keep: true },
   );
 
