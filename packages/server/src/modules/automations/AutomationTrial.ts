@@ -63,6 +63,8 @@ export class AutomationTrial {
 
       const fire = this.deps.fires.transaction(() => {
         this.deps.gate.assertProjectOpen(automation.projectId);
+        // Looked at again where it is written: another automation's lock does not keep the same ID out meanwhile.
+        if (this.deps.fires.findByRequest(body.requestId)) throw idReused();
         return this.deps.fires.insertTrial({
           automationId: id,
           number: preview.number,

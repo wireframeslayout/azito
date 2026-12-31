@@ -166,6 +166,8 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     expect(threads.find(fire.childThreadId!)).toMatchObject({ title: 'Nightly #1', parentId, projectId: 1 });
     expect(runCount(fire.childThreadId!)).toBe(1);
     expect((await send({ ...body, request: 'Something else' })).json()).toMatchObject({ code: 'id_reused' });
+    expect((await app.inject({ method: 'POST', url: `/api/automations/${automationId}/fires/${fire.id + 1}/cancel` })).json())
+      .toMatchObject({ code: 'fire_not_found' });
 
     // Settings changed while it runs do not reach it.
     await service.update(automationId, {

@@ -105,8 +105,10 @@ export class AutomationFireRunner {
 
   /** Goes on with a fire. Called with the automation's lock held. */
   async advance(fireId: number): Promise<void> {
+    // Looked at first: the database of a hub that has stopped is not read.
+    if (this.closed) return;
     const fire = this.deps.fires.find(fireId);
-    if (this.closed || !fire) return;
+    if (!fire) return;
     if (fire.state === 'reserved') {
       const run = this.runOf(fire);
       if (!run) return this.startReserved(fire);
