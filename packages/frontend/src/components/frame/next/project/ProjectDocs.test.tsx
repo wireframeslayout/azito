@@ -130,6 +130,22 @@ describe('the workflows', () => {
     expect(path).toBe('/settings/execution-profiles');
   });
 
+  it('marks a definition that other workflows run and starts nothing from it, and says what a threads step runs', async () => {
+    workflows = [definition('part', {
+      standalone: false,
+      steps: [{ id: 'items', label: 'Items', kind: 'threads', after: [], confirm: false, writes: true, workflow: 'dev-standard' }],
+    })];
+    await mount({ projectId: 1, section: 'workflows' });
+    expect(screen.getByText('Used by other workflows')).toBeInTheDocument();
+    await click(row('Flow part'));
+    const steps = screen.getByRole('list', { name: 'Steps' });
+    expect(within(steps).getByText('Sub-threads')).toBeInTheDocument();
+    expect(within(steps).getByText('Runs “dev-standard” for each sub-thread')).toBeInTheDocument();
+    expect(within(steps).queryByText('The execution profile is chosen at the start')).toBeNull();
+    expect(screen.getByText('Other workflows use this one; it cannot be started by itself.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start with this workflow' })).toBeNull();
+  });
+
   it('says that a chosen definition is gone, with the way back', async () => {
     await mount({ projectId: 1, section: 'workflows', workflows: { name: 'removed' } });
     expect(screen.getByText('This workflow was not found')).toBeInTheDocument();

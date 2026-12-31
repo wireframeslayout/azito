@@ -97,6 +97,8 @@ it('shows the steps before anything is written, and can be pressed only once the
   await mount();
   expect(screen.getByText('Plan it')).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'bad (broken definition)' })).toBeDisabled();
+  // Run by other workflows only: not offered.
+  expect(screen.queryByRole('option', { name: 'Part' })).toBeNull();
   expect(screen.getByRole('option', { name: 'far (not the hub\'s machine)' })).toBeDisabled();
   expect(submit()).toBeDisabled();
   await write('Do it');
