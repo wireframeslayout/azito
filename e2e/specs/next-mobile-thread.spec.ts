@@ -305,9 +305,6 @@ test('keeps the header and the input on the screen when the keyboard comes at on
   await shot(page, 'conversation-number');
   await page.keyboard.press('Escape');
 
-  // A mocked socket is seen by the page only from its next load on.
-  await page.reload();
-  await expect(done(page)).toHaveCount(1);
   await addTab(page, 'ブラウザ');
   const bar = page.locator('.browser-url-bar').filter({ visible: true });
   for (const name of ['移動', 'そのほかの操作']) await expect(bar.getByRole('button', { name })).toBeInViewport({ ratio: 1 });

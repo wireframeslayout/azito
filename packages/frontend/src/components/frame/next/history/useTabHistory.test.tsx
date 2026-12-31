@@ -227,6 +227,10 @@ describe('what a reload and a sheet of the history leave', () => {
     });
     await back();
     expect(shown()).toBe('a');
+    // And "forward" comes back to it, though nothing could be written there.
+    await forward();
+    await wait();
+    expect(shown()).toBe('b');
   });
 
   it('passes over what a closed tab opened from a sheet leaves, with one "back"', async () => {

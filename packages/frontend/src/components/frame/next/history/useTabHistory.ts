@@ -54,10 +54,13 @@ export function useTabHistory(opening: boolean): void {
     key: null as string | null,
     index: 0,
     state: null as unknown,
+    pathname: '',
     view: null as View | null,
     screen: '',
     /** What was seen where a request to open something was made from. */
     from: null as string | null,
+    /** What an entry showed that was left before it could be written, by its key: "forward" to it selects that. */
+    unwritten: new Map<string, number[]>(),
     /** While entries of what is gone are passed over: whether the "back" that came to them closed something. */
     passing: null as boolean | null,
     /** The entry of a request that changed nothing is being left. */
@@ -78,6 +81,7 @@ export function useTabHistory(opening: boolean): void {
 
     if (key !== m.key) {
       const leaving = m.state;
+      const left = m.pathname;
       const from = m.index;
       const first = m.key === null;
       const back = historyIndex() <= from;
@@ -92,10 +96,10 @@ export function useTabHistory(opening: boolean): void {
       m.passing = null;
       // Where the history has gone on since this draw, its index is of another entry: this one's is told from the step here.
       const index = isStale(key) ? from + (type === 'PUSH' ? 1 : 0) : historyIndex();
-      Object.assign(m, { key, index, state });
+      Object.assign(m, { key, index, state, pathname });
       if (type === 'PUSH' && asksToOpen(pathname, search, state)) m.from = m.screen;
       const covered = (narrow && readLayers(state).list) || isGlobalPagePath(pathname);
-      const target = covered ? null : recordedOf(state);
+      const target = covered ? null : recordedOf(state) ?? m.unwritten.get(key) ?? null;
       if (first) {
         // Loaded anew: the entry says what was on screen, and the saved tabs may have been left by another browser tab.
         if (target) {
@@ -109,7 +113,8 @@ export function useTabHistory(opening: boolean): void {
           const plan = target ? restorePlan(drawnStates(), target) : null;
           const view = viewOf(plan?.sets ?? drawnStates(), narrow);
           const screen = screenOf(pathname, state, view, narrow);
-          const dead = plan?.upperGone || screen === m.screen;
+          // Also by what is drawn now, which may be ahead of what was noted: passing one entry too many is the worse miss.
+          const dead = plan?.upperGone || (screen === m.screen && screen === screenOf(left, leaving, viewOf(drawnStates(), narrow), narrow));
           // Never past the first entry: that would leave the app.
           if (dead && !isLayered(state) && (!back || historyIndex() > 0)) {
             navigate(back ? -1 : 1);
@@ -123,6 +128,11 @@ export function useTabHistory(opening: boolean): void {
         }
       }
     }
+
+    // The history is at an entry this draw is not of, which may be left before it is ever drawn: what is on screen
+    // meanwhile is noted for it too.
+    const ahead = (window.history.state as { key?: string } | null)?.key;
+    if (ahead !== undefined && ahead !== key) m.unwritten.set(ahead, numbersOf(viewOf(drawnStates(), narrow)));
 
     if (opening || asksToOpen(pathname, search, state)) return;
     // The history has moved on and this draw has not yet: nothing is written, but what is on screen is still noted, so
@@ -151,6 +161,7 @@ export function useTabHistory(opening: boolean): void {
     const screen = screenOf(pathname, state, next, narrow);
     if (moved) {
       Object.assign(m, { view: next, screen });
+      m.unwritten.set(key, numbersOf(next));
       return;
     }
     const unchanged = recorded === null && m.from === screen && historyIndex() > 0;
