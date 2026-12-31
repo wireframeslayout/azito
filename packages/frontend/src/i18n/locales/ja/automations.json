@@ -174,16 +174,17 @@
       "what": "何に対して",
       "workflow": "ワークフロー",
       "permissions": "許可",
-      "outside": "外への操作"
+      "outside": "外への操作",
+      "asks": "人を待つ所"
     },
     "when": {
       "schedule": "{{days}} {{times}}（{{zone}}）",
-      "labelled": "ラベル「{{labels}}」の付いたイシューができたとき",
+      "labelled": "「{{labels}}」のラベルがすべて付いたイシューができたとき",
       "anyIssue": "イシューができたとき"
     },
     "what": {
       "fixed": "決まった依頼文",
-      "issuesLabelled": "{{repository}} のイシュー（ラベル: {{labels}}）",
+      "issuesLabelled": "{{repository}} のイシュー（「{{labels}}」のラベルがすべて付いたもの）",
       "issuesAll": "{{repository}} のすべてのイシュー"
     },
     "mode": {
@@ -263,7 +264,9 @@
     "secrets": "秘密の名前: {{names}}",
     "noSecrets": "秘密は使いません",
     "noAnswer": "返事が分かりません。いまの状態を確かめてください。",
-    "noneFound": "前に入れたときとの違いは見つかりません。"
+    "noneFound": "前に入れたときとの違いは見つかりません。",
+    "asks": "途中で確認を求めます: {{steps}}",
+    "wholeRequest": "依頼文の全文"
   },
   "code": {
     "workflow_not_standalone": "ほかのワークフローだけが使うものです",

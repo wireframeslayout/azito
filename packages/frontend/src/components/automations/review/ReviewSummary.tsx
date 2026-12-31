@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { AutomationPreviewView } from '@azito/contract';
 import { Notice, VisibleText } from '../../ui';
+import RequestHead from './RequestHead';
 import { whatText, whenText } from './summary';
 
 /** When it runs, on what, with which workflow and permissions, and whether it acts outside: the whole in a few lines. */
@@ -11,6 +12,8 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
   const unasked = profiles.filter((profile) => profile.permissionMode === 'bypassPermissions');
   const pushes = contents?.steps.some((step) => step.verify === 'push');
   const authors = automation.target.kind === 'issues' ? automation.target.allowedAuthors : [];
+  // Where a run waits for a person: known before it is left to run by itself.
+  const asking = view.steps.filter((step) => step.confirm).map((step) => step.label);
   const items: [string, string][] = [
     [t('review.head.when'), whenText(t, automation)],
     [t('review.head.what'), whatText(t, view)],
@@ -20,6 +23,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
       ? profiles.map((profile) => t('review.permission', { name: profile.name, mode: t(`review.mode.${profile.permissionMode}`) })).join(t('form.separator'))
       : t('review.unknown')],
     [t('review.head.outside'), contents ? t(pushes ? 'review.pushes' : 'review.noPush') : t('review.unknown')],
+    ...(asking.length > 0 ? [[t('review.head.asks'), t('review.asks', { steps: asking.join(t('form.separator')) })] as [string, string]] : []),
   ];
   return (
     <>
@@ -31,6 +35,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
           </div>
         ))}
       </dl>
+      {automation.target.kind === 'fixed' && <RequestHead request={automation.target.request} />}
       {authors.length > 0 && unasked.length > 0 && (
         <Notice tone="warning">
           <VisibleText text={t('review.unaskedAuthors', { authors: authors.map((author) => author.login).join(', ') })} />

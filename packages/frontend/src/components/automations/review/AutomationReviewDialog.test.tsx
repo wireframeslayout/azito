@@ -150,3 +150,17 @@ it('does not say it is the same where it cannot show what changed', async () => 
   await press('Turn on');
   expect(screen.getByText('What changed cannot be shown. Read all of it again.')).toBeTruthy();
 });
+
+it('leads with the steps that wait for a person, and the first lines of the request', async () => {
+  const view = previewOf({ automation: automation({ target: { kind: 'fixed', request: 'one\ntwo\nthree\nfour' } }) });
+  previews = [read({ ...view, steps: [{ ...view.steps[0], confirm: true }] })];
+  await show();
+  expect(screen.getByText('It asks for your confirmation at: Plan')).toBeTruthy();
+  expect(screen.getByText(/^one\s+two\s+three…$/)).toBeTruthy();
+  expect(screen.getByText('The whole request')).toBeTruthy();
+});
+
+it('says nothing of waiting where no step does', async () => {
+  await show();
+  expect(screen.queryByText(/It asks for your confirmation/)).toBeNull();
+});

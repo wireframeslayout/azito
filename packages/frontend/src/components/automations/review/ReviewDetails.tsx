@@ -21,9 +21,8 @@ export default function ReviewDetails({ view }: { view: AutomationPreviewView })
     <div className="automation-details">
       <details className="automation-fold">
         <summary>{t('review.steps', { count: view.steps.length })}</summary>
-        <div className="automation-fold-body"><StepPreviewList steps={view.steps} problems={view.problems} /></div>
+        <div className="automation-fold-body"><StepPreviewList steps={view.steps} problems={view.problems} modeName={(mode) => t(`review.mode.${mode}`)} /></div>
       </details>
-      {automation.target.kind === 'fixed' && <TextFold title={t('form.request')} text={automation.target.request} />}
       <details className="automation-fold">
         <summary>{t('review.place')}</summary>
         <dl className="automation-summary automation-fold-body">

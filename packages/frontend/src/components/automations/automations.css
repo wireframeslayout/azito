@@ -57,3 +57,4 @@
 @media (max-width: 420px) { .automation-summary > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .automation-last-run { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-5) var(--space-4); color: var(--text-dim); font-size: var(--font-md); }
 @media (max-width: 768px) { .automation-last-run .btn { min-height: var(--touch-target); } }
+.automation-request-head { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); font-size: var(--font-md); white-space: pre-wrap; overflow-wrap: anywhere; }

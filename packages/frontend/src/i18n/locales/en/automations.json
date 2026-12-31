@@ -174,16 +174,17 @@
       "what": "On what",
       "workflow": "Workflow",
       "permissions": "Permissions",
-      "outside": "Acts outside"
+      "outside": "Acts outside",
+      "asks": "Waits for you"
     },
     "when": {
       "schedule": "{{days}} {{times}} ({{zone}})",
-      "labelled": "When an issue labelled \"{{labels}}\" appears",
+      "labelled": "When an issue bearing all of the labels \"{{labels}}\" appears",
       "anyIssue": "When an issue appears"
     },
     "what": {
       "fixed": "A fixed request",
-      "issuesLabelled": "Issues of {{repository}} (labels: {{labels}})",
+      "issuesLabelled": "Issues of {{repository}} that bear all of the labels \"{{labels}}\"",
       "issuesAll": "Every issue of {{repository}}"
     },
     "mode": {
@@ -263,7 +264,9 @@
     "secrets": "Secret names: {{names}}",
     "noSecrets": "No secrets are used",
     "noAnswer": "No answer came. Check the current state.",
-    "noneFound": "No difference from what you last turned on is found."
+    "noneFound": "No difference from what you last turned on is found.",
+    "asks": "It asks for your confirmation at: {{steps}}",
+    "wholeRequest": "The whole request"
   },
   "code": {
     "workflow_not_standalone": "Only other workflows use this one",
