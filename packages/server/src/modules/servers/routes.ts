@@ -925,7 +925,9 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed || trimmed === 'HEAD' || trimmed.endsWith('/HEAD')) continue;
-          const name = trimmed.startsWith('origin/') ? trimmed.slice('origin/'.length) : trimmed;
+          // git writes `heads/x` or `remotes/origin/x` where the short name is also a tag's: the branch is offered by its name.
+          const short = trimmed.replace(/^(heads|remotes)\//, '');
+          const name = short.startsWith('origin/') ? short.slice('origin/'.length) : short;
           if (seen.has(name)) continue;
           seen.add(name);
           if (!q || name.toLowerCase().startsWith(q)) branches.push(name);

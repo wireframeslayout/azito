@@ -36,11 +36,11 @@ AZITO が新たに起動する Claude Code では、入力欄の候補表示を�
 | Priority | 優先度（数値、デフォルト: 0） |
 | Plan Approval | 計画承認を必須にする（チェックボックス） |
 | Self-Review Max | self-review の最大試行回数（0〜3）。Unit の既定値を上書き |
-| Base Branch | 作業ブランチの分岐元（省略時はリポジトリのデフォルト）。手元の枝、次に `origin` の枝を読む（`origin/名前` も可）。タグは使わない |
+| Base Branch | 作業ブランチの分岐元（省略時はリポジトリのデフォルト）。手元の枝、`origin` の枝、ほかのリモートの枝（`upstream/名前`）、タグ、コミット番号の順に読む（`origin/名前`・`HEAD` も可）。枝とタグが同じ名前なら枝 |
 | Target Branch | push / PR 作成時のターゲットブランチ |
 | Issue Link | GitHub / GitLab のイシューをフォームから直接リンク（任意） |
 | Skip PR | PR作成をスキップする（pushing時にコミット+プッシュのみ） |
-| Branch | 作業ブランチ名（Skip PR 有効時に指定可能。手元、次に `origin` に同じ名前の枝があればそれを使い、無ければ作る。同じ名前のタグは使わない。`HEAD`・`origin/…`・コミットの番号は指定できない） |
+| Branch | 作業ブランチ名（Skip PR 有効時に指定可能。手元、次に `origin` に同じ名前の枝があればそれを使い、無ければ作る。同じ名前のタグは使わない。`HEAD`・`origin/…`・ほかのリモートの枝の名前・コミットの番号は指定できない） |
 | Working Directory | 作業ディレクトリ（プロジェクトのデフォルトを上書きする場合に指定） |
 | tmux Window | tmux ウィンドウ名の指定（任意） |
 | Subagent Override | レビュー/実装のサブエージェント設定を Unit の既定から上書き（provider/model） |

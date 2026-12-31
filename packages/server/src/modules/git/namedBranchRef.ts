@@ -16,7 +16,6 @@ export class UnusableBranchNameError extends Error {
   }
 }
 
-const FULL_COMMIT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const COMMIT_ID_LIKE = /^[0-9a-f]{4,64}$/;
 
 /** git answers 1 for a ref that is not there; anything else is a repository that could not be read, not a missing branch. */
@@ -34,9 +33,15 @@ async function branchRef(transport: IServerTransport, dir: string, branch: strin
   return await has(transport, dir, origin) ? { where: 'origin', ref: origin } : null;
 }
 
+/** The commit a name other than a branch stands for, or null. */
+async function commitOf(transport: IServerTransport, dir: string, name: string): Promise<string | null> {
+  const found = await runGit(transport, dir, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]);
+  return found.exitCode === 0 ? found.stdout.trim() : null;
+}
+
 /**
  * The branch a new worktree of a branch named by someone is made from: the branch here, else the one `origin` has. Null when
- * there is neither, and the branch is to be made. A name that means something other than a branch is refused.
+ * there is neither, and the branch is to be made. A name that means something other than such a branch is refused.
  */
 export async function namedBranchRef(transport: IServerTransport, dir: string, branch: string): Promise<BranchRef | null> {
   if (branch === 'HEAD') throw new UnusableBranchNameError('HEAD is not a branch name: name the branch itself');
@@ -44,22 +49,39 @@ export async function namedBranchRef(transport: IServerTransport, dir: string, b
     throw new UnusableBranchNameError(`${branch} is not a work branch name: name the branch without its "origin/" or "refs/" prefix`);
   }
   const found = await branchRef(transport, dir, branch);
-  // Any answer but "that is a commit" leaves the name free for a new branch.
-  if (found === null && COMMIT_ID_LIKE.test(branch)
-    && (await runGit(transport, dir, ['rev-parse', '--verify', '--quiet', `${branch}^{commit}`])).exitCode === 0) {
+  if (found !== null) return found;
+  if (await has(transport, dir, `refs/remotes/${branch}`)) {
+    throw new UnusableBranchNameError(`${branch} is not a work branch name: it is a branch of another remote, so name it without the remote`);
+  }
+  if (COMMIT_ID_LIKE.test(branch) && await commitOf(transport, dir, branch) !== null) {
     throw new UnusableBranchNameError(`${branch} is a commit, not a branch name`);
   }
-  return found;
+  return null;
+}
+
+/** Where a new branch starts. `remote`: a branch of a remote other than `origin`. `commit`: not a branch at all. */
+export interface BaseRef {
+  where: 'local' | 'origin' | 'remote' | 'commit';
+  ref: string;
 }
 
 /**
- * Where a new branch starts for the base asked for: a full commit ID as it is, `origin/x` as `origin` has it, else the branch
- * here and then `origin`'s. Null when there is no such branch: a tag or any other name of the base is never taken for it.
+ * Where a new branch starts for the base asked for, read in this order so that a tag or a commit never replaces a branch of
+ * the same name: the branch here, `origin`'s, another remote's (`upstream/x`), a tag, a commit ID. `origin/x` is `origin`'s
+ * first, `heads/x` is `x`, a full ref is what it names and `HEAD` is the repository's. Null when the name is none of these.
  */
-export async function baseBranchRef(transport: IServerTransport, dir: string, base: string): Promise<BranchRef | { where: 'commit'; ref: string } | null> {
-  if (FULL_COMMIT_ID.test(base)) return { where: 'commit', ref: base };
-  const name = normalizeBranchRef(base);
-  if (!name.startsWith('origin/')) return branchRef(transport, dir, name);
-  const ref = `refs/remotes/${name}`;
-  return await has(transport, dir, ref) ? { where: 'origin', ref } : null;
+export async function baseBranchRef(transport: IServerTransport, dir: string, base: string): Promise<BaseRef | null> {
+  if (base === 'HEAD') return { where: 'commit', ref: base };
+  if (isFullyQualifiedRef(base) && !base.startsWith('refs/heads/')) {
+    const commit = await commitOf(transport, dir, base);
+    return commit === null ? null : { where: 'commit', ref: commit };
+  }
+  const name = normalizeBranchRef(base).replace(/^heads\//, '');
+  if (name.startsWith('origin/') && await has(transport, dir, `refs/remotes/${name}`)) return { where: 'origin', ref: `refs/remotes/${name}` };
+  const branch = await branchRef(transport, dir, name);
+  if (branch !== null) return branch;
+  const remote = `refs/remotes/${name}`;
+  if (await has(transport, dir, remote)) return { where: 'remote', ref: remote };
+  const commit = await commitOf(transport, dir, `refs/tags/${name}`) ?? (COMMIT_ID_LIKE.test(name) ? await commitOf(transport, dir, name) : null);
+  return commit === null ? null : { where: 'commit', ref: commit };
 }

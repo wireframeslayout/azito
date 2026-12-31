@@ -36,11 +36,11 @@ A run started on a thread whose title follows its chat does not summarise the ti
 | Priority | Priority (numeric, default: 0) |
 | Plan Approval | Require plan approval (checkbox) |
 | Self-Review Max | Maximum self-review attempts (0–3). Overrides the Unit's default |
-| Base Branch | The branch the work branch forks from (defaults to the repository default). Read as the branch here, else on `origin` (`origin/name` is accepted too); never a tag |
+| Base Branch | The branch the work branch forks from (defaults to the repository default). Read as the branch here, then on `origin`, then another remote’s (`upstream/name`), then a tag, then a commit ID (`origin/name` and `HEAD` are accepted too). A branch wins over a tag of the same name |
 | Target Branch | The target branch for push / PR creation |
 | Issue Link | Link a GitHub / GitLab issue directly from the form (optional) |
 | Skip PR | Skip PR creation (commit + push only during pushing phase) |
-| Branch | Working branch name (available when Skip PR is enabled; uses the branch of that name here, else the one on `origin`, else makes it. A tag of the same name is not used. `HEAD`, `origin/…` and commit IDs are refused) |
+| Branch | Working branch name (available when Skip PR is enabled; uses the branch of that name here, else the one on `origin`, else makes it. A tag of the same name is not used. `HEAD`, `origin/…`, another remote’s branch names and commit IDs are refused) |
 | Working Directory | Override the project's default working directory for this task |
 | tmux Window | Specify the tmux window name (optional) |
 | Subagent Override | Override the Unit's default review/implementation subagent settings (provider/model) |

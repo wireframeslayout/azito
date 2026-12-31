@@ -113,7 +113,7 @@ export class RemoteWorktreeService implements IWorktreeService {
   /** Where a new branch starts: refused when the base is not a branch here or on `origin`. */
   private async startPoint(dir: string, baseBranch: string): Promise<{ ref: string; track: boolean }> {
     const found = await baseBranchRef(this.transport, dir, baseBranch);
-    if (found === null) throw new Error(`There is no branch ${baseBranch} to work from: it is neither here nor on origin`);
+    if (found === null) throw new Error(`There is no branch ${baseBranch} to work from: no branch, tag or commit has that name`);
     // A base asked by its plain name and found on origin only does not become the new branch's upstream.
     return { ref: found.ref, track: found.where !== 'origin' || baseBranch.startsWith('origin/') };
   }

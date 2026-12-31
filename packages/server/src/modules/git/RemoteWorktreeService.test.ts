@@ -160,6 +160,7 @@ describe('RemoteWorktreeService', () => {
       expect(gitTexts()).toEqual([
         'git rev-parse --verify --quiet refs/heads/feature/new-branch',
         'git rev-parse --verify --quiet refs/remotes/origin/feature/new-branch',
+        'git rev-parse --verify --quiet refs/remotes/feature/new-branch',
         'git rev-parse --verify --quiet refs/heads/main',
         `git worktree add -b feature/new-branch ${WT} refs/heads/main`,
       ]);

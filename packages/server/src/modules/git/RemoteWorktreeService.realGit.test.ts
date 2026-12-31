@@ -312,9 +312,8 @@ describe('a branch named by someone, with a real git', () => {
     expect(git(made.path, 'rev-parse', 'HEAD')).toBe(tip);
   });
 
-  it('refuses a base that only a tag has', async () => {
-    git(clone, 'tag', 'only-tag-base');
-    await expect(svc.create(clone, 107, 'slug', 'only-tag-base', undefined, NONE)).rejects.toThrow('There is no branch only-tag-base');
+  it('refuses a base that nothing has', async () => {
+    await expect(svc.create(clone, 107, 'slug', 'no-such-base', undefined, NONE)).rejects.toThrow('There is no branch no-such-base');
   });
 
   it('takes origin/x as a base', async () => {
@@ -359,5 +358,68 @@ describe('a new worktree that is not on the branch asked for, with a real git', 
     await expect(svc.create(dir, 122, 'slug', 'main', undefined, NONE)).rejects.toThrow('is not on branch');
 
     expect(existsSync(join(dir, '.worktrees', 'g2-122'))).toBe(false);
+  });
+});
+
+describe('the base of a new branch, however it is written, with a real git', () => {
+  let clone: string;
+  let next = 200;
+  const tips: Record<string, string> = {};
+
+  beforeAll(() => {
+    const origin = join(root, 'base-origin');
+    initRepo(origin);
+    const other = join(root, 'base-upstream');
+    initRepo(other);
+    const commitOn = (dir: string, branch: string): string => {
+      git(dir, 'checkout', '-q', '-B', branch);
+      git(dir, 'commit', '-q', '--allow-empty', '-m', `${dir} ${branch}`);
+      const tip = git(dir, 'rev-parse', 'HEAD');
+      git(dir, 'checkout', '-q', 'main');
+      return tip;
+    };
+    tips.upstream = commitOn(other, 'dev');
+    clone = join(root, 'base-clone');
+    git(root, 'clone', '-q', origin, clone);
+    git(clone, 'remote', 'add', 'upstream', other);
+    git(clone, 'fetch', '-q', 'upstream');
+    tips.both = commitOn(clone, 'both');
+    git(clone, 'tag', 'both', 'main');
+    tips.tagged = commitOn(clone, 'tagged-only');
+    git(clone, 'tag', 'v1', tips.tagged);
+    git(clone, 'branch', '-q', '-D', 'tagged-only');
+  });
+
+  const startOf = async (base: string): Promise<string> => {
+    const made = await svc.create(clone, next += 1, 'slug', base, undefined, NONE);
+    return git(made.path, 'rev-parse', 'HEAD');
+  };
+
+  it('reads a branch of another remote', async () => {
+    expect(await startOf('upstream/dev')).toBe(tips.upstream);
+  });
+
+  it('reads heads/<branch> as the branch, which a tag of the same name does not replace', async () => {
+    expect(await startOf('heads/both')).toBe(tips.both);
+    expect(await startOf('both')).toBe(tips.both);
+  });
+
+  it('reads a tag where no branch has the name', async () => {
+    expect(await startOf('v1')).toBe(tips.tagged);
+  });
+
+  it('reads a commit ID, short or whole', async () => {
+    expect(await startOf(tips.tagged.slice(0, 9))).toBe(tips.tagged);
+    expect(await startOf(tips.tagged)).toBe(tips.tagged);
+  });
+
+  it('reads HEAD as the integration branch did', async () => {
+    expect(await startOf('HEAD')).toBe(git(clone, 'rev-parse', 'HEAD'));
+  });
+
+  it('refuses the name of a branch of another remote as a work branch, and makes nothing', async () => {
+    await expect(svc.create(clone, 290, 'slug', 'main', 'upstream/dev', NONE)).rejects.toThrow('not a work branch name');
+    expect(existsSync(join(clone, '.worktrees', 'g2-290'))).toBe(false);
+    expect(git(clone, 'branch', '--list', 'upstream/dev')).toBe('');
   });
 });
