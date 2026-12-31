@@ -47,6 +47,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
   const { rename, copyLink, archiving } = itemsFor(thread);
   const { parent } = thread;
   const archived = thread.archivedAt !== null;
+  const held = thread.batch?.held === true;
 
   const makeMain = async (sessionId: number) => {
     const failed = (reason: string) => showToast(t('thread.mainFailed', { reason }), { error: true });
@@ -61,7 +62,11 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
   };
 
   const changes: ContextMenuItem[] = readOnly || archived ? [] : [
-    { label: t('workflow.start.title'), onClick: () => setStartingRun(true) },
+    {
+      label: held ? t('thread.batch.blocked', { action: t('workflow.start.title') }) : t('workflow.start.title'),
+      disabled: held,
+      onClick: () => setStartingRun(true),
+    },
     // Two levels at most: a subthread has none under it.
     ...(thread.parentId === null ? [{ label: t('thread.newSubthread'), onClick: () => setCreating(true) }] : []),
     ...(mayBeMain(thread, shown) ? [{ label: t('thread.makeMain'), onClick: () => void makeMain(shown) }] : []),

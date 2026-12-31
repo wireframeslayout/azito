@@ -340,6 +340,14 @@ describe('the activity panel', () => {
     expect(section('References and note')).toHaveTextContent('URLs and files added to a chat appear here');
   });
 
+  it('leads from a sub-thread of a batch in the history to that sub-thread', async () => {
+    const event = { id: 'batch_item:3', at: '2027-01-01T00:00:01.000Z', kind: 'batch_item', runId: 1, threadId: 7, title: 'sub 7', outcome: 'conflict' };
+    answers.activity = ok({ events: [event], next: null });
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: /sub 7/ }));
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 7, title: 'sub 7', focus: true });
+  });
+
   it('reads older history on request', async () => {
     const at = (n: number) => ({ id: `thread_archived:${n}`, at: `2027-01-0${n}T12:00:00.000Z`, kind: 'thread_archived', title: `event ${n}` });
     answers.activity = ok({ events: [at(3), at(2)], next: 'cursor' });

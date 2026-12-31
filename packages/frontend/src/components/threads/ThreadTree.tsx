@@ -143,9 +143,9 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const targetOf = (row: ThreadRowModel): RowTarget => (row.kind === 'chat'
     ? {
       key: row.key, kind: 'chat', threadId: row.node.thread.id, sessionId: row.chat.id,
-      title: row.chat.title ?? t('chat:untitled', { number: row.chat.number }),
+      title: row.chat.title ?? t('chat:untitled', { number: row.chat.number }), batch: null,
     }
-    : { key: row.key, kind: 'thread', threadId: row.node.thread.id, title: row.node.thread.title });
+    : { key: row.key, kind: 'thread', threadId: row.node.thread.id, title: row.node.thread.title, batch: row.node.thread.batch });
   const sayGone = () => setGoneNotice((n) => n + 1);
   const toggle = (key: string) => {
     const row = rowAt(key);

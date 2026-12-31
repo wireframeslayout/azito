@@ -1,9 +1,34 @@
 import type { RunRef } from '../../runs/Run';
+import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
+import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { BatchState } from './BatchState';
-import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
+import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunItemRepository';
 
 type ChildRunner = Pick<StepRunner, 'stopAndSettle' | 'unstopped'>;
+
+export interface ChildStandingDeps {
+  items: Pick<SqliteRunItemRepository, 'attempts'>;
+  runs: Pick<SqliteRunRepository, 'findByStartRequest'>;
+  store: Pick<SqliteStepsRunStore, 'isActive'>;
+  runner: Pick<StepRunner, 'unstopped'>;
+}
+
+function childRunOf(item: RunItem, attempt: RunAttempt, runs: ChildStandingDeps['runs']): RunRef | null {
+  const runId = attempt.childRunId ?? runs.findByStartRequest(attempt.startRequestId)?.runId ?? null;
+  return runId === null ? null : { taskId: item.threadId, runId };
+}
+
+/** No run of the item goes on, and no partner of one of the sub-thread's runs may still be at work. */
+export function isItemStopped(item: RunItem, { items, runs, store, runner }: ChildStandingDeps): boolean {
+  const attempts = items.attempts(item.id);
+  if (attempts.length === 0) return true;
+  const goesOn = attempts.some((attempt) => {
+    const run = childRunOf(item, attempt, runs);
+    return run === null ? attempt.endedAt === null : store.isActive(run);
+  });
+  return !goesOn && runner.unstopped(item.threadId).length === 0;
+}
 
 /**
  * The one place that says whether the runs asked for an item have stopped, and that stops them. A sub-thread is let go of,
@@ -13,15 +38,9 @@ type ChildRunner = Pick<StepRunner, 'stopAndSettle' | 'unstopped'>;
 export class ChildStops {
   constructor(private readonly state: BatchState, private readonly runner: () => ChildRunner) {}
 
-  /** No run of the item goes on, and no partner of one of the sub-thread's runs may still be at work. */
   isStopped(item: RunItem): boolean {
-    const attempts = this.state.items.attempts(item.id);
-    if (attempts.length === 0) return true;
-    const goesOn = attempts.some((attempt) => {
-      const run = this.childRun(item, attempt);
-      return run === null ? attempt.endedAt === null : this.state.store.isActive(run);
-    });
-    return !goesOn && this.runner().unstopped(item.threadId).length === 0;
+    const { items, runs, store } = this.state;
+    return isItemStopped(item, { items, runs, store, runner: this.runner() });
   }
 
   /** Stops every run the item asked for, and withdraws what was only written down. Resolves with `isStopped`. */
@@ -30,13 +49,8 @@ export class ChildStops {
     return this.isStopped(item);
   }
 
-  private childRun(item: RunItem, attempt: RunAttempt): RunRef | null {
-    const runId = attempt.childRunId ?? this.state.runs.findByStartRequest(attempt.startRequestId)?.runId ?? null;
-    return runId === null ? null : { taskId: item.threadId, runId };
-  }
-
   private async stopAttempt(rowId: number, item: RunItem, attempt: RunAttempt): Promise<void> {
-    const run = this.childRun(item, attempt);
+    const run = childRunOf(item, attempt, this.state.runs);
     if (!run) {
       await this.state.write(rowId, () => this.state.items.endAttempt(attempt.id));
       return;

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { BatchSubChange } from '@azito/shared';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { hashRunSnapshot } from '../snapshot/fingerprint';
@@ -114,7 +115,7 @@ export class ItemLauncher {
   }
 
   /** How the sub-thread's worktree differs from what was shown of it; null when it is as it was. */
-  private async sinceShown(threadId: number, shown: ResumedWorktree): Promise<string | null> {
+  private async sinceShown(threadId: number, shown: ResumedWorktree): Promise<BatchSubChange | null> {
     const { state, workspace } = this.deps;
     const last = state.runs.lastWorktree(threadId);
     try {
@@ -132,7 +133,7 @@ export class ItemLauncher {
   }
 
   /** Nothing is merged or run: a person is asked. What was only to be merged can still be, as it is now. */
-  private async putChanged(rowId: number, itemId: number, shown: ResumedWorktree, changed: string): Promise<void> {
+  private async putChanged(rowId: number, itemId: number, shown: ResumedWorktree, changed: BatchSubChange): Promise<void> {
     const { state } = this.deps;
     await state.write(rowId, () => {
       if (!state.wanted(rowId) || state.items.get(itemId)?.state !== 'waiting') return;

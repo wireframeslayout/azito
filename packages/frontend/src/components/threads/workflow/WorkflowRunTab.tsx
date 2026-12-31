@@ -7,6 +7,8 @@ import { useActionStore } from '../../actions/useWaitingItems';
 import { useOpenActions } from '../../frame/next/useOpenActions';
 import { Button, CopyableCommand, EmptyState, FormSelect, LoadingState, Notice, VisibleText } from '../../ui';
 import { ThreadActivityContext, type ActivityHost } from '../activity/threadActivityContext';
+import BatchRunEnd from './batch/BatchRunEnd';
+import { countAtWork } from './batch/batchModel';
 import RunSteps from './RunSteps';
 import { useStopRun } from './useStopRun';
 import { useWorkflowRun, useWorkflowRuns, type WorkflowRunSummary } from './useWorkflowRun';
@@ -74,6 +76,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
   const projectId = host.detail.data?.projectId;
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
+  const items = data.steps.flatMap((step) => step.items ?? []);
   const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : data.stoppedByPerson ? 'stopped' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
@@ -83,7 +86,7 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
           <p className="workflow-meta" role="status">{t(`workflow.outcome.${outcome}`, { defaultValue: data.status })}</p>
         </div>
         {!readOnly && atWork && (
-          <Button size="sm" variant="danger" onClick={() => void stop(stopping)}>
+          <Button size="sm" variant="danger" onClick={() => void stop(stopping, countAtWork(items))}>
             {t(stopping ? 'workflow.run.stopping' : 'workflow.run.stop')}
           </Button>
         )}
@@ -101,8 +104,10 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
         </div>
       )}
       {data.request !== null && <QuoteCard label={t('workflow.start.request')} content={data.request} />}
+      {!atWork && items.length > 0 && <BatchRunEnd host={host} run={data} isVisible={isVisible} />}
       <RunSteps
         steps={data.steps}
+        active={data.active}
         onOpenChat={(sessionId) => host.open('chat', { projectId: projectId!, sessionId })}
         onOpenItem={(item) => {
           store.requestOpen(item, host.threadId);

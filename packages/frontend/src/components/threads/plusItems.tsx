@@ -23,6 +23,8 @@ export type PlusItem = {
   /** In the `workspace` namespace. */
   labelKey: string;
   icon: IconName;
+  /** It starts a run, which a thread held by a batch cannot. */
+  startsRun?: boolean;
 } & (
   /** Chosen: opens a tab. */
   | { run(context: PlusContext): void }
@@ -62,7 +64,7 @@ export const PLUS_ITEMS: readonly PlusItem[] = [
     icon: 'kanban',
     run: ({ thread, open, place }) => open('diff', { threadId: thread.id }, null, place),
   },
-  { key: 'workflow', labelKey: 'workflow.start.title', icon: 'play', Picker: WorkflowStartDialog },
+  { key: 'workflow', labelKey: 'workflow.start.title', icon: 'play', startsRun: true, Picker: WorkflowStartDialog },
   { key: 'terminal', labelKey: 'thread.terminal', icon: 'terminal', Picker: NewTerminal },
   { key: 'browser', labelKey: 'thread.browser', icon: 'browser', Picker: BrowserPicker },
 ];

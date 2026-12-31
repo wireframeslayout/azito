@@ -236,24 +236,26 @@ export class WorkflowRunStarter {
       stopping,
       unstopped: !stopping && this.deps.rows.stopPending(runId).length > 0,
       held: snapshot === null,
+      workflowName: snapshot?.workflow.name ?? null,
       workflowLabel: snapshot?.workflow.label ?? null,
       request: snapshot?.target.task.description ?? null,
       worktreePath: summary.worktreePath,
       branch: summary.worktreeBranch,
       startedAt: summary.startedAt,
       endedAt: summary.endedAt,
-      steps: snapshot ? this.stepsProgress(runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active), rows, active) : [],
+      steps: snapshot ? this.stepsProgress(runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active), rows, snapshot, { active, stopping }) : [],
     };
   }
 
   /** The `threads` steps also say where each sub-thread of their latest try stands. */
   private stepsProgress(
-    steps: WorkflowRunProgress['steps'], rows: ReadonlyArray<{ id: number; stepId: string }>, active: boolean,
+    steps: WorkflowRunProgress['steps'], rows: ReadonlyArray<{ id: number; stepId: string }>, snapshot: WorkflowRunSnapshot,
+    standing: { active: boolean; stopping: boolean },
   ): WorkflowRunProgress['steps'] {
     return steps.map((step) => {
       if (step.kind !== 'threads') return step;
       const latest = rows.filter((row) => row.stepId === step.id).map((row) => row.id);
-      return { ...step, items: latest.length === 0 ? [] : batchProgress(Math.max(...latest), active, this.deps) };
+      return { ...step, items: latest.length === 0 ? [] : batchProgress({ rowId: Math.max(...latest), batch: snapshot.batch!, ...standing }, this.deps) };
     });
   }
 

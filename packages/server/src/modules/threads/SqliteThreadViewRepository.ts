@@ -19,7 +19,10 @@ export interface ThreadViewRow {
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
   run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean } | null;
+  batch: { parentThreadId: number; held: boolean; state: ThreadBatchState } | null;
 }
+
+export type ThreadBatchState = 'waiting' | 'running' | 'confirm' | 'done' | 'skipped';
 
 export interface ThreadConversationRow {
   id: number;
@@ -57,6 +60,9 @@ interface ThreadDbRow {
   run_status: TaskStatus | null;
   run_engine: RunEngine | null;
   run_stopped_by_person: number;
+  batch_parent_id: number | null;
+  batch_held: number;
+  batch_state: ThreadBatchState | null;
 }
 
 interface ConversationDbRow {
@@ -83,6 +89,8 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     lastActivityAt: row.last_activity_at,
     openSubthreads: row.open_subthreads,
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
+    batch: row.batch_parent_id === null || row.batch_state === null ? null
+      : { parentThreadId: row.batch_parent_id, held: row.batch_held === 1, state: row.batch_state },
     run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
   };
 }
@@ -91,6 +99,16 @@ const openActionCount = (kind: ActionKind) =>
   `(SELECT COUNT(*) FROM actions a WHERE a.thread_id = t.id AND a.state = 'open' AND a.kind = '${kind}')`;
 
 const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
+
+/**
+ * The thread's newest item of a batch, as long as it says something of the thread as it is: held, or settled with the
+ * thread's newest run still one a batch made. A batch asks a person only while its step goes on.
+ */
+const BATCH_JOIN = `LEFT JOIN run_items item ON item.id = (SELECT MAX(i.id) FROM run_items i WHERE i.thread_id = t.id)
+    AND (item.ended_at IS NULL OR (item.state IN ('done', 'skipped') AND (run.id IS NULL
+      OR EXISTS (SELECT 1 FROM run_item_attempts a JOIN run_items i ON i.id = a.item_id WHERE i.thread_id = t.id AND a.child_run_id = run.id))))
+  LEFT JOIN run_steps item_step ON item_step.id = item.run_step_id
+  LEFT JOIN runs item_run ON item_run.id = item_step.run_id`;
 
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
@@ -102,8 +120,14 @@ const THREAD_SELECT = `
     run.id AS run_id,
     run.status AS run_status,
     run.engine AS run_engine,
-    ${runStoppedByPersonSql('run')} AS run_stopped_by_person
-  FROM tasks t ${CURRENT_RUN_JOIN}`;
+    ${runStoppedByPersonSql('run')} AS run_stopped_by_person,
+    item_run.task_id AS batch_parent_id,
+    item.ended_at IS NULL AS batch_held,
+    CASE WHEN item.state = 'merging' THEN 'running'
+      WHEN item.state = 'confirm' AND item_step.state != 'running' THEN 'waiting'
+      ELSE item.state END AS batch_state
+  FROM tasks t ${CURRENT_RUN_JOIN}
+  ${BATCH_JOIN}`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}

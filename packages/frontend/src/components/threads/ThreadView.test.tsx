@@ -412,3 +412,33 @@ it('leaves the row of two tabs of the screen where the thread has no other row',
   expect(setHidesRow).toHaveBeenLastCalledWith(false);
   expect(screen.queryByRole('button', { name: 'List of tabs' })).toBeNull();
 });
+
+it('says a batch holds the thread and refuses to start or archive it, until a notice says it has let go', async () => {
+  const parent = { id: 5, title: 'Whole' };
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, held: true, state: 'running' } }) };
+  await mount(1);
+  expect(screen.getByText('The batch “Whole” is carrying this out')).toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'Open the batch' }));
+  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', focus: true });
+
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  for (const name of [/Start a workflow \(held by a batch\)/, /Archive \(held by a batch\)/]) {
+    expect(screen.getByRole('menuitem', { name })).toBeDisabled();
+  }
+  await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); });
+
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, held: false, state: 'done' } }) };
+  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.queryByText('The batch “Whole” is carrying this out')).toBeNull();
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  expect(screen.getByRole('menuitem', { name: 'Start a workflow' })).toBeEnabled();
+});
+
+it('reads once a second at most while notices keep coming, and once after the last of them', async () => {
+  await mount(1);
+  const before = reads();
+  for (let n = 0; n < 20; n += 1) await act(async () => { mocks.notify.onThreadUpdated!(612); await vi.advanceTimersByTimeAsync(100); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(reads() - before).toBeGreaterThanOrEqual(2);
+  expect(reads() - before).toBeLessThanOrEqual(4);
+});

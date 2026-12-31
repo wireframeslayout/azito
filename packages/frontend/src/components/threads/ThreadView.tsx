@@ -8,6 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
+import BatchOwnerNotice from './BatchOwnerNotice';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
@@ -228,6 +229,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
+      {data.batch?.held && data.parent && <BatchOwnerNotice parent={data.parent} />}
       {error && (
         <div className="thread-notice">
           {gone

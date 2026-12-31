@@ -11,7 +11,7 @@ const finished = (over: Partial<FinishedEntry>): FinishedEntry => ({ serverName:
 const sources = (windows: AgentActivityInfo[] = [], ended: FinishedEntry[] = []) =>
   markSources(new Map(windows.map((w) => [`wid:${w.windowId}`, w])), ended);
 const run = (status: string, stoppedByPerson = false) => ({ run: { id: 1, status, stoppedByPerson } as never });
-const NONE: ThreadSignals = { stopped: false, mine: 0, working: false, fresh: false, halted: false };
+const NONE: ThreadSignals = { stopped: false, mine: 0, working: false, fresh: false, halted: false, batchDone: false };
 
 function signals(thread: Parameters<typeof aThread>[1], chats: Parameters<typeof aChat>[2][] = [], from = sources()) {
   const [node] = buildThreadTree([aThread(1, thread)], chats.map((over, i) => aChat(i + 1, 1, over)));
@@ -60,7 +60,7 @@ describe('the mark of a thread', () => {
   });
 
   it('shows one of them, stopped first, and adds subthreads up', () => {
-    const all = { stopped: true, mine: 2, working: true, fresh: true, halted: true };
+    const all = { stopped: true, mine: 2, working: true, fresh: true, halted: true, batchDone: false };
     expect(pickMark(all)).toBe('stopped');
     expect(pickMark({ ...all, stopped: false })).toBe('mine');
     expect(pickMark({ ...all, stopped: false, mine: 0 })).toBe('working');

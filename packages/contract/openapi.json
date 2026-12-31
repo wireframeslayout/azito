@@ -51509,6 +51509,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -51525,7 +51560,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -51968,6 +52004,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -52155,6 +52226,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -52171,7 +52277,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -52261,6 +52368,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList",
@@ -53286,6 +53394,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -53473,6 +53616,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -53489,7 +53667,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -53567,6 +53746,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList"
@@ -53920,6 +54100,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -54107,6 +54322,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -54123,7 +54373,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -54201,6 +54452,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList"
@@ -61509,6 +61761,12 @@
                     "held": {
                       "type": "boolean"
                     },
+                    "workflowName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "workflowLabel": {
                       "type": [
                         "string",
@@ -61641,8 +61899,12 @@
                                     "confirm",
                                     "done",
                                     "skipped",
-                                    "carried"
+                                    "carried",
+                                    "deleted"
                                   ]
+                                },
+                                "archived": {
+                                  "type": "boolean"
                                 },
                                 "reason": {
                                   "type": [
@@ -61710,6 +61972,35 @@
                                     "null"
                                   ]
                                 },
+                                "current": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "type": "string",
+                                          "enum": [
+                                            "running",
+                                            "confirm"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "label",
+                                        "status"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "unstopped": {
+                                  "type": "boolean"
+                                },
                                 "waitingItem": {
                                   "anyOf": [
                                     {
@@ -61717,7 +62008,11 @@
                                       "properties": {
                                         "source": {
                                           "type": "string",
-                                          "const": "run_item"
+                                          "enum": [
+                                            "run_item",
+                                            "run_step",
+                                            "session_request"
+                                          ]
                                         },
                                         "id": {
                                           "type": "string"
@@ -61738,11 +62033,14 @@
                                 "threadId",
                                 "title",
                                 "state",
+                                "archived",
                                 "reason",
                                 "after",
                                 "attempt",
                                 "run",
                                 "mergedCommit",
+                                "current",
+                                "unstopped",
                                 "waitingItem"
                               ]
                             }
@@ -61837,6 +62135,7 @@
                     "stopping",
                     "unstopped",
                     "held",
+                    "workflowName",
                     "workflowLabel",
                     "request",
                     "worktreePath",
@@ -70052,6 +70351,12 @@
                                 "continues": {
                                   "type": "boolean"
                                 },
+                                "path": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
                                 "uncommittedFiles": {
                                   "type": [
                                     "number",
@@ -70067,6 +70372,7 @@
                               },
                               "required": [
                                 "continues",
+                                "path",
                                 "uncommittedFiles",
                                 "takenPath"
                               ]
@@ -112475,6 +112781,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -112662,6 +113003,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -112678,7 +113054,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -112806,6 +113183,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList"
@@ -114523,6 +114901,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -114710,6 +115123,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -114726,7 +115174,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -114804,6 +115253,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList"
@@ -115229,6 +115679,41 @@
                         }
                       ]
                     },
+                    "batch": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "parentThreadId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "held": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "waiting",
+                                "running",
+                                "confirm",
+                                "done",
+                                "skipped"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "parentThreadId",
+                            "held",
+                            "state"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -115416,6 +115901,41 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "batch": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "parentThreadId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "held": {
+                                    "type": "boolean"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "parentThreadId",
+                                  "held",
+                                  "state"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -115432,7 +115952,8 @@
                           "conversations",
                           "openSubthreads",
                           "openActions",
-                          "run"
+                          "run",
+                          "batch"
                         ]
                       }
                     },
@@ -115510,6 +116031,7 @@
                     "openSubthreads",
                     "openActions",
                     "run",
+                    "batch",
                     "parent",
                     "subthreads",
                     "conversationList"

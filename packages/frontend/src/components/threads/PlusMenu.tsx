@@ -40,14 +40,18 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
   };
   // What was chosen may have stopped being possible since.
   const place = blocked(chosen) === undefined ? chosen : 'here';
-  const rows = (at: OpenPlace): ContextMenuItem[] => items.map((item) => ({
-    label: t(item.labelKey),
-    icon: <Icon name={item.icon} size={16} />,
-    onClick: () => {
-      if ('Picker' in item) setPicking({ Picker: item.Picker, place: at });
-      else item.run({ thread, open, place: at });
-    },
-  }));
+  const rows = (at: OpenPlace): ContextMenuItem[] => items.map((item) => {
+    const held = item.startsRun === true && thread.batch?.held === true;
+    return {
+      label: held ? t('thread.batch.blocked', { action: t(item.labelKey) }) : t(item.labelKey),
+      icon: <Icon name={item.icon} size={16} />,
+      disabled: held,
+      onClick: () => {
+        if ('Picker' in item) setPicking({ Picker: item.Picker, place: at });
+        else item.run({ thread, open, place: at });
+      },
+    };
+  });
 
   const toggle = () => {
     const button = ref.current!;

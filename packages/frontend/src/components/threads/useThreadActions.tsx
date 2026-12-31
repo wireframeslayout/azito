@@ -12,6 +12,8 @@ export interface ThreadActionTarget {
   id: number;
   title: string;
   archivedAt: string | null;
+  /** A sub-thread a batch holds cannot be archived. */
+  batch: { held: boolean } | null;
 }
 
 export interface ThreadActionItems {
@@ -39,14 +41,16 @@ export function useThreadActions({ archive, onChanged }: { archive: ThreadArchiv
     );
   };
 
-  const itemsFor = ({ id, title, archivedAt }: ThreadActionTarget): ThreadActionItems => {
+  const itemsFor = ({ id, title, archivedAt, batch }: ThreadActionTarget): ThreadActionItems => {
     const archived = archivedAt !== null;
+    const held = !archived && batch?.held === true;
+    const archiveLabel = t(archived ? 'thread.restore' : 'thread.archive');
     return {
       rename: readOnly || archived ? null : { label: t('thread.rename'), onClick: () => setRenaming({ id, title }) },
       copyLink: { label: t('thread.copyLink'), onClick: () => copyLink(id) },
       archiving: readOnly ? null : {
-        label: t(archived ? 'thread.restore' : 'thread.archive'),
-        disabled: archive.busy !== null,
+        label: held ? t('thread.batch.blocked', { action: archiveLabel }) : archiveLabel,
+        disabled: held || archive.busy !== null,
         onClick: () => void (archived ? archive.unarchive(id) : archive.archive(id)),
       },
     };

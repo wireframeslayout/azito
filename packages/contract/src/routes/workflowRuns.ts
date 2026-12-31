@@ -173,14 +173,21 @@ const batchItemProgressSchema = z.object({
   threadId: z.number(),
   title: z.string(),
   /** `carried`: done by a batch before, and not run again. */
-  state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped', 'carried']),
+  /** `deleted`: the sub-thread is not there any more, and nothing of what became of it is kept. */
+  state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped', 'carried', 'deleted']),
+  archived: z.boolean(),
   reason: z.string().nullable(),
   after: z.array(z.number()),
   attempt: z.object({ number: z.number(), kind: z.enum(['work', 'fix']) }).nullable(),
   /** The sub-thread's run of the latest attempt. */
   run: z.object({ id: z.number(), number: z.number() }).nullable(),
   mergedCommit: z.string().nullable(),
-  waitingItem: z.object({ source: z.literal('run_item'), id: z.string() }).nullable(),
+  /** The step the sub-thread's run is at, while it is carried out; null where none can be told. */
+  current: z.object({ label: z.string(), status: z.enum(['running', 'confirm']) }).nullable(),
+  /** A run asked for it is not known to have stopped, though nothing of it should be going on. */
+  unstopped: z.boolean(),
+  /** `run_item`: the batch asks about the sub-thread. The others: a step of the sub-thread's own run asks. */
+  waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
 
 const stepProgressSchema = z.object({
@@ -225,6 +232,7 @@ export const workflowRunProgressSchema = z.object({
   unstopped: z.boolean(),
   /** What the run was started with cannot be read, so nothing moves it on and its steps cannot be listed. */
   held: z.boolean(),
+  workflowName: z.string().nullable(),
   workflowLabel: z.string().nullable(),
   request: z.string().nullable(),
   worktreePath: z.string().nullable(),

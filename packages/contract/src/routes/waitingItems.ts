@@ -58,6 +58,8 @@ const runItemDetailSchema = z.object({
   retry: z.object({
     /** A new attempt goes on in the worktree of the one before. */
     continues: z.boolean(),
+    /** That worktree; null for a new one. */
+    path: z.string().nullable(),
     /** The files there that are not committed; null for a new worktree, or where they cannot be read. */
     uncommittedFiles: z.number().nullable(),
     /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */

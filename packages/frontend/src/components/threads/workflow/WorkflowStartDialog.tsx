@@ -45,8 +45,13 @@ function isSeen(element: HTMLElement): boolean {
   return own.top >= Math.max(0, panel.top) && own.bottom <= Math.min(window.innerHeight, panel.bottom);
 }
 
+type WorkflowStartDialogProps = PlusPickerProps & {
+  /** What is chosen as it opens, for going on from a run. */
+  initial?: { workflow: string; workspace: WorkspaceMode };
+};
+
 /** Starts a workflow run on a thread: what is shown here is what is run. */
-export default function WorkflowStartDialog(props: PlusPickerProps) {
+export default function WorkflowStartDialog(props: WorkflowStartDialogProps) {
   const { t } = useTranslation('workspace');
   const { thread, onClose } = props;
   if (thread.projectId === null) {
@@ -59,7 +64,7 @@ export default function WorkflowStartDialog(props: PlusPickerProps) {
   return <StartDialog {...props} projectId={thread.projectId} />;
 }
 
-function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProps & { projectId: number }) {
+function StartDialog({ thread, open, place, onClose, initial, projectId }: WorkflowStartDialogProps & { projectId: number }) {
   const { t } = useTranslation(['workspace', 'chat']);
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -70,12 +75,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const [request, setRequest] = useState(() => loadDraft(draftKey));
   const [skipPrChoice, setSkipPrChoice] = useState<boolean | null>(() => loadWorkflowSkipPrDraft(thread.id));
   const [skipPrDefault, setSkipPrDefault] = useState<{ workspace: WorkspaceMode; value: boolean } | null>(null);
-  const [workflow, setWorkflow] = useState('');
+  const [workflow, setWorkflow] = useState(initial ? initial.workflow : '');
   const [profile, setProfile] = useState('');
   const [server, setServer] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
   const [workBranch, setWorkBranch] = useState('');
-  const [mode, setMode] = useState<WorkspaceMode>();
+  const [mode, setMode] = useState<WorkspaceMode | undefined>(initial?.workspace);
   const [notice, setNotice] = useState<string | null>(null);
   const [hasPrevious, setHasPrevious] = useState<boolean>();
   /** The outside text the person has said they read, as it was. */

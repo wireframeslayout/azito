@@ -26,8 +26,11 @@ export interface StopRun {
   waiting: boolean;
   /** Why the last one was not done. */
   failure: string | null;
-  /** `underway`: a stop is already waited for, and this one waits for the same without asking again. */
-  stop: (underway: boolean) => Promise<void>;
+  /**
+   * `underway`: a stop is already waited for, and this one waits for the same without asking again. `subthreads`: how many
+   * sub-threads of a batch are at work, which the stop takes with it.
+   */
+  stop: (underway: boolean, subthreads: number) => Promise<void>;
 }
 
 export function useStopRun(threadId: number, runId: number, onAnswer: () => void): StopRun {
@@ -57,9 +60,10 @@ export function useStopRun(threadId: number, runId: number, onAnswer: () => void
     }
   };
 
-  const stop = async (underway: boolean) => {
+  const stop = async (underway: boolean, subthreads: number) => {
     if (!underway) {
-      const ok = await confirm({ title: t('workflow.run.stopTitle'), message: t('workflow.run.stopMessage'), confirmLabel: t('workflow.run.stop'), danger: true });
+      const message = subthreads > 0 ? t('workflow.batch.stopMessage', { count: subthreads }) : t('workflow.run.stopMessage');
+      const ok = await confirm({ title: t('workflow.run.stopTitle'), message, confirmLabel: t('workflow.run.stop'), danger: true });
       if (!ok) return;
     }
     setFailure(null);

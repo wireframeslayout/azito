@@ -583,7 +583,7 @@ describe('what stays', () => {
         taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
       }, target: /Approve/ },
       { item: sourced(1, 'run_item', { choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
-        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0 }, merge: null,
       }, target: /Retry/ },
     ];
     for (const testCase of cases) {
@@ -710,8 +710,8 @@ describe('what stays', () => {
         questions: [{ text: 'Which one?', type: 'text' }], questionsReadable: true,
       }, answer: () => type(/Which\?/, 'answer') },
       { item: sourced(1, 'run_item', { openFirst: false, choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
-        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
-      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null }, answer: () => choose('Retry') },
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0 }, merge: null,
+      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0 }, merge: null }, answer: () => choose(/^Retry/) },
     ];
 
     for (const [index, testCase] of cases.entries()) {
@@ -860,14 +860,18 @@ describe('each source', () => {
     ];
     const item = {
       reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, dependents: [{ threadId: 3, title: 'Waits for it' }],
-      retry: { continues: true, uncommittedFiles: 2, takenPath: null },
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 2, takenPath: null },
     };
     const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
-      expect(detail()).toHaveTextContent('child_stopped');
+      expect(detail()).toHaveTextContent('The run was stopped in the sub-thread.');
+      expect(detail()).toHaveTextContent('Choose “Try again” to go on');
+      expect(detail()).toHaveTextContent('/repo/sub');
+      // What a choice does is read before it is chosen.
+      expect(detail()).toHaveTextContent('Goes on without this one and the 1 that waits for it.');
       expect(detail()).toHaveTextContent('#3 Waits for it');
       expect(detail()).toHaveTextContent('with 2 files not committed');
       expect(sendable()).toBe(false);
-      await choose('Skip what waits for it too');
+      await choose(/^Skip what waits for it too/);
     });
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
   });
@@ -880,13 +884,16 @@ describe('each source', () => {
         parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' },
         knownHead: 'a'.repeat(40), seenHead: 'b'.repeat(40),
       },
-      retry: { continues: true, uncommittedFiles: 0, takenPath: null },
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 0, takenPath: null },
     };
     const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
-      expect(detail()).toHaveTextContent('Parent: /repo/parent (branch work)');
-      expect(detail()).toHaveTextContent('Sub-thread: /repo/sub (branch side)');
+      expect(detail()).toHaveTextContent('Parent folder (branch work)');
+      expect(detail()).toHaveTextContent('/repo/parent');
+      expect(detail()).toHaveTextContent('Accepts the parent branch’s current head');
+      expect(detail()).toHaveTextContent('Sub-thread folder (branch side)');
+      expect(detail()).toHaveTextContent('/repo/sub');
       expect(detail()).toHaveTextContent(`from ${'a'.repeat(12)} to ${'b'.repeat(12)}`);
-      await choose('Merge again');
+      await choose(/^Merge again/);
     });
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'remerge' } });
   });

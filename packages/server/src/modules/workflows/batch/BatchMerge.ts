@@ -1,3 +1,4 @@
+import type { BatchItemReason, BatchMergeCheck } from '@azito/shared';
 import { hostPathFor } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { CommandTimeoutError, type CommandResult } from '../../../shared/exec/commandSpec';
@@ -28,13 +29,17 @@ export interface BatchMergeDeps {
 
 /** Why a person has to look; the message is the reason: a code, and names of branches, commits and files. */
 class Check extends Error {
-  constructor(reason: string, readonly head?: string) {
+  constructor(reason: BatchMergeCheck, readonly head?: string) {
     super(reason);
   }
 }
 
 /** A git may still be at work in the parent's folder. The message is shown with the step: it holds no `; `. */
-class Unsettled extends Error {}
+class Unsettled extends Error {
+  constructor(reason: Extract<BatchItemReason, `git_still_running: ${string}` | `processes_unlisted: ${string}`>) {
+    super(reason);
+  }
+}
 
 /** A worktree that is there as written down, with git in it. */
 interface Folder {
@@ -112,9 +117,9 @@ export class BatchMerge implements MergePort {
     try {
       return await work();
     } catch (err) {
-      if (err instanceof Unsettled) return { type: 'unsettled', reason: err.message };
+      if (err instanceof Unsettled) return { type: 'unsettled', reason: err.message as BatchItemReason };
       if (!(err instanceof Check)) throw err;
-      return { type: 'check', reason: err.message, ...(err.head !== undefined && { head: err.head }) };
+      return { type: 'check', reason: err.message as BatchMergeCheck, ...(err.head !== undefined && { head: err.head }) };
     }
   }
 

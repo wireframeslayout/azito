@@ -1,4 +1,5 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
+import type { BatchItemReason, BatchStepReason } from '@azito/shared';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { RunRef } from '../../runs/Run';
 import type { ThreadGate } from '../../threads/ThreadGate';
@@ -27,6 +28,8 @@ export interface BatchTiming {
 
 export interface RetryPlace {
   continues: boolean;
+  /** The worktree the attempt before left; null for a new one. */
+  path: string | null;
   uncommittedFiles: number | null;
   /** A folder that is not this item's, where the new worktree would be: a new attempt is refused while it is there. */
   takenPath: string | null;
@@ -50,7 +53,7 @@ export interface BatchCoordinatorDeps {
 /** A carried item that is not to be counted as done. */
 interface LostItem {
   itemId: number;
-  reason: string;
+  reason: BatchItemReason;
   childRunId: number | null;
 }
 
@@ -172,14 +175,14 @@ export class BatchCoordinator {
     if (!previous) {
       const { snapshot } = this.state.parent(item.runStepId)!;
       const takenPath = snapshot ? await this.deps.workspace.takenPlace(snapshot.target, item.threadId) : null;
-      return { continues: false, uncommittedFiles: null, takenPath };
+      return { continues: false, path: null, uncommittedFiles: null, takenPath };
     }
     try {
       const uncommittedFiles = await this.deps.workspace.uncommittedFiles(previous.serverName, previous.path);
-      return { continues: true, uncommittedFiles, takenPath: null };
+      return { continues: true, path: previous.path, uncommittedFiles, takenPath: null };
     } catch (err) {
       this.deps.warn(`[batch] the worktree of item ${item.id} could not be read: ${messageOf(err)}`);
-      return { continues: true, uncommittedFiles: null, takenPath: null };
+      return { continues: true, path: previous.path, uncommittedFiles: null, takenPath: null };
     }
   }
 
@@ -283,7 +286,7 @@ export class BatchCoordinator {
     return childRunId !== null && childOutcome(this.state, item.threadId, childRunId) === 'done';
   }
 
-  private heldBack(threadIds: number[]): string | null {
+  private heldBack(threadIds: number[]): BatchStepReason | null {
     const { n } = this.state.db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id IN (SELECT value FROM json_each(?))')
       .get(JSON.stringify(threadIds)) as { n: number };
     if (n !== threadIds.length) return 'item_gone: a sub-thread of the batch is not there any more';
@@ -336,7 +339,7 @@ export class BatchCoordinator {
     }
     // Let go of without all of them settled: the row was being given up when the hub stopped.
     if (items.length === 0 || items.some((item) => item.endedAt !== null)) {
-      return this.deps.runner().onEnd(rowId, { outcome: 'error', reason: 'batch_interrupted' });
+      return this.deps.runner().onEnd(rowId, { outcome: 'error', reason: 'batch_interrupted' satisfies BatchStepReason });
     }
     if (await this.takeUp(parent, items, unstopped) || await this.startNext(parent, items, unstopped)) this.again.add(rowId);
   }
@@ -369,7 +372,7 @@ export class BatchCoordinator {
     for (const item of this.state.items.list(parent.row.id)) {
       const resume = this.state.resumeOf(parent, item.threadId);
       if (item.state !== 'done' || resume?.kind !== 'carry') continue;
-      let why: string;
+      let why: 'carried_missing' | 'carried_unreadable';
       try {
         if (await this.deps.workspace.contains(parent.run, parent.snapshot!.target, resume.commit, head)) continue;
         why = 'carried_missing';
@@ -389,7 +392,7 @@ export class BatchCoordinator {
     for (const item of items) {
       const gone = item.state === 'waiting' ? item.after.filter((threadId) => !present.has(threadId)) : [];
       if (gone.length === 0) continue;
-      const reason = `dependency_gone: ${gone.map((id) => `#${id}`).join(', ')}`;
+      const reason: BatchItemReason = `dependency_gone: ${gone.map((id) => `#${id}`).join(', ')}`;
       await this.state.write(rowId, () => this.state.items.setState(item.id, 'confirm', reason));
       return true;
     }

@@ -90,3 +90,14 @@ export { type MessageReasonGroup, MESSAGE_REASON_GROUPS, messageReasonGroup } fr
 export { compareVersions, isNewer } from './semver';
 export { HUB_VERSION_HEADER } from './hubVersionHeader';
 export * from './repositoryIdentity';
+export {
+  BATCH_ITEM_REASONS,
+  BATCH_MERGE_CHECKS,
+  BATCH_SUB_CHANGES,
+  BATCH_STEP_REASONS,
+  BATCH_REASON_CODES,
+  type BatchMergeCheck,
+  type BatchSubChange,
+  type BatchStepReason,
+  type BatchItemReason,
+} from './batchReasons';
