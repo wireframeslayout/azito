@@ -71,6 +71,15 @@ it('shows where the run stands and opens the item that waits', async () => {
   expect(open).toHaveBeenCalledWith('chat', { projectId: 1, sessionId: 41 });
 });
 
+it.each([
+  [true, 'Stopped'],
+  [false, 'Ended (stopped or failed)'],
+])('says of a run that is over whether a person stopped it (%s)', async (stoppedByPerson, said) => {
+  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled' })] })], { active: false, status: 'failed', stoppedByPerson });
+  await mount();
+  expect(screen.getByRole('status').textContent).toBe(said);
+});
+
 it('says that it is stopping, and waits for the same stop when pressed again', async () => {
   let answer!: (value: { status: number; body: unknown }) => void;
   stop = () => new Promise((resolve) => { answer = resolve; });
@@ -93,15 +102,6 @@ it('does not say that a run is over while it is being stopped or not known to ha
   expect(screen.queryByText(/Ended/)).toBeNull();
   expect(screen.getByText('Stopped by you.')).toBeInTheDocument();
   expect(screen.queryByText('stopped_by_user')).toBeNull();
-});
-
-it.each([
-  [true, 'Stopped'],
-  [false, 'Ended (stopped or failed)'],
-])('says of a run that is over whether a person stopped it (%s)', async (stoppedByPerson, said) => {
-  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled' })] })], { active: false, status: 'failed', stoppedByPerson });
-  await mount();
-  expect(screen.getByRole('status').textContent).toBe(said);
 });
 
 it('offers a read-only device no stop', async () => {
