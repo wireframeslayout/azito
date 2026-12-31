@@ -14,7 +14,7 @@ import { StepWorkspace } from '../steps/runtime/StepWorkspace';
 import {
   begin, fixture, git, handedOver, harness, newThread, runCount, runs, setUp, starter, tearDown, threads, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
-import type { PreparedRun } from './WorkflowRunStarter';
+import type { PreparedRun } from './preparedProblems';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -73,6 +73,12 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
     await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
     await refused({ ...prepared(snapshot), fingerprint: 'a'.repeat(64) }, 'invalid_snapshot');
     await refused({ ...prepared(snapshot), serverName: 'elsewhere' }, 'invalid_snapshot');
+    await refused(prepared(snapshot, { baseCommit: 'main' }), 'invalid_snapshot');
+    const unknown = { ...snapshot, steps: snapshot.steps.map((s) => ({ ...s, kind: 'mystery' })) } as unknown as WorkflowRunSnapshot;
+    await refused(prepared(unknown), 'unknown_step_kind');
+    // A tag of the branch's name that holds the commit does not speak for the branch.
+    git(fixture.project, 'tag', 'behind', tip);
+    await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
 
     const planned = path.join(fixture.project, '.worktrees', taskResourceName(threadId));
     fs.mkdirSync(planned, { recursive: true });

@@ -1,11 +1,37 @@
 import { hostPathFor } from '@azito/shared';
 import { baseCommitProblem } from '../../git/baseCommit';
 import type { ThreadTask } from '../../tasks/Task';
+import { hashRunSnapshot, parseRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { checkWorkspace } from './checkWorkspace';
 import { problem, type StartProblem } from './problems';
 import { folderProblem, inputPolicyProblem, serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import { unsupportedProblems } from './unsupportedProblems';
+
+/** A run that has been checked and is to be made. */
+export interface PreparedRun {
+  snapshot: WorkflowRunSnapshot;
+  fingerprint: string;
+  serverName: string;
+  /** The same ID again answers with the run it made. */
+  requestId: string;
+}
+
+/**
+ * The snapshot handed in, held to what a stored one is (a run made with another could never be moved on), or why it is
+ * not taken.
+ */
+export function readPrepared({ snapshot, fingerprint, serverName }: PreparedRun): { snapshot: WorkflowRunSnapshot } | { problem: StartProblem } {
+  let read: WorkflowRunSnapshot;
+  try {
+    read = parseRunSnapshot(JSON.stringify(snapshot));
+  } catch (err) {
+    return { problem: problem('invalid_snapshot', err instanceof Error ? err.message : String(err)) };
+  }
+  return hashRunSnapshot(read) === fingerprint && read.target.server.name === serverName
+    ? { snapshot: read }
+    : { problem: problem('invalid_snapshot', 'The snapshot does not match its fingerprint and server') };
+}
 
 /**
  * Why a run can no longer be made from a snapshot prepared earlier: what a start looks at of the hub and the repository

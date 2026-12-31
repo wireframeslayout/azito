@@ -11,7 +11,7 @@ import type { SqliteThreadRepository } from '../../threads/SqliteThreadRepositor
 import { ThreadError, type Thread } from '../../threads/Thread';
 import type { ThreadGate } from '../../threads/ThreadGate';
 import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
-import { canonicalJson, hashRunSnapshot, parseRunSnapshot } from '../snapshot/fingerprint';
+import { canonicalJson, hashRunSnapshot } from '../snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { runProgressView } from '../steps/runProgressView';
 import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
@@ -19,7 +19,7 @@ import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
 import { stepViews, targetView } from './previewView';
-import { preparedProblems } from './preparedProblems';
+import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
 import { problem, type StartProblem } from './problems';
 import { inputPolicyProblem, resolveRunTarget, serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
@@ -48,15 +48,6 @@ export class WorkflowRunError extends Error {
   }
 }
 
-/** A run that has been checked and is to be made. */
-export interface PreparedRun {
-  snapshot: WorkflowRunSnapshot;
-  fingerprint: string;
-  serverName: string;
-  /** The same ID again answers with the run it made. */
-  requestId: string;
-}
-
 interface Built {
   preview: WorkflowRunPreview;
   /** Null when it cannot be started. */
@@ -76,15 +67,6 @@ function refuseThreadProblems(problems: WorkflowRunPreview['problems']): void {
 }
 
 const requestHash = (asked: object): string => createHash('sha256').update(canonicalJson(asked)).digest('hex');
-
-/** A snapshot handed in is held to what a stored one is: a run made with another could never be moved on. */
-function readPrepared({ snapshot, fingerprint, serverName }: PreparedRun): WorkflowRunSnapshot {
-  const read = parseRunSnapshot(JSON.stringify(snapshot));
-  if (hashRunSnapshot(read) !== fingerprint || read.target.server.name !== serverName) {
-    throw new WorkflowRunError(409, 'invalid_snapshot', 'The snapshot does not match its fingerprint and server');
-  }
-  return read;
-}
 
 /** Starts, stops and reads the workflow runs of threads. */
 export class WorkflowRunStarter {
@@ -124,7 +106,9 @@ export class WorkflowRunStarter {
    */
   async startFromSnapshot(threadId: number, prepared: PreparedRun): Promise<RunSummary> {
     const { fingerprint, serverName, requestId } = prepared;
-    const snapshot = readPrepared(prepared);
+    const read = readPrepared(prepared);
+    if ('problem' in read) refuse(read.problem);
+    const { snapshot } = read;
     const hash = requestHash({ threadId, fingerprint, serverName });
     return this.once(threadId, requestId, hash, async () => {
       const server = this.deps.serverRepo.findByName(serverName);
