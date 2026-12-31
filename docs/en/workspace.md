@@ -266,6 +266,12 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 
 Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.
 
+Up to 768px wide ([On a phone](#on-a-phone-new-screen)) the list and the detail take turns.
+
+- The browser's "back" and "Back to the list" both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
+- The detail of an item that was answered (here or elsewhere) has "Next item" at its foot, or "Back to the list" where nothing else waits. After going on, "back" still goes to the list.
+- A reload opens the same detail while the item is still listed, and the list otherwise. The history holds only the list's thread number and the item's kind and number.
+
 - Beside the list, the detail follows the row you are on. **Being shown is not being opened.** What cannot be undone, and what is answered only once opened, cannot be answered until you press "Open" or `Enter` and the content has been read. This is not saved: after a reload it is opened again.
 - When the content changes after it was opened, the changed fields are named and it is no longer opened. What you chose and wrote stays, but nothing is sent until you choose again. An item that is opened first is read once more just before it is sent.
 - After a change, what you choose again is what reads otherwise: a question's text, kind or choices. What you wrote stays; words for a question that changed or is gone stand under "What you wrote before" (not sent; you can copy them; the newest 10). A question that moved to another place keeps its answer. Adding to a note or an instruction chooses nothing.
