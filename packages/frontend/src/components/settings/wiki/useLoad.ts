@@ -9,8 +9,8 @@ export interface Loaded<T> {
 }
 
 /**
- * Loads when `key` changes. A reload keeps what is shown until the new answer is there; with `keep`, so does a change of
- * `key` (a list being narrowed, a view being brought up to date).
+ * Loads when `key` changes. A reload keeps what is shown until the new answer is there, and when it fails; with `keep`, so
+ * does a change of `key` (a list being narrowed, a view being brought up to date).
  */
 export function useLoad<T>(load: () => Promise<T>, key: string, { keep = false }: { keep?: boolean } = {}): Loaded<T> {
   const [state, setState] = useState<{ key: string; data: T | null; error: string | null }>({ key, data: null, error: null });
@@ -21,7 +21,9 @@ export function useLoad<T>(load: () => Promise<T>, key: string, { keep = false }
     let cancelled = false;
     load().then(
       (data) => { if (!cancelled) setState({ key, data, error: null }); },
-      (err: unknown) => { if (!cancelled) setState({ key, data: null, error: messageOf(err) }); },
+      (err: unknown) => {
+        if (!cancelled) setState((old) => ({ key, data: keep || old.key === key ? old.data : null, error: messageOf(err) }));
+      },
     );
     return () => { cancelled = true; };
     // `load` is made anew on every render; `key` says when it asks for something else.
