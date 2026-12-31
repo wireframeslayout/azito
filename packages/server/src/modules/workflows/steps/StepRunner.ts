@@ -192,7 +192,7 @@ export class StepRunner {
     if (this.closed) return;
     for (const id of rowIds) {
       if (this.rows.get(id)?.state === 'running' || this.rows.get(id)?.state === 'confirm') continue;
-      void this.runtime.release(id).catch((err) => console.warn(`[steps] step row ${id} was not released: ${messageOf(err)}`));
+      void this.runtime.releaseAfterStep(id).catch((err) => console.warn(`[steps] step row ${id} was not released: ${messageOf(err)}`));
     }
   }
 

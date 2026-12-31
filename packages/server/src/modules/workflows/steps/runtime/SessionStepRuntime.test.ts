@@ -20,6 +20,7 @@ import {
 } from '../../../sessions/testing/sessionHarness';
 import { RunnerSlots } from '../../../sessions/RunnerSlots';
 import { SqliteTaskRepository } from '../../../tasks/SqliteTaskRepository';
+import { SessionRunners } from '../../../sessions/SessionRunners';
 import { hashRunSnapshot } from '../../snapshot/fingerprint';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
@@ -196,6 +197,12 @@ const report = (row: Row, more: Partial<StepReportInput> = {}): void => {
   reports.report(row.sessionId!, { code: row.code!, outcome: 'done', summary: `${row.stepId} is done`, ...more });
 };
 const stateIs = (stepId: string, state: string): Promise<void> => stepsUntil(() => rowOf(stepId)?.state === state, `${stepId} to be ${state}`);
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 describe('SessionStepRuntime', { timeout: 120_000 }, () => {
   it('runs one step after the other in one conversation, in the run\'s worktree, and keeps it out of the list', async () => {
@@ -636,6 +643,50 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     const b = await handedOver('b');
     expect(b.sessionId).toBe(a.sessionId);
     await firstClaudeIsGone();
+  });
+
+  it('lets go of a scheduled conversation before its task worktree is removed', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `cron:600000 hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await stepsUntil(() => harness.sessions.service.summary(a.sessionId!).schedules.length === 1, 'the schedule');
+    report(a);
+    release('a');
+    await stateIs('a', 'done');
+
+    expect(await execution.runner.stopAndLetGo(run.taskId)).toEqual([]);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the scheduled conversation process to end');
+    expect(harness.sessions.service.summary(a.sessionId!).schedules).toEqual([]);
+  });
+
+  it('keeps a typed message queued during step release and delivers it to the same conversation', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    const entered = deferred();
+    const continueRelease = deferred();
+    const original = SessionRunners.prototype.endForRestart;
+    const endForRestart = vi.spyOn(SessionRunners.prototype, 'endForRestart').mockImplementation(async function (this: SessionRunners, sessionId) {
+      entered.resolve();
+      await continueRelease.promise;
+      return original.call(this, sessionId);
+    });
+    report(a);
+    release('a');
+    await stateIs('a', 'done');
+    await entered.promise;
+
+    const messageId = randomUUID();
+    const sent = harness.sessions.service.send(a.sessionId!, { id: messageId, text: 'continue after cleanup', kind: 'typed' });
+    continueRelease.resolve();
+    await sent;
+    await stepsUntil(() => deliveries(fixture, messageId) === 1, 'the queued message to be delivered');
+    await stepsUntil(() => liveClaudes(fixture).length === 1, 'the same conversation to start again');
+    expect(harness.sessions.service.turnOfCommand(messageId)?.sessionId).toBe(a.sessionId);
+    expect(sessionTotal()).toBe(1);
+    endForRestart.mockRestore();
   });
 
   it('forks a step\'s conversation into an ordinary chat', async () => {

@@ -9,6 +9,7 @@ export class FakeStepRuntime implements StepRuntime {
   readonly answers: Array<[number, string, string]> = [];
   readonly cancels: number[] = [];
   readonly released: number[] = [];
+  readonly releasedAfterStep: number[] = [];
   readonly resumes: Array<[number, RestoredStep]> = [];
   /** What is known of a row's conversation; a row not named here was never given one. */
   readonly facts = new Map<number, Partial<StepRecoveryFacts>>();
@@ -44,6 +45,11 @@ export class FakeStepRuntime implements StepRuntime {
 
   async release(stepRowId: number): Promise<void> {
     this.released.push(stepRowId);
+    await this.onRelease(stepRowId);
+  }
+
+  async releaseAfterStep(stepRowId: number): Promise<void> {
+    this.releasedAfterStep.push(stepRowId);
     await this.onRelease(stepRowId);
   }
 
