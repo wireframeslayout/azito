@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '../../../i18n';
+import { callApiWithStatus, callApiWithStatusAt } from '../../../api/contractClient';
+import { recordScope } from '../../../lib/browserScope';
+import { automation } from '../testAutomations';
+import AutomationForm from './AutomationForm';
+
+vi.mock('../../../api/contractClient', () => ({
+  callApiWithStatus: vi.fn(), callApiWithStatusAt: vi.fn(), callApiAt: vi.fn(async () => ({ branches: [] })),
+  contractPathAt: (_key: string, path: string) => path,
+}));
+vi.mock('../../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [{ name: 'local', type: 'local' }] }) }));
+
+const workflow = (name: string, allow: string[]) => ({
+  layer: 'global',
+  workflow: { name, label: name.toUpperCase(), standalone: true, target: { many: false }, trigger: { allow, events: ['issue.labeled'] }, input: { kind: 'request' } },
+});
+const repository = { id: 5, provider: 'github', owner: 'o', repoName: 'r', url: 'https://github.com/o/r' };
+
+let answers: Record<string, () => { status: number; body: unknown }>;
+let publicRepository: boolean;
+let servers: object[];
+const props = { onSaved: vi.fn(), onCancel: vi.fn(), onOpenThread: vi.fn(), onProjectSettings: vi.fn(), onProfileSettings: vi.fn() };
+const bodies = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route)
+  .map(([, input]) => (input as { body: Record<string, unknown> }).body);
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en');
+  localStorage.clear();
+  recordScope('full');
+  vi.useFakeTimers();
+  publicRepository = false;
+  servers = [{ serverName: 'local', workingDirectory: '/p' }];
+  answers = {
+    'GET /api/workflows': () => ({ status: 200, body: { workflows: [workflow('fix', ['schedule', 'event']), workflow('manual', ['now'])], problems: [] } }),
+    'GET /api/execution-profiles': () => ({ status: 200, body: [{ name: 'std', label: 'Standard' }] }),
+    'GET /api/automations/repository-check': () => ({ status: 200, body: { public: publicRepository } }),
+    'POST /api/automations/next-runs': () => ({ status: 200, body: { times: ['2027-01-02T00:00:00.000Z', '2027-01-03T00:00:00.000Z', '2027-01-04T00:00:00.000Z'] } }),
+    'GET /api/automations': () => ({ status: 200, body: { automations: [] } }),
+    'POST /api/automations': () => ({ status: 201, body: automation() }),
+  };
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => answers[route]()) as never);
+  vi.mocked(callApiWithStatusAt).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/projects/:id/servers') return { status: 200, body: servers };
+    if (route === 'GET /api/projects/:id') return { status: 200, body: { id: 1, repositories: [repository] } };
+    return { status: 200, body: { issues: [{ labels: [{ name: 'ready' }] }] } };
+  }) as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+const settle = () => act(() => vi.advanceTimersByTimeAsync(500));
+async function show(saved: ReturnType<typeof automation> | null = null) {
+  render(<AutomationForm projectId={1} automation={saved} {...props} />);
+  await settle();
+}
+const type = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
+const choose = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+async function fill() {
+  type('Name', 'Nightly');
+  choose('Workflow', 'fix');
+  choose('Default execution profile', 'std');
+  type('Request', 'Look for stale files');
+  await settle();
+}
+const create = () => screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+
+it('says why a workflow and a choice cannot be had before they are pressed', async () => {
+  await show();
+  expect((screen.getByRole('option', { name: /MANUAL — This workflow cannot be started this way/ }) as HTMLOptionElement).disabled).toBe(true);
+  choose('Workflow', 'fix');
+  fireEvent.click(screen.getByRole('radio', { name: 'When an issue is labelled' }));
+  await settle();
+  const fixed = screen.getByRole('radio', { name: /A fixed request/ }) as HTMLInputElement;
+  expect(fixed.disabled).toBe(true);
+  expect(screen.getByText('Starting on issues needs issues as the target')).toBeTruthy();
+  expect((screen.getByRole('radio', { name: 'Issues of a repository' }) as HTMLInputElement).checked).toBe(true);
+});
+
+it('shows the three next times the hub reckons, and sends what is shown', async () => {
+  await show();
+  await fill();
+  expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(3);
+  await act(async () => fireEvent.click(create()));
+  expect(bodies('POST /api/automations')).toEqual([expect.objectContaining({
+    projectId: 1, name: 'Nightly', workflow: 'fix', defaultProfile: 'std',
+    trigger: expect.objectContaining({ kind: 'schedule', times: ['09:00'] }), target: { kind: 'fixed', request: 'Look for stale files' },
+  })]);
+  expect(props.onSaved).toHaveBeenCalled();
+  expect(localStorage.getItem('azito.automation.draft.new:1')).toBeNull();
+});
+
+it('keeps what was written when the form is made anew', async () => {
+  await show();
+  await fill();
+  cleanup();
+  await show();
+  expect((screen.getByRole('textbox', { name: 'Request' }) as HTMLTextAreaElement).value).toBe('Look for stale files');
+});
+
+it('will not send a public repository without a label', async () => {
+  publicRepository = true;
+  await show();
+  await fill();
+  fireEvent.click(screen.getByRole('radio', { name: 'Issues of a repository' }));
+  choose('Repository', '5');
+  await settle();
+  expect(screen.getByText('A public repository needs at least one label.')).toBeTruthy();
+  expect(create().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '+ ready' }));
+  await settle();
+  expect(create().disabled).toBe(false);
+});
+
+it('says what a project lacks and where to put it right', async () => {
+  servers = [];
+  await show();
+  fireEvent.click(screen.getByRole('button', { name: 'Register a server' }));
+  expect(props.onProjectSettings).toHaveBeenCalledWith('settings');
+});
+
+it('offers the one that was made when no answer came, without opening it by itself', async () => {
+  let made = false;
+  answers['POST /api/automations'] = () => { made = true; throw new Error('gone'); };
+  answers['GET /api/automations'] = () => ({ status: 200, body: { automations: [automation({ id: 1, threadId: 4 }), ...(made ? [automation({ id: 2, threadId: 9 })] : [])] } });
+  await show();
+  await fill();
+  await act(async () => fireEvent.click(create()));
+  expect(props.onOpenThread).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /#4/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open "Nightly" (#9)' }));
+  expect(props.onOpenThread).toHaveBeenCalledWith(9);
+});
+
+it('does not overwrite what was saved elsewhere, and loads it when asked', async () => {
+  const current = automation({ rev: 2, name: 'Renamed' });
+  answers['PUT /api/automations/:id'] = () => ({ status: 409, body: { error: 'changed', code: 'rev_conflict', automation: current } });
+  await show(automation({ enabled: true }));
+  expect(screen.getByText('Saving turns it off. Check it and turn it on again.')).toBeTruthy();
+  type('Name', 'Mine');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(props.onSaved).not.toHaveBeenCalled();
+  expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Mine');
+  fireEvent.click(screen.getByRole('button', { name: 'Load what is there now' }));
+  expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('Renamed');
+});

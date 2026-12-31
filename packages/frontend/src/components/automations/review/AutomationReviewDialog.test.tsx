@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '../../../i18n';
+import { callApiWithStatus } from '../../../api/contractClient';
+import { HotkeyProvider } from '../../../hooks/useHotkeys';
+import { automation, contents, previewOf } from '../testAutomations';
+import AutomationReviewDialog from './AutomationReviewDialog';
+
+const mocks = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
+vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
+
+const props = { onClose: vi.fn(), onEnabled: vi.fn(), onGo: vi.fn() };
+let previews: Array<() => Promise<{ status: number; body: unknown }>>;
+let enable: () => { status: number; body: unknown };
+const read = (view: ReturnType<typeof previewOf>) => async () => ({ status: 200, body: view });
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en');
+  previews = [read(previewOf())];
+  enable = () => ({ status: 200, body: automation({ enabled: true }) });
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => (
+    route === 'POST /api/automations/:id/preview' ? (previews.length > 1 ? previews.shift()! : previews[0])() : enable()
+  )) as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const show = async () => {
+  await act(async () => { render(<HotkeyProvider><AutomationReviewDialog automation={automation()} {...props} /></HotkeyProvider>); });
+};
+const button = () => screen.getByRole('button', { name: 'Turn on' }) as HTMLButtonElement;
+const press = (name: string) => act(async () => fireEvent.click(screen.getByRole('button', { name })));
+
+it('says what it waits for, and shows nothing to turn on before it has read', async () => {
+  previews = [() => new Promise(() => {})];
+  await show();
+  expect(screen.getByText(/Reading the workflow, skills, modules and repository issues/)).toBeTruthy();
+  expect(button().disabled).toBe(true);
+});
+
+it('can be asked again when reading failed', async () => {
+  previews = [async () => ({ status: 500, body: { error: 'boom' } }), read(previewOf())];
+  await show();
+  expect(screen.getByText('The contents could not be read')).toBeTruthy();
+  await press('Try again');
+  expect(button().disabled).toBe(false);
+});
+
+it('leads with when, what, permissions and what acts outside, and draws a long text only when opened', async () => {
+  previews = [read(previewOf({ contents: contents('long text\n'.repeat(5000)) }))];
+  await show();
+  expect(screen.getByText('std: no confirmation')).toBeTruthy();
+  expect(screen.getByText('A step pushes and opens a pull request')).toBeTruthy();
+  expect(screen.queryByText(/long text/)).toBeNull();
+  const fold = screen.getByText('Skill plan-skill').closest('details')!;
+  await act(async () => { fold.open = true; fireEvent(fold, new Event('toggle')); });
+  expect(screen.getByText(/long text/)).toBeTruthy();
+});
+
+it('cannot be turned on with problems, each leading to where it is put right', async () => {
+  previews = [read(previewOf({ fingerprint: null, problems: [{ stepId: null, code: 'trigger_not_allowed', message: 'x', detail: 'trigger.kind' }, { stepId: null, code: 'server_required', message: 'y' }] }))];
+  await show();
+  expect(button().disabled).toBe(true);
+  expect(screen.queryByText('trigger.kind')).toBeNull();
+  await press('Edit');
+  expect(props.onGo).toHaveBeenLastCalledWith('form');
+  await press('Server settings');
+  expect(props.onGo).toHaveBeenLastCalledWith('servers');
+});
+
+it('sends what was read with the choice over the issues open now', async () => {
+  const view = previewOf({
+    automation: automation({ trigger: { kind: 'issue' }, target: { kind: 'issues', repositoryId: 5, labels: ['ready'], allowedAuthors: [{ provider: 'github', host: 'github.com', userId: 1, kind: 'user', login: 'alice' }] } }),
+    issues: { matching: 4, unhandled: 3, overLimit: false, unattended: { count: 2, authors: [{ userId: 1, login: 'alice', count: 2 }], unchecked: 0, movesPartlyHidden: false } },
+  });
+  previews = [read(view)];
+  await show();
+  expect(screen.getByText(/Issues by authors who need no approval \(alice\)/)).toBeTruthy();
+  expect(screen.getByText('alice: 2')).toBeTruthy();
+  expect((screen.getByRole('radio', { name: 'Only those labelled from now on' }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('radio', { name: 'Those open now too' }));
+  await press('Turn on');
+  expect(vi.mocked(callApiWithStatus)).toHaveBeenCalledWith('POST /api/automations/:id/enable', expect.objectContaining({ body: { fingerprint: 'a'.repeat(64), includeExisting: true } }));
+});
+
+it('does not turn on what changed while it was read, and shows what changed', async () => {
+  previews = [read(previewOf()), read(previewOf({ fingerprint: 'b'.repeat(64), contents: contents('Look once') }))];
+  enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
+  await show();
+  await press('Turn on');
+  expect(screen.getByText(/changed while you were reading\. Check what changed/)).toBeTruthy();
+  expect(screen.getAllByText('Skill plan-skill').length).toBeGreaterThan(0);
+  expect(button().disabled).toBe(true);
+  expect(props.onEnabled).not.toHaveBeenCalled();
+  await press('I have checked');
+  expect(button().disabled).toBe(false);
+});
+
+it('says it was turned off elsewhere', async () => {
+  enable = () => ({ status: 409, body: { error: 'x', code: 'turned_off_meanwhile' } });
+  await show();
+  await press('Turn on');
+  expect(screen.getByText('It was turned off on another screen. It is not on.')).toBeTruthy();
+});
+
+it('shows what changed since it was last turned on, or says that what is shown is the same', async () => {
+  const approved = { at: '2027-01-01', workflow: previewOf().workflow, steps: previewOf().steps, target: previewOf().target, issueRepository: null, contents: contents('Look twice') };
+  previews = [read(previewOf({ approved, contents: contents('Look once') }))];
+  await show();
+  expect(screen.getByRole('list', { name: 'Skill plan-skill' }).textContent).toContain('Look once');
+  cleanup();
+  previews = [read(previewOf({ approved }))];
+  await show();
+  expect(screen.getByText(/What is shown here is as before/)).toBeTruthy();
+});
