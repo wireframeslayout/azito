@@ -11,7 +11,7 @@ export interface BatchOutcome {
 }
 
 /** Selecting, applying and rejecting; after a decision the keyboard stays in the queue, on the card that moved up. */
-export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
+export function useProposalQueue(proposals: Proposal[], onChanged: () => void, onDecided: (proposalId: number) => void) {
   const { t } = useTranslation('wiki');
   const { showToast } = useToast();
   /** Proposal id to the revision that was looked at. */
@@ -65,10 +65,12 @@ export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
     samePageSelected: (p: Proposal) => selected.some((other) => other.id !== p.id && pageKey(other) === pageKey(p)),
     apply: (p: Proposal, confirmations: Confirmations) => run(async () => {
       await call(p, confirmations);
+      onDecided(p.id);
       return t('proposal.applied', { count: 1 });
     }, p),
     reject: (p: Proposal) => run(async () => {
       await wikiCall('POST /api/wiki/proposals/:id/reject', { params: { id: String(p.id) } });
+      onDecided(p.id);
       return t('proposal.rejected');
     }, p),
     outcome,
@@ -78,6 +80,7 @@ export function useProposalQueue(proposals: Proposal[], onChanged: () => void) {
       for (const proposal of selected) {
         try {
           await call(proposal, {});
+          onDecided(proposal.id);
           // What failed stays selected, to be looked at again.
           select(proposal, false);
         } catch (err) {
