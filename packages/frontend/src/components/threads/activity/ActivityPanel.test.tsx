@@ -128,6 +128,19 @@ describe('the activity panel', () => {
     expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 2 });
   });
 
+  it.each([
+    ['a person stopped it', 'failed', true, 'Run ended: Stopped'],
+    ['the hub ended it', 'failed', false, 'Run ended: Failed'],
+    ['it finished', 'review', false, 'Run ended: Review'],
+  ])('says in the history how a run ended: %s', async (_name, status, stoppedByPerson, said) => {
+    answers.activity = ok({
+      events: [{ id: 'run_ended:2', cursor: 'c', at: '2027-01-01T00:00:00.000Z', kind: 'run_ended', runId: 2, number: 2, status, endReason: null, stoppedByPerson }],
+      next: null,
+    });
+    await mount();
+    expect(section('History')).toHaveTextContent(said);
+  });
+
   it('says what is said of each empty section', async () => {
     await mount();
     expect(section('Made')).toHaveTextContent('None');

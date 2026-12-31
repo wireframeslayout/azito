@@ -156,6 +156,8 @@ In a thread of a project, "Start a workflow" in "+" or in the header's "⋯" sta
 - The keyboard (Ctrl/Cmd+Enter) starts it only while the Start button is on screen; otherwise it moves to the list of steps.
 - The request stays in the browser until the run starts. When a start has no answer, what was sent stands in place of the form. "Send this again" sends it without starting it twice; "Cancel and go back" opens the run if it did start, and otherwise puts what was sent back into the fields.
 - Starting opens the "Workflow" tab: where each step stands, its attempt, links to the conversations and to the item to decide. "Stop" asks first; the worktree and branch stay.
+- Where a step pushes and the repository has no `origin`, or no PR can be opened on it (or that cannot be told), a warning says before the start which step is concerned. It can still be started.
+- A run you stopped reads "Stopped" in the Workflow tab and in the activity history. In the thread list it has a quiet stop mark ("Stopped"), not the failure mark.
 - Earlier runs are chosen at the top of the tab, or from "Workflow" in the activity.
 - Worktrees kept when a thread is archived are listed with the reason and a path to copy.
 

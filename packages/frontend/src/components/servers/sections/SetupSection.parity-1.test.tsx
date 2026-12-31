@@ -172,7 +172,7 @@ describe('サーバー詳細のセットアップ', () => {
   });
 
   it('P0953: このOSで使えない項目は「利用不可」、導入中の項目は「インストール中」のチップを出す', async () => {
-    await open({ ...STATUS, chromium: no }, { server: server({ hostProfile: { platform: 'win32', arch: 'x64' } }) });
+    await open({ ...STATUS, chromium: no }, { server: server({ type: 'local', hostProfile: { platform: 'win32', arch: 'x64' } }) });
     expect(screen.getByText('setup.stateUnavailable')).toBeInTheDocument();
     mocks.api.mockImplementation(() => new Promise(() => {}));
     await open({ node: ok, aztHarness: ok, agent: { installed: false } });
@@ -187,9 +187,16 @@ describe('サーバー詳細のセットアップ', () => {
   });
 
   it('P0965: このOSで使えないサーバーでは理由を出し、導入の操作を出さない', async () => {
-    await open({ node: ok, aztHarness: ok, chromium: no }, { server: server({ sshHost: undefined, hostProfile: { platform: 'win32', arch: 'x64' } }) });
+    await open({ node: ok, aztHarness: ok, chromium: no }, { server: server({ type: 'local', sshHost: undefined, hostProfile: { platform: 'win32', arch: 'x64' } }) });
     expect(screen.getByText('setup.stateUnavailable')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'setup.install' })).toBeNull();
+  });
+
+  it('Windows のエージェントでは、Chromium はブラウザーのタブのコマンドで入れると出し、導入の操作は出さない', async () => {
+    await open({ node: ok, aztHarness: ok, agent: ok, chromium: no }, { server: server({ type: 'agent', hostProfile: { platform: 'win32', arch: 'x64' } }) });
+    expect(screen.getByText('setup.stateByHand')).toBeInTheDocument();
+    expect(screen.getByText('setup.browserRuntimeByHand')).toBeInTheDocument();
+    expect(screen.queryByText('setup.stateUnavailable')).toBeNull();
   });
 
   it.each([

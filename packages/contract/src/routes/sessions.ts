@@ -35,6 +35,8 @@ const resourceCheck = { resourceCheck: resourceCheckSchema.optional() };
 const createError = apiErrorSchema.extend({
   kind: muxKindSchema.optional(), reason: z.string().optional(), resources: z.unknown().optional(), windowName: z.string().optional(),
   sessionId: z.string().optional(), holder: z.string().optional(),
+  /** `false`: refused before anything was asked of the mux, so nothing was made. */
+  created: z.literal(false).optional(),
 });
 /** A strict body: `unknown_fields` names them and what is accepted; `invalid_body` carries the issues. */
 const bodyError = apiErrorSchema.extend({

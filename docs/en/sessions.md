@@ -259,6 +259,8 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
+- Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step stops), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with). With `skipPr` the two about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
+- A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
 Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
 

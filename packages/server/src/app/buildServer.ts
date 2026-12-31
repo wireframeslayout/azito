@@ -591,6 +591,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   };
   await app.register(sessionsRoutes, {
     serverRepo, tmux: tmuxClient, uiToken: wiring.uiToken, muxDriverRegistry, windowRepo, notificationBus, resourceGuard, serverIsolationMutex,
+    appControlBlocksMisao: wiring.appControlBlocksMisao,
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
     hostFiles: (server) => transportFactory.getFileOps(server),
     planNewWindowProgram: async (server, request) => (

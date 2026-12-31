@@ -1,4 +1,5 @@
 // Lock order: an automation's lock, then its thread family's (never the other way round). No wait for a person or for a stop is held in it.
+import { isStoppedByPerson } from '../../shared/db/stoppedByPerson';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { RunRef } from '../runs/Run';
@@ -205,7 +206,7 @@ export class AutomationFireRunner {
       // Also a run that has ended is not over while a partner of it may still be at work.
       if (this.isUnderWay(run)) return;
       const rows = this.deps.rows.list(run.runId);
-      const byPerson = fire.cancelRequested || rows.some((row) => row.reason?.startsWith('stopped_by_user'));
+      const byPerson = fire.cancelRequested || rows.some((row) => isStoppedByPerson(row.reason));
       const status = this.deps.store.status(run);
       // A thread put away after its run had finished says `archived` of it.
       const completed = status === 'review' || (status === 'archived' && !byPerson && rows.length > 0);

@@ -188,7 +188,7 @@
     "window": "Window",
     "sessionWindowCount_one": "{{name}} ({{count}} window)",
     "sessionWindowCount_other": "{{name}} ({{count}} windows)",
-    "muxKindUnavailable": "Cannot create in {{kind}} ({{reason}})",
+    "muxKindUnavailable": "Could not create it in {{kind}} ({{reason}}).",
     "addFailed": "Could not add the window: {{error}}",
     "incompleteTitle": "Adding the window did not finish",
     "createUnknown": "Could not confirm that the window was created ({{error}}). Check the window list on the server page. If it is there and you want to use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
@@ -407,6 +407,12 @@
       "tmuxMissing": "tmux is not installed",
       "unavailable": "Unavailable",
       "misaoNotInstalled": "misao is not installed on this server"
+    },
+    "next": {
+      "misaoUnreachable": "Check misao under Setup in the server's settings (or run misao status on that machine).",
+      "misaoIncompatible": "Update misao under Setup in the server's settings.",
+      "misaoNotInstalled": "It can be installed under Setup in the server's settings.",
+      "tmuxMissing": "It can be installed under Setup in the server's settings."
     }
   },
   "misaoInstall": {
@@ -449,7 +455,8 @@
           "stopped": "Stopped",
           "mine": "Waiting for you: {{count}}",
           "working": "Working",
-          "fresh": "New reply"
+          "fresh": "New reply",
+          "halted": "Stopped"
         }
       },
       "addEnvironment": "Add environment",
@@ -1400,11 +1407,18 @@
       "failed": "Failed",
       "cancelled": "Stopped"
     },
+    "pushNotice": {
+      "push_no_remote": "This repository has no remote named origin. Pushing and opening the PR will stop at the step “{{step}}”.",
+      "push_only_no_remote": "This repository has no remote named origin. Pushing will stop at the step “{{step}}”.",
+      "pr_not_possible": "origin is a folder on this machine. The step “{{step}}” can push, but no PR can be opened.",
+      "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR."
+    },
     "outcome": {
       "running": "Running",
       "waiting_input": "Waiting for an answer",
       "phase_review": "Waiting for a confirmation",
       "finished": "Finished",
+      "stopped": "Stopped",
       "ended": "Ended (stopped or failed)",
       "stopping": "Stopping",
       "unstopped": "Not known to have stopped"

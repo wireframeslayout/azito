@@ -1603,7 +1603,7 @@ describe('mux create routes take `kind` and refuse one the server cannot use (#3
   const agentSrv = { name: 'agent1', type: 'agent', defaultMux: 'tmux' as const, muxRuntime: 'system' } as ServerConfig;
   let app: FastifyInstance;
 
-  async function build(srv: ServerConfig, misaoUp = true) {
+  async function build(srv: ServerConfig, misaoUp = true, appControlBlocksMisao?: (server: ServerConfig) => Promise<boolean>) {
     const make = (kind: 'tmux' | 'misao') => ({
       openWorkspace: vi.fn(async () => ({ ref: ref(kind), result: { code: 0 }, windowName: 'main' })),
       openWindow: vi.fn(async () => ({ ref: ref(kind), result: { code: 0 }, windowName: 'main' })),
@@ -1624,6 +1624,7 @@ describe('mux create routes take `kind` and refuse one the server cannot use (#3
       windowRepo: makeWindowRepo(),
       muxDriverRegistry: registry,
       serverIsolationMutex: new KeyedMutex(), buildSecondaryWindowEnv: () => ({}),
+      appControlBlocksMisao,
     });
     await app.ready();
     return { tmuxDriver, misaoDriver };
@@ -1652,8 +1653,29 @@ describe('mux create routes take `kind` and refuse one the server cannot use (#3
     const { misaoDriver } = await build(localSrv, false);
     const res = await app.inject({ method: 'POST', url: '/api/servers/mixed/mux/workspaces', payload: { name: 'dev', kind: 'misao' } });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toEqual({ error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable' });
+    expect(res.json()).toEqual({ error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable', created: false });
     expect(misaoDriver.openWorkspace).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Promise<boolean>, string]>([
+    ['Windows refuses to run misao', async () => true, 'app_control_blocked'],
+    ['Windows runs it, so it is only not running', async () => false, 'daemon_unreachable'],
+    ['it cannot be told', async () => { throw new Error('no answer'); }, 'daemon_unreachable'],
+  ])('says why nothing was made where %s', async (_name, probe, reason) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { misaoDriver } = await build(localSrv, false, probe);
+    const res = await app.inject({ method: 'POST', url: '/api/servers/mixed/mux/workspaces', payload: { name: 'dev', kind: 'misao' } });
+    expect(res.json()).toEqual({ error: 'mux_kind_unavailable', kind: 'misao', reason, created: false });
+    expect(misaoDriver.openWorkspace).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('asks the server\'s host nothing where misao is not installed on it', async () => {
+    const probe = vi.fn(async () => true);
+    await build(agentSrv, true, probe);
+    const res = await app.inject({ method: 'POST', url: '/api/servers/agent1/mux/workspaces/dev/windows', payload: { kind: 'misao' } });
+    expect(res.json()).toMatchObject({ reason: 'not_installed', created: false });
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it('answers 409 not_installed for misao on an agent server, and 400 for an unknown kind', async () => {
@@ -1756,7 +1778,7 @@ describe('mux create routes answer failures of the mux call (#312 review)', () =
     await build(localMisao, {}, { misao: false });
     const res = await post('', { name: 'dev' });
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toEqual({ error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable' });
+    expect(res.json()).toEqual({ error: 'mux_kind_unavailable', kind: 'misao', reason: 'daemon_unreachable', created: false });
   });
 
   it('answers 409 for the default mux when every mux is down', async () => {
