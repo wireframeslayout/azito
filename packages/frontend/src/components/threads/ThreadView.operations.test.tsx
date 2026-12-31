@@ -129,6 +129,14 @@ it('asks before archiving, also when nothing is at work, with what is left', asy
   expect(sent('POST /api/threads/:id/archive')).toEqual([{ params: { id: '612' }, body: {} }]);
 });
 
+it('says which automation archiving would turn off', async () => {
+  answers['GET /api/automations'] = [{ status: 200, body: { automations: [{ name: 'Nightly' }] } }];
+  await mount();
+  await choose('Archive');
+  expect(mocks.confirms[0].message).toContain('Its automation will be turned off:\nNightly');
+  expect(vi.mocked(callApiWithStatus).mock.calls).toContainEqual(['GET /api/automations', { query: { threadId: '612' } }, expect.anything()]);
+});
+
 it('names the workflow run and its conversation that archiving would stop', async () => {
   current = thread({ run: { id: 9, status: 'running', engine: 'steps' } });
   answers['GET /api/threads/:id/workflow-runs/:runId'] = [{
