@@ -259,7 +259,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - スレッドをしまうと、会話を閉じる前に実行を止める。
 - 枝の名前は `git check-ref-format --branch` の決まりで確かめる（`invalid_branch`）。
 - 定義に push するステップ（`verify = "push"`）があるとき、preview の `notices` に、始める前に知っておくことを返す（始めるのは断らない。指紋に入れない。ネットワークに出ない）。`push_no_remote`（`origin` が無いので、そのステップで止まる）、`pr_not_possible`（`origin` がこのマシンのフォルダー）、`pr_uncertain`（`origin` が、PR を作る道具の相手と確かめられない）。`skipPr` のときは PR の 2 つは出さない。`origin` が読めないときは何も出さない。リモートの URL は鍵を含むことがあるので、応答にもログにも出さない。
-- 人が止めた実行は `status` が `failed` のまま、`stoppedByPerson: true` になる（実行の進み具合・スレッドの `run`・履歴の `run_ended`。判定は、止めたときにステップの行に残る理由）。画面は「止めました」と出し、失敗の印にしない。
+- 人が止めた実行は `status` が `failed` のまま（スレッドをしまうと `archived`）、`stoppedByPerson: true` になる（実行の進み具合・スレッドの `run`・履歴の `run_ended`。判定は、止めたときにステップの行に残る理由）。画面は「止めました」と出し、失敗の印にしない。
 
 始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
 

@@ -38,6 +38,9 @@ it.each([
   ['the hub ended it without a mark', 'failed', null, [null], false],
   ['it failed', 'failed', null, ['error: stopped_by_user'], false],
   ['it finished after a row was called off', 'review', null, ['stopped_by_user'], false],
+  ['its thread was put away after a person stopped it', 'archived', null, ['stopped_by_user'], true],
+  ['its thread was put away after it finished', 'archived', null, [], false],
+  ['its thread was put away after it failed', 'archived', null, ['error'], false],
 ])('tells whether a person stopped the run: %s', (_name, status, endReason, reasons, stopped) => {
   addRun(status, endReason, reasons);
   expect(current()).toBe(stopped);

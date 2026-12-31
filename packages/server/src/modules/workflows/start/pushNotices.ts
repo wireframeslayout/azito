@@ -1,5 +1,4 @@
 import type { WorkflowRunPreview } from '@azito/contract';
-import { parseRemoteUrl } from '../../git/parseRemoteUrl';
 import { runGit } from '../../git/runGit';
 import type { IServerRepository } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
@@ -20,20 +19,52 @@ const NO_SUCH_REMOTE = 2;
 /** A URL without a `host:` before its first slash, a `file:` one or a drive letter is a folder, which has no pull requests. */
 const isFolder = (url: string): boolean => /^(file:|[a-z]:[\\/])/i.test(url) || !/^[^/\\]+:/.test(url);
 
+/** The host of a remote URL, in the `scheme://` or the `user@host:path` form; null where there is none to read. */
+function hostOf(url: string): string | null {
+  const host = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/:]+)/i.exec(url)?.[1] ?? /^(?:[^@/]+@)?([^:/\\]+):/.exec(url)?.[1];
+  if (host === undefined) return null;
+  // GitHub's SSH over port 443 is GitHub.
+  return host.toLowerCase() === 'ssh.github.com' ? 'github.com' : host.toLowerCase();
+}
+
+/**
+ * Whether the tool the push script runs (`glab` for a registered GitLab repository, else `gh`) is known to work with the
+ * remote: GitHub or GitLab on both sides, or the very host of the registered one (GitHub Enterprise, a GitLab of one's own).
+ */
+function takesPullRequests(url: string, repository: RunTarget['repository']): boolean {
+  const tool = repository?.provider ?? 'github';
+  if (tool !== 'github' && tool !== 'gitlab') return false;
+  const host = hostOf(url);
+  if (host === null) return false;
+  if (tool === 'github' ? host === 'github.com' : host.includes('gitlab')) return true;
+  return repository !== null && host === hostOf(repository.url);
+}
+
 /**
  * What the push scripts of the skills (`git push origin`, then `gh`, or `glab` for a registered GitLab repository) would
  * not get through with. The URL may hold a token: it is only sorted here, and nothing of it, nor of an error, is passed on.
  */
 async function noticeCode(target: RunTarget, deps: PushNoticeDeps): Promise<PushNotice['code'] | null> {
   const server = deps.serverRepo.findByName(target.server.name!)!;
-  const folder = (target.task.workingDirectory ?? target.server.workingDirectory)!;
+  // A run that goes on in an earlier worktree pushes from it, and a worktree can have settings of its own.
+  const folder = (target.continues?.path ?? target.task.workingDirectory ?? target.server.workingDirectory)!;
   const found = await runGit(deps.transportFactory.getTransport(server), folder, ['remote', 'get-url', '--push', 'origin'], { timeoutMs: LOOK_TIMEOUT_MS });
   if (found.exitCode === NO_SUCH_REMOTE) return 'push_no_remote';
   if (found.exitCode !== 0) return null;
   if (target.task.skipPr) return null;
   const url = found.stdout.trim();
   if (isFolder(url)) return 'pr_not_possible';
-  return parseRemoteUrl(url).provider === (target.repository?.provider ?? 'github') ? null : 'pr_uncertain';
+  return takesPullRequests(url, target.repository) ? null : 'pr_uncertain';
+}
+
+/** Settles with null after the timeout: a git that does not end is then stopped by its own, which is not waited for. */
+async function withinTimeout<T>(look: Promise<T>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([look, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LOOK_TIMEOUT_MS); })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -46,7 +77,7 @@ export async function pushNotices(snapshot: WorkflowRunSnapshot, deps: PushNotic
   // A thread of no project has no server or folder to look at.
   if (!step || server.name === null || (task.workingDirectory ?? server.workingDirectory) === null) return [];
   try {
-    const code = await noticeCode(snapshot.target, deps);
+    const code = await withinTimeout(noticeCode(snapshot.target, deps));
     return code ? [{ code, stepId: step.id }] : [];
   } catch {
     console.warn('[workflows] the remote of the repository could not be read: the preview says nothing of pushing');

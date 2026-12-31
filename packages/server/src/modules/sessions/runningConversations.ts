@@ -1,6 +1,7 @@
 import { formatWindowId } from '@azito/shared';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import { STOP_WORKFLOW, type ActiveWorkSource } from '../system/generation/activeWork';
+import { NON_TERMINAL_TASK_STATUSES } from '../tasks/TaskStatus';
 import type { IRunnerHost } from './host/IRunnerHost';
 
 /** What is asked of the runners, of this machine or of every machine. */
@@ -18,6 +19,17 @@ function inTerminal(db: SqliteDatabase): Set<number> {
   return new Set((db.prepare("SELECT id FROM sessions WHERE owner = 'cli'").all() as { id: number }[]).map((row) => row.id));
 }
 
+/** Whether the Workflow tab has a "Stop" for a run the conversation works in: the run goes on, or a stop of it has not ended. */
+function canStopFromWorkflowTab(db: SqliteDatabase, id: number): boolean {
+  const runs = db.prepare(`
+    SELECT DISTINCT r.id, r.status FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE s.session_id = ?
+  `).all(id) as { id: number; status: (typeof NON_TERMINAL_TASK_STATUSES)[number] }[];
+  // Every column: a database an earlier version left has no `stop_pending`.
+  const rows = db.prepare('SELECT * FROM run_steps WHERE run_id = ?');
+  return runs.some((run) => NON_TERMINAL_TASK_STATUSES.includes(run.status)
+    || (rows.all(run.id) as { stop_pending?: number }[]).some((row) => row.stop_pending === 1));
+}
+
 /** How a line names the conversation, and where it is stopped. */
 function named(db: SqliteDatabase, id: number): { name: string; stop: string } {
   // Every column: a database an earlier version left has not all of them.
@@ -27,8 +39,13 @@ function named(db: SqliteDatabase, id: number): { name: string; stop: string } {
   const thread = session?.for_step
     ? db.prepare('SELECT title FROM tasks WHERE id = ?').get(session.task_id) as { title: string } | undefined
     : undefined;
-  if (thread) return { name: `a conversation of the workflow of thread ${session!.task_id} "${thread.title}"`, stop: STOP_WORKFLOW };
   const label = session?.number ? `chat ${formatWindowId(session.number)}` : `conversation ${id}`;
+  if (thread) {
+    return {
+      name: `a conversation of the workflow of thread ${session!.task_id} "${thread.title}"`,
+      stop: canStopFromWorkflowTab(db, id) ? STOP_WORKFLOW : `open ${label} from its step in the thread's Workflow tab and stop it there`,
+    };
+  }
   const name = session?.title ? `${label} "${session.title}"` : label;
   return { name, stop: session?.for_step ? 'wait for it to end' : 'stop it in the chat' };
 }
