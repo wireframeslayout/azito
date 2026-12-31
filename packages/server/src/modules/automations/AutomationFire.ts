@@ -17,6 +17,10 @@ export interface FireInput {
  */
 export interface AutomationFire extends AutomationFireView {
   automationId: number;
+  /** The settings it was made under. */
+  automationRev: number;
+  /** The scheduled time of a `due` fire. */
+  dueAt: string | null;
   input: FireInput;
   /** The ID the run is started with: a run that holds it is this fire's run. */
   startRequestId: string;

@@ -1,4 +1,4 @@
-import type { AutomationFireView, AutomationTarget, AutomationTrialPreview, AutomationTrigger, AutomationView } from '@azito/contract';
+import type { AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrialPreview, AutomationTrigger, AutomationView } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { nextRunAt } from './nextRunAt';
@@ -26,6 +26,9 @@ export interface Automation extends AutomationSettings {
   updatedAt: string;
 }
 
+/** Why the hub turned an automation off. */
+export type PausedReason = 'changed' | 'failures';
+
 export interface FieldProblem {
   field: string;
   code: string;
@@ -36,7 +39,8 @@ export class AutomationError extends Error {
   constructor(
     readonly status: number, readonly code: string, message: string,
     readonly details: {
-      fields?: FieldProblem[]; automation?: AutomationView; preview?: AutomationTrialPreview; fires?: AutomationFireView[];
+      fields?: FieldProblem[]; automation?: AutomationView; preview?: AutomationTrialPreview; current?: AutomationPreviewView;
+      fires?: AutomationFireView[];
     } = {},
   ) {
     super(message);

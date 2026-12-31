@@ -1,4 +1,6 @@
-import type { AutomationCreate, AutomationFireView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView } from '@azito/contract';
+import type {
+  AutomationCreate, AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrigger, AutomationUpdate, AutomationView,
+} from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
@@ -9,8 +11,10 @@ import {
 } from './Automation';
 import { fireView } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
+import type { ApprovedView, AutomationPreview } from './AutomationPreview';
 import { checkSettings, type CheckedSettings, type SettingsCheckDeps } from './checkSettings';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
+import { nextRunAt } from './nextRunAt';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
@@ -21,7 +25,12 @@ export interface AutomationServiceDeps extends SettingsCheckDeps {
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
   auditLog: AutomationAudit;
   notificationBus: Pick<NotificationBus, 'emit'>;
+  preview: Pick<AutomationPreview, 'show'>;
+  now(): number;
 }
+
+/** What is kept of an approval is shown again later: beyond this it is not one a person can have read. */
+const APPROVED_MAX_BYTES = 2 * 1024 * 1024;
 
 /** Each entry once, in one order, so that the order something was picked in changes nothing. */
 const unique = <T extends string | number>(values: T[]): T[] => [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -54,7 +63,16 @@ function normalized(body: AutomationCreate | AutomationUpdate): CheckedSettings 
   };
 }
 
-/** Makes, changes and removes automations, and reads and cancels their fires. */
+function approvedView({ workflow, steps, target, issueRepository, contents }: AutomationPreviewView): string {
+  const view: ApprovedView = { workflow, steps, target, issueRepository, contents };
+  const written = JSON.stringify(view);
+  if (Buffer.byteLength(written, 'utf8') > APPROVED_MAX_BYTES) {
+    throw new AutomationError(409, 'approval_too_large', 'What the automation would run is too large to be approved: shorten its skills and modules');
+  }
+  return written;
+}
+
+/** Makes, changes, turns on and off and removes automations, and reads and cancels their fires. */
 export class AutomationService {
   constructor(private readonly deps: AutomationServiceDeps) {}
 
@@ -169,9 +187,48 @@ export class AutomationService {
     return fireView(after);
   }
 
-  enable(id: number): never {
-    this.require(id);
-    throw new AutomationError(409, 'automations_not_available', 'This version does not turn automations on yet');
+  /** Turns on what was shown: only while what would run now is still that. */
+  async enable(id: number, fingerprint: string, actor: Principal): Promise<AutomationView> {
+    return this.deps.runner.locked(id, async () => {
+      const automation = this.require(id);
+      const { trigger, target, projectId, rev } = automation;
+      if (trigger.kind !== 'schedule' || target.kind !== 'fixed') {
+        throw new AutomationError(409, 'automations_not_available', 'This version turns on automations of a schedule with a fixed request only');
+      }
+      const current = await this.deps.preview.show(automation);
+      if (current.fingerprint !== fingerprint) throw this.changed(current);
+      const view = approvedView(current);
+      this.deps.gate.assertProjectOpen(projectId);
+      const now = new Date(this.deps.now());
+      const approved = this.deps.repo.approve(id, rev, {
+        fingerprint, view, at: now.toISOString(), nextAt: nextRunAt(trigger, now).toISOString(),
+      });
+      // The thread may have been put away while it was looked at.
+      if (!approved) throw new AutomationError(409, 'thread_archived', 'The thread is archived: restore it first');
+      const enabled = this.require(id);
+      auditAutomation(this.deps.auditLog, actor, 'automation.enabled', enabled);
+      this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: enabled.threadId } });
+      return automationView(enabled, now);
+    });
+  }
+
+  /**
+   * Turns it off: nothing new starts, and a fire with no run never does. Runs at work are left to go on unless `stop` is
+   * said. It is off even when one is then not seen to have stopped.
+   */
+  async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView> {
+    await this.deps.runner.locked(id, async () => {
+      const automation = this.require(id);
+      this.deps.repo.turnOff(id);
+      auditAutomation(this.deps.auditLog, actor, 'automation.disabled', automation);
+      this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
+    });
+    await this.onceOutOfTheWay(id, running, async () => undefined);
+    return this.get(id);
+  }
+
+  private changed(current: AutomationPreviewView): AutomationError {
+    return new AutomationError(409, 'settings_changed', 'What would run is not what was shown', { current });
   }
 
   private require(id: number): Automation {

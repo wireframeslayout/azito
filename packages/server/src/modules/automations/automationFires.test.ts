@@ -91,15 +91,16 @@ async function build(): Promise<void> {
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
-  parts = fireParts(world);
+  const preview = new AutomationPreview(sources);
+  parts = fireParts(world, preview);
   service = new AutomationService({
     repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
-    notificationBus: { emit: () => undefined },
+    notificationBus: { emit: () => undefined }, preview, now: () => world.now,
   });
   trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, gate, now: () => world.now });
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
-  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources), trial });
+  await app.register(automationRoutes, { service, preview, trial });
 }
 
 /** A hub that stops and is started again on the same database. */

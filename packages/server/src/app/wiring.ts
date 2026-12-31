@@ -38,7 +38,10 @@ import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
 import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
+import { AutomationFireThreads } from '../modules/automations/AutomationFireThreads';
+import { AutomationOutcomes } from '../modules/automations/AutomationOutcomes';
 import { AutomationPreview } from '../modules/automations/AutomationPreview';
+import { AutomationSchedule } from '../modules/automations/AutomationSchedule';
 import { AutomationService } from '../modules/automations/AutomationService';
 import { AutomationTrial } from '../modules/automations/AutomationTrial';
 import { SqliteAutomationFireRepository } from '../modules/automations/SqliteAutomationFireRepository';
@@ -428,6 +431,7 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   automationPreview: AutomationPreview;
   automationTrial: AutomationTrial;
   automationFires: AutomationFireRunner;
+  automationSchedule: AutomationSchedule;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -1400,11 +1404,33 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const automationRepo = new SqliteAutomationRepository(db);
   const automationFireRepo = new SqliteAutomationFireRepository(db);
   const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const automationPreview = new AutomationPreview({
+    ...runSources,
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
+  });
   const fireRunner = new AutomationFireRunner({
     fires: automationFireRepo,
     automations: automationRepo,
     threads: repos.threadRepo,
-    threadArchive: threadArchiveService,
+    fireThreads: new AutomationFireThreads({
+      fires: automationFireRepo,
+      threads: repos.threadRepo,
+      threadArchive: threadArchiveService,
+      notificationBus: infra.notificationBus,
+      warn: (message) => console.warn(message),
+    }),
+    outcomes: new AutomationOutcomes({ automations: automationRepo, auditLog: repos.auditLogService, notificationBus: infra.notificationBus }),
+    check: {
+      automations: automationRepo,
+      threads: repos.threadRepo,
+      preview: automationPreview,
+      fires: automationFireRepo,
+      store: new SqliteStepsRunStore(db),
+      now: Date.now,
+    },
     starter: workflowRunStarter,
     runs: repos.runRepo,
     store: new SqliteStepsRunStore(db),
@@ -1427,13 +1453,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
+    preview: automationPreview,
+    now: Date.now,
   });
-  const automationPreview = new AutomationPreview({
-    ...runSources,
-    repo: automationRepo,
-    threads: repos.threadRepo,
-    gitProvider: infra.gitProvider,
-    auditLog: repos.auditLogService,
+  const automationSchedule = new AutomationSchedule({
+    automations: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    notificationBus: infra.notificationBus,
+    clock: systemClock,
+    warn: (message) => console.warn(message),
   });
   const automationTrial = new AutomationTrial({
     ...runSources,
@@ -1554,6 +1584,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     automationPreview,
     automationTrial,
     automationFires: fireRunner,
+    automationSchedule,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

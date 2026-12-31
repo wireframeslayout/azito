@@ -10,6 +10,7 @@
  */
 export type AgentActivityStopReason = 'completed' | 'interrupted' | 'deleted' | 'offline' | 'api_error' | 'unknown';
 
+import type { PausedReason } from '../automations/Automation';
 import type { SourceKind } from '../held-answers/AnswerSource';
 import type { HeldAnswerState } from '../held-answers/HeldAnswer';
 import type { FirewallDiagnosis } from '../servers/agent-deploy/AgentRecoveryWatchdog';
@@ -30,6 +31,7 @@ export type NotificationEvent =
   | { type: 'browser:opened'; payload: { serverName: string; groupId: string; tabId: string; url: string | null; taskId?: number; label?: string } }
   | { type: 'agent-session:updated'; payload: { sessionId: number } }
   | { type: 'agent-session:waiting'; payload: { sessionId: number; requestId: number; number: number; projectId: number; serverName: string; title: string | null; kind: 'question' | 'permission' } }
+  | { type: 'automation:paused'; payload: { automationId: number; threadId: number; projectId: number; reason: PausedReason } }
   | { type: 'thread-references:updated'; payload: { threadId: number } }
   | { type: 'action:updated'; payload: { actionId: number; threadId: number } }
   | { type: 'thread:updated'; payload: { threadId: number } }
