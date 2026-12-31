@@ -28,7 +28,7 @@ import { inputPolicyProblem, resolveRunTarget, serverProblem, type RunTargetDeps
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
 import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
-import { unsupportedProblems } from './unsupportedProblems';
+import { unavailableProblem, unsupportedProblems } from './unsupportedProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
@@ -80,9 +80,7 @@ function definitionProblems({ workflow }: LoadedWorkflow): StartProblem[] {
     problems.push(problem('workflow_not_standalone', `Workflow "${workflow.name}" is run by other workflows only`, workflow.name));
   }
   const threads = workflow.steps.find((step) => step.kind === 'threads');
-  if (threads) {
-    problems.push(problem(BATCH_NOT_AVAILABLE, 'This version cannot carry out a batch of sub-threads yet', undefined, threads.id));
-  }
+  if (threads) problems.push(unavailableProblem(threads.id, BATCH_NOT_AVAILABLE));
   return problems;
 }
 

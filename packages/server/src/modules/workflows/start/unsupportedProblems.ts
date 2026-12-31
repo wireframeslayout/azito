@@ -1,11 +1,15 @@
-import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { unsupportedStep } from '../steps/runtime/unsupportedStep';
 import { BATCH_NOT_AVAILABLE, stepKindOf, unavailableReason } from '../steps/stepKinds';
 import { problem, type StartProblem } from './problems';
 
-const unavailableMessage = (step: SnapshotStep, code: string): string => (code === BATCH_NOT_AVAILABLE
-  ? 'This version cannot carry out a batch of sub-threads yet'
-  : `The step "${step.id}" is of a kind this hub cannot carry out`);
+/** Why the step, of a kind this hub cannot carry out, is not started. */
+export function unavailableProblem(stepId: string, code: string): StartProblem {
+  const message = code === BATCH_NOT_AVAILABLE
+    ? 'This version cannot carry out a batch of sub-threads yet'
+    : `The step "${stepId}" is of a kind this hub cannot carry out`;
+  return problem(code, message, undefined, stepId);
+}
 
 /**
  * What the steps could not be carried out for, found by making what each partner would be given. The steps of the
@@ -22,7 +26,7 @@ export function unsupportedProblems(snapshot: WorkflowRunSnapshot, taskId: numbe
       if (!kind) {
         const code = unavailableReason(step);
         if (known.some((each) => each.code === code && each.stepId === step.id)) continue;
-        found.set(`${step.id}\0${code}`, problem(code, unavailableMessage(step, code), undefined, step.id));
+        found.set(`${step.id}\0${code}`, unavailableProblem(step.id, code));
         continue;
       }
       kind.partners(step).forEach((profile, lane) => {

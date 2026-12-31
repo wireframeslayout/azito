@@ -173,6 +173,7 @@ describe('the run snapshot of a threads step', () => {
     ['with a circle', (s) => { s.batch.items[0].after = [3]; }],
     ['with a skill of the child gone', (s) => { delete s.skills.work; }],
     ['with a child that writes without a confirmation', (s) => { s.batch.child.steps[0].confirm = false; }],
+    ['with a step of an unknown kind in the child', (s) => { s.batch.child.steps[0].kind = 'mystery'; }],
     ['with a threads step in the child', (s) => { s.batch.child.steps = [s.steps[0]]; }],
     ['with outside text on a trusted item', (s) => { s.batch.items[0].external = { title: 'a', description: 'b' }; }],
     ['with no threads step', (s) => { s.steps = [{ ...s.steps[1], after: [] }]; }],

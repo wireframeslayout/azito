@@ -13,6 +13,8 @@ export const MAX_BATCH_PARALLEL = 3;
 /** Why the steps cannot be run once for each sub-thread, or null. They are held to the rules of any workflow. */
 export function childStepsProblem(steps: readonly (WorkflowStep | SnapshotStep)[]): string | null {
   if (steps.some((step) => step.kind === 'threads')) return 'has a threads step: there is one level only';
+  // Only a snapshot can name one: a definition of an unknown kind is not read.
+  if (steps.some((step) => stepKindRule(step.kind) === undefined)) return 'has a step of an unknown kind';
   const issues = checkStepRules(steps.map((step) => stepKindRule(step.kind)!.ruleInput(step, 'snapshot')), 'snapshot');
   return issues.length === 0 ? null : `breaks the step rules: ${issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`;
 }
