@@ -28,19 +28,19 @@ const USERS = `
   UNION ALL
   SELECT w.working_directory, COALESCE(p.name, '-') || ' / ' || w.label FROM windows w
     LEFT JOIN tasks t ON t.id = w.task_id LEFT JOIN projects p ON p.id = COALESCE(w.project_id, t.project_id)
-    WHERE w.server_name = @server AND w.working_directory IS NOT NULL AND w.task_id IS NOT @task AND p.id IS NOT @project
+    WHERE w.server_name = @server AND w.working_directory IS NOT NULL AND w.task_id IS NOT @task AND (@project IS NULL OR p.id IS NOT @project)
   UNION ALL
   SELECT ps.working_directory, p.name FROM project_servers ps JOIN projects p ON p.id = ps.project_id
     WHERE ps.server_name = @server AND ps.working_directory IS NOT NULL AND ps.project_id IS NOT @project
   UNION ALL
   SELECT t.working_directory, COALESCE(p.name, '-') || ' / #' || t.id FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
     WHERE (t.server_name = @server OR t.server_name IS NULL) AND t.working_directory IS NOT NULL AND t.archived_at IS NULL
-      AND t.id IS NOT @task AND t.project_id IS NOT @project
+      AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
   UNION ALL
   SELECT r.worktree_path, COALESCE(p.name, '-') || ' / #' || t.id FROM runs r JOIN tasks t ON t.id = r.task_id
     LEFT JOIN projects p ON p.id = t.project_id
     WHERE r.server_name = @server AND r.worktree_path IS NOT NULL AND t.archived_at IS NULL
-      AND t.id IS NOT @task AND t.project_id IS NOT @project
+      AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
 `;
 
 /** The one judgement of whether a task's folder may be removed while others could be working in it. */

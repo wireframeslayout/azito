@@ -984,8 +984,6 @@ export class ExecuteTaskUseCase {
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
     this.startingExecutions.set(taskId, { unitId, abortController, settled });
-    // This start takes the task's window over, and closes what is left of the one before.
-    this.unclosedWindows.delete(taskId);
     try {
       await this.runExecution(unitId, taskId, attempt, abortController.signal, options);
     } catch (err) {
@@ -1448,6 +1446,8 @@ export class ExecuteTaskUseCase {
     server = createdServer;
     const run = prepared.run!;
     attempt.window = { server, muxWorkspace, windowName, tokenId };
+    // The window of the start before was seen to be gone before this one was made.
+    this.unclosedWindows.delete(taskId);
     if (prepared.worktree && workingDir && !task.worktreePath) attempt.worktree = { server, workingDir, path: prepared.worktree.path };
     this.assertStartWanted(taskId, signal);
 

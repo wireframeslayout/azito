@@ -1,9 +1,9 @@
 import type { IServerTransport } from '../servers/transport/ServerTransport';
-import { namedBranchRef } from './namedBranchRef';
+import { namedBranchRef, UnusableBranchNameError, type BranchRef } from './namedBranchRef';
 import { combinedOutput, runGit } from './runGit';
 
 export interface BaseCommitProblem {
-  code: 'base_commit_missing' | 'base_commit_not_in_branch';
+  code: 'base_commit_missing' | 'base_commit_not_in_branch' | 'invalid_branch';
   message: string;
 }
 
@@ -19,7 +19,13 @@ export async function baseCommitProblem(
   if (found.exitCode !== 0 || found.stdout.trim() !== commit) {
     return { code: 'base_commit_missing', message: `The repository has no commit ${commit}` };
   }
-  const named = branch === null ? null : await namedBranchRef(transport, dir, branch);
+  let named: BranchRef | null;
+  try {
+    named = branch === null ? null : await namedBranchRef(transport, dir, branch);
+  } catch (err) {
+    if (!(err instanceof UnusableBranchNameError)) throw err;
+    return { code: 'invalid_branch', message: err.message };
+  }
   if (named === null) return null;
   const held = await runGit(transport, dir, ['merge-base', '--is-ancestor', commit, named.ref]);
   if (held.exitCode === 0) return null;

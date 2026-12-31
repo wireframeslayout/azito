@@ -22,6 +22,21 @@ afterEach(() => {
 });
 
 describe('a folder being removed', () => {
+  it('is kept for a thread and a window of no project, also when the removal is of a task alone', async () => {
+    const folder = path.join(root, 'worktree');
+    fs.mkdirSync(folder);
+    const files = new LocalFileOps(localFileOpsHost(hostEnv));
+    const thread = Number(db.prepare("INSERT INTO tasks (title, working_directory) VALUES ('t', ?)").run(folder).lastInsertRowid);
+    const removal = () => new FolderGuard(db).whileUnused('local', files, folder, { taskId: thread + 1 }, async () => null);
+
+    await expect(removal()).resolves.toMatchObject({ code: 'in_use_elsewhere', detail: `- / #${thread}` });
+
+    db.prepare('UPDATE tasks SET working_directory = NULL WHERE id = ?').run(thread);
+    db.prepare(`INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, window_type, working_directory)
+      VALUES ('task', ?, 'local', 'a:b', 'w', 'terminal', ?)`).run(thread, folder);
+    await expect(removal()).resolves.toMatchObject({ code: 'in_use_elsewhere', detail: '- / w' });
+  });
+
   it('takes no start in it or below it until the removal is over', async () => {
     const folder = path.join(root, 'worktree');
     fs.mkdirSync(folder);

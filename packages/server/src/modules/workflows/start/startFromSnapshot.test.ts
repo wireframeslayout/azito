@@ -71,6 +71,7 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
 
     await refused(prepared(snapshot, { baseCommit: 'f'.repeat(40) }), 'base_commit_missing');
     await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
+    await refused(prepared(snapshot, { work: 'HEAD', baseCommit: tip }), 'invalid_branch');
     await refused({ ...prepared(snapshot), fingerprint: 'a'.repeat(64) }, 'invalid_snapshot');
     await refused({ ...prepared(snapshot), serverName: 'elsewhere' }, 'invalid_snapshot');
     await refused(prepared(snapshot, { baseCommit: 'main' }), 'invalid_snapshot');

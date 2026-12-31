@@ -1928,6 +1928,10 @@ describe('a stopped start whose window does not close', () => {
     expect(world.taskRepo.findById(id)).not.toBeNull();
     expect(world.windowRepo.findByTask(id)).toHaveLength(1);
     await expect(world.executeUseCase.startSettled(id)).resolves.toContain('not known to have closed');
+    // A later start that goes no further than a refusal has not taken the window over.
+    vi.spyOn(world.taskRepo, 'findById').mockReturnValueOnce(null);
+    await expect(world.executeUseCase.execute(10, id)).rejects.toThrow();
+    await expect(world.executeUseCase.startSettled(id)).resolves.toContain('not known to have closed');
     windowThere = false;
     await expect(world.executeUseCase.startSettled(id)).resolves.toBeNull();
     await request.close();
