@@ -3,24 +3,19 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify from 'fastify';
 import type { AutomationFireView, AutomationTrialPreview } from '@azito/contract';
-import { projectFolderRefusal } from '../../app/projectFolderRefusal';
 import {
-  attach, execution, fixture, gate, handedOver, harness, profiles, release, report, runCount, runs, setUp, starter, statusOf, tearDown, threads,
+  execution, fixture, gate, handedOver, harness, release, report, runCount, runs, setUp, starter, statusOf, tearDown, threads,
   whileResourcesAreMeasured, WORKFLOW, writeSkill,
 } from '../../app/testing/workflowStartHarness';
 import { threadDeletion } from '../../app/threadDeletion';
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { RemoteWorktreeService } from '../git/RemoteWorktreeService';
-import { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import { SqliteProjectRepository } from '../projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../projects/SqliteProjectServerRepository';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
-import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
-import { StartLocationPolicy } from '../sessions/StartLocationPolicy';
 import { until } from '../sessions/testing/sessionHarness';
-import { SidekickPackageLoader } from '../sidekicks/SidekickPackageLoader';
 import { SqliteExecutionLogRepository } from '../tasks/SqliteExecutionLogRepository';
 import { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../tasks/tokens/SqliteTaskTokenRepository';
@@ -30,14 +25,9 @@ import { ThreadConversations } from '../threads/ThreadConversations';
 import { EXECUTION_ROUTES } from '../system/generation/executionGate';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { WorkflowRunError } from '../workflows/start/WorkflowRunStarter';
-import { WorkflowLoader } from '../workflows/WorkflowLoader';
-import { AutomationPreview } from './AutomationPreview';
-import { AutomationService } from './AutomationService';
-import { AutomationTrial } from './AutomationTrial';
-import automationRoutes from './routes';
 import { NOT_TRACES_OF_USE, TRACES_OF_USE } from './SqliteAutomationFireRepository';
-import { SqliteAutomationRepository } from './SqliteAutomationRepository';
-import { fireParts, newWorld, type FireWorld } from './testing/fireParts';
+import { buildAutomationHub, restartAutomationHub, type AutomationHub } from './testing/automationHub';
+import { newWorld, type FireWorld } from './testing/fireParts';
 
 const AUTO = `
 name = "auto"
@@ -64,62 +54,26 @@ skill = "plan-skill"
 
 const REQUEST = 'Look for stale files';
 
-let app: FastifyInstance;
+let hub: AutomationHub;
 let world: FireWorld;
-let parts: ReturnType<typeof fireParts>;
-let service: AutomationService;
-let trial: AutomationTrial;
-let audited: unknown[];
+let app: AutomationHub['app'];
+let parts: AutomationHub['parts'];
+let service: AutomationHub['service'];
 let automationId: number;
 let parentId: number;
 
-/** The automation's parts over the harness as it is now: called again after a restart of the hub. */
-async function build(): Promise<void> {
-  const { db } = harness;
-  const projectRepo = new SqliteProjectRepository(db, new SqliteWindowRepository(db));
-  const projectServerRepo = new SqliteProjectServerRepository(db);
-  const worktreeServiceFactory = new WorktreeServiceFactory();
-  const workflowLoader = new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') });
-  const sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
-  const gitProvider = { isPublicRepository: async () => false };
-  const auditLog = { record: (entry: unknown) => audited.push(entry) };
-  const repo = new SqliteAutomationRepository(db);
-  const sources = {
-    repo, threads, runs, projectRepo, projectServerRepo, serverRepo: harness.serverRepo, projectSecretRepo: { findByProject: () => [] },
-    folderRefusal: projectFolderRefusal(new StartLocationPolicy({
-      serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
-    }), new SqliteSessionRepository(db)),
-    transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
-  };
-  const preview = new AutomationPreview(sources);
-  parts = fireParts(world, preview);
-  service = new AutomationService({
-    repo, fires: parts.fires, runner: parts.runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog,
-    notificationBus: { emit: () => undefined }, preview, now: () => world.now,
-  });
-  trial = new AutomationTrial({ ...sources, fires: parts.fires, runner: parts.runner, gate, now: () => world.now });
-  app = Fastify();
-  app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
-  await app.register(automationRoutes, { service, preview, trial });
+function use(next: AutomationHub): void {
+  hub = next;
+  ({ app, parts, service } = next);
 }
 
-/** A hub that stops and is started again on the same database. */
-async function restart(): Promise<void> {
-  parts.runner.close();
-  execution.close();
-  await app.close();
-  attach();
-  await build();
-  await execution.recover();
-  await parts.runner.recover();
-}
+const restart = async (): Promise<void> => use(await restartAutomationHub(world, hub));
 
 beforeEach(async () => {
   await setUp();
   fs.writeFileSync(path.join(fixture.root, 'workflows', 'auto.toml'), AUTO);
   world = newWorld();
-  audited = [];
-  await build();
+  use(await buildAutomationHub(world));
   const made = await service.create({
     projectId: 1, name: 'Nightly', workflow: 'auto', defaultProfile: 'std',
     trigger: { kind: 'schedule', days: 'daily', times: ['09:00'], timeZone: 'Asia/Tokyo' }, target: { kind: 'fixed', request: REQUEST },
@@ -225,7 +179,7 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     expect(harness.db.prepare('SELECT approved_fingerprint AS approved, enabled, failures FROM automations').get())
       .toEqual({ approved: null, enabled: 0, failures: 0 });
     expect(harness.db.prepare('SELECT COUNT(*) FROM automation_seen').pluck().get()).toBe(0);
-    expect(JSON.stringify(audited)).not.toContain(REQUEST);
+    expect(JSON.stringify(world.audited)).not.toContain(REQUEST);
   });
 
   it('starts nothing when what would run changed, and refuses more than it takes at once', async () => {
@@ -570,7 +524,7 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     expect(harness.db.prepare('SELECT COUNT(*) FROM automations').pluck().get()).toBe(0);
     expect(runs.list(atWork.childThreadId!)[0].status).toBe(running === 'stop' ? 'failed' : 'running');
     expect(threads.find(waiting.childThreadId!)!.archivedAt).not.toBeNull();
-    expect(audited).toContainEqual(expect.objectContaining({ event: 'automation.deleted' }));
+    expect(world.audited).toContainEqual(expect.objectContaining({ event: 'automation.deleted' }));
   });
 
   it('does not try a workflow that runs sub-threads, and gives it no fingerprint', async () => {

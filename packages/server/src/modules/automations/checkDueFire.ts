@@ -1,11 +1,11 @@
 // What is looked at just before a fire of the clock is started, in this order. Nothing is written here.
+import type { RunRef } from '../runs/Run';
 import type { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
 import { hashRunSnapshot } from '../workflows/snapshot/fingerprint';
 import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
 import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore';
 import type { Automation } from './Automation';
 import type { AutomationFire } from './AutomationFire';
-import type { AutomationFireRunner } from './AutomationFireRunner';
 import type { AutomationLook, AutomationPreview } from './AutomationPreview';
 import { MISSED_AFTER_MS } from './dueTime';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
@@ -29,7 +29,11 @@ export interface DueCheckDeps {
   now(): number;
 }
 
-type Fires = Pick<AutomationFireRunner, 'atWork' | 'runOf'>;
+/** The fires of an automation at work, as the runner of fires knows them. */
+export interface FiresAtWork {
+  atWork(automationId: number): AutomationFire[];
+  runOf(fire: AutomationFire): RunRef | null;
+}
 
 /** Why the fire is not to be started any more as the hub is now, whatever it would run. */
 function calledOff(fire: AutomationFire, deps: DueCheckDeps): DueVerdict | null {
@@ -48,7 +52,7 @@ function outdated(fire: AutomationFire, deps: DueCheckDeps): DueVerdict | null {
   return passed || deps.fires.hasNewerDue(fire.automationId, fire.id) ? { type: 'skip', reason: 'superseded' } : null;
 }
 
-function inTheWay(automation: Automation, work: Fires, deps: DueCheckDeps): DueVerdict | null {
+function inTheWay(automation: Automation, work: FiresAtWork, deps: DueCheckDeps): DueVerdict | null {
   const atWork = work.atWork(automation.id);
   const waiting = deps.fires.hasWaitingApproval(automation.id) || atWork.some((other) => {
     const run = work.runOf(other);
@@ -60,7 +64,7 @@ function inTheWay(automation: Automation, work: Fires, deps: DueCheckDeps): DueV
   return counted.length >= automation.maxParallel ? { type: 'skip', reason: 'busy' } : null;
 }
 
-export async function checkDueFire(fire: AutomationFire, work: Fires, deps: DueCheckDeps): Promise<DueVerdict> {
+export async function checkDueFire(fire: AutomationFire, work: FiresAtWork, deps: DueCheckDeps): Promise<DueVerdict> {
   const before = calledOff(fire, deps) ?? outdated(fire, deps);
   if (before) return before;
 
