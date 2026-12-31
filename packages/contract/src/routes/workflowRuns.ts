@@ -33,6 +33,12 @@ const previewBodySchema = z.object({
     request: z.string().trim().max(100_000),
     /** The sub-threads that have to be done first. */
     after: z.array(z.number().int().positive()).max(200),
+    /**
+     * Of a sub-thread with work from before, as the preview's `resume` says: `continue` in the worktree of a run of its
+     * own, `carry` it over though it has had a run since, or `redo` what the batch before took in. To leave a sub-thread
+     * out, do not list it.
+     */
+    previous: z.enum(['continue', 'carry', 'redo']).optional(),
   }).strict()).max(200).optional(),
   /** How many sub-threads at once. Left out, as the definition says. */
   maxParallel: z.number().int().min(1).max(3).optional(),
@@ -114,6 +120,30 @@ export const workflowRunPreviewSchema = z.object({
       after: z.array(z.number()),
       /** Set when someone outside wrote the sub-thread's text: all of it. */
       external: externalTextSchema.nullable(),
+      /**
+       * What is made of the sub-thread, with its work from before. Null while the place of the run or the list cannot be
+       * worked with. `verdict`: `carry` is not run again, `merge` is only merged again, `continue` runs in its worktree,
+       * `new` in a new one, `choose` waits for `previous`.
+       */
+      resume: z.object({
+        verdict: z.enum(['carry', 'merge', 'continue', 'new', 'choose']),
+        /** How it differs from what the batch before took in. */
+        changed: z.array(z.enum(['fingerprint', 'ran_since', 'merge_missing'])),
+        /** The worktree it has. `commits` of its branch would come into the parent's; `otherBase`: it started elsewhere. */
+        worktree: z.object({
+          branch: z.string(), baseBranch: z.string().nullable(), commits: z.number().int().nonnegative(), otherBase: z.boolean(),
+        }).nullable(),
+        /** Of a carried one: commits on the parent's branch after it was taken in, merges left out. */
+        laterCommits: z.number().int().nonnegative().nullable(),
+      }).nullable(),
+    })),
+    /** The sub-threads of the batch before that worked in the worktree the run goes on in. */
+    previous: z.array(z.object({
+      threadId: z.number(),
+      title: z.string(),
+      state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped']),
+      request: z.string().nullable(),
+      after: z.array(z.number()),
     })),
     /** What each sub-thread is run with. */
     workflow: ranWorkflowSchema,
@@ -136,6 +166,21 @@ export const workflowRunPreviewSchema = z.object({
   })),
 });
 
+/** One sub-thread of a `threads` step. */
+const batchItemProgressSchema = z.object({
+  threadId: z.number(),
+  title: z.string(),
+  /** `carried`: done by a batch before, and not run again. */
+  state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped', 'carried']),
+  reason: z.string().nullable(),
+  after: z.array(z.number()),
+  attempt: z.object({ number: z.number(), kind: z.enum(['work', 'fix']) }).nullable(),
+  /** The sub-thread's run of the latest attempt. */
+  run: z.object({ id: z.number(), number: z.number() }).nullable(),
+  mergedCommit: z.string().nullable(),
+  waitingItem: z.object({ source: z.literal('run_item'), id: z.string() }).nullable(),
+});
+
 const stepProgressSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -149,6 +194,8 @@ const stepProgressSchema = z.object({
   attempt: z.number(),
   /** The item of the list of actions that awaits the person. */
   waitingItem: z.object({ source: z.enum(['run_step', 'session_request']), id: z.string() }).nullable(),
+  /** Of a `threads` step: its sub-threads, as its latest try has them. */
+  items: z.array(batchItemProgressSchema).optional(),
   partners: z.array(z.object({
     rowId: z.number(),
     /** Null for a step with one partner. */

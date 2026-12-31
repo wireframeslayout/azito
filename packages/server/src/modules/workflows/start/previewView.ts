@@ -61,9 +61,11 @@ export function batchView(
   };
   return {
     maxParallel: maxParallel ?? workflow.run.maxParallel,
+    // What is made of work from before is filled in once the sub-threads are read (`resumeBatch`).
     items: items.map(({ threadId, title, request, after, external }) => (
-      { threadId, title, request, after, external: external ?? null }
+      { threadId, title, request, after, external: external ?? null, resume: null }
     )),
+    previous: [],
     workflow: copy(step.workflow),
     fix: copy(MERGE_FIX_WORKFLOW),
   };

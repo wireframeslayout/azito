@@ -3,7 +3,7 @@ import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { writeStepsRun } from '../../runs/runWrite';
 import type { ThreadGate } from '../../threads/ThreadGate';
-import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotItemResume, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRow } from '../steps/StepRow';
@@ -55,6 +55,14 @@ export class BatchState {
     if (!row) return null;
     const run = this.store.refOf(row.runId);
     return { run, row, snapshot: this.store.snapshot(run) };
+  }
+
+  /**
+   * What was shown of the sub-thread's work from before. It holds for the first try of the step only: a later one finds
+   * what the first has made of it.
+   */
+  resumeOf({ row, snapshot }: BatchParent, threadId: number): SnapshotItemResume | undefined {
+    return row.attempt === 1 ? snapshot?.batch?.items.find((item) => item.threadId === threadId)?.resume : undefined;
   }
 
   /** The commit the batch left the parent's branch at; null before it was first looked at. */

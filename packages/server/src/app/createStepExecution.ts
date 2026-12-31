@@ -17,7 +17,6 @@ import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunSt
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
 import type { StepEnd } from '../modules/workflows/steps/StepRuntime';
 import { KindStepRuntime } from '../modules/workflows/steps/KindStepRuntime';
-import { unavailableStepPartner } from '../modules/workflows/steps/unavailableStepPartner';
 import type { BatchAnswers } from '../modules/held-answers/sources/runItemSource';
 import type { ThreadGate } from '../modules/threads/ThreadGate';
 import { BatchCoordinator, type BatchTiming } from '../modules/workflows/batch/BatchCoordinator';
@@ -46,7 +45,7 @@ export const DEFAULT_STEP_TIMING: StepExecutionTiming = { quietMs: 5_000, schedu
 
 /** What carrying out a batch of sub-threads needs beyond the steps. */
 export interface BatchExecutionDeps {
-  /** How a sub-thread's work is taken into the parent's branch (`BatchMerge`). The hub is not put together with it yet. */
+  /** How a sub-thread's work is taken into the parent's branch (`BatchMerge`). */
   merge: MergePort;
   gate: ThreadGate;
   /** Made after this, from the runner made here. */
@@ -63,13 +62,13 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
   /** Told when what waits for a person may be different, and of a run's status when it moved. */
   changed: (run: RunRef, moved: TaskStatus | null) => void;
-  batch?: BatchExecutionDeps;
+  batch: BatchExecutionDeps;
 }
 
 export interface StepExecution {
   runner: StepRunner;
-  /** What answers about a batch's items; null where no batch is carried out. */
-  batch: BatchAnswers | null;
+  /** What answers about a batch's items. */
+  batch: BatchAnswers;
   /** Takes up what a restart of the hub left. Called once the conversations have been picked up. */
   recover(): Promise<void>;
   /** The hub stops: what is waited for is let go of, and nothing more is written. */
@@ -115,7 +114,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace, stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
-  const coordinator: BatchCoordinator | null = deps.batch ? new BatchCoordinator({
+  const coordinator: BatchCoordinator = new BatchCoordinator({
     db,
     gate: deps.batch.gate,
     workspace: createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory, deps.worktreeServiceFactory),
@@ -125,27 +124,27 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     changed: (run) => deps.changed(run, null),
     warn,
     timing: deps.batch.timing,
-  }) : null;
+  });
   const runtime = new KindStepRuntime({
     db,
-    partners: { agent: conversation, evaluate: conversation, threads: coordinator ? batchPartner(coordinator) : unavailableStepPartner },
+    partners: { agent: conversation, evaluate: conversation, threads: batchPartner(coordinator) },
     worktree: conversation,
   });
   const runner: StepRunner = new StepRunner(db, runtime, (run, moved) => {
     deps.changed(run, moved);
-    coordinator?.runChanged(run);
+    coordinator.runChanged(run);
   });
   const waiting = new WaitingBatchItems(db);
   const store = new SqliteStepsRunStore(db);
   return {
     runner,
-    batch: coordinator && {
+    batch: {
       decide: (itemId, input) => decideItem({ waiting, coordinator, runner }, itemId, input),
       retryPlace: (item) => coordinator.retryPlace(item),
     },
     recover: () => recoverRuns(runner, store.recoverable(), warn),
     close: () => {
-      coordinator?.close();
+      coordinator.close();
       runner.close();
       watcher.close();
       sender.close();

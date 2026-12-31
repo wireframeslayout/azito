@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { RunRef } from '../../runs/Run';
 import type { ThreadGate } from '../../threads/ThreadGate';
+import { isRunAtWork } from '../start/threadProblems';
 import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
 import { StepRequestOutdatedError } from '../steps/errors';
 import type { BatchStart } from '../steps/StepRuntime';
@@ -89,17 +90,24 @@ export class BatchCoordinator {
   record({ stepRowId, batch }: BatchStart): void {
     if (this.heldBack(batch.items.map((item) => item.threadId)) !== null) return;
     const parent = this.state.parent(stepRowId)!;
-    this.state.items.create(stepRowId, batch.items.map((item, seq) => ({
-      seq, threadId: item.threadId, after: item.after, fingerprint: itemFingerprint(parent.snapshot!, item),
-    })));
+    this.state.items.create(stepRowId, batch.items.map(({ threadId, after }, seq) => {
+      const resume = this.state.resumeOf(parent, threadId);
+      const base = { seq, threadId, after };
+      // Done before and in the parent's branch: it keeps what it was done with, so that a change is seen next time too.
+      if (resume?.kind === 'carry') {
+        return { ...base, state: 'done', reason: 'carried', fingerprint: resume.fingerprint, carriedFrom: resume.fromItemId };
+      }
+      return { ...base, state: 'waiting', reason: null, fingerprint: itemFingerprint(parent.snapshot!, batch.items[seq]), carriedFrom: null };
+    }));
   }
 
   async start({ stepRowId, runId, taskId, target, batch }: BatchStart): Promise<void> {
     if (this.state.items.list(stepRowId).length === 0) {
       throw new Error(this.heldBack(batch.items.map((item) => item.threadId)) ?? 'The sub-threads of the step were not written down');
     }
-    const { commit } = await this.deps.workspace.head({ taskId, runId }, target);
-    await this.keepHead(stepRowId, commit);
+    // As the real partners do before they ask anything: the run's worktree is there.
+    await this.deps.workspace.head({ taskId, runId }, target);
+    await this.keepHead(stepRowId);
     this.resume(stepRowId);
   }
 
@@ -272,7 +280,10 @@ export class BatchCoordinator {
     const { n } = this.state.db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE id IN (SELECT value FROM json_each(?))')
       .get(JSON.stringify(threadIds)) as { n: number };
     if (n !== threadIds.length) return 'item_gone: a sub-thread of the batch is not there any more';
-    return this.state.items.anyOwned(threadIds) ? 'owned_by_batch: a sub-thread is carried out by another batch' : null;
+    if (this.state.items.anyOwned(threadIds)) return 'owned_by_batch: a sub-thread is carried out by another batch';
+    // Started by itself after the batch was shown: it is let finish.
+    const busy = threadIds.find((id) => isRunAtWork(this.state.runs.latest(id)));
+    return busy === undefined ? null : `item_run_active: #${busy} has a run of its own at work`;
   }
 
   private schedule(rowId: number): void {
@@ -305,9 +316,7 @@ export class BatchCoordinator {
       this.again.add(rowId);
       return;
     }
-    if (items.length > 0 && this.state.knownHead(rowId) === null) {
-      await this.keepHead(rowId, (await this.deps.workspace.head(parent.run, parent.snapshot!.target)).commit);
-    }
+    if (items.length > 0 && this.state.knownHead(rowId) === null) await this.keepHead(rowId);
     const unstopped = await this.awaitStopped(rowId, items);
     if (items.length > 0 && items.every(isSettledItem)) {
       if (unstopped.size === 0) await this.finish(parent, items);
@@ -320,7 +329,11 @@ export class BatchCoordinator {
     if (await this.takeUp(parent, items, unstopped) || await this.startNext(parent, items, unstopped)) this.again.add(rowId);
   }
 
-  private async keepHead(rowId: number, commit: string): Promise<void> {
+  /** Where the batch takes the parent's branch to be: where it was shown to the person, or where it is now. */
+  private async keepHead(rowId: number): Promise<void> {
+    const parent = this.state.parent(rowId)!;
+    const shown = parent.row.attempt === 1 ? parent.snapshot!.batch!.resume?.parentHead : undefined;
+    const commit = shown ?? (await this.deps.workspace.head(parent.run, parent.snapshot!.target)).commit;
     await this.state.write(rowId, () => {
       if (this.state.knownHead(rowId) === null) this.state.setKnownHead(rowId, commit);
     });

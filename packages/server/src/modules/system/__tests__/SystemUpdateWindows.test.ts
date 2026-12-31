@@ -79,7 +79,7 @@ describe('SystemUpdateService on Windows', () => {
   });
 
   const service = (windows: WindowsUpdateHost | null = windowsUpdate): SystemUpdateService => new SystemUpdateService(
-    channelResolver, stateManager, detector, dataPaths, taskRepo, null, host, { githubApiBase: 'http://127.0.0.1:4010', windowsUpdate: windows },
+    channelResolver, stateManager, detector, dataPaths, taskRepo, null, host, { githubApiBase: 'http://127.0.0.1:4010', windowsUpdate: windows, runningWork: async () => [] },
   );
 
   it('launches the one-shot update task with the current version\'s node and bundle, and the hub\'s own address as the health URL', async () => {

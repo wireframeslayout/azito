@@ -72,7 +72,7 @@ describe('reading the list', () => {
           waiting: new WaitingSteps(db, warn),
           runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
         }),
-        run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: null }),
+        run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: {} as never }),
         automation_fire: automationFireSource({
           fires: new SqliteAutomationFireRepository(db), automations: new SqliteAutomationRepository(db), warn,
           approval: { decide: () => { throw new Error('not used'); } },

@@ -134,8 +134,18 @@ export interface SnapshotWorkflowCopy {
   steps: SnapshotStep[];
 }
 
+/** What is made of a sub-thread that has work from before, as it was shown. */
+export type SnapshotItemResume =
+  /** Taken in already by a batch before: not run again. The fingerprint is the one it was done with. */
+  | { kind: 'carry'; fromItemId: number; fingerprint: string; commit: string }
+  /** Its work is only merged again: the run that did it, and the commit its worktree is at. */
+  | { kind: 'merge'; childRunId: number; path: string; branch: string; head: string }
+  /** Run in the worktree it has. */
+  | { kind: 'continue'; path: string; branch: string; head: string; lastRunId: number };
+
 /** One sub-thread to be carried out. */
 export interface SnapshotBatchItem {
+  resume?: SnapshotItemResume;
   threadId: number;
   title: string;
   /** What its run is to do. */
@@ -158,6 +168,11 @@ export interface SnapshotBatch {
   child: SnapshotWorkflowCopy;
   /** Run once for an item whose merge conflicts. */
   fix: SnapshotWorkflowCopy;
+  /**
+   * There when the run goes on in the parent's worktree of before: the commit it was shown at, and the sub-threads of the
+   * batch before that are left out.
+   */
+  resume?: { parentHead: string; excluded: number[] };
 }
 
 export interface WorkflowRunSnapshot {
