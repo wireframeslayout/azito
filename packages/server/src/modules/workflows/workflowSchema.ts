@@ -241,7 +241,7 @@ function checkThreads({ target, run }: z.infer<typeof baseWorkflowTomlSchema>, s
   const many = target?.many ?? false;
   for (const i of found.slice(1)) addIssue({ path: ['steps', i, 'kind'], message: 'a workflow has one threads step at most' });
   if (found.length > 0 && !many) addIssue({ path: ['steps', found[0], 'kind'], message: 'a threads step needs target.many = true' });
-  if (found.length === 0 && many) addIssue({ path: ['target', 'many'], message: 'many = true needs a step of kind "threads"' });
+  if (found.length === 0 && many) addIssue({ path: ['target', 'many'], message: 'many = true needs a step of kind "threads" (remove the line "many = true" to use this workflow)' });
   if (many && run !== undefined && run.max_parallel > MAX_BATCH_PARALLEL) {
     addIssue({ path: ['run', 'max_parallel'], message: `${MAX_BATCH_PARALLEL} at most with many = true` });
   }

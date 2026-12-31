@@ -300,7 +300,10 @@ export class WorkflowRunStarter {
     if (loaded) problems.push(...definitionProblems(loaded));
     if (result.ok) problems.push(...unsupportedProblems(result.snapshot, task.id, problems));
     else {
-      problems.push(...result.problems.map(({ stepId, code, name, message, threadId }) => (
+      // Where a batch cannot be started there is nothing to choose, and no screen that asks for it.
+      const unavailable = problems.some((found) => found.code === BATCH_NOT_AVAILABLE);
+      const reported = result.problems.filter(({ code }) => !(unavailable && code === 'items_required'));
+      problems.push(...reported.map(({ stepId, code, name, message, threadId }) => (
         { stepId, code, message, detail: name, ...(threadId !== undefined && { threadId }) }
       )));
     }

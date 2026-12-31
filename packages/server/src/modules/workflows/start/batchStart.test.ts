@@ -2,10 +2,13 @@
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import {
   asked, fixture, harness, newThread, runCount, runs, setUp, starter, tearDown, threads, WORKFLOW,
 } from '../../../app/testing/workflowStartHarness';
+import workflowRunRoutes from './workflowRunRoutes';
 
 const BATCH = `
 name = "batch"
@@ -65,6 +68,25 @@ describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
     await expect(starter.start(parent, { ...batch([]), fingerprint: '0'.repeat(64), requestId: randomUUID() }))
       .rejects.toMatchObject({ status: 409, code: 'batch_not_available' });
     expect(runCount(parent)).toBe(0);
+  });
+
+  it('asks for no sub-threads where a batch cannot be started', async () => {
+    const preview = await starter.preview(newThread(), asked({ workflow: 'batch' }));
+    expect(preview.problems.map((p) => p.code)).toEqual(['batch_not_available']);
+  });
+
+  it('answers a list too large for a snapshot with that reason, not with the server\'s own limit', async () => {
+    const app = Fastify();
+    app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
+    await app.register(workflowRunRoutes, { starter });
+    const items = Array.from({ length: 50 }, (_v, i) => ({ threadId: 1000 + i, request: 'x'.repeat(100_000), after: [] }));
+    const url = `/api/threads/${newThread()}/workflow-runs`;
+    for (const [path, more] of [['/preview', {}], ['', { fingerprint: '0'.repeat(64), requestId: randomUUID() }]] as const) {
+      const response = await app.inject({ method: 'POST', url: `${url}${path}`, payload: { ...batch(items), ...more } });
+      expect(response.statusCode).toBe(path === '' ? 409 : 200);
+      if (path === '/preview') expect(response.json().problems.map((p: { code: string }) => p.code)).toContain('too_large');
+    }
+    await app.close();
   });
 
   it('says of each sub-thread why it cannot be carried out', async () => {

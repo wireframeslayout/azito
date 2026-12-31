@@ -1148,7 +1148,7 @@ describe('parseWorkflowToml: threads', () => {
     ['with on_fail', BATCH.replace(item, `${item}\non_fail = "items"`), 'field is not allowed'],
     ['with writes = false', BATCH.replace('writes = true', 'writes = false'), 'steps[0] (items).writes'],
     ['without many', BATCH.replace('many = true', 'many = false'), 'needs target.many = true'],
-    ['many without it', `[target]\nmany = true\n${TWO_STEPS}`, 'needs a step of kind "threads"'],
+    ['many without it', `[target]\nmany = true\n${TWO_STEPS}`, 'needs a step of kind "threads" (remove the line "many = true" to use this workflow)'],
     ['twice', `${BATCH}\n[[steps]]\nid = "again"\n${item}\n`, 'one threads step at most'],
     ['more at once than three', `[run]\nmax_parallel = 4\n${BATCH}`, '3 at most'],
     ['gone back to', BATCH.replace('confirm = true\nafter', 'confirm = true\non_fail = "items"\nafter'), 'it cannot be gone back to'],

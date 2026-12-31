@@ -158,6 +158,9 @@ function mutated(edit: (snapshot: AgentSnapshot) => void): string {
 /** A stored snapshot without `baseCommit`, as an earlier version wrote it. Never edited: runs under way hold such rows. */
 const STORED_WITHOUT_BASE_COMMIT = '{"format":"steps/1","workflow":{"name":"flow","layer":"builtin","version":"v1","label":"Flow"},"steps":[{"id":"plan","label":"Plan","after":[],"confirm":true,"profiles":["std"],"skill":"impl","writes":false,"conversation":"run"},{"id":"judge","kind":"evaluate","label":"Judge","after":["plan"],"confirm":false,"profiles":["std"],"question":"Which?","choices":["yes","no"]},{"id":"fix","label":"Fix","after":["judge"],"confirm":false,"when":{"judge":"yes"},"profiles":["std"],"skill":"impl","writes":true,"conversation":"run"}],"profiles":{"std":{"harness":"claude","model":null,"effort":null,"permissionMode":"bypassPermissions","extraArgs":[],"id":1,"rev":1}},"skills":{"impl":{"layer":"builtin","body":"Do {{task.description}}","files":[]}},"modules":{},"target":{"server":{"name":"local","workingDirectory":"/work","branch":null,"type":"local","host":null,"agentPort":null,"sshHost":null,"isolationIntent":false,"distributeCode":false,"distributionRepositoryId":null},"branches":{"base":"main","target":"","work":""},"task":{"title":"Title","description":"Request","workingDirectory":null,"skipPr":false,"selfReviewMaxAttempts":null},"project":{"sidekickPrompt":null},"repository":null,"secrets":{"namesDigest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}';
 
+/** The same as the code before the `threads` step stored it (made with that code). Never edited. */
+const STORED_AS_WRITTEN = '{"format":"steps/1","workflow":{"name":"flow","layer":"builtin","version":"v1","label":"Flow"},"steps":[{"id":"plan","label":"Plan","after":[],"confirm":true,"skill":"impl","writes":false,"conversation":"run","profiles":["std"]},{"id":"judge","kind":"evaluate","label":"Judge","after":["plan"],"confirm":false,"question":"Which?","choices":["yes","no"],"profiles":["std"]},{"id":"fix","label":"Fix","after":["judge"],"confirm":false,"when":{"judge":"yes"},"skill":"impl","writes":true,"conversation":"run","profiles":["std"]}],"profiles":{"std":{"harness":"claude","model":null,"effort":null,"permissionMode":"bypassPermissions","extraArgs":[],"id":1,"rev":1}},"skills":{"impl":{"layer":"builtin","body":"Do {{task.description}}","files":[]}},"modules":{},"target":{"server":{"name":"local","workingDirectory":"/work","branch":null,"type":"local","host":null,"agentPort":null,"sshHost":null,"isolationIntent":false,"distributeCode":false,"distributionRepositoryId":null},"branches":{"base":"main","target":"","work":""},"task":{"title":"Title","description":"Request","workingDirectory":null,"skipPr":false,"selfReviewMaxAttempts":null},"project":{"sidekickPrompt":null},"repository":null,"secrets":{"namesDigest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}';
+
 describe('canonicalJson', () => {
   it('sorts object keys at every depth and preserves array order', () => {
     expect(canonicalJson({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalJson({ a: { c: 3, d: 2 }, b: 1 }));
@@ -176,6 +179,11 @@ describe('hashRunSnapshot', () => {
     expect(read).toEqual(JSON.parse(STORED_WITHOUT_BASE_COMMIT));
     expect(read.target.branches).not.toHaveProperty('baseCommit');
     expect(hashRunSnapshot(read)).toBe('801f027f1b2ab3b3824310ace3c545b58b291137d2b67b0532510e97208d15cc');
+  });
+  it('stores a snapshot without a batch as the very text it did, whatever the order of what it is read from', () => {
+    const reversed = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(STORED_AS_WRITTEN)).reverse()));
+    expect(JSON.stringify(parseRunSnapshot(STORED_AS_WRITTEN))).toBe(STORED_AS_WRITTEN);
+    expect(JSON.stringify(parseRunSnapshot(reversed))).toBe(STORED_AS_WRITTEN);
   });
   it('takes only a full commit number as a base commit, and holds it in the fingerprint', () => {
     const withCommit = (baseCommit: string): string => {

@@ -384,18 +384,16 @@ export function parseRunSnapshot(content: string): WorkflowRunSnapshot {
   if (!parsed.success) {
     throw new Error(`Invalid run snapshot: ${formatIssues(parsed.error.issues)}`);
   }
-  const { steps, batch, ...rest } = parsed.data;
-  const snapshot: ParsedRunSnapshot = {
-    ...rest,
-    steps: parseSnapshotSteps(steps),
-    ...(batch && {
-      batch: {
-        ...batch,
-        child: { ...batch.child, steps: parseSnapshotSteps(batch.child.steps, ['batch', 'child']) },
-        fix: { ...batch.fix, steps: parseSnapshotSteps(batch.fix.steps, ['batch', 'fix']) },
-      },
-    }),
-  };
+  // Each key is written over in its place: what is stored is this object as text.
+  const snapshot = { ...parsed.data, steps: parseSnapshotSteps(parsed.data.steps) } as ParsedRunSnapshot;
+  const { batch } = parsed.data;
+  if (batch) {
+    snapshot.batch = {
+      ...batch,
+      child: { ...batch.child, steps: parseSnapshotSteps(batch.child.steps, ['batch', 'child']) },
+      fix: { ...batch.fix, steps: parseSnapshotSteps(batch.fix.steps, ['batch', 'fix']) },
+    };
+  }
   validateReferences(snapshot);
   return snapshot as WorkflowRunSnapshot;
 }

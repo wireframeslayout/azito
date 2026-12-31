@@ -1529,7 +1529,7 @@
       "skill_broken": "A skill is broken.",
       "skill_unreadable": "A skill cannot be read.",
       "module_not_found": "A rule a skill refers to was not found.",
-      "too_large": "What the run would use is too large. Make the skills smaller.",
+      "too_large": "What the run would use is too large. Make the requests shorter or the skills smaller.",
       "target_invalid": "The repository registration is not valid. Check the project settings.",
       "run_not_found": "There is no such run.",
       "hub_stopping": "The hub is shutting down, so the run was not stopped. Stop it again after it starts.",
@@ -1537,7 +1537,6 @@
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
       "start_withdrawn": "This start was withdrawn. Press Start again.",
       "batch_not_available": "This version cannot start a run of several sub-threads yet.",
-      "items_required": "Choose the sub-threads to carry out.",
       "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself."
     },
     "level": {
