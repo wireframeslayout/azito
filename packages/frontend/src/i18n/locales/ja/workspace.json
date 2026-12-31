@@ -1612,7 +1612,7 @@
       "id_reused": "同じ送信の番号が別の内容で使われています。もう一度「始める」を押してください。",
       "insufficient_resources": "サーバーの空きが足りないため、始めていません。",
       "start_withdrawn": "この開始は取り下げられています。もう一度「始める」を押してください。",
-      "items_required": "この画面では対象のサブスレッドをまだ選べないため、サブスレッドをまとめて進めるワークフローはここから始められません（API からは始められます）。",
+      "items_required": "対象のサブスレッドを選んでください。",
       "workflow_not_standalone": "このワークフローは、ほかのワークフローから使われるもので、単独では始められません。",
       "owned_by_batch": "ほかのまとめが進めています。",
       "previous_batch_unsettled": "前のまとめが、まだ終わったと確かめられていません。該当のサブスレッドを開いて止めてください。",
@@ -1631,7 +1631,18 @@
       "item_choice_required": "前の作業の扱いを選んでください。",
       "item_previous_worktree": "前の作業フォルダーがあります。続きからにするか、外してください。",
       "item_choice_invalid": "その扱いは、いまは選べません。",
-      "repository_not_registered": "このプロジェクトのリポジトリのイシューではありません。"
+      "repository_not_registered": "このプロジェクトのリポジトリのイシューではありません。",
+      "workflow_many_targets": "まとめて扱うワークフローは使えません。ほかのワークフローを選んでください",
+      "trigger_not_allowed": "このワークフローは、このきっかけで始められません",
+      "target_needs_issues": "イシューのきっかけには、対象もイシューが要ります",
+      "input_not_accepted": "このワークフローは、この対象を受け取れません",
+      "repository_not_found": "プロジェクトにないリポジトリです。選び直してください",
+      "invisible_label": "見えない文字だけのラベルがあります。ラベルを直してください",
+      "reserved_label": "GitLab で使えないラベル名です。ラベルを直してください",
+      "public_repository_needs_label": "公開のリポジトリにはラベルが要ります",
+      "repository_unreadable": "公開かどうかを読めません。ラベルを付けるか、あとでもう一度試してください",
+      "unknown_time_zone": "知らない時間帯です。選び直してください",
+      "repository_unavailable": "リポジトリを読めません。サーバーとフォルダーを確かめてください"
     },
     "level": {
       "beside": "並んで進む",

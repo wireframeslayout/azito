@@ -13,6 +13,14 @@ const WORDED: ReadonlySet<string> = new Set([
   'item_after_unknown', 'item_is_self', 'item_not_child', 'item_project_mismatch', 'item_archived', 'item_run_active',
   'item_steps_still_running', 'item_unreadable', 'item_choice_required', 'item_previous_worktree', 'item_choice_invalid',
   'repository_not_registered',
+  // Of an automation's settings.
+  'workflow_many_targets', 'trigger_not_allowed', 'target_needs_issues', 'input_not_accepted', 'repository_not_found', 'invisible_label',
+  'reserved_label', 'public_repository_needs_label', 'repository_unreadable', 'unknown_time_zone', 'repository_unavailable',
+]);
+
+/** The fields of an automation's settings: a problem names one in its `detail`, which is not a thing to show. */
+export const AUTOMATION_FIELDS: ReadonlySet<string> = new Set([
+  'workflow', 'trigger.kind', 'trigger.timeZone', 'target.kind', 'target.repositoryId', 'target.labels', 'baseBranch',
 ]);
 
 /** What is wrong and how to put it right, or null for a reason this screen has no words for. */

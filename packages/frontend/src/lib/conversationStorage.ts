@@ -3,6 +3,7 @@
  * from a conversation, so what is not listed to be kept is deleted: a new key that nobody listed goes too.
  */
 import { TAB_TITLE_IS_PRIVATE } from '../components/frame/next/tabs/tabKindsPrivacy';
+import { AUTOMATION_DRAFT_PREFIX } from '../components/automations/form/draft';
 import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
 import { forgetIssueTarget } from '../components/threads/newThreadDraft';
@@ -71,6 +72,8 @@ const FORGOTTEN_PREFIXES = [
   'azito.workflow.skipPr.',
   // What was chosen for a batch, with what was written for its sub-threads.
   'azito.workflow.batch.',
+  // A request and settings as they were being written.
+  AUTOMATION_DRAFT_PREFIX,
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.

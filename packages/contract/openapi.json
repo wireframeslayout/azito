@@ -499,6 +499,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -591,6 +594,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -642,6 +648,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -835,6 +844,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -1246,6 +1258,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -1338,6 +1353,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -1389,6 +1407,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -2060,6 +2081,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -2152,6 +2176,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -2203,6 +2230,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -15952,6 +15982,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -16044,6 +16077,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -16095,6 +16131,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -16417,6 +16456,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -16509,6 +16551,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -16560,6 +16605,225 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "code",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations/repository-check": {
+      "get": {
+        "summary": "Whether a repository of a project is public, which an automation that names no label cannot read. Null: it cannot be read.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "repositoryId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "public": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "public"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -52233,6 +52497,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "conversationId": {
                       "anyOf": [
                         {
@@ -52264,6 +52531,7 @@
                     "parent",
                     "subthreads",
                     "conversationList",
+                    "hasAutomation",
                     "conversationId"
                   ]
                 }
@@ -53550,6 +53818,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -53569,7 +53840,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -54184,6 +54456,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -54203,7 +54478,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -79718,6 +79994,11 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "running": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -79737,7 +80018,8 @@
                     "rev",
                     "nextRunAt",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "running"
                   ]
                 }
               }
@@ -79817,6 +80099,9 @@
                                     "type": "string"
                                   },
                                   "message": {
+                                    "type": "string"
+                                  },
+                                  "value": {
                                     "type": "string"
                                   }
                                 },
@@ -79910,6 +80195,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -79962,6 +80250,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -80013,6 +80304,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -80449,6 +80743,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -80541,6 +80838,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -80592,6 +80892,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -82644,6 +82947,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -82736,6 +83042,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -82788,6 +83097,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -82839,6 +83151,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -84736,6 +85051,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -84828,6 +85146,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -84879,6 +85200,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -85214,6 +85538,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -85306,6 +85633,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -85357,6 +85687,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -86987,6 +87320,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -87079,6 +87415,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -87131,6 +87470,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -87143,6 +87485,259 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations/next-runs": {
+      "post": {
+        "summary": "The next three times a schedule would come, as the hub reckons them in its time zone.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "schedule"
+                  },
+                  "days": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "daily"
+                      },
+                      {
+                        "type": "string",
+                        "const": "weekdays"
+                      },
+                      {
+                        "minItems": 1,
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        }
+                      }
+                    ]
+                  },
+                  "times": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                    }
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days",
+                  "times",
+                  "timeZone"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "times": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "times"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "fields": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "code",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
                   ]
                 }
               }
@@ -112963,6 +113558,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "keptWorktrees": {
                       "type": "array",
                       "items": {
@@ -113031,7 +113629,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -115010,6 +115609,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -115029,7 +115631,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -116028,6 +116631,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -116047,7 +116653,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }

@@ -15,6 +15,8 @@ export interface NotificationHandlers {
   onHeldAnswerUpdated?: (payload: HeldAnswerUpdatedPayload) => void;
   /** A thread was made, renamed, archived or given a conversation. */
   onThreadUpdated?: (threadId: number) => void;
+  /** The hub turned an automation of the thread off. */
+  onAutomationPaused?: (threadId: number) => void;
   onThreadReferencesUpdated?: (threadId: number) => void;
   onThreadNoteUpdated?: (threadId: number) => void;
   /** A confirmation or a to-do of a thread was made or changed. */
@@ -151,6 +153,9 @@ export function useNotificationChannel(handlers: NotificationHandlers): void {
           break;
         case 'thread:updated':
           h.onThreadUpdated?.(event.payload.threadId);
+          break;
+        case 'automation:paused':
+          h.onAutomationPaused?.(event.payload.threadId);
           break;
         case 'task:status':
           h.onTaskStatus?.(event.payload);

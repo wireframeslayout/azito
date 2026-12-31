@@ -34,11 +34,12 @@ interface WorkflowDetailProps {
   projectId: number | undefined;
   isVisible: boolean;
   onStart: (() => void) | null;
+  onAutomate: (() => void) | null;
   onClose: () => void;
 }
 
-export default function WorkflowDetail({ name, projectId, isVisible, onStart, onClose }: WorkflowDetailProps) {
-  const { t } = useTranslation('workspace');
+export default function WorkflowDetail({ name, projectId, isVisible, onStart, onAutomate, onClose }: WorkflowDetailProps) {
+  const { t } = useTranslation(['workspace', 'automations']);
   const navigate = useNavigate();
   const loaded = useLoad(() => readDefinition(name, projectId), `${projectId}/${name}`);
   const skills = useLoad(async () => new Set((await readRoute('GET /api/sidekicks')).map((skill) => skill.name)), 'skills', { keep: true });
@@ -70,7 +71,12 @@ export default function WorkflowDetail({ name, projectId, isVisible, onStart, on
             {workflow.description !== undefined && <p className="definition-meta"><VisibleText text={workflow.description} /></p>}
             {!workflow.standalone ? <p className="definition-meta">{t('projectTab.definitions.usedByOthersOnly')}</p>
               : onStart
-                ? <div><Button variant="primary" size="sm" onClick={onStart}>{t('projectTab.definitions.start')}</Button></div>
+                ? (
+                  <div className="definition-actions">
+                    <Button variant="primary" size="sm" onClick={onStart}>{t('projectTab.definitions.start')}</Button>
+                    {onAutomate && <Button size="sm" onClick={onAutomate}>{t('automations:entry.create')}</Button>}
+                  </div>
+                )
                 : <p className="definition-meta">{t('projectTab.definitions.startFromProject')}</p>}
             {failed.map((names, index) => (
               <Notice key={index} tone="warning" role="alert" action={<Button size="sm" onClick={names.reload}>{t('projectTab.definitions.retry')}</Button>}>

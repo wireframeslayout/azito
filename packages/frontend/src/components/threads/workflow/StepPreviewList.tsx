@@ -2,7 +2,7 @@ import { useId } from 'react';
 import type { WorkflowRunPreview } from '@azito/contract';
 import { useTranslation } from 'react-i18next';
 import { Chip, VisibleText } from '../../ui';
-import { problemText } from './problemText';
+import { AUTOMATION_FIELDS, problemText } from './problemText';
 import StepCondition from './StepCondition';
 import type { StepMark } from './useChangedPreview';
 import { byLevel } from '../../workflows/stepLevels';
@@ -10,9 +10,12 @@ import { byLevel } from '../../workflows/stepLevels';
 type Step = WorkflowRunPreview['steps'][number];
 type Problem = WorkflowRunPreview['problems'][number];
 
-function Partner({ profile }: { profile: Step['profiles'][number] }) {
+type ModeName = (mode: NonNullable<Step['profiles'][number]['permissionMode']>) => string;
+
+function Partner({ profile, modeName }: { profile: Step['profiles'][number]; modeName?: ModeName }) {
   const { t } = useTranslation('workspace');
-  const settings = [profile.harness, profile.model, profile.effort, profile.permissionMode].filter(Boolean).join(' · ');
+  const mode = profile.permissionMode && modeName ? modeName(profile.permissionMode) : profile.permissionMode;
+  const settings = [profile.harness, profile.model, profile.effort, mode].filter(Boolean).join(' · ');
   return (
     <span className="workflow-partner">
       <span className="workflow-partner-name">{profile.name}</span>
@@ -28,17 +31,19 @@ export function ProblemText({ problem }: { problem: Problem }) {
   return (
     <span className="workflow-problem">
       <span>{worded ?? <VisibleText text={problem.message} />}</span>
-      {worded !== null && problem.detail !== undefined && <span className="workflow-meta"><VisibleText text={problem.detail} /></span>}
+      {worded !== null && problem.detail !== undefined && !AUTOMATION_FIELDS.has(problem.detail) && <span className="workflow-meta"><VisibleText text={problem.detail} /></span>}
     </span>
   );
 }
 
 /** What would be run: the steps, in the order they can begin. */
-export default function StepPreviewList({ steps, problems, marks }: {
+export default function StepPreviewList({ steps, problems, marks, modeName }: {
   steps: Step[];
   problems: Problem[];
   /** The steps that are not as they were last shown. */
   marks?: ReadonlyMap<string, StepMark>;
+  /** How a permission mode reads here; as it is written where not given. */
+  modeName?: ModeName;
 }) {
   const { t } = useTranslation('workspace');
   const labelOf = (id: string) => steps.find((step) => step.id === id)!.label;
@@ -70,7 +75,7 @@ export default function StepPreviewList({ steps, problems, marks }: {
                 </p>
                 <StepCondition step={step} labelOf={labelOf} />
                 <div className="workflow-partners">
-                  {step.profiles.map((profile, lane) => <Partner key={lane} profile={profile} />)}
+                  {step.profiles.map((profile, lane) => <Partner key={lane} profile={profile} modeName={modeName} />)}
                 </div>
                 {problems.filter((problem) => problem.stepId === step.id).map((problem, index) => (
                   <p key={index} className="workflow-step-problem"><ProblemText problem={problem} /></p>

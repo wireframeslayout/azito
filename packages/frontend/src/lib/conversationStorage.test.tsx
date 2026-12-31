@@ -245,6 +245,7 @@ const sources = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../**/*.test.{ts
 const COMPUTED: Record<string, string[]> = {
   'api/token.ts probe': ['azito_ui_token_probe'],
   'components/ResizablePane.tsx storageKey': [],
+  'components/automations/form/draft.ts keyOf(scope)': ['azito.automation.draft.new:1', 'azito.automation.draft.edit:1'],
   'components/chat/draftChoices.ts keyOf(draftKey)': ['azito.transcript.draftChoices.new-thread'],
   'components/chat/newRequest.ts keyOf(draftKey)': ['azito.transcript.newRequest.new-thread'],
   'components/chat/useMoveToChat.ts key': ['azito.moveToChat.skipConfirm', 'azito.moveToChat.permissionMode'],

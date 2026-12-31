@@ -103,6 +103,7 @@ export type NotificationEvent =
   | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
+  | { type: 'automation:paused'; payload: { automationId: number; threadId: number; projectId: number; reason: 'changed' | 'failures' } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }

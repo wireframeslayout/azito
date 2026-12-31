@@ -1612,7 +1612,7 @@
       "id_reused": "This request number was used for something else. Press Start again.",
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
       "start_withdrawn": "This start was withdrawn. Press Start again.",
-      "items_required": "This screen cannot choose the sub-threads yet, so a workflow that carries out several sub-threads cannot be started here (the API can).",
+      "items_required": "Choose the sub-threads to carry out.",
       "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself.",
       "owned_by_batch": "Another batch is carrying it out.",
       "previous_batch_unsettled": "The batch before is not known to be over. Open the sub-thread and stop it.",
@@ -1631,7 +1631,18 @@
       "item_choice_required": "Choose what to do with the earlier work.",
       "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
       "item_choice_invalid": "That choice is not possible now.",
-      "repository_not_registered": "Not an issue of this project's repositories."
+      "repository_not_registered": "Not an issue of this project's repositories.",
+      "workflow_many_targets": "A workflow that works on many at once cannot be used. Choose another",
+      "trigger_not_allowed": "This workflow cannot be started this way",
+      "target_needs_issues": "Starting on issues needs issues as the target",
+      "input_not_accepted": "This workflow does not take this target",
+      "repository_not_found": "The repository is not one of the project. Choose again",
+      "invisible_label": "A label is made of characters that cannot be seen. Fix the label",
+      "reserved_label": "GitLab does not take this label name. Fix the label",
+      "public_repository_needs_label": "A public repository needs a label",
+      "repository_unreadable": "Whether the repository is public cannot be read. Name a label, or try again later",
+      "unknown_time_zone": "Unknown time zone. Choose again",
+      "repository_unavailable": "The repository cannot be read. Check the server and folder"
     },
     "level": {
       "beside": "Side by side",

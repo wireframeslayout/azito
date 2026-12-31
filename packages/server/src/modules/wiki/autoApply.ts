@@ -1,5 +1,5 @@
 // The one place that decides whether a proposal may be applied without a person (design 5). Pure.
-import { changedLines } from './lineDiff';
+import { changedLines } from '@azito/shared';
 import type { Conflict, PageContent, WikiScope, WikiSettings } from './wikiTypes';
 
 /** A "line" is not a way around the line limit. */

@@ -73,7 +73,8 @@
       "source": "出所",
       "locked": "上書き不可",
       "reviewed_on": "確認日"
-    }
+    },
+    "more": "続きを見る（あと {{count}} 行）"
   },
   "history": {
     "kind": {
