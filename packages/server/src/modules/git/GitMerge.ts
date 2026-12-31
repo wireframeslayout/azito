@@ -9,6 +9,8 @@ const OUTPUT_BYTES = 64 * 1024 * 1024;
 const QUIET_POLL_MS = 500;
 /** The start of the name of every index made to look behind the marks; one older than this was left by a hub that went away. */
 const HIDDEN_INDEX = 'azito-hidden-index';
+/** The names AZITO gives its hidden index and its lock: the fixed one of before, and the one with a random end. */
+const HIDDEN_INDEX_NAME = new RegExp(`^${HIDDEN_INDEX}(-[0-9a-f]{16})?(\\.lock)?$`);
 const HIDDEN_INDEX_STALE_MS = 10 * READ_TIMEOUT_MS;
 
 /** What is left of an operation git was in the middle of, by its path under the Git folder. */
@@ -230,11 +232,11 @@ export class GitMerge {
     const files = this.transport.files();
     const api = hostPathFor(files.platform);
     for (const { name } of await files.list(folder)) {
-      if (!name.startsWith(HIDDEN_INDEX)) continue;
+      if (!HIDDEN_INDEX_NAME.test(name)) continue;
       const path = api.join(folder, name);
       // By the clock of the machine that holds it.
       const found = await files.stat(path, { followLinks: false, withAge: true });
-      if (found !== null && found.ageMs! > HIDDEN_INDEX_STALE_MS) await files.remove(path);
+      if (found?.kind === 'file' && found.ageMs! > HIDDEN_INDEX_STALE_MS) await files.remove(path);
     }
   }
 

@@ -153,6 +153,8 @@ async function readItem(
       sameFingerprint: before.fingerprint === itemFingerprint(snapshot, item),
       ranSince,
       mergedIn: done && merged !== null && parent !== null && await isAncestor(deps, server, parent.path, merged, parent.head),
+      // Commits of its branch that what was taken in does not have, also ones no run of AZITO made.
+      committedSince: done && merged !== null && head !== null && !await isAncestor(deps, server, usable!.path, head, merged),
       mergeOnly: !ranSince && latest?.status === 'review' && usable?.uncommittedFiles === 0,
     };
   }
@@ -168,7 +170,8 @@ async function readItem(
   } else if (decision.verdict !== 'choose') {
     problems.push(...workspace!.problems);
     if (usable && decision.verdict === 'continue') {
-      resume = { kind: 'continue', path: usable.path, branch: usable.branch, head: head!, lastRunId: latest!.id };
+      const { path, branch, uncommittedFiles } = usable;
+      resume = { kind: 'continue', path, branch, head: head!, uncommittedFiles, lastRunId: latest!.id };
     } else if (usable) {
       resume = { kind: 'merge', childRunId: attempt!.childRunId!, path: usable.path, branch: usable.branch, head: head! };
     }

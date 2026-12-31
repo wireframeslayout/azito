@@ -174,14 +174,17 @@ describe('a merge made with nobody looking', { timeout: 120_000 }, () => {
   it('is not stopped by the lock an earlier look left, and clears only what is old enough', async () => {
     const made = repository({ base: { 'same.txt': 'base\n', x: 'x' }, child: (dir) => write(dir, { x: 'child' }) });
     git(made.dir, 'update-index', '--assume-unchanged', 'same.txt');
-    write(made.dir, {
-      '.git/azito-hidden-index.lock': '', '.git/azito-hidden-index-old.lock': '', '.git/azito-hidden-index-new.lock': '',
-    });
+    const fresh = 'azito-hidden-index-00000000000000ff.lock';
+    const ours = ['azito-hidden-index', 'azito-hidden-index.lock', 'azito-hidden-index-0123456789abcdef', 'azito-hidden-index-0123456789abcdef.lock'];
+    // Names near AZITO's that it never gives.
+    const theirs = ['azito-hidden-index-old.lock', 'azito-hidden-index.bak', 'azito-hidden-index-0123456789abcdef.txt', 'azito-hidden-index-notes'];
+    const folder = 'azito-hidden-index-fedcba9876543210';
+    for (const name of [...ours, ...theirs, fresh, `${folder}/kept`]) write(made.dir, { [`.git/${name}`]: '' });
     const long = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    for (const name of ['azito-hidden-index.lock', 'azito-hidden-index-old.lock']) fs.utimesSync(path.join(made.dir, '.git', name), long, long);
+    for (const name of [...ours, ...theirs, folder]) fs.utimesSync(path.join(made.dir, '.git', name), long, long);
 
     expect(await takeIn(made)).toBe('merged');
-    expect(hiddenIndexes(made.dir)).toEqual(['azito-hidden-index-new.lock']);
+    expect(hiddenIndexes(made.dir)).toEqual([...theirs, fresh, folder].sort());
   });
 
   it('looks past a folder the parent made a file of', async () => {

@@ -10,7 +10,7 @@ export type PreviousChoice = 'continue' | 'carry' | 'redo';
  */
 export type ResumeVerdict = 'carry' | 'merge' | 'continue' | 'new' | 'choose';
 
-export type ResumeChange = 'fingerprint' | 'ran_since' | 'merge_missing';
+export type ResumeChange = 'fingerprint' | 'ran_since' | 'committed_since' | 'merge_missing';
 
 export type ResumeRefusal = 'item_choice_required' | 'item_previous_worktree' | 'item_choice_invalid';
 
@@ -21,6 +21,8 @@ export interface PreviousWork {
   sameFingerprint: boolean;
   /** The sub-thread has had a run since the one the batch made. */
   ranSince: boolean;
+  /** Its branch has commits that what was taken in does not have. */
+  committedSince: boolean;
   /** The commit it was taken in with is in the parent's branch. */
   mergedIn: boolean;
   /** Its worktree holds the work of that run and nothing uncommitted, so it can be merged as it is. */
@@ -62,15 +64,17 @@ export function carryOver({ before, worktree, choice }: CarryFacts): CarryDecisi
   const changed: ResumeChange[] = [];
   if (!before.sameFingerprint) changed.push('fingerprint');
   if (before.ranSince) changed.push('ran_since');
+  if (before.committedSince) changed.push('committed_since');
   if (!before.mergedIn) changed.push('merge_missing');
   if (choice === 'continue') return refusedAs('choose', 'item_choice_invalid', changed);
   if (!before.mergedIn) {
     if (choice === 'carry') return refusedAs(again, 'item_choice_invalid', changed);
-    const asItIs = choice === undefined && worktree && before.mergeOnly && before.sameFingerprint && !before.ranSince;
+    const asItIs = choice === undefined && worktree && before.mergeOnly && before.sameFingerprint && !before.ranSince
+      && !before.committedSince;
     return decided(asItIs ? 'merge' : again, changed);
   }
   if (choice === 'redo') return decided(again, changed);
   // What it did since is not left behind without a word.
-  if (before.ranSince && choice === undefined) return refusedAs('choose', 'item_choice_required', changed);
+  if ((before.ranSince || before.committedSince) && choice === undefined) return refusedAs('choose', 'item_choice_required', changed);
   return decided('carry', changed);
 }

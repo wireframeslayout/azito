@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { carryOver, type CarryFacts, type PreviousWork } from './carryOver';
 
-const done: PreviousWork = { done: true, sameFingerprint: true, ranSince: false, mergedIn: true, mergeOnly: true };
+const done: PreviousWork = { done: true, sameFingerprint: true, ranSince: false, committedSince: false, mergedIn: true, mergeOnly: true };
 const facts = (before: Partial<PreviousWork> | null, choice?: CarryFacts['choice'], worktree = true): CarryFacts => (
   { before: before && { ...done, ...before }, worktree, choice }
 );
@@ -14,6 +14,9 @@ describe('carryOver', () => {
     ['in, run since, not said', facts({ ranSince: true }), 'choose', 'item_choice_required'],
     ['in, run since, carried', facts({ ranSince: true }, 'carry'), 'carry', null],
     ['in, run since, done again', facts({ ranSince: true }, 'redo'), 'continue', null],
+    ['in, committed to since, not said', facts({ committedSince: true }), 'choose', 'item_choice_required'],
+    ['in, committed to since, carried', facts({ committedSince: true }, 'carry'), 'carry', null],
+    ['taken off the parent, committed to since', facts({ mergedIn: false, committedSince: true }), 'continue', null],
     ['taken off the parent', facts({ mergedIn: false }), 'merge', null],
     ['taken off the parent, changed', facts({ mergedIn: false, sameFingerprint: false }), 'continue', null],
     ['taken off the parent, run since', facts({ mergedIn: false, ranSince: true }), 'continue', null],

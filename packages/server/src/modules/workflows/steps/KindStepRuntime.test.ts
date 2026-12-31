@@ -15,7 +15,10 @@ let runtime: KindStepRuntime;
 let runner: StepRunner;
 
 const over = (partners: Record<'agent' | 'evaluate', StepPartner>): void => {
-  runtime = new KindStepRuntime({ db, partners: { ...partners, threads: {} as BatchStepPartner }, worktree: agent });
+  runtime = new KindStepRuntime({
+    db, partners: { ...partners, threads: {} as BatchStepPartner }, worktree: agent,
+    trail: { starting: async () => undefined, ending: async () => undefined },
+  });
   runner = new StepRunner(db, runtime, () => undefined);
 };
 

@@ -47,6 +47,13 @@ export interface BatchCoordinatorDeps {
   timing: BatchTiming;
 }
 
+/** A carried item that is not to be counted as done. */
+interface LostItem {
+  itemId: number;
+  reason: string;
+  childRunId: number | null;
+}
+
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const STILL_STOPPING = Symbol('still stopping');
@@ -316,7 +323,12 @@ export class BatchCoordinator {
       this.again.add(rowId);
       return;
     }
-    if (items.length > 0 && this.state.knownHead(rowId) === null) await this.keepHead(rowId);
+    // Before anything is counted: what was carried over is looked at here, also after a restart of the hub.
+    if (items.length > 0 && this.state.knownHead(rowId) === null) {
+      await this.keepHead(rowId);
+      this.again.add(rowId);
+      return;
+    }
     const unstopped = await this.awaitStopped(rowId, items);
     if (items.length > 0 && items.every(isSettledItem)) {
       if (unstopped.size === 0) await this.finish(parent, items);
@@ -329,14 +341,46 @@ export class BatchCoordinator {
     if (await this.takeUp(parent, items, unstopped) || await this.startNext(parent, items, unstopped)) this.again.add(rowId);
   }
 
-  /** Where the batch takes the parent's branch to be: where it was shown to the person, or where it is now. */
+  /**
+   * Once for a step's row, before its items are moved on: writes down where the batch takes the parent's branch to be (where
+   * it was shown to the person, gone on by the run's own steps; else where it is now), and puts to a person the carried
+   * items whose work is not in that branch any more.
+   */
   private async keepHead(rowId: number): Promise<void> {
+    if (this.state.knownHead(rowId) !== null) return;
     const parent = this.state.parent(rowId)!;
-    const shown = parent.row.attempt === 1 ? parent.snapshot!.batch!.resume?.parentHead : undefined;
-    const commit = shown ?? (await this.deps.workspace.head(parent.run, parent.snapshot!.target)).commit;
+    const { target, batch } = parent.snapshot!;
+    const now = (await this.deps.workspace.head(parent.run, target)).commit;
+    const known = parent.row.attempt === 1 && batch!.resume ? this.state.runHead(parent.run.runId) ?? batch!.resume.parentHead : now;
+    const lost = await this.lostCarried(parent, now);
     await this.state.write(rowId, () => {
-      if (this.state.knownHead(rowId) === null) this.state.setKnownHead(rowId, commit);
+      if (this.state.knownHead(rowId) !== null) return;
+      for (const { itemId, reason, childRunId } of lost) {
+        this.state.items.demoteCarried(itemId, reason, now === known ? null : now);
+        if (childRunId !== null) this.state.items.insertEarlierRun(itemId, childRunId);
+      }
+      this.state.setKnownHead(rowId, known);
     });
+  }
+
+  /** The carried items whose merged commit cannot be seen in the history of the parent's head. */
+  private async lostCarried(parent: BatchParent, head: string): Promise<LostItem[]> {
+    const lost: LostItem[] = [];
+    for (const item of this.state.items.list(parent.row.id)) {
+      const resume = this.state.resumeOf(parent, item.threadId);
+      if (item.state !== 'done' || resume?.kind !== 'carry') continue;
+      let why: string;
+      try {
+        if (await this.deps.workspace.contains(parent.run, parent.snapshot!.target, resume.commit, head)) continue;
+        why = 'carried_missing';
+      } catch (err) {
+        this.deps.warn(`[batch] what item ${item.id} carries over could not be read: ${redactGitUrlCredentials(messageOf(err))}`);
+        why = 'carried_unreadable';
+      }
+      const childRunId = this.state.items.latestAttempt(this.state.items.origin(resume.fromItemId))?.childRunId ?? null;
+      lost.push({ itemId: item.id, reason: `merge_check: ${why}: ${resume.commit}`, childRunId });
+    }
+    return lost;
   }
 
   /** An item that waits for a sub-thread that was deleted would wait for ever: a person is asked. */

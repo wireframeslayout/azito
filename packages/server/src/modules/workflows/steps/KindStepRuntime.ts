@@ -5,6 +5,7 @@ import type { WorkflowStepKind } from '../stepKindRules';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { kindNameOf } from './stepKinds';
+import type { ParentHeadTrail } from '../batch/parentHeadTrail';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
 import {
   isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow,
@@ -29,6 +30,8 @@ export interface KindStepRuntimeDeps {
   partners: Record<Exclude<WorkflowStepKind, 'threads'>, StepPartner> & { threads: BatchStepPartner };
   /** The worktree of the read-only steps is a run's matter, whatever the kinds of its steps. */
   worktree: Pick<StepRuntime, 'treeChanges' | 'treeNow'>;
+  /** Where the steps of a run leave the parent's branch, which a batch after them asks. */
+  trail: Pick<ParentHeadTrail, 'starting' | 'ending'>;
 }
 
 /** Gives each row to the partner of its step's kind, which is read from the run's snapshot. */
@@ -56,7 +59,13 @@ export class KindStepRuntime implements StepRuntime {
     if (isBatchStart(step)) return this.deps.partners.threads.start(step);
     // A conversation's start is of its own kind; one that cannot be told apart is taken for an agent's (`ofUnknown`).
     const kind = this.kindOf({ taskId: step.taskId, runId: step.runId }, step.stepId);
+    await this.deps.trail.starting(step);
     return this.deps.partners[kind === 'evaluate' ? 'evaluate' : 'agent'].start(step);
+  }
+
+  async ending(run: RunRef, stepRowId: number): Promise<void> {
+    // A batch keeps its own account of the branch: what it took in, and where a person accepted it to be.
+    if (this.items.list(stepRowId).length === 0) await this.deps.trail.ending(run, stepRowId);
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {

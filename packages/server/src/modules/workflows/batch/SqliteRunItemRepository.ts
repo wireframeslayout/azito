@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 
 export type RunItemState = 'waiting' | 'running' | 'merging' | 'confirm' | 'done' | 'skipped';
@@ -123,6 +124,17 @@ export class SqliteRunItemRepository {
       skipped_at = CASE WHEN ? = 'skipped' THEN datetime('now') ELSE skipped_at END WHERE id = ?`).run(state, reason, state, id);
   }
 
+  /** A carried item whose work is not there to be carried: it becomes an item of its own, which a person is asked about. */
+  demoteCarried(id: number, reason: string, seenHead: string | null): void {
+    this.db.prepare("UPDATE run_items SET state = 'confirm', reason = ?, seen_head = ?, carried_from = NULL WHERE id = ?")
+      .run(reason, seenHead, id);
+  }
+
+  /** What an item is carried out with, when that is not what it was written down with. */
+  setFingerprint(id: number, fingerprint: string): void {
+    this.db.prepare('UPDATE run_items SET fingerprint = ? WHERE id = ?').run(fingerprint, id);
+  }
+
   setAnswer(id: number, answerId: string): void {
     this.db.prepare('UPDATE run_items SET decision_answer_id = ? WHERE id = ?').run(answerId, id);
   }
@@ -175,6 +187,13 @@ export class SqliteRunItemRepository {
     this.db.prepare('INSERT INTO run_item_attempts (item_id, number, kind, start_request_id, base_commit) VALUES (?, ?, ?, ?, ?)')
       .run(itemId, number, made.kind, made.startRequestId, made.baseCommit);
     return this.latestAttempt(itemId)!;
+  }
+
+  /** The run of a batch before, written as an ended attempt of the item: it can be merged, or gone on from. */
+  insertEarlierRun(itemId: number, childRunId: number): void {
+    const attempt = this.insertAttempt(itemId, { kind: 'work', startRequestId: randomUUID(), baseCommit: null });
+    this.linkAttempt(attempt.id, childRunId);
+    this.endAttempt(attempt.id);
   }
 
   /** Only for a reservation no run was made of. */

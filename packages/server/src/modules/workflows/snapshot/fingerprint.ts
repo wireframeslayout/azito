@@ -173,7 +173,9 @@ const worktreeShape = { path: z.string().min(1), branch: z.string().min(1), head
 const itemResumeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('carry'), fromItemId: z.number().int().positive(), fingerprint: z.string().min(1), commit: commitSchema }).strict(),
   z.object({ kind: z.literal('merge'), childRunId: z.number().int().positive(), ...worktreeShape }).strict(),
-  z.object({ kind: z.literal('continue'), lastRunId: z.number().int().positive(), ...worktreeShape }).strict(),
+  z.object({
+    kind: z.literal('continue'), lastRunId: z.number().int().positive(), uncommittedFiles: z.number().int().nonnegative(), ...worktreeShape,
+  }).strict(),
 ]);
 
 const batchItemSchema = z.object({

@@ -130,7 +130,7 @@ export const workflowRunPreviewSchema = z.object({
       resume: z.object({
         verdict: z.enum(['carry', 'merge', 'continue', 'new', 'choose']),
         /** How it differs from what the batch before took in. */
-        changed: z.array(z.enum(['fingerprint', 'ran_since', 'merge_missing'])),
+        changed: z.array(z.enum(['fingerprint', 'ran_since', 'committed_since', 'merge_missing'])),
         /** The worktree it has. `commits` of its branch would come into the parent's; `otherBase`: it started elsewhere. */
         worktree: z.object({
           branch: z.string(), baseBranch: z.string().nullable(), commits: z.number().int().nonnegative(), otherBase: z.boolean(),

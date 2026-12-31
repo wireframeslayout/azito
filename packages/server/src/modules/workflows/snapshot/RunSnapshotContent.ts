@@ -140,8 +140,8 @@ export type SnapshotItemResume =
   | { kind: 'carry'; fromItemId: number; fingerprint: string; commit: string }
   /** Its work is only merged again: the run that did it, and the commit its worktree is at. */
   | { kind: 'merge'; childRunId: number; path: string; branch: string; head: string }
-  /** Run in the worktree it has. */
-  | { kind: 'continue'; path: string; branch: string; head: string; lastRunId: number };
+  /** Run in the worktree it has, with the number of files that were not committed there. */
+  | { kind: 'continue'; path: string; branch: string; head: string; uncommittedFiles: number; lastRunId: number };
 
 /** One sub-thread to be carried out. */
 export interface SnapshotBatchItem {

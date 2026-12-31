@@ -116627,6 +116627,7 @@
                                               "enum": [
                                                 "fingerprint",
                                                 "ran_since",
+                                                "committed_since",
                                                 "merge_missing"
                                               ]
                                             }
@@ -118061,6 +118062,7 @@
                                           "enum": [
                                             "fingerprint",
                                             "ran_since",
+                                            "committed_since",
                                             "merge_missing"
                                           ]
                                         }

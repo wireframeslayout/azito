@@ -77,6 +77,16 @@ export class BatchState {
     writeStepsRun(this.db, run, () => this.db.prepare('UPDATE run_steps SET batch_head = ? WHERE id = ?').run(head, rowId));
   }
 
+  /**
+   * Where the run's own steps have left the parent's branch, as far as that can be followed from what was shown; null when
+   * no step of the run has been followed. Kept in `batch_head` of the steps' rows.
+   */
+  runHead(runId: number): string | null {
+    const row = this.db.prepare('SELECT batch_head AS head FROM run_steps WHERE run_id = ? AND batch_head IS NOT NULL ORDER BY id DESC LIMIT 1')
+      .get(runId) as { head: string } | undefined;
+    return row?.head ?? null;
+  }
+
   /** A person asked for the whole batch to be stopped, which a restart of the hub must not forget. */
   stopRequested(rowId: number): boolean {
     return this.db.prepare('SELECT 1 FROM run_steps WHERE id = ? AND stop_requested = 1').get(rowId) !== undefined;

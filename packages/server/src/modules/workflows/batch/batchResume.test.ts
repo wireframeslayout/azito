@@ -158,7 +158,7 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
 
     const preview = await previewOf(parent, [listed(a)]);
     expect([problemsOf(preview), preview.fingerprint]).toEqual([[['item_choice_required', a]], null]);
-    expect(resumeOf(preview, a)).toMatchObject({ verdict: 'choose', changed: ['ran_since'], worktree: { commits: 1 } });
+    expect(resumeOf(preview, a)).toMatchObject({ verdict: 'choose', changed: ['ran_since', 'committed_since'], worktree: { commits: 1 } });
     expect(resumeOf(await previewOf(parent, [listed(a, { previous: 'carry' })]), a).verdict).toBe('carry');
     expect(resumeOf(await previewOf(parent, [listed(a, { previous: 'redo' })]), a).verdict).toBe('continue');
   });

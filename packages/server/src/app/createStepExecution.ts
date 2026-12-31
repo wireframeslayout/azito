@@ -22,6 +22,7 @@ import type { ThreadGate } from '../modules/threads/ThreadGate';
 import { BatchCoordinator, type BatchTiming } from '../modules/workflows/batch/BatchCoordinator';
 import { batchPartner } from '../modules/workflows/batch/batchPartner';
 import { createBatchWorkspace } from '../modules/workflows/batch/batchWorkspace';
+import { ParentHeadTrail } from '../modules/workflows/batch/parentHeadTrail';
 import { decideItem } from '../modules/workflows/batch/decideItem';
 import type { MergePort } from '../modules/workflows/batch/MergePort';
 import { WaitingBatchItems } from '../modules/workflows/batch/waitingBatchItems';
@@ -114,10 +115,11 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     db, conversations, rows, sender, watcher, taskRepo: deps.taskRepo, workspace, stopMs: timing.stopMs,
     guard: new ReadOnlyGuard({ db, rows, git: deps.git, serverRepo: deps.serverRepo, warn }),
   });
+  const batchWorkspace = createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory, deps.worktreeServiceFactory);
   const coordinator: BatchCoordinator = new BatchCoordinator({
     db,
     gate: deps.batch.gate,
-    workspace: createBatchWorkspace(workspace, deps.serverRepo, deps.transportFactory, deps.worktreeServiceFactory),
+    workspace: batchWorkspace,
     merge: deps.batch.merge,
     runner: () => runner,
     starter: deps.batch.starter,
@@ -129,6 +131,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     db,
     partners: { agent: conversation, evaluate: conversation, threads: batchPartner(coordinator) },
     worktree: conversation,
+    trail: new ParentHeadTrail({ state: coordinator.state, workspace: batchWorkspace, warn }),
   });
   const runner: StepRunner = new StepRunner(db, runtime, (run, moved) => {
     deps.changed(run, moved);
