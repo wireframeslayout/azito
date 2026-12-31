@@ -384,7 +384,8 @@ export const automationRouteContract = {
     summary: 'Turn off. Fires with no run never start; runs at work go on unless `running` is `stop`. 409 `steps_still_running` leaves it off.',
     params,
     body: z.object({ running: z.enum(['stop', 'keep']).optional() }).strict(),
-    response: automationSchema,
+    // With how many runs are still at work once it is off.
+    response: automationSchema.extend({ running: z.number().int().nonnegative() }),
     errors: { ...errors, 503: errorSchema },
     validateInput: true,
   },

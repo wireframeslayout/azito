@@ -16,8 +16,10 @@ export interface ThreadAutomation {
   /** `undefined` until it is known. */
   automation: AutomationView | null | undefined;
   error: SessionRefusal | null;
-  /** Reads again; `set` says at once what a request has just answered, until a read made after it arrives. */
-  reload: () => void;
+  /** Reads again, and says the number of that read: `readSeq` reaches it once it has arrived. */
+  reload: () => number;
+  readSeq: number;
+  /** Says at once what a request has just answered, until a read made after it arrives. */
   set: (automation: AutomationView) => void;
 }
 
@@ -75,7 +77,8 @@ export function useThreadAutomation(threadId: number, has: boolean, isVisible: b
   return {
     automation,
     error: data ? null : loaded.error,
-    reload: () => { refresh(); },
+    reload: refresh,
+    readSeq: dataSeq,
     set: (next) => setSaid({ seq: refresh(), automation: next }),
   };
 }

@@ -27,7 +27,7 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
   const controls = useAutomationSwitch(state, onDeleted);
   const guard = usePressGuard(() => {});
   const { automation } = state;
-  const enabled = !!automation?.enabled && !controls.turningOff;
+  const enabled = !!automation?.enabled;
 
   // The button that was pressed may be gone: the keyboard goes to the one that stands there now.
   const focusMain = () => requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>('[data-main]')?.focus());
@@ -53,29 +53,35 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
     else if (destination === 'profiles') navigate(paths.settings('execution-profiles'));
     else open('project', { projectId: automation.projectId, section: PROJECT_SECTIONS[destination] });
   };
-  const paused = controls.turningOff ? null : automation.pausedReason;
+  const paused = automation.pausedReason;
+  const off = controls.sending ? 'turningOff' : controls.unsure ? 'unsure' : null;
 
   return (
     <section ref={bar} className="automation-bar" aria-label={t('bar.label')} {...guard.handlers}>
       <div className="automation-bar-row">
         <div className="automation-bar-state" role="status">
-          <Chip tone={enabled ? 'green' : paused ? 'red' : 'default'}>{t(enabled ? 'bar.on' : 'bar.off')}</Chip>
-          {enabled && automation.nextRunAt && (
+          <Chip tone={off === 'unsure' ? 'orange' : off ? 'default' : enabled ? 'green' : paused ? 'red' : 'default'}>{t(`bar.${off ?? (enabled ? 'on' : 'off')}`)}</Chip>
+          {!off && enabled && automation.nextRunAt && (
             <span className="automation-meta">
               {t('bar.next', { time: formatRunTime(automation.nextRunAt, i18n.language, automation.trigger.kind === 'schedule' ? automation.trigger.timeZone : undefined) })}
             </span>
           )}
-          {enabled && automation.trigger.kind === 'issue' && <span className="automation-meta">{t('bar.watching')}</span>}
+          {!off && enabled && automation.trigger.kind === 'issue' && <span className="automation-meta">{t('bar.watching')}</span>}
         </div>
         <div className="automation-buttons">
           {enabled
-            ? <Button size="sm" data-main data-press={pressValue('automation', 'off')} onClick={() => void controls.turnOff(automation.id)}>{t('bar.turnOff')}</Button>
+            ? <Button size="sm" data-main data-press={pressValue('automation', 'off')} disabled={controls.sending} onClick={() => void controls.turnOff(automation.id)}>{t('bar.turnOff')}</Button>
             : <Button size="sm" variant="primary" data-main data-press={pressValue('automation', 'on')} onClick={() => setReviewing(true)}>{t('bar.turnOn')}</Button>}
           {enabled && <Button size="sm" data-press={pressValue('automation', 'look')} onClick={() => setReviewing(true)}>{t('bar.look')}</Button>}
           <Button size="sm" data-press={pressValue('automation', 'edit')} onClick={edit}>{t('bar.edit')}</Button>
           <Button size="sm" variant="ghost" data-press={pressValue('automation', 'delete')} disabled={controls.deleting} onClick={() => void controls.askDelete(automation)}>{t('bar.delete')}</Button>
         </div>
       </div>
+      {controls.unsure && (
+        <Notice tone="warning" role="alert" action={<Button size="sm" data-press={pressValue('automation', 'retry')} onClick={() => void controls.turnOff(automation.id)}>{t('retry')}</Button>}>
+          {t('bar.unsureNotice')}
+        </Notice>
+      )}
       {paused && (
         <Notice tone="warning" role="alert" action={<Button size="sm" data-press={pressValue('automation', 'again')} onClick={() => setReviewing(true)}>{t('bar.again')}</Button>}>
           {t(paused === 'failures' ? 'bar.pausedFailures' : 'bar.pausedChanged')}

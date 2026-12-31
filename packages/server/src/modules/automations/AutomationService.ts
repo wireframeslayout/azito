@@ -311,7 +311,7 @@ export class AutomationService {
    * waited for. Runs at work are left to go on unless `stop` is said; it stays off when one is then not seen to have
    * stopped.
    */
-  async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView> {
+  async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView & { running: number }> {
     const automation = this.require(id);
     // Turning off cancels these at once (a trigger): what was made for them is put away below.
     const ofIssues = this.deps.fires.unstartedDue(id).filter((fire) => fire.input.issue);
@@ -320,7 +320,7 @@ export class AutomationService {
     this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
     await this.deps.runner.discard(ofIssues);
     await this.onceOutOfTheWay(id, running, async () => undefined);
-    return this.get(id);
+    return { ...this.get(id), running: this.deps.runner.atWork(id).length };
   }
 
   private changed(current: AutomationPreviewView): AutomationError {

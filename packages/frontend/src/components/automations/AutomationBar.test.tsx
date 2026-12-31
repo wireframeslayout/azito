@@ -22,7 +22,7 @@ vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 
 let current: AutomationView | null;
-let fires: Array<{ state: string }>;
+let running: number;
 let disable: (running: string) => Promise<{ status: number; body: unknown }>;
 let remove: (running: string | undefined) => { status: number; body: unknown };
 const calls = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route)
@@ -38,14 +38,13 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
   vi.useFakeTimers();
   current = automation({ enabled: true });
-  fires = [];
-  disable = async () => { current = automation({ enabled: false }); return { status: 200, body: current }; };
+  running = 0;
+  disable = async () => { current = automation({ enabled: false }); return { status: 200, body: { ...current, running } }; };
   remove = () => ({ status: 200, body: { ok: true } });
   mocks.confirm.mockResolvedValue(true);
   vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input?: { body?: { running: string }; query?: { running?: string } }) => {
     if (route === 'GET /api/automations') return { status: 200, body: { automations: current ? [current] : [] } };
     if (route === 'POST /api/automations/:id/disable') return disable(input!.body!.running);
-    if (route === 'GET /api/automations/:id/fires') return { status: 200, body: { fires, nextBefore: null } };
     return remove(input!.query?.running);
   }) as never);
 });
@@ -59,19 +58,41 @@ const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 const show = async () => { const view = render(<Host />); await settle(); return view; };
 const press = async (name: string) => { fireEvent.click(screen.getByRole('button', { name })); await settle(); };
 
-it('says it is off as soon as it is pressed, and asks nothing when no run is at work', async () => {
+it('does not say it is off before the hub has answered', async () => {
   disable = () => new Promise(() => {});
   await show();
   await press('Turn off');
-  expect(screen.getByText('Off')).toBeTruthy();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('Turning off…')).toBeTruthy();
+  expect(screen.queryByText('Off')).toBeNull();
 });
 
-it('asks about the runs at work after turning off, and stops them only when told to', async () => {
-  fires = [{ state: 'started' }, { state: 'ended' }];
+it('says it cannot tell after ten seconds without an answer, reads again and offers another try', async () => {
+  disable = () => new Promise(() => {});
   await show();
   await press('Turn off');
-  expect(screen.getByRole('dialog', { name: 'Runs at work: 1' })).toBeTruthy();
+  const reads = calls('GET /api/automations').length;
+  await settle(10_000);
+  expect(screen.getByText('Cannot tell whether it is off')).toBeTruthy();
+  expect(screen.queryByText('Off')).toBeNull();
+  expect(calls('GET /api/automations').length).toBeGreaterThan(reads);
+  disable = async () => { current = automation({ enabled: false }); return { status: 200, body: { ...current, running: 0 } }; };
+  await press('Try again');
+  expect(screen.getByText('Off')).toBeTruthy();
+});
+
+it('says it cannot tell when the request did not arrive', async () => {
+  disable = async () => { throw new Error('Failed to fetch'); };
+  await show();
+  await press('Turn off');
+  expect(screen.getByText('Cannot tell whether it is off')).toBeTruthy();
+  expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+});
+
+it('asks about the runs at work the hub counts, and stops them only when told to', async () => {
+  running = 2;
+  await show();
+  await press('Turn off');
+  expect(screen.getByRole('dialog', { name: 'Runs at work: 2' })).toBeTruthy();
   expect(calls('POST /api/automations/:id/disable').map((call) => call.body!.running)).toEqual(['keep']);
   await press('Stop them too');
   expect(calls('POST /api/automations/:id/disable').map((call) => call.body!.running)).toEqual(['keep', 'stop']);

@@ -148,7 +148,9 @@
     "noAnswer": "返事が分かりません",
     "stillStopping": "切れていますが、まだ止まりきっていない回があります",
     "notDeletedStillStopping": "まだ止まりきっていない回があるので、消していません",
-    "runsUnknown": "切れました。動いている回を読めませんでした。"
+    "turningOff": "切っています…",
+    "unsure": "切れたか分かりません",
+    "unsureNotice": "返事がありません。もう一度切ってください。"
   },
   "running": {
     "title": "動いている回が {{count}} 件あります",

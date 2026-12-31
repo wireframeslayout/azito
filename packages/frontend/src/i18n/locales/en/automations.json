@@ -148,7 +148,9 @@
     "noAnswer": "No answer came",
     "stillStopping": "It is off, but a run is not yet seen to have stopped",
     "notDeletedStillStopping": "Not deleted: a run is not yet seen to have stopped",
-    "runsUnknown": "Turned off. The runs at work could not be read."
+    "turningOff": "Turning off…",
+    "unsure": "Cannot tell whether it is off",
+    "unsureNotice": "No answer came. Turn it off again."
   },
   "running": {
     "title": "Runs at work: {{count}}",
