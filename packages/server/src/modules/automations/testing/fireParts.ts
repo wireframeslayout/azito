@@ -2,10 +2,15 @@
 import {
   execution, gate, harness, runs, starter, threads, whenRunChanges,
 } from '../../../app/testing/workflowStartHarness';
+import type { NotificationEvent } from '../../notifications/NotificationEvent';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { SqliteRunStepRepository } from '../../workflows/steps/SqliteRunStepRepository';
 import { SqliteStepsRunStore } from '../../workflows/steps/SqliteStepsRunStore';
 import { AutomationFireRunner } from '../AutomationFireRunner';
+import { AutomationFireThreads } from '../AutomationFireThreads';
+import { AutomationOutcomes } from '../AutomationOutcomes';
+import type { AutomationPreview } from '../AutomationPreview';
+import { AutomationSchedule } from '../AutomationSchedule';
 import { SqliteAutomationFireRepository } from '../SqliteAutomationFireRepository';
 import { SqliteAutomationRepository } from '../SqliteAutomationRepository';
 
@@ -15,11 +20,18 @@ export interface FireWorld {
   now: number;
   announced: Array<[number, string | null]>;
   changedThreads: number[];
+  events: NotificationEvent[];
+  audited: unknown[];
+  warnings: string[];
+  /** The clock's timers not run yet. */
+  timers: Array<{ work: () => void; ms: number }>;
 }
 
-export const newWorld = (): FireWorld => ({ blocked: false, now: Date.parse('2026-01-01T00:00:00Z'), announced: [], changedThreads: [] });
+export const newWorld = (): FireWorld => ({
+  blocked: false, now: Date.parse('2026-01-01T00:00:00Z'), announced: [], changedThreads: [], events: [], audited: [], warnings: [], timers: [],
+});
 
-export function fireParts(world: FireWorld) {
+export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'look'>) {
   const { db } = harness;
   const fires = new SqliteAutomationFireRepository(db);
   const threadArchive = new ThreadArchiveService(threads, {
@@ -33,21 +45,45 @@ export function fireParts(world: FireWorld) {
     close: async (threadId) => { db.prepare("UPDATE sessions SET archived_at = datetime('now') WHERE task_id = ? AND archived_at IS NULL").run(threadId); },
     reopened: () => undefined,
   }, gate);
+  const automations = new SqliteAutomationRepository(db);
+  const notificationBus = {
+    emit: (event: NotificationEvent) => {
+      world.events.push(event);
+      if (event.type === 'thread:updated') world.changedThreads.push(event.payload.threadId);
+    },
+  };
+  const auditLog = { record: (entry: unknown) => world.audited.push(entry) };
+  const store = new SqliteStepsRunStore(db);
+  const warn = (message: string) => { world.warnings.push(message); };
   const runner = new AutomationFireRunner({
     fires,
-    automations: new SqliteAutomationRepository(db),
+    automations,
     threads,
-    threadArchive,
+    fireThreads: new AutomationFireThreads({ fires, threads, threadArchive, notificationBus, warn }),
+    outcomes: new AutomationOutcomes({ automations, auditLog, notificationBus }),
+    check: { automations, threads, threadArchive, preview, fires, store, isBlocked: () => world.blocked, now: () => world.now },
     starter,
     runs,
-    store: new SqliteStepsRunStore(db),
+    store,
     rows: new SqliteRunStepRepository(db),
-    isBlocked: () => world.blocked,
     announce: (threadId, status) => { world.announced.push([threadId, status]); },
-    notificationBus: { emit: (event) => { if (event.type === 'thread:updated') world.changedThreads.push(event.payload.threadId); } },
+    notificationBus,
     now: () => world.now,
-    warn: () => undefined,
+    warn,
   });
   whenRunChanges((run) => runner.runChanged(run));
-  return { fires, runner, threadArchive };
+  const schedule = new AutomationSchedule({
+    automations,
+    fires,
+    runner,
+    isBlocked: () => world.blocked,
+    notificationBus,
+    clock: {
+      now: () => world.now,
+      setTimeout: (work, ms) => { const timer = { work, ms }; world.timers.push(timer); return timer; },
+      clearTimeout: (timer) => { world.timers = world.timers.filter((other) => other !== timer); },
+    },
+    warn,
+  });
+  return { fires, runner, threadArchive, schedule, automations };
 }

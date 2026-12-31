@@ -85,7 +85,11 @@ const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify
   ), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/enable', async (request, reply) => (
-    answer(reply, () => service.enable(Number(request.params.id)))
+    answer(reply, () => service.enable(Number(request.params.id), request.body.fingerprint, actorOf(request)))
+  ), options);
+
+  registerRoute(fastify, 'POST /api/automations/:id/disable', async (request, reply) => (
+    answer(reply, () => service.disable(Number(request.params.id), request.body.running ?? 'keep', actorOf(request)))
   ), options);
 
   done();

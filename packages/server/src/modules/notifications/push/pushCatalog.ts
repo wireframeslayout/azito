@@ -24,6 +24,8 @@ const catalog = {
     'firewall.blocked':      { title: 'AZITO: Windows Firewall', body: '{{serverName}}: inbound Block rules: {{rules}}. {{commands}}' },
     'firewall.missing_allow': { title: 'AZITO: Windows Firewall', body: '{{serverName}}: no inbound Allow rule could apply. {{commands}}' },
     'agent.idle':            { title: 'AZITO: Agent Idle',         body: '{{label}} became idle on {{serverName}}' },
+    'automation.changed':    { title: 'AZITO: Automation Turned Off', body: 'Automation "{{name}}" was turned off because what it runs has changed. Check it and turn it on again' },
+    'automation.failures':   { title: 'AZITO: Automation Turned Off', body: 'Automation "{{name}}" was turned off after failing 3 times in a row' },
   },
   ja: {
     'test':                  { title: 'AZITO: テスト通知',          body: 'プッシュ通知は正常に動作しています' },
@@ -43,6 +45,8 @@ const catalog = {
     'firewall.blocked':      { title: 'AZITO: Windows ファイアウォール', body: '{{serverName}}: 受信 Block 規則: {{rules}}。{{commands}}' },
     'firewall.missing_allow': { title: 'AZITO: Windows ファイアウォール', body: '{{serverName}}: 適用可能な受信 Allow 規則がありません。{{commands}}' },
     'agent.idle':            { title: 'AZITO: エージェント待機',    body: '{{label}}が{{serverName}}上で待機状態になりました' },
+    'automation.changed':    { title: 'AZITO: オートメーションを切りました', body: 'オートメーション「{{name}}」は、動かす中身が変わったため切れました。確かめてから入れ直してください' },
+    'automation.failures':   { title: 'AZITO: オートメーションを切りました', body: 'オートメーション「{{name}}」は、3 回続けて失敗したため切れました' },
   },
 } as const;
 

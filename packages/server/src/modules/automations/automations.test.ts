@@ -86,9 +86,11 @@ beforeEach(async () => {
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
-  const { fires, runner } = fireParts(newWorld());
+  const preview = new AutomationPreview(sources);
+  const { fires, runner } = fireParts(newWorld(), preview);
   const service = new AutomationService({
     repo, fires, runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    preview, now: () => Date.now(),
   });
   app = Fastify();
   app.addHook('onRequest', async (request) => {
@@ -96,7 +98,7 @@ beforeEach(async () => {
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
   const trial = new AutomationTrial({ ...sources, runs, fires, runner, gate, now: () => 0 });
-  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources), trial });
+  await app.register(automationRoutes, { service, preview, trial });
 });
 
 afterEach(async () => {
@@ -224,15 +226,16 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(second.json()).toMatchObject({ code: 'rev_conflict', automation: { name: 'First', rev: 2 } });
   });
 
-  it('does not turn anything on yet, and deletes the automation without its thread', async () => {
+  it('deletes the automation without its thread, and turns on no issue target', async () => {
     const automation = await created();
-    const enable = await app.inject({ method: 'POST', url: `/api/automations/${automation.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
+    const watching = await created(issues(['ready']));
+    const enable = await app.inject({ method: 'POST', url: `/api/automations/${watching.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
     expect(enable.statusCode).toBe(409);
     expect(enable.json()).toMatchObject({ code: 'automations_not_available' });
     expect((await app.inject({ method: 'DELETE', url: `/api/automations/${automation.id}` })).statusCode).toBe(200);
     expect((await app.inject(`/api/automations/${automation.id}`)).statusCode).toBe(404);
     expect(threads.find(automation.threadId)).not.toBeNull();
-    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.deleted']);
+    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.created', 'automation.deleted']);
   });
 
   it('shows what would run, with a fingerprint that a run of a new subthread would have too', async () => {
@@ -348,6 +351,7 @@ describe('automations', { timeout: 120_000 }, () => {
       ['GET', '/api/automations'], ['POST', '/api/automations'], ['GET', `/api/automations/${automation.id}`],
       ['PUT', `/api/automations/${automation.id}`], ['DELETE', `/api/automations/${automation.id}`],
       ['POST', `/api/automations/${automation.id}/preview`], ['POST', `/api/automations/${automation.id}/enable`],
+      ['POST', `/api/automations/${automation.id}/disable`],
       ['POST', `/api/automations/${automation.id}/trial/preview`], ['POST', `/api/automations/${automation.id}/trial`],
       ['GET', `/api/automations/${automation.id}/fires`], ['POST', `/api/automations/${automation.id}/fires/1/cancel`],
     ] as const;

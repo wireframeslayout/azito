@@ -5,6 +5,9 @@ import { hashFireInput, type AutomationFire, type FireInput } from './Automation
 interface FireRow {
   id: number;
   automation_id: number;
+  automation_rev: number;
+  approval_no: number | null;
+  due_at: string | null;
   number: number;
   kind: AutomationFire['kind'];
   state: AutomationFire['state'];
@@ -21,13 +24,16 @@ interface FireRow {
   ended_at: string | null;
 }
 
-const COLUMNS = `id, automation_id, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
+const COLUMNS = `id, automation_id, automation_rev, approval_no, due_at, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
   run_id, cancel_requested, waiting_since, created_at, ended_at`;
 
 function toFire(row: FireRow): AutomationFire {
   return {
     id: row.id,
     automationId: row.automation_id,
+    automationRev: row.automation_rev,
+    approvalNo: row.approval_no,
+    dueAt: row.due_at,
     number: row.number,
     kind: row.kind,
     state: row.state,
@@ -88,6 +94,17 @@ export interface NewTrialFire {
   snapshot: string;
 }
 
+/** A fire for a scheduled time, not looked at yet. */
+export interface NewDueFire {
+  automationId: number;
+  number: number;
+  automationRev: number;
+  approvalNo: number;
+  dueAt: string;
+  input: FireInput;
+  startRequestId: string;
+}
+
 /**
  * The record of each time an automation ran. Every change names the state it goes from, so that what comes late writes
  * over nothing.
@@ -107,6 +124,43 @@ export class SqliteAutomationFireRepository {
     `).run(made.automationId, made.number, made.automationRev, JSON.stringify(made.input), hashFireInput(made.input), made.fingerprint,
       made.startRequestId, made.snapshot);
     return this.find(Number(inserted.lastInsertRowid))!;
+  }
+
+  /** Takes a time or an issue for the automation. False when it was taken before: it is not to run again. */
+  markSeen(automationId: number, sourceKey: string): boolean {
+    return this.db.prepare("INSERT OR IGNORE INTO automation_seen (automation_id, source_key, why) VALUES (?, ?, 'fired')")
+      .run(automationId, sourceKey).changes > 0;
+  }
+
+  insertDue(made: NewDueFire, sourceKey: string): AutomationFire {
+    const inserted = this.db.prepare(`
+      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, approval_no, due_at, source_key, state, input_json,
+        input_hash, start_request_id)
+      VALUES (?, ?, 'due', ?, ?, ?, ?, 'reserved', ?, ?, ?)
+    `).run(made.automationId, made.number, made.automationRev, made.approvalNo, made.dueAt, sourceKey, JSON.stringify(made.input), hashFireInput(made.input),
+      made.startRequestId);
+    return this.find(Number(inserted.lastInsertRowid))!;
+  }
+
+  /** What a `due` fire is to start from, written after it was looked at. False when it is no longer to be started. */
+  setSnapshot(id: number, snapshot: string, fingerprint: string): boolean {
+    return this.db.prepare("UPDATE automation_fires SET snapshot_json = ?, approved_hash = ? WHERE id = ? AND state = 'reserved'")
+      .run(snapshot, fingerprint, id).changes > 0;
+  }
+
+  setSkipped(id: number, reason: string): boolean {
+    return this.db.prepare(`UPDATE automation_fires SET state = 'skipped', reason = ?, reason_detail = NULL, waiting_since = NULL,
+      ended_at = datetime('now') WHERE id = ? AND state = 'reserved'`).run(reason, id).changes > 0;
+  }
+
+  hasNewerDue(automationId: number, fireId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM automation_fires WHERE automation_id = ? AND kind = 'due' AND id > ?")
+      .get(automationId, fireId) !== undefined;
+  }
+
+  hasWaitingApproval(automationId: number): boolean {
+    return this.db.prepare("SELECT 1 FROM automation_fires WHERE automation_id = ? AND state = 'waiting_approval'")
+      .get(automationId) !== undefined;
   }
 
   find(id: number): AutomationFire | null {
@@ -186,14 +240,15 @@ export class SqliteAutomationFireRepository {
       .run(runId, id);
   }
 
-  setEnded(id: number, outcome: NonNullable<AutomationFire['outcome']>, reason: string | null): void {
-    this.db.prepare(`UPDATE automation_fires SET state = 'ended', outcome = ?, reason = ?, ended_at = datetime('now')
-      WHERE id = ? AND state = 'started'`).run(outcome, reason, id);
+  /** False, as of the other ways a fire ends, when the fire was not in a state it ends from: nothing was written. */
+  setEnded(id: number, outcome: NonNullable<AutomationFire['outcome']>, reason: string | null): boolean {
+    return this.db.prepare(`UPDATE automation_fires SET state = 'ended', outcome = ?, reason = ?, ended_at = datetime('now')
+      WHERE id = ? AND state = 'started'`).run(outcome, reason, id).changes > 0;
   }
 
-  setFailed(id: number, reason: string, detail: string | null, runId: number | null): void {
-    this.db.prepare(`UPDATE automation_fires SET state = 'failed', reason = ?, reason_detail = ?, run_id = COALESCE(?, run_id), ended_at = datetime('now')
-      WHERE id = ? AND state IN ('reserved', 'started')`).run(reason, detail, runId, id);
+  setFailed(id: number, reason: string, detail: string | null, runId: number | null): boolean {
+    return this.db.prepare(`UPDATE automation_fires SET state = 'failed', reason = ?, reason_detail = ?, run_id = COALESCE(?, run_id), ended_at = datetime('now')
+      WHERE id = ? AND state IN ('reserved', 'started')`).run(reason, detail, runId, id).changes > 0;
   }
 
   /** Ends a fire that has no run, so that it never starts. */
