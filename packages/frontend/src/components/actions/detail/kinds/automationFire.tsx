@@ -33,7 +33,7 @@ function Content({ detail }: DetailProps<Detail, FireDraft>) {
   );
 }
 
-function Answer({ item, draft, setDraft, holds, press, disabled }: DetailProps<Detail, FireDraft>) {
+function Answer({ item, draft, setDraft, holds, press, disabled, missing }: DetailProps<Detail, FireDraft>) {
   const { t } = useTranslation('workspace');
   return (
     <RadioChoices
@@ -43,6 +43,7 @@ function Answer({ item, draft, setDraft, holds, press, disabled }: DetailProps<D
       value={draft && holds('decision') ? draft.action : null}
       onSelect={(action) => setDraft({ action }, ['decision'])}
       disabled={disabled}
+      answerMissing={missing === 'choose' || missing === 'reselect'}
     />
   );
 }

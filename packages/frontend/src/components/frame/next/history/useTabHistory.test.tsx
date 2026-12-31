@@ -140,6 +140,26 @@ describe('"back" and "forward" over the tabs', () => {
     expect(shown()).toBe('a');
   });
 
+  it.each([false, true])('keeps the mobile list through a wide replacement and back on mobile (split panes: %s)', async (split) => {
+    const router = await mount();
+    for (const name of ['a', 'b', 'c']) await open(name);
+    if (split) await run(() => change((state) => moveToSide(state, tab('c').key, 'right')));
+    narrow.value = true;
+    await run(() => refreshScreen());
+    await run(() => router.navigate('/', { replace: true, state: { mobileList: true, tabViews: [now.tabs.find((candidate) => candidate.title === 'c')!.no] } }));
+
+    // Rotation to landscape widens the workspace; closing a tab replaces the current entry.
+    narrow.value = false;
+    await run(() => refreshScreen());
+    await close('c');
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
+
+    // Returning to portrait still restores the list over the tabs that remain.
+    narrow.value = true;
+    await run(() => refreshScreen());
+    expect((window.history.state as { usr?: { mobileList?: boolean } }).usr?.mobileList).toBe(true);
+  });
+
   it('adds nothing for the same tab chosen again, or a new title', async () => {
     await mount();
     await open('a');

@@ -414,6 +414,7 @@ describe('what stays', () => {
 
   it('offers a keyboard and touch path to the first missing answer when IntersectionObserver is unavailable', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
     hub.items = [confirmation(1)];
     hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
     await mount();
@@ -423,12 +424,24 @@ describe('what stays', () => {
     const scrollIntoView = vi.fn();
     firstChoice.scrollIntoView = scrollIntoView;
     await click(jump);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
     expect(document.activeElement).toBe(firstChoice);
+  });
+
+  it('keeps the missing-answer hint as status text beside a wide detail', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 1200;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
   });
 
   it('takes a required plan comment to the comment field', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
     hub.items = [sourced(1, 'run_decision')];
     hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30), questions: null, questionsReadable: true });
     await mount();
@@ -442,6 +455,7 @@ describe('what stays', () => {
 
   it('takes the first unanswered question, permission, ToDo, proposal, issue, step, and grouped item to the right control', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
     const cases = [
       {
         item: sourced(1, 'session_request', { openFirst: false }),
@@ -450,6 +464,13 @@ describe('what stays', () => {
           { question: 'Second?', options: [{ label: 'second' }, { label: 'later' }] },
         ] } }),
         target: /first/,
+      },
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+          { question: 'Pick several?', multiSelect: true, options: [{ label: 'first multi' }, { label: 'later' }] },
+        ] } }),
+        target: /first multi/,
       },
       { item: sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), detail: {
         taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
@@ -460,7 +481,7 @@ describe('what stays', () => {
         detail: request({ kind: 'permission', tool: 'Bash', input: { command: 'echo hi' } }),
         target: /Allow once/,
       },
-      { item: sourced(1, 'wiki_proposal'), detail: proposal(), target: /I checked the listed places/ },
+      { item: sourced(1, 'wiki_proposal'), detail: proposal(), target: /^Apply$/ },
       { item: sourced(1, 'automation_fire', { choices: [
         { id: 'start', label: 'Start', labelKey: 'start', recommended: false, answer: { action: 'start' } },
         { id: 'decline', label: 'Decline', labelKey: 'decline', recommended: false, answer: { action: 'decline' } },
@@ -469,6 +490,9 @@ describe('what stays', () => {
         issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Body', bodyChanged: false, settings: 'same',
       }, target: /Start/ },
       { item: sourced(1, 'run_step'), detail: step(), target: /Approve/ },
+      { item: sourced(1, 'run_decision'), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
+      }, target: /Approve/ },
       { item: sourced(1, 'run_item', { choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
         attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
       }, target: /Retry/ },
@@ -491,6 +515,7 @@ describe('what stays', () => {
 
   it('skips answered questions and points to the first unanswered question', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
     hub.items = [sourced(1, 'session_request', { openFirst: false })];
     hub.details.set('1', request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
       { question: 'First?', options: [{ label: 'first' }, { label: 'alternate' }] },
@@ -502,6 +527,65 @@ describe('what stays', () => {
     await choose('first');
     await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
     expect(document.activeElement).toHaveAccessibleName('second');
+  });
+
+  it('marks only the required step evaluation after approval, and the instruction after sending it back', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4 }] }));
+    await mount();
+    await open('Question 1');
+    const hint = () => within(detail()).getByRole('button', { name: /Go to the answer/ });
+    await click(hint());
+    await choose('Approve');
+    const evaluation = within(detail()).getByRole('radio', { name: 'Looks good' });
+    expect(evaluation).toHaveAttribute('data-answer-missing', '');
+    expect(within(detail()).getByRole('radio', { name: 'Send back' })).not.toHaveAttribute('data-answer-missing');
+    await click(hint());
+    expect(document.activeElement).toBe(evaluation);
+    await choose('Looks good');
+    await choose('Send back');
+    const instruction = within(detail()).getByRole('textbox', { name: 'What to do instead' });
+    expect(instruction).toHaveAttribute('data-answer-missing', '');
+    await click(hint());
+    expect(document.activeElement).toBe(instruction);
+  });
+
+  it('marks the proposal action first, then the first unchecked required confirmation', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'wiki_proposal')];
+    hub.details.set('1', proposal({ requiresUnseenConfirmation: true, unseenChanges: [{ type: 'add', text: 'unseen line' }] }));
+    await mount();
+    await open('Question 1');
+    const apply = within(detail()).getByRole('button', { name: /^Apply$/ });
+    expect(apply).toHaveAttribute('data-answer-missing', '');
+    await click(apply);
+    const secrets = within(detail()).getByRole('checkbox', { name: 'I checked the listed places' });
+    const unseen = within(detail()).getByRole('checkbox', { name: 'I checked the unseen update' });
+    expect(secrets).toHaveAttribute('data-answer-missing', '');
+    expect(unseen).not.toHaveAttribute('data-answer-missing');
+    await click(secrets);
+    expect(unseen).toHaveAttribute('data-answer-missing', '');
+  });
+
+  it('points to a choice again when the plan revision makes the previous choice stale', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'run_decision', { rev: '1', openFirst: false })];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'first plan', questions: null, questionsReadable: true });
+    await mount();
+    await open('Question 1');
+    await choose('Approve');
+    hub.items = [{ ...hub.items[0], rev: '2' }];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'changed plan', questions: null, questionsReadable: true });
+    await notify();
+    const hint = within(detail()).getByRole('button', { name: /Go to the answer: Choose again/ });
+    const approve = within(detail()).getByRole('radio', { name: 'Approve' });
+    expect(approve).toHaveAttribute('data-answer-missing', '');
+    await click(hint);
+    expect(document.activeElement).toBe(approve);
   });
 
   it('does not take a click that lands on another choice than the one pressed', async () => {
@@ -921,6 +1005,7 @@ describe('when what is asked changes', () => {
     await choose('Approve');
     await change(item, approval({ fingerprint: 'f2' }));
     expect(radio('Approve')).toHaveAttribute('aria-checked', 'false');
+    expect(radio('Approve')).toHaveAttribute('data-answer-missing', '');
     expect(sendable()).toBe(false);
     await choose('Approve');
     await pressSend();

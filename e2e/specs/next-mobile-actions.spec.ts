@@ -107,6 +107,45 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
   await page.context().close();
 });
 
+test('keeps the completion notice beside the next action in portrait, landscape and wide layouts', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const names = ['横向き完了', '中幅完了', '広幅完了', '次も待つ'];
+  const thread = await threadWithActions('完了表示の仕事', names);
+  const page = await phone(browser, thread);
+  await bottom(page, 'アクション').tap();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await listRow(page, names[0]).tap();
+  await expectDetail(page, names[0]);
+  await detail(page).getByRole('radio', { name: /進める/ }).tap();
+  await detail(page).getByRole('button', { name: '送る' }).tap();
+  const notice = () => detail(page).getByText(/済みました|送信しました|ほかで答え/).first();
+  await expect(notice()).toBeVisible({ timeout: 20_000 });
+  await expect(notice()).toBeInViewport();
+  await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeInViewport();
+  await detail(page).getByRole('button', { name: '次の項目へ' }).tap();
+  await expectDetail(page, names[1]);
+
+  for (const [name, viewport] of [
+    [names[1], { width: 1000, height: 700 }],
+    [names[2], { width: 1440, height: 600 }],
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await expect(detail(page).getByRole('heading', { level: 3, name })).toBeVisible();
+    const items = await hub.harness.api<{ items: { source: string; itemId: string; rev: string; title: string }[] }>('/waiting-items');
+    const item = items.items.find((candidate) => candidate.title === name)!;
+    await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
+    await expect(notice()).toBeVisible({ timeout: 20_000 });
+    await expect(notice()).toBeInViewport();
+    await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeInViewport();
+    if (name !== names[2]) {
+      await detail(page).getByRole('button', { name: '次の項目へ' }).tap();
+      await expectDetail(page, names[2]);
+    }
+  }
+  await page.context().close();
+});
+
 test('finds the answer below a long plan and keeps the place after sending then cancelling', async ({ browser }) => {
   const longPlan = `## 長い計画\n\n${Array.from({ length: 45 }, (_, index) => `### 手順 ${index + 1}\n\n${'この段落は選択肢が最初の画面に出ない長さを作ります。'.repeat(4)}`).join('\n\n')}`;
   const thread = await threadWithActions('長い計画', ['長い確認'], longPlan);

@@ -27,7 +27,7 @@ function Content({ item, detail }: DetailProps<Action, ActionDraft>) {
   );
 }
 
-function Answer({ item, detail, draft, setDraft, press, disabled, outdated }: DetailProps<Action, ActionDraft>) {
+function Answer({ item, detail, draft, setDraft, press, disabled, outdated, missing }: DetailProps<Action, ActionDraft>) {
   const { t } = useTranslation('workspace');
   if (item.kind === 'todo' || item.choices.length === 0) return null;
   const selected = draft?.action === 'choose' ? draft.optionId : null;
@@ -46,6 +46,7 @@ function Answer({ item, detail, draft, setDraft, press, disabled, outdated }: De
       // Pressing the chosen one takes it away, as in the list; over changed content it chooses it anew.
       onSelect={(optionId) => setDraft(optionId === selected && !outdated ? null : { action: 'choose', optionId })}
       disabled={disabled}
+      answerMissing={missing === 'choose' || missing === 'reselect'}
     />
   );
 }

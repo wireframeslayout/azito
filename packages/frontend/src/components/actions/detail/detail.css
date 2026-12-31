@@ -38,6 +38,9 @@
 .action-detail-controls { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) 0; }
 .action-detail-controls .action-row-comment { flex-basis: auto; flex-shrink: 0; }
 .action-detail-send { display: flex; flex-shrink: 0; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+.action-detail-send-done { min-height: 0; max-height: 60%; }
+.action-detail-send-done > .action-detail-notices, .action-detail-send-done > .action-detail-buttons { flex-shrink: 0; }
+.action-detail-send-kept { min-height: 0; overflow-y: auto; }
 .action-detail-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: var(--touch-target); }
 .action-detail-hint { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--font-xs); }
 .action-detail-hint-button { min-height: var(--touch-target); padding: 0; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--font-xs); text-align: left; text-decoration: underline; text-underline-offset: var(--space-1); cursor: pointer; }

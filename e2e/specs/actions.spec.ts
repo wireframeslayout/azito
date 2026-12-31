@@ -216,6 +216,13 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
       body: '詳細の欄から反映した。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
     }),
   });
+  const { proposalId: rejectedProposalId } = await harness.api<{ proposalId: number }>('/wiki/proposals', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: { type: 'project', projectId }, pageId: 'from-detail-rejected', title: '詳細から断るページ', kind: 'fact', source: 'e2e',
+      body: '詳細の欄から断った。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+    }),
+  });
   const outside: string[] = [];
   app.on('request', (request) => { if (request.url().includes('example.invalid')) outside.push(request.url()); });
   await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
@@ -241,9 +248,18 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   expect(outside).toEqual([]);
 
   await row('詳細から反映するページ').getByRole('button', { name: '詳細から反映するページ' }).click();
+  await app.setViewportSize({ width: 320, height: 568 });
   await detail.getByRole('button', { name: '反映' }).click();
   await detail.getByRole('button', { name: '送る' }).click();
   await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${proposalId}`)).status, { timeout: 20_000 }).toBe('applied');
+
+  await expect(detail.getByRole('button', { name: '次の項目へ' })).toBeVisible();
+  await detail.getByRole('button', { name: '次の項目へ' }).click();
+  await app.setViewportSize({ width: 390, height: 844 });
+  await expect(detail.getByRole('heading', { level: 3, name: '詳細から断るページ' })).toBeVisible();
+  await detail.getByRole('button', { name: '断る' }).click();
+  await detail.getByRole('button', { name: '送る' }).click();
+  await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${rejectedProposalId}`)).status, { timeout: 20_000 }).toBe('rejected');
 
   await app.setViewportSize({ width: 320, height: 800 });
   expect(await app.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);

@@ -55,6 +55,7 @@ export function useTabHistory(opening: boolean): void {
   const narrow = useIsMobile();
   const memory = useRef({
     key: null as string | null,
+    narrow,
     index: 0,
     state: null as unknown,
     pathname: '',
@@ -78,6 +79,8 @@ export function useTabHistory(opening: boolean): void {
   const tie = () => {
     const m = memory.current;
     const { pathname, search, hash, key } = location;
+    const resized = m.key === key && m.narrow !== narrow;
+    m.narrow = narrow;
     const state = location.state as Record<string, unknown> | null;
     // The sets as they will be once what is selected here is drawn: a selection is not published yet.
     let restored: RestorePlan['sets'] | null = null;
@@ -175,7 +178,7 @@ export function useTabHistory(opening: boolean): void {
       navigate(-1);
       return;
     }
-    const step = stepFor(prev, next, recorded);
+    const step = resized ? 'replace' : stepFor(prev, next, recorded);
     Object.assign(m, { view: next, screen });
     // What the entry says is what is on screen, or is about to be written: what was noted for it is not needed any more.
     m.unwritten.delete(key);
@@ -189,7 +192,6 @@ export function useTabHistory(opening: boolean): void {
       // On a narrow screen, another tab than the entry had (the list's was closed) is not under the item it showed.
       const another = narrow && recorded !== null && tabViews.some((no) => !recorded.includes(no));
       const replacement: Record<string, unknown> = { ...state, ...(another && { mobileDetail: undefined }), tabViews };
-      if (!narrow) delete replacement.mobileList;
       navigate(to, { replace: true, state: replacement });
       return;
     }
