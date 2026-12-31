@@ -22,6 +22,8 @@ export interface RecordedTime {
 export function recordDueTime(id: number, now: Date, skippedAs: string | null, { automations, fires }: RecordDueTimeDeps): RecordedTime | null {
   const automation = automations.find(id);
   if (!automation?.enabled || automation.trigger.kind !== 'schedule') return null;
+  // Issues are chosen once they have been read, which is `AutomationIssueWatch`'s. A time passed over is recorded here too.
+  if (automation.target.kind === 'issues' && skippedAs === null) return null;
   const waitingFor = automations.nextAt(id);
   if (waitingFor === null) throw new Error(`Automation ${id} is on and waits for no time`);
   const found = dueTime(automation.trigger, new Date(waitingFor), now);
@@ -33,7 +35,6 @@ export function recordDueTime(id: number, now: Date, skippedAs: string | null, {
   const sourceKey = `at:${dueAt}`;
   if (!fires.markSeen(id, sourceKey)) return null;
   const { target } = automation;
-  if (target.kind !== 'fixed') throw new Error(`Automation ${id} is on with a target a schedule cannot take`);
   const number = fires.nextNumber(id);
   const fire = fires.insertDue({
     automationId: id,
@@ -41,7 +42,7 @@ export function recordDueTime(id: number, now: Date, skippedAs: string | null, {
     automationRev: automation.rev,
     approvalNo: automations.approvalNo(id),
     dueAt,
-    input: { title: `${automation.name} #${number}`, request: target.request, author: null, fetchedAt: now.toISOString() },
+    input: { title: `${automation.name} #${number}`, request: target.kind === 'fixed' ? target.request : '', author: null, fetchedAt: now.toISOString() },
     startRequestId: randomUUID(),
   }, sourceKey);
   const skipped = found.due.missed ? 'hub_was_stopped' : skippedAs;

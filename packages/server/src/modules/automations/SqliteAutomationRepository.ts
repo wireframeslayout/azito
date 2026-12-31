@@ -116,10 +116,10 @@ export class SqliteAutomationRepository {
   }
 
   /** Turns it on by what was approved. False when `rev` or `offNo` is not current, or the thread was put away. */
-  approve(id: number, rev: number, offNo: number, approval: { fingerprint: string; view: string; at: string; nextAt: string }): boolean {
+  approve(id: number, rev: number, offNo: number, approval: { fingerprint: string; view: string; at: string; nextAt: string | null }): boolean {
     return this.db.prepare(`
       UPDATE automations SET enabled = 1, paused_reason = NULL, failures = 0, approved_fingerprint = ?, approved_view_json = ?, approved_at = ?,
-        next_at = ?, approval_no = approval_no + 1, updated_at = datetime('now')
+        next_at = ?, approval_no = approval_no + 1, read_failures = 0, read_retry_at = NULL, last_checked_at = NULL, updated_at = datetime('now')
       WHERE id = ? AND rev = ? AND off_no = ? AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = automations.thread_id AND t.archived_at IS NULL)
     `).run(approval.fingerprint, approval.view, approval.at, approval.nextAt, id, rev, offNo).changes > 0;
   }

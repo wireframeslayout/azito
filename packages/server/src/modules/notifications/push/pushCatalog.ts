@@ -26,6 +26,8 @@ const catalog = {
     'agent.idle':            { title: 'AZITO: Agent Idle',         body: '{{label}} became idle on {{serverName}}' },
     'automation.changed':    { title: 'AZITO: Automation Turned Off', body: 'Automation "{{name}}" was turned off because what it runs has changed. Check it and turn it on again' },
     'automation.failures':   { title: 'AZITO: Automation Turned Off', body: 'Automation "{{name}}" was turned off after failing 3 times in a row' },
+    'automation.approval':   { title: 'AZITO: Approval Required',  body: 'Automation "{{name}}": issue {{numbers}} waits for your approval before it starts' },
+    'automation.issuesUnreadable': { title: 'AZITO: Issues Not Read', body: 'Automation "{{name}}" could not read issues 3 times in a row. It is still on and tries again at the next look' },
   },
   ja: {
     'test':                  { title: 'AZITO: テスト通知',          body: 'プッシュ通知は正常に動作しています' },
@@ -47,6 +49,8 @@ const catalog = {
     'agent.idle':            { title: 'AZITO: エージェント待機',    body: '{{label}}が{{serverName}}上で待機状態になりました' },
     'automation.changed':    { title: 'AZITO: オートメーションを切りました', body: 'オートメーション「{{name}}」は、動かす中身が変わったため切れました。確かめてから入れ直してください' },
     'automation.failures':   { title: 'AZITO: オートメーションを切りました', body: 'オートメーション「{{name}}」は、3 回続けて失敗したため切れました' },
+    'automation.approval':   { title: 'AZITO: 承認が必要',          body: 'オートメーション「{{name}}」のイシュー {{numbers}} が、始める前の承認を待っています' },
+    'automation.issuesUnreadable': { title: 'AZITO: イシューを読めません', body: 'オートメーション「{{name}}」は、イシューを 3 回続けて読めませんでした。切れていません。次の見回りで続けます' },
   },
 } as const;
 

@@ -29,6 +29,8 @@ export const CHOICE_PATHS: Record<NonNullable<Choice['labelKey']>, string> = {
   skip_dependents: 'workspace:actions.choice.skipDependents',
   skip_unlink: 'workspace:actions.choice.skipUnlink',
   stop_batch: 'workspace:actions.choice.stopBatch',
+  start: 'workspace:actions.choice.start',
+  decline: 'workspace:actions.choice.decline',
 };
 
 /** `named` words the title with the name the hub gave, `bare` is for one without a name. */

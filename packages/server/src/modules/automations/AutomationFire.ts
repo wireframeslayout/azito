@@ -2,6 +2,20 @@ import { createHash } from 'crypto';
 import type { AutomationFireView } from '@azito/contract';
 import { canonicalJson } from '../workflows/snapshot/fingerprint';
 
+/**
+ * The issue a fire is of, as it was copied: these strings are what a person is shown, what the answer is bound to and what
+ * `request` is made of.
+ */
+export interface FireIssue {
+  repositoryId: number;
+  /** `owner/name` as registered when it was read. */
+  repository: string;
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+}
+
 /** What a fire is given to work on, as it was when the fire was made. */
 export interface FireInput {
   title: string;
@@ -9,14 +23,20 @@ export interface FireInput {
   /** Who wrote an issue's text; null for what an operator wrote. */
   author: string | null;
   fetchedAt: string;
+  /** Of a fire of an issue. */
+  issue?: FireIssue;
 }
 
 /**
  * One time an automation runs. The state of its run is not copied here: a fire holds the way to the start, and what the
  * run came to once it has ended.
  */
-export interface AutomationFire extends AutomationFireView {
+export interface AutomationFire extends Omit<AutomationFireView, 'issue'> {
   automationId: number;
+  /** Counts what a person has been asked to approve: the same fire asked again has a higher one. */
+  rev: number;
+  /** The ID of the answer that decided it. */
+  answerId: string | null;
   /** The settings it was made under. */
   automationRev: number;
   /** The approval a `due` fire was made under; null for one that was tried. */
@@ -35,6 +55,7 @@ export const hashFireInput = ({ title, request, author }: FireInput): string => 
 );
 
 export function fireView(fire: AutomationFire): AutomationFireView {
-  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt } = fire;
-  return { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt };
+  const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, input } = fire;
+  const issue = input.issue ? { number: input.issue.number, title: input.issue.title, author: input.author } : null;
+  return { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, runId, cancelRequested, createdAt, endedAt, issue };
 }
