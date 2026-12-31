@@ -8,6 +8,7 @@ import i18n from 'i18next';
 import '../../../../i18n';
 import { ConfirmProvider } from '../../../../hooks/useConfirm';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
+import { watchClosables, type Closable } from '../../../../lib/closeOnBack';
 import { ToastProvider } from '../../../../hooks/useToast';
 import type { TabData } from '../tabs/tabTypes';
 import ProjectTab from './ProjectTab';
@@ -160,6 +161,7 @@ describe('the skills', () => {
     await click(row('plan'));
     expect(screen.getByText('The body of the skill')).toBeInTheDocument();
     expect(screen.getAllByText('Step a')).toHaveLength(2);
+    expect(screen.getByText('Definitions that cannot be used are not counted.')).toBeInTheDocument();
     await click(screen.getByRole('button', { name: 'Edit' }));
     expect(path).toBe('/sidekicks/plan/edit');
   });
@@ -186,6 +188,31 @@ describe('the wiki', () => {
     await section('Threads');
     await section('Wiki');
     expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
+  });
+
+  it('lets "back" leave the editor and then the page, but not what has been written, which also stays when seen again', async () => {
+    const open = new Set<Closable>();
+    const stop = watchClosables({ opened: (item) => open.add(item), closed: (item) => open.delete(item) });
+    const back = () => act(async () => { [...open].at(-1)!.close(); });
+    const view = await mount({ projectId: 1, section: 'wiki' });
+    await click(screen.getByRole('button', { name: 'New page' }));
+    await back();
+    expect(screen.queryByRole('textbox', { name: 'editor' })).not.toBeInTheDocument();
+    await click(screen.getByText('Ports'));
+    await click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'editor' }), { target: { value: 'written' } });
+    await back();
+    await view.see(false);
+    await view.see(true);
+    expect(screen.getByRole('textbox', { name: 'editor' })).toHaveValue('written');
+    expect(data.wiki?.page).toEqual({ projectId: 1, pageId: 'ports' });
+    stop();
+  });
+
+  it('shows every scope when the kept one is of a project that is gone', async () => {
+    await mount({ projectId: 1, section: 'wiki', wiki: { scope: '9' } });
+    expect(screen.getByRole('combobox', { name: 'Scope' })).toHaveValue('all');
+    expect(screen.getByText('Ports')).toBeInTheDocument();
   });
 
   it('says that a restored proposal is no longer there', async () => {

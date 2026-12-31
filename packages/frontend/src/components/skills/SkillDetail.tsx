@@ -33,18 +33,22 @@ function Uses({ name, projectId, isVisible }: { name: string; projectId: number 
       <h4 className="definition-heading">{t('projectTab.skills.uses')}</h4>
       {projectId === undefined && <p className="definition-meta">{t('projectTab.skills.usesShared')}</p>}
       <LoadBoundary loaded={definitions}>
-        {({ workflows }) => {
+        {({ workflows, problems }) => {
           const uses = skillUses(workflows, name);
-          if (uses.length === 0) return <p className="definition-meta">{t('projectTab.skills.unused')}</p>;
           return (
-            <ul className="definition-problem-list">
-              {uses.map((use) => (
-                <li key={use.workflow} className="definition-problem">
-                  <span className="definition-step-name"><VisibleText text={use.label} /></span>
-                  <p className="definition-meta"><VisibleText text={use.steps.join(', ')} /></p>
-                </li>
-              ))}
-            </ul>
+            <>
+              {/* What a broken definition uses is not known: "none" is then not the whole answer. */}
+              {problems.length > 0 && <p className="definition-meta">{t('projectTab.skills.usesBroken')}</p>}
+              {uses.length === 0 && <p className="definition-meta">{t('projectTab.skills.unused')}</p>}
+              <ul className="definition-problem-list">
+                {uses.map((use) => (
+                  <li key={use.workflow} className="definition-problem">
+                    <span className="definition-step-name"><VisibleText text={use.label} /></span>
+                    <p className="definition-meta"><VisibleText text={use.steps.join(', ')} /></p>
+                  </li>
+                ))}
+              </ul>
+            </>
           );
         }}
       </LoadBoundary>

@@ -1162,7 +1162,8 @@
       "edit": "Edit",
       "uses": "Used by",
       "usesShared": "Only built-in and global definitions are counted.",
-      "unused": "No workflow uses it"
+      "unused": "No workflow uses it",
+      "usesBroken": "Definitions that cannot be used are not counted."
     }
   },
   "threadFiles": {

@@ -1,7 +1,5 @@
-import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { useCloseOnBack } from '../../../../hooks/useCloseOnBack';
 import { usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { paths } from '../../../../paths';
 import ReadScopeGate from '../../../ReadScopeGate';
@@ -38,7 +36,6 @@ function Wiki({ data, isVisible, setData, setDirty }: ProjectSectionProps) {
   const { t } = useTranslation('workspace');
   const navigate = useNavigate();
   const pressed = usePressedTarget();
-  const isDirty = useRef(false);
   const saved = data.wiki;
   const selection: WikiSelection = {
     view: saved?.view ?? 'pages',
@@ -47,11 +44,6 @@ function Wiki({ data, isVisible, setData, setDirty }: ProjectSectionProps) {
     proposalId: saved?.proposalId ?? null,
   };
   const select = (next: WikiSelection) => setData({ wiki: savedOf(next) });
-  // "Back" leaves a page for the list, but not what is being written.
-  useCloseOnBack(isVisible && selection.page !== null, () => {
-    if (isDirty.current) return false;
-    select({ ...selection, page: null });
-  });
 
   return (
     <div className="project-wiki" {...pressed}>
@@ -60,11 +52,9 @@ function Wiki({ data, isVisible, setData, setDirty }: ProjectSectionProps) {
           selection={selection}
           onSelectionChange={select}
           onOpenSettings={() => navigate(paths.settings('wiki'))}
-          onDirtyChange={(dirty) => {
-            isDirty.current = dirty;
-            setDirty(dirty, dirty ? [t('projectTab.sections.wiki')] : undefined);
-          }}
+          onDirtyChange={(dirty) => setDirty(dirty, dirty ? [t('projectTab.sections.wiki')] : undefined)}
           isVisible={isVisible}
+          closesOnBack
         />
       </div>
     </div>

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, FormSelect, Notice, SegmentedToggle } from '../../ui';
+import { useCloseOnBack } from '../../../hooks/useCloseOnBack';
 import { useSeenAgain } from '../../../hooks/useSeenAgain';
 import { openConflicts } from './conflicts';
 import { HistoryList } from './HistoryList';
@@ -33,6 +34,8 @@ interface WikiSectionProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** False while it is put away: it is read again when seen again. */
   isVisible?: boolean;
+  /** "Back" leaves the page or the editor for what it was opened from, but not what has been written. */
+  closesOnBack?: boolean;
 }
 
 const FIRST_SELECTION: WikiSelection = { view: 'pages', scope: 'all', page: null, proposalId: null };
@@ -62,16 +65,19 @@ function initialScopeOf(scope: ScopeFilter, projects: Project[]): WikiScope {
   return projects.length > 0 ? { type: 'project', projectId: projects[0].id } : { type: 'global' };
 }
 
-interface WorkspaceProps extends Required<Pick<WikiSectionProps, 'selection' | 'onSelectionChange' | 'isVisible'>>, Pick<WikiSectionProps, 'onOpenSettings' | 'onDirtyChange'> {
+interface WorkspaceProps extends Required<Pick<WikiSectionProps, 'selection' | 'onSelectionChange' | 'isVisible' | 'closesOnBack'>>, Pick<WikiSectionProps, 'onOpenSettings' | 'onDirtyChange'> {
   overview: Overview;
   revision: number;
   onChanged: () => void;
 }
 
-function Workspace({ overview, revision, onChanged, selection, onSelectionChange, onOpenSettings, onDirtyChange, isVisible }: WorkspaceProps) {
+function Workspace({ overview, revision, onChanged, selection, onSelectionChange, onOpenSettings, onDirtyChange, isVisible, closesOnBack }: WorkspaceProps) {
   const { t } = useTranslation('wiki');
   const { projects, pending, stuck, conflicts } = overview;
-  const { view, scope, page, proposalId } = selection;
+  const { view, page, proposalId } = selection;
+  // A kept scope may be of a project that is gone: the list of scopes has no entry for it.
+  const scope = selection.scope === 'all' || selection.scope === 'global' || projects.some((p) => String(p.id) === selection.scope)
+    ? selection.scope : 'all';
   /** The page being written; `target` null for a new one. */
   const [editing, setEditing] = useState<{ target: PageRef | null } | null>(null);
   /** A proposal asked for from the start that no list has: decided or removed since it was looked at. */
@@ -85,6 +91,12 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
     // Not under what is being written: a reading that failed would take the writing with it.
     if (!editing) onChanged();
   });
+  const isDirty = useRef(false);
+  useCloseOnBack(closesOnBack && isVisible && (editing !== null || page !== null), () => {
+    if (isDirty.current) return false;
+    if (editing) setEditing(null);
+    else select({ page: null });
+  });
 
   if (editing) {
     return (
@@ -92,7 +104,10 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
         target={editing.target}
         projects={projects}
         initialScope={initialScopeOf(scope, projects)}
-        onDirtyChange={onDirtyChange}
+        onDirtyChange={(dirty) => {
+          isDirty.current = dirty;
+          onDirtyChange?.(dirty);
+        }}
         onCancel={() => setEditing(null)}
         onSaved={(target) => { onChanged(); setEditing(null); openPage(target); }}
         onNeedsReview={(id) => { onChanged(); setEditing(null); select({ view: 'proposals', page: null, proposalId: id }); }}
@@ -156,7 +171,7 @@ function Workspace({ overview, revision, onChanged, selection, onSelectionChange
 }
 
 /** Settings → Wiki. When the hub cannot use the wiki (no git, a broken repository), only that and what to do is shown. */
-export default function WikiSection({ selection, onSelectionChange, onOpenSettings, onDirtyChange, isVisible = true }: WikiSectionProps) {
+export default function WikiSection({ selection, onSelectionChange, onOpenSettings, onDirtyChange, isVisible = true, closesOnBack = false }: WikiSectionProps) {
   const { t } = useTranslation(['wiki', 'common']);
   const [own, setOwn] = useState(FIRST_SELECTION);
   const [revision, setRevision] = useState(0);
@@ -173,7 +188,7 @@ export default function WikiSection({ selection, onSelectionChange, onOpenSettin
         <LoadBoundary loaded={overview}>
           {(data) => (data === null ? null : (
             <Workspace overview={data} revision={revision} onChanged={changed} selection={selection ?? own} onSelectionChange={onSelectionChange ?? setOwn}
-              onOpenSettings={onOpenSettings} onDirtyChange={onDirtyChange} isVisible={isVisible} />
+              onOpenSettings={onOpenSettings} onDirtyChange={onDirtyChange} isVisible={isVisible} closesOnBack={closesOnBack} />
           ))}
         </LoadBoundary>
       ) : (
