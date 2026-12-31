@@ -102,3 +102,21 @@ test('opens the permission request a step waits with from the step', async ({ pa
   await expect(page.getByText('Bash の許可')).toBeVisible();
   await expect(page.getByText('もう終わっています。')).toHaveCount(0);
 });
+
+test('withdraws a start that had no answer, and goes back to what was written', async ({ page }) => {
+  threadId = (await post<{ id: number }>('/threads', { title: '返事の無い仕事', projectId: hub.projectId })).id;
+  await openThread(page);
+  await openDialog(page);
+  await dialog(page).getByRole('combobox', { name: '既定の実行設定' }).selectOption('std');
+  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('返事の無い依頼');
+  // The request never gets to the hub.
+  await page.route(/\/workflow-runs$/, (route) => route.abort());
+  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await expect(dialog(page).getByRole('alert')).toContainText('返事がありません');
+  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toHaveAttribute('readonly', '');
+  const answered = page.waitForResponse((res) => res.url().endsWith('/workflow-runs/withdraw'));
+  await dialog(page).getByRole('button', { name: 'やめて、入力に戻る' }).tap();
+  expect(await (await answered).json()).toEqual({ run: null });
+  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toBeEditable();
+  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toHaveValue('返事の無い依頼');
+});
