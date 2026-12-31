@@ -1,8 +1,7 @@
 import type { BatchCandidate, WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 
-export type PreviousChoice = 'continue' | 'carry' | 'redo';
+export type PreviousChoice = NonNullable<NonNullable<WorkflowRunRequest['items']>[number]['previous']>;
 export type PreviousItem = NonNullable<WorkflowRunPreview['batch']>['previous'][number];
-export type BatchItemBody = NonNullable<WorkflowRunRequest['items']>[number];
 
 export const MAX_ITEMS = 50;
 export const REQUEST_MAX = 100_000;

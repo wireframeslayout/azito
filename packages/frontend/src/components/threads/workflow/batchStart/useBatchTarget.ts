@@ -17,7 +17,7 @@ export const outsideKey = ({ external, request }: BatchItemView): string | null 
   external ? JSON.stringify([external, request]) : null
 );
 
-export interface BatchNotice {
+interface BatchNotice {
   /** `left`: taken out, and with it the waiting of `others` for it. `gone`: sub-threads that are no longer there. */
   kind: 'left' | 'gone';
   threadId: number;

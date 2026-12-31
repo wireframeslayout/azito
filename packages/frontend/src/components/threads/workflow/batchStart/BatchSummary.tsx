@@ -14,7 +14,7 @@ interface BatchSummaryProps {
 /** What a start of the batch does, the points first and the steps folded away. */
 export default function BatchSummary({ preview, items, titleOf }: BatchSummaryProps) {
   const { t } = useTranslation('workspace');
-  const { batch, target, steps, problems } = preview;
+  const { batch, target, steps } = preview;
   const ran = [steps, batch.workflow?.steps ?? [], batch.fix?.steps ?? []].flat();
   const permissions = [...new Set(ran.flatMap((step) => step.profiles.map((profile) => profile.permissionMode))
     .filter((mode) => mode !== null))];
@@ -44,7 +44,8 @@ export default function BatchSummary({ preview, items, titleOf }: BatchSummaryPr
           <summary>
             <VisibleText text={t(`workflow.batchStart.summary.${name}`, { workflow: workflow.label, count: workflow.steps.length })} />
           </summary>
-          <StepPreviewList steps={workflow.steps} problems={problems.filter((problem) => problem.threadId === undefined)} />
+          {/* What is wrong with a step of these is said with what is wrong as a whole. */}
+          <StepPreviewList steps={workflow.steps} problems={[]} />
         </details>
       ))}
     </section>

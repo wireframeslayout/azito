@@ -17,7 +17,6 @@ import { useRemoteIssues, type RemoteIssue } from './useRemoteIssues';
 const SEARCH_DELAY_MS = 300;
 /** After this an adding without an answer is said to have none, so that the screen can be closed again. */
 const ADD_TIMEOUT_MS = 30_000;
-const TITLE_MAX = 200;
 
 /** What became of adding one issue. `unanswered`: it may have been added; adding it again makes no second. */
 type Added =
@@ -70,7 +69,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
   const addOne = async (issue: RemoteIssue): Promise<Added> => {
     try {
       const { status, body } = await callApiWithStatus('POST /api/threads/:id/subthreads/from-issue', {
-        params: { id: String(threadId) }, body: { url: issue.htmlUrl, title: issue.title.slice(0, TITLE_MAX), body: issue.body },
+        params: { id: String(threadId) }, body: { url: issue.htmlUrl, title: issue.title, body: issue.body },
       }, { signal: AbortSignal.timeout(ADD_TIMEOUT_MS) });
       if (status === 200) {
         const made = body as { threadId: number; created: boolean; archived: boolean };

@@ -452,7 +452,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               tone="warning"
               role="alert"
               sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
-                : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
+                : change.marks.size === 0 && change.items.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
               action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
             >
               {t('workflow.start.changed')}
