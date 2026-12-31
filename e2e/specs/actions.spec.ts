@@ -268,6 +268,50 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   expect(overflowing).toBe(false);
 });
 
+test('the wiki answer hint scrolls only inside its detail frame on short phones', async ({ app, harness }) => {
+  const projectId = await harness.createProject('e2e-wiki-answer-hint-scroll');
+  const diffBody = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}: changed proposal text`).join('\n');
+  const proposals = [
+    { pageId: 'hint-390', title: '40 lines at 390' },
+    { pageId: 'hint-320', title: '40 lines at 320' },
+  ];
+  for (const { pageId, title } of proposals) {
+    await harness.api('/wiki/proposals', {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: { type: 'project', projectId }, pageId, title, kind: 'fact', source: 'e2e',
+        body: diffBody, conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+      }),
+    });
+  }
+  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await app.goto(harness.baseUrl);
+  await app.getByRole('button', { name: /^アクション/ }).click();
+  const detail = app.getByRole('region', { name: '詳細' });
+  const row = (title: string) => app.locator('.action-row', { hasText: title });
+
+  for (const [title, viewport] of [
+    [proposals[0].title, { width: 390, height: 664 }],
+    [proposals[1].title, { width: 320, height: 568 }],
+  ] as const) {
+    await app.setViewportSize(viewport);
+    await row(title).getByRole('button', { name: title }).click();
+    await expect(detail.getByRole('heading', { level: 3, name: title })).toBeVisible();
+    const hint = detail.getByRole('button', { name: /答える場所へ移動/ });
+    await expect(hint).toBeVisible();
+    await expect(hint).toBeInViewport();
+    const before = await detail.boundingBox();
+    expect(before).not.toBeNull();
+    await hint.click();
+    await expect(detail.getByRole('button', { name: '反映' })).toBeInViewport();
+    const after = await detail.boundingBox();
+    expect(after).not.toBeNull();
+    expect(after!.y).toBeCloseTo(before!.y, 0);
+    expect(after!.height).toBeCloseTo(before!.height, 0);
+    if (title !== proposals[1].title) await detail.getByRole('button', { name: /一覧に戻る/ }).click();
+  }
+});
+
 test.describe('the detail under a finger', () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 

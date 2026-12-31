@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { useToastClearance } from '../../../hooks/useToastClearance';
@@ -44,6 +45,7 @@ interface DetailPaneProps {
 export default function DetailPane({ itemKey: key, store, answers, selection, next }: DetailPaneProps) {
   const { t } = useTranslation('workspace');
   const { request, visible } = selection;
+  const narrow = useIsMobile();
   useItemDetail(store, key, visible);
   const entry = useActionState(store, (state) => state.details[key]);
   const listed = useActionState(store, (state) => state.list?.items.find((candidate) => itemKey(candidate) === key));
@@ -130,7 +132,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   const unanswerable = !kind ? 'noAnswerScreen' : read ? kind.unanswerable?.(item!, read.detail) ?? null : null;
   const noteOnly = item?.commentable === 'alone' && answer === null && hasComment(draft?.comment);
   const missingFromKind = item && kind && read && !noteOnly ? kind.missing(read.detail, answer, item) : null;
-  const missing = outdated && answer !== null ? 'reselect' : missingFromKind;
+  const missing = outdated && answer !== null && fixed === null ? 'reselect' : missingFromKind;
   // Nothing is chosen in a to-do: what becomes of one that closed is told in its own words.
   let goneText = t(outcome === 'sent' ? 'actions.gone.sent' : 'actions.gone.elsewhere');
   if (outcome === 'sent' && selection.covering) goneText = t('actions.detail.done');
@@ -140,7 +142,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
   }
 
   const words = gone ? writtenText(left ?? draft) : '';
-  const { offscreen: targetOffscreen, goToAnswer } = useAnswerTarget(section, send, missing, selection.covering, answer);
+  const { offscreen: targetOffscreen, goToAnswer } = useAnswerTarget(section, send, missing, narrow && selection.covering, answer);
 
   // Once the answer is gone, keep its outcome and the way forward together in the footer.
   const onward = gone && (
@@ -175,7 +177,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
         {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
           : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
         <div className="action-detail-scroll">
-          {gone ? <Notice tone="info">{goneText}</Notice> : error !== undefined
+          {gone ? null : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
             : <p className="action-meta-line" role="status"><Spinner /> {t('actions.loading')}</p>}
         </div>

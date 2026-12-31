@@ -31,11 +31,19 @@ export function useAnswerTarget(root: RefObject<HTMLElement | null>, send: RefOb
 
   const goToAnswer = useCallback(() => {
     const target = find();
-    if (!target) return;
+    const panel = root.current;
+    if (!target || !panel) return;
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+    const panelRect = panel.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const top = panel.scrollTop + targetRect.top - panelRect.top;
+    const maxTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    panel.scrollTo?.({
+      top: Math.min(top, maxTop),
+      behavior: reduced || top > maxTop ? 'auto' : 'smooth',
+    });
     target.focus({ preventScroll: true });
-  }, [find]);
+  }, [find, root]);
 
   return { offscreen, goToAnswer };
 }

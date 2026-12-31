@@ -9,6 +9,7 @@ import ActionsTab from '../ActionsTab';
 import type { WaitingItem } from '../actionTypes';
 import { actionDetail, confirmation, FakeHub } from '../testing';
 import { GATHER_MS, WaitingItemsProvider } from '../useWaitingItems';
+import { ToastProvider } from '../../../hooks/useToast';
 import { REREAD_GAP_MS, SETTLE_MS } from './useItemDetail';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -39,6 +40,8 @@ vi.mock('../../../hooks/useNotificationChannel', async () => {
 let hub: FakeHub;
 /** How wide the panel is drawn; `resize` tells those who watch. */
 let width: number;
+/** A null value makes the viewport follow the panel, as in most tests. */
+let viewportWidth: number | null;
 const watchers = new Set<() => void>();
 const resize = (next: number) => act(() => { width = next; for (const watcher of watchers) watcher(); });
 
@@ -53,11 +56,11 @@ const notify = async () => {
 
 async function mount(tabs = 1) {
   const view = render(
-    <MemoryRouter><HotkeyProvider>
+    <ToastProvider><MemoryRouter><HotkeyProvider>
       <WaitingItemsProvider enabled>
         {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab isVisible /></div>)}
       </WaitingItemsProvider>
-    </HotkeyProvider></MemoryRouter>,
+    </HotkeyProvider></MemoryRouter></ToastProvider>,
   );
   await settle();
   return view;
@@ -135,7 +138,8 @@ beforeEach(async () => {
     observe() { watchers.add(this.tell); }
     disconnect() { watchers.delete(this.tell); }
   });
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  viewportWidth = null;
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)' && (viewportWidth ?? width) <= 768, addEventListener: () => {}, removeEventListener: () => {} }));
   await i18n.changeLanguage('en');
 });
 afterEach(() => {
@@ -199,6 +203,29 @@ describe('which item is shown', () => {
 });
 
 describe('what is opened', () => {
+  it('can mark a changed fixed-answer ToDo done after taking the previous answer back', async () => {
+    const todo = confirmation(1, { kind: 'todo', openFirst: false });
+    hub.items = [todo];
+    hub.details.set('1', actionDetail(todo, { detail: 'First checklist' }));
+    await mount();
+    fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+    await open('Question 1');
+    const markDone = () => within(detail()).getByRole('button', { name: 'Mark as done' });
+    await click(markDone());
+    await wait(600);
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    await wait(SETTLE_MS);
+
+    const changed = { ...todo, rev: '2' };
+    hub.items = [changed];
+    hub.details.set('1', actionDetail(changed, { detail: 'Updated checklist' }));
+    await notify();
+
+    expect(markDone()).not.toHaveAttribute('aria-disabled', 'true');
+    await click(markDone());
+    expect(hub.posts.at(-1)?.answer).toEqual(todo.choices[0].answer);
+  });
+
   it('is not what is only shown: the answer cannot be given until it is opened', async () => {
     hub.items = [irreversible(1)];
     await mount();
@@ -387,7 +414,7 @@ describe('what stays', () => {
     hub.held = [{ id: 'h', source: 'action', itemId: '9', rev: '1', state: 'returned', title: 'Gone one', remainingMs: 0, reasonCode: 'not_found', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
     await mount();
     await open('Gone one');
-    expect(detail()).toHaveTextContent('Answered elsewhere');
+    expect(within(detail()).getAllByText('Answered elsewhere')).toHaveLength(1);
     expect(detail()).not.toHaveTextContent('Loading');
   });
 
@@ -421,16 +448,40 @@ describe('what stays', () => {
     await open('Question 1');
     const jump = within(detail()).getByRole('button', { name: /Go to the answer: Choose an answer/ });
     const firstChoice = within(detail()).getByRole('radio', { name: /Yes 1/ });
-    const scrollIntoView = vi.fn();
-    firstChoice.scrollIntoView = scrollIntoView;
+    const panel = detail();
+    const scrollTo = vi.fn();
+    panel.scrollTo = scrollTo;
     await click(jump);
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
     expect(document.activeElement).toBe(firstChoice);
   });
 
   it('keeps the missing-answer hint as status text beside a wide detail', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     width = 1200;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
+  });
+
+  it('keeps the missing-answer hint as text when the viewport is wider than the detail scroll breakpoint', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 844;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
+  });
+
+  it('keeps the hint as text when a wide viewport gives the detail a narrow panel', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    viewportWidth = 1280;
+    width = 500;
     hub.items = [confirmation(1)];
     hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
     await mount();
@@ -586,6 +637,65 @@ describe('what stays', () => {
     expect(approve).toHaveAttribute('data-answer-missing', '');
     await click(hint);
     expect(document.activeElement).toBe(approve);
+  });
+
+  it('keeps a selectable reselect target for every answer kind', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    const cases: { item: WaitingItem; detail: unknown; changedDetail: unknown; answer: () => Promise<void> }[] = [
+      { item: confirmation(1), detail: actionDetail(confirmation(1)), changedDetail: actionDetail(confirmation(1), { detail: 'Updated confirmation' }), answer: () => choose(/Yes 1/) },
+      { item: sourced(1, 'execution_approval', { openFirst: false }), detail: approval(), changedDetail: approval({ fingerprint: 'f2' }), answer: () => choose('Approve') },
+      { item: sourced(1, 'session_request', { openFirst: false }), detail: request({ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }), changedDetail: request({ kind: 'permission', tool: 'Bash', input: { command: 'rm -rf /' } }), answer: () => choose('Allow once') },
+      { item: sourced(1, 'session_request', { openFirst: false }), detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question: 'Which?', options: [{ label: 'first' }, { label: 'second' }] }] } }), changedDetail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question: 'Which version?', options: [{ label: 'first' }, { label: 'second' }] }] } }), answer: () => choose('first') },
+      { item: sourced(1, 'wiki_proposal', { openFirst: false }), detail: proposal(), changedDetail: proposal({ diff: [{ type: 'add', text: 'updated' }] }), answer: () => click(within(detail()).getByRole('button', { name: 'Apply' })) },
+      { item: sourced(1, 'automation_fire', { openFirst: false, choices: [
+        { id: 'start', label: 'Start', labelKey: 'start', recommended: false, answer: { action: 'start' } },
+        { id: 'decline', label: 'Decline', labelKey: 'decline', recommended: false, answer: { action: 'decline' } },
+      ] }), detail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Body', bodyChanged: false, settings: 'same',
+      }, changedDetail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Updated body', bodyChanged: false, settings: 'same',
+      }, answer: () => choose('Start') },
+      { item: sourced(1, 'run_step', { openFirst: false }), detail: step(), changedDetail: step({ question: 'Updated question' }), answer: () => choose('Approve') },
+      { item: sourced(1, 'run_decision', { openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
+      }, changedDetail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Updated plan', questions: null, questionsReadable: true,
+      }, answer: () => choose('Approve') },
+      { item: sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'Which?', type: 'text' }], questionsReadable: true,
+      }, changedDetail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'Which one?', type: 'text' }], questionsReadable: true,
+      }, answer: () => type(/Which\?/, 'answer') },
+      { item: sourced(1, 'run_item', { openFirst: false, choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
+      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null }, answer: () => choose('Retry') },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      cleanup();
+      localStorage.clear();
+      hub = new FakeHub();
+      mocks.call = hub.call;
+      hub.items = [testCase.item];
+      hub.details.set('1', testCase.detail);
+      await mount();
+      if (testCase.item.kind === 'todo') fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+      await open('Question 1');
+      await testCase.answer();
+
+      const changed = { ...testCase.item, rev: '2' };
+      hub.items = [changed];
+      hub.details.set('1', testCase.changedDetail);
+      await notify();
+
+      const target = detail().querySelector<HTMLElement>('[data-answer-missing]');
+      expect(target, `${index}:${testCase.item.source}`).not.toBeNull();
+    }
   });
 
   it('does not take a click that lands on another choice than the one pressed', async () => {

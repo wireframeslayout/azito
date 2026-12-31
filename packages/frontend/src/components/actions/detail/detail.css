@@ -4,7 +4,7 @@
 /* Never narrower than a row needs to stay on one line (the container query of actions.css). */
 .actions-split[data-wide] .actions-list { flex: 0 0 clamp(560px, 48%, 720px); }
 
-.action-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.action-detail { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-card); font-size: var(--font-md); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .action-detail.is-empty { align-items: center; justify-content: center; padding: var(--space-4); color: var(--text-dim); text-align: center; }
 .action-detail-guard { display: contents; }
 .action-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-2); }

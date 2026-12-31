@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
+import { listPanes } from '../../../../hooks/paneLayoutTree';
 import { isAnythingOpen } from '../../../../lib/closeOnBack';
 import { isGlobalPagePath } from '../../../../paths';
 import { asksToOpen } from '../openRequest';
@@ -34,6 +35,17 @@ const isStale = (key: string): boolean => {
 
 const drawnStates = (): Map<string, TabsState> => new Map([...drawnSets()].map(([key, set]) => [key, set.state]));
 const select = ({ selections }: RestorePlan): void => selections.forEach(({ set, key }) => drawnSets().get(set)!.select(key));
+const sameTabSelection = (before: ReadonlyMap<string, TabsState> | null, after: ReadonlyMap<string, TabsState>): boolean => {
+  if (before === null || before.size !== after.size) return false;
+  for (const [key, oldState] of before) {
+    const newState = after.get(key);
+    if (!newState) return false;
+    const oldPanes = listPanes(oldState.layout.root).map(({ id, activeTabId }) => [id, activeTabId]);
+    const newPanes = listPanes(newState.layout.root).map(({ id, activeTabId }) => [id, activeTabId]);
+    if (JSON.stringify(oldPanes) !== JSON.stringify(newPanes)) return false;
+  }
+  return true;
+};
 
 /** What is seen on an entry. `narrow`: the list of threads covers the tabs, as a global page does. */
 function screenOf(pathname: string, state: unknown, view: View, narrow: boolean): string {
@@ -56,6 +68,7 @@ export function useTabHistory(opening: boolean): void {
   const memory = useRef({
     key: null as string | null,
     narrow,
+    sets: null as ReadonlyMap<string, TabsState> | null,
     index: 0,
     state: null as unknown,
     pathname: '',
@@ -145,6 +158,8 @@ export function useTabHistory(opening: boolean): void {
     // that the entry come to is not taken for one that would change nothing.
     const moved = isStale(key);
     const sets = restored ?? drawnStates();
+    const resizeOnly = resized && sameTabSelection(m.sets, sets);
+    m.sets = sets;
     let prev = m.view;
     if (m.wanted.length > 0 && m.reached && upperLookOf(viewOf(sets, narrow)) !== m.wantedUpper) m.wanted = [];
     if (m.wanted.length > 0) {
@@ -178,7 +193,7 @@ export function useTabHistory(opening: boolean): void {
       navigate(-1);
       return;
     }
-    const step = resized ? 'replace' : stepFor(prev, next, recorded);
+    const step = resizeOnly ? 'replace' : stepFor(prev, next, recorded);
     Object.assign(m, { view: next, screen });
     // What the entry says is what is on screen, or is about to be written: what was noted for it is not needed any more.
     m.unwritten.delete(key);
