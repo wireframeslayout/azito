@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { AutomationView } from '@azito/contract';
@@ -23,14 +23,6 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
   const { showToast } = useToast();
   const navigate = useNavigate();
   const projectId = useId();
-  // Taken once: chosen again in the form, it is not put back when the tab is read again.
-  const [asked, setAsked] = useState(data.workflow);
-  useEffect(() => {
-    if (data.workflow === undefined) return;
-    setAsked(data.workflow);
-    setData({ ...data, workflow: undefined });
-  }, [data.workflow]);
-
   const openThread = (threadId: number) => {
     open('thread', { threadId });
     close();
@@ -52,6 +44,7 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
               projectId={automation.projectId}
               automation={automation}
               onSaved={(saved) => { showToast(t('form.saved')); openThread(saved.threadId); }}
+              onWorkflowTaken={() => undefined}
               // One that is there already stays in its form.
               onMadeWithMore={() => undefined}
               onCancel={() => { clearAutomationDraft(draftScope(automation.id, automation.projectId)); openThread(automation.threadId); }}
@@ -74,10 +67,11 @@ export default function AutomationTab({ data, open, close, replace, setData }: T
       </FormField>
       {data.projectId !== undefined && (
         <AutomationForm
-          key={`${data.projectId}:${asked}`}
+          key={data.projectId}
           projectId={data.projectId}
           automation={null}
-          workflow={asked}
+          workflow={data.workflow}
+          onWorkflowTaken={() => setData({ ...data, workflow: undefined })}
           onSaved={(saved) => { replace('thread', { threadId: saved.threadId }); focusScreenTab(`thread:${saved.threadId}`); }}
           onMadeWithMore={(saved) => replace('automation', { automationId: saved.id })}
           onCancel={close}

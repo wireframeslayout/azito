@@ -62,7 +62,8 @@ export default function AutomationReviewDialog({ automation, onClose, onEnabled,
     try {
       const answer = await callApiWithStatus('POST /api/automations/:id/enable', {
         params: { id: String(automation.id) },
-        body: { fingerprint: view.fingerprint!, ...(view.automation.target.kind === 'issues' && { includeExisting }) },
+        body: { fingerprint: view.fingerprint!, // What cannot be counted has no choice on the screen: none is sent for it.
+          ...(view.automation.target.kind === 'issues' && { includeExisting: includeExisting && !!view.issues }) },
       });
       if (answer.status === 200) {
         showToast(t('review.enabled'));

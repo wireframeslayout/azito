@@ -174,3 +174,17 @@ it('says a problem of several steps once, naming them', async () => {
   expect(screen.getAllByRole('button', { name: 'Execution profiles' })).toHaveLength(1);
   expect(screen.getByText('Steps: Plan, Test')).toBeTruthy();
 });
+
+it('names the authors who need no approval whatever the permissions, and sends no choice it does not show', async () => {
+  const view = previewOf({ automation: overIssues({}, ['alice']), contents: { ...contents(), profiles: [{ ...contents().profiles[0], permissionMode: 'default' }] } });
+  const counts = { matching: 1, unhandled: 1, overLimit: false, unattended: { count: 0, authors: [], unchecked: 0, movesPartlyHidden: false } };
+  previews = [read({ ...view, issues: counts }), read({ ...view, issues: null })];
+  enable = () => ({ status: 500, body: { error: 'boom' } });
+  await show();
+  expect(screen.getByText('Start without approval')).toBeTruthy();
+  expect(screen.getByText('alice')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: 'Those open now too' }));
+  await press('Turn on');
+  await press('Turn on');
+  expect(vi.mocked(callApiWithStatus).mock.calls.at(-2)![1]).toMatchObject({ body: { includeExisting: false } });
+});

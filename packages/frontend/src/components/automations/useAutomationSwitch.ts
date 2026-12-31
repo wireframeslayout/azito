@@ -25,6 +25,11 @@ export function useAutomationSwitch({ automation, reload, readSeq, set }: Thread
   const [off, setOff] = useState<{ sending: true } | { sending: false; seq: number } | null>(null);
   const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(waiting.current), []);
+  // Read as off after giving up: that is settled, whatever it is turned to later.
+  const settled = off?.sending === false && readSeq >= off.seq && !!automation && !automation.enabled;
+  useEffect(() => {
+    if (settled) setOff(null);
+  }, [settled]);
   const [running, setRunning] = useState<(RunningChoice & { id: number }) | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -114,10 +119,8 @@ export function useAutomationSwitch({ automation, reload, readSeq, set }: Thread
     else if (choice === 'stop') void disable(asked.id, 'stop').then((known) => { if (!known) unsure(); });
   };
 
-  // Until a read made after giving up says it is off.
-  const unknown = off?.sending === false && !(readSeq >= off.seq && automation && !automation.enabled);
   return {
-    sending: off?.sending === true, unsure: unknown, deleting, running,
+    sending: off?.sending === true, unsure: off?.sending === false && !settled, deleting, running,
     turnOff, askDelete, answer, cancel: () => setRunning(null),
   };
 }

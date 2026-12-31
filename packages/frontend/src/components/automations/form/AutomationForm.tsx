@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { automationRuleProblems, type AutomationRuleCode, type AutomationRuleWorkflow } from '@azito/shared';
@@ -26,8 +26,9 @@ interface AutomationFormProps {
   projectId: number;
   /** Null for a new one. */
   automation: AutomationView | null;
-  /** The workflow the form was asked for with. */
+  /** The workflow the form is asked for with: chosen once, then `onWorkflowTaken`. */
   workflow?: string;
+  onWorkflowTaken: () => void;
   onSaved: (saved: AutomationView) => void;
   /** A new one was made while more was being written: the form goes on as the one of what was made. */
   onMadeWithMore: (saved: AutomationView) => void;
@@ -44,8 +45,7 @@ export default function AutomationForm(props: AutomationFormProps) {
   const scope = draftScope(automation?.id, projectId);
   const [draft, setDraft] = useState<AutomationDraft>(() => {
     const kept = loadAutomationDraft(scope);
-    const base = kept ?? (automation ? draftOf(automation) : emptyDraft());
-    return props.workflow ? { ...base, workflow: props.workflow } : base;
+    return kept ?? (automation ? draftOf(automation) : emptyDraft());
   });
   /** What is written now, for the answer to a save to be held against. */
   const latest = useRef(draft);
@@ -87,7 +87,8 @@ export default function AutomationForm(props: AutomationFormProps) {
   const chosen = workflows.data?.workflows.find((entry) => entry.workflow.name === draft.workflow)?.workflow;
   const problems = chosen ? automationRuleProblems(chosen, { trigger: draft.triggerKind, target: draft.targetKind }) : [];
   const usable = servers?.filter((server) => server.unusable === null) ?? [];
-  const publicWithoutLabel = useRepositoryPublic(projectId, draft.targetKind === 'issues' && draft.labels.length === 0 ? draft.repositoryId : null) === true;
+  const visibility = useRepositoryPublic(projectId, draft.targetKind === 'issues' && draft.labels.length === 0 ? draft.repositoryId : null);
+  const publicWithoutLabel = visibility === true;
   const missing = missingFields(draft);
   const blocked = missing.length > 0 || problems.length > 0 || publicWithoutLabel;
 
@@ -101,6 +102,11 @@ export default function AutomationForm(props: AutomationFormProps) {
     const taken = next && takenChoice(next, { trigger: draft.triggerKind, target: draft.targetKind });
     change({ workflow: name, ...(taken && { triggerKind: taken.trigger, targetKind: taken.target }) });
   };
+  useEffect(() => {
+    if (props.workflow === undefined || !workflows.data) return;
+    chooseWorkflow(props.workflow);
+    props.onWorkflowTaken();
+  }, [props.workflow, workflows.data]);
   const errors = new Map<string, string>();
   if (state.kind === 'refused') {
     for (const { field, code, message, value } of state.fields) {
@@ -165,7 +171,7 @@ export default function AutomationForm(props: AutomationFormProps) {
         ? <RequestField draft={draft} onChange={change} errors={errors} />
         : (
           <IssueFields draft={draft} onChange={change} errors={errors} project={project.data}
-            onPublicWithoutLabel={publicWithoutLabel} onProjectSettings={() => props.onProjectSettings('repositories')} />
+            visibility={visibility} onProjectSettings={() => props.onProjectSettings('repositories')} />
         )}
 
       <ChoiceCards

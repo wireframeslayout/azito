@@ -14,6 +14,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
   const authors = automation.target.kind === 'issues' ? automation.target.allowedAuthors : [];
   // Where a run waits for a person: known before it is left to run by itself.
   const asking = view.steps.filter((step) => step.confirm).map((step) => step.label);
+  const authorNames = authors.map((author) => author.login).join(t('form.separator'));
   const items: [string, string][] = [
     [t('review.head.when'), whenText(t, automation)],
     [t('review.head.what'), whatText(t, view)],
@@ -23,6 +24,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
       ? profiles.map((profile) => t('review.permission', { name: profile.name, mode: t(`review.mode.${profile.permissionMode}`) })).join(t('form.separator'))
       : t('review.unknown')],
     [t('review.head.outside'), contents ? t(pushes ? 'review.pushes' : 'review.noPush') : t('review.unknown')],
+    ...(authors.length > 0 ? [[t('review.head.unapproved'), authorNames] as [string, string]] : []),
     ...(asking.length > 0 ? [[t('review.head.asks'), t('review.asks', { steps: asking.join(t('form.separator')) })] as [string, string]] : []),
   ];
   return (
@@ -38,7 +40,7 @@ export default function ReviewSummary({ view }: { view: AutomationPreviewView })
       {automation.target.kind === 'fixed' && <RequestHead request={automation.target.request} />}
       {authors.length > 0 && unasked.length > 0 && (
         <Notice tone="warning">
-          <VisibleText text={t('review.unaskedAuthors', { authors: authors.map((author) => author.login).join(', ') })} />
+          <VisibleText text={t('review.unaskedAuthors', { authors: authorNames })} />
         </Notice>
       )}
     </>

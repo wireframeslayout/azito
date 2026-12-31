@@ -129,7 +129,7 @@ function asked(draft: AutomationDraft): string {
       : [trigger.kind],
     target: target.kind === 'fixed'
       ? [target.kind, target.request]
-      : [target.kind, target.repositoryId, sorted(target.labels.map((label) => label.trim())), sorted(target.allowedAuthors.map((author) => author.login))],
+      : [target.kind, target.repositoryId, sorted(target.labels.map((label) => label.trim())), sorted(target.allowedAuthors.map((author) => author.login.toLowerCase()))],
   });
 }
 

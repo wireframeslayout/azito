@@ -94,7 +94,7 @@ export class AutomationService {
     return automationView(this.require(id), new Date());
   }
 
-  /** How many of the coming times a form shows. */
+  /** The coming three times, for a form to show. */
   nextRuns(trigger: Extract<AutomationTrigger, { kind: 'schedule' }>): string[] {
     if (!isTimeZone(trigger.timeZone)) {
       throw new AutomationError(400, 'unknown_time_zone', `Unknown time zone: ${trigger.timeZone}`);

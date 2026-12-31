@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import FormField from '../../FormField';
 import { Button, FormSelect, FormTextarea, Notice, StringListField, TagChipInput, VisibleText } from '../../ui';
 import type { AutomationDraft, AuthorRow } from './draft';
-import { useOpenLabels, useRepositoryPublic, type ProjectDetail } from './useRepositoryFacts';
+import { useOpenLabels, type ProjectDetail } from './useRepositoryFacts';
 
 const REQUEST_MAX = 100_000;
 const AUTHORS_MAX = 100;
@@ -30,18 +30,17 @@ const repositoryName = (repository: ProjectDetail['repositories'][number]): stri
   repository.owner && repository.repoName ? `${repository.owner}/${repository.repoName}` : repository.url ?? `#${repository.id}`
 );
 
-export function IssueFields({ draft, onChange, errors, project, onProjectSettings, onPublicWithoutLabel }: FieldsProps & {
+export function IssueFields({ draft, onChange, errors, project, onProjectSettings, visibility }: FieldsProps & {
   project: ProjectDetail;
   onProjectSettings: () => void;
-  /** Told whether the chosen repository is public while no label is named: it cannot be saved like that. */
-  onPublicWithoutLabel: boolean;
+  /** Whether the chosen repository is public while no label is named (`useRepositoryPublic`). */
+  visibility: boolean | null | undefined;
 }) {
   const { t } = useTranslation('automations');
   const id = useId();
   const { repositories } = project;
   const chosen = repositories.find((repository) => repository.id === draft.repositoryId);
   const labels = useOpenLabels(project.id, chosen ? chosen.id : null);
-  const visibility = useRepositoryPublic(project.id, chosen && draft.labels.length === 0 ? chosen.id : null);
   if (repositories.length === 0) {
     return <Notice tone="warning" action={<Button type="button" size="sm" onClick={onProjectSettings}>{t('form.missing.openRepositories')}</Button>}>{t('form.missing.repository')}</Notice>;
   }
@@ -65,7 +64,7 @@ export function IssueFields({ draft, onChange, errors, project, onProjectSetting
         />
         <p className="automation-meta">{t('form.labelsAll')}</p>
       </FormField>
-      {draft.labels.length === 0 && onPublicWithoutLabel && <Notice tone="danger" role="alert">{t('form.publicNeedsLabel')}</Notice>}
+      {draft.labels.length === 0 && visibility === true && <Notice tone="danger" role="alert">{t('form.publicNeedsLabel')}</Notice>}
       {draft.labels.length === 0 && chosen && visibility === null && <Notice tone="warning">{t('form.visibilityUnknown')}</Notice>}
       <StringListField<AuthorRow>
         label={t('form.authors.label')}

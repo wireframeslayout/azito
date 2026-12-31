@@ -146,3 +146,16 @@ it('takes no click for a button that another has come in the place of', async ()
   await settle();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('does not say again that it cannot tell, once read as off and turned on anew', async () => {
+  disable = async () => { current = automation({ enabled: false }); throw new Error('gone'); };
+  await show();
+  await press('Turn off');
+  await settle(AUTOMATION_RELOAD_MS);
+  expect(screen.getByText('Off')).toBeTruthy();
+  current = automation({ enabled: true });
+  act(() => mocks.updated(7));
+  await settle(AUTOMATION_RELOAD_MS);
+  expect(screen.getByText('On')).toBeTruthy();
+  expect(screen.queryByText('Cannot tell whether it is off')).toBeNull();
+});

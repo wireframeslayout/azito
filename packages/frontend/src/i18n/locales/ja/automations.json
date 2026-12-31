@@ -175,7 +175,8 @@
       "workflow": "ワークフロー",
       "permissions": "許可",
       "outside": "外への操作",
-      "asks": "人を待つ所"
+      "asks": "人を待つ所",
+      "unapproved": "承認なしの作者"
     },
     "when": {
       "schedule": "{{days}} {{times}}（{{zone}}）",

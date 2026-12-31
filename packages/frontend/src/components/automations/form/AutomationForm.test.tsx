@@ -24,7 +24,7 @@ const repository = { id: 5, provider: 'github', owner: 'o', repoName: 'r', url: 
 let answers: Record<string, () => { status: number; body: unknown }>;
 let publicRepository: boolean;
 let servers: object[];
-const props = { onSaved: vi.fn(), onMadeWithMore: vi.fn(), onCancel: vi.fn(), onOpenThread: vi.fn(), onProjectSettings: vi.fn(), onProfileSettings: vi.fn() };
+const props = { onWorkflowTaken: vi.fn(), onSaved: vi.fn(), onMadeWithMore: vi.fn(), onCancel: vi.fn(), onOpenThread: vi.fn(), onProjectSettings: vi.fn(), onProfileSettings: vi.fn() };
 const bodies = (route: string) => vi.mocked(callApiWithStatus).mock.calls.filter(([called]) => called === route)
   .map(([, input]) => (input as { body: Record<string, unknown> }).body);
 
@@ -242,4 +242,31 @@ it('narrows the label suggestions by what is typed, and drops it when one is tak
   fireEvent.click(suggestion);
   expect(screen.getAllByRole('listitem').map((item) => item.textContent)).not.toContain('rea×');
   expect(field.value).toBe('');
+});
+
+it('takes the workflow it is asked for with once, and leaves what is chosen after it', async () => {
+  answers['GET /api/workflows'] = () => ({ status: 200, body: { workflows: [workflow('fix', ['schedule']), workflow('other', ['schedule'])], problems: [] } });
+  const form = (asked?: string) => <AutomationForm projectId={1} automation={null} workflow={asked} {...props} />;
+  const view = render(form('other'));
+  await settle();
+  const chosen = () => (screen.getByRole('combobox', { name: 'Workflow' }) as HTMLSelectElement).value;
+  expect(chosen()).toBe('other');
+  expect(props.onWorkflowTaken).toHaveBeenCalledTimes(1);
+  view.rerender(form(undefined));
+  choose('Workflow', 'fix');
+  cleanup();
+  render(form(undefined));
+  await settle();
+  expect(chosen()).toBe('fix');
+});
+
+it('counts a save as arrived when the provider spells an author\'s name in other letters', async () => {
+  const target = (login: string) => ({ kind: 'issues' as const, repositoryId: 5, labels: ['ready'], allowedAuthors: [{ provider: 'github' as const, host: 'github.com', userId: 1, kind: 'user' as const, login }] });
+  const saved = automation({ trigger: { kind: 'issue' }, target: target('bob') });
+  answers['PUT /api/automations/:id'] = () => { throw new Error('gone'); };
+  answers['GET /api/automations/:id'] = () => ({ status: 200, body: { ...saved, rev: 2, target: target('alice') } });
+  await show(saved);
+  type('Author 1', 'Alice');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })));
+  expect(props.onSaved).toHaveBeenCalled();
 });

@@ -175,7 +175,8 @@
       "workflow": "Workflow",
       "permissions": "Permissions",
       "outside": "Acts outside",
-      "asks": "Waits for you"
+      "asks": "Waits for you",
+      "unapproved": "Start without approval"
     },
     "when": {
       "schedule": "{{days}} {{times}} ({{zone}})",
