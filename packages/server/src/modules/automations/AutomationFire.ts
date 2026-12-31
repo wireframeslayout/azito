@@ -19,6 +19,8 @@ export interface AutomationFire extends AutomationFireView {
   automationId: number;
   /** The settings it was made under. */
   automationRev: number;
+  /** The approval a `due` fire was made under; null for one that was tried. */
+  approvalNo: number | null;
   /** The scheduled time of a `due` fire. */
   dueAt: string | null;
   input: FireInput;

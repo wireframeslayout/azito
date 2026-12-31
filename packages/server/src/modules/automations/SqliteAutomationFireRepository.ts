@@ -6,6 +6,7 @@ interface FireRow {
   id: number;
   automation_id: number;
   automation_rev: number;
+  approval_no: number | null;
   due_at: string | null;
   number: number;
   kind: AutomationFire['kind'];
@@ -23,7 +24,7 @@ interface FireRow {
   ended_at: string | null;
 }
 
-const COLUMNS = `id, automation_id, automation_rev, due_at, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
+const COLUMNS = `id, automation_id, automation_rev, approval_no, due_at, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
   run_id, cancel_requested, waiting_since, created_at, ended_at`;
 
 function toFire(row: FireRow): AutomationFire {
@@ -31,6 +32,7 @@ function toFire(row: FireRow): AutomationFire {
     id: row.id,
     automationId: row.automation_id,
     automationRev: row.automation_rev,
+    approvalNo: row.approval_no,
     dueAt: row.due_at,
     number: row.number,
     kind: row.kind,
@@ -97,6 +99,7 @@ export interface NewDueFire {
   automationId: number;
   number: number;
   automationRev: number;
+  approvalNo: number;
   dueAt: string;
   input: FireInput;
   startRequestId: string;
@@ -131,10 +134,10 @@ export class SqliteAutomationFireRepository {
 
   insertDue(made: NewDueFire, sourceKey: string): AutomationFire {
     const inserted = this.db.prepare(`
-      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, due_at, source_key, state, input_json, input_hash,
-        start_request_id)
-      VALUES (?, ?, 'due', ?, ?, ?, 'reserved', ?, ?, ?)
-    `).run(made.automationId, made.number, made.automationRev, made.dueAt, sourceKey, JSON.stringify(made.input), hashFireInput(made.input),
+      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, approval_no, due_at, source_key, state, input_json,
+        input_hash, start_request_id)
+      VALUES (?, ?, 'due', ?, ?, ?, ?, 'reserved', ?, ?, ?)
+    `).run(made.automationId, made.number, made.automationRev, made.approvalNo, made.dueAt, sourceKey, JSON.stringify(made.input), hashFireInput(made.input),
       made.startRequestId);
     return this.find(Number(inserted.lastInsertRowid))!;
   }

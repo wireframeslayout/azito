@@ -23,6 +23,7 @@ export interface AutomationHub {
   app: FastifyInstance;
   parts: ReturnType<typeof fireParts>;
   service: AutomationService;
+  preview: AutomationPreview;
   sidekickLoader: SidekickPackageLoader;
 }
 
@@ -56,7 +57,7 @@ export async function buildAutomationHub(world: FireWorld): Promise<AutomationHu
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
   await app.register(automationRoutes, { service, preview, trial });
-  return { app, parts, service, sidekickLoader };
+  return { app, parts, service, preview, sidekickLoader };
 }
 
 /** A hub that stops and is started again on the same database. */

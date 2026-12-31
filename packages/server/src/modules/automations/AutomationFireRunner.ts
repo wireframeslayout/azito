@@ -15,7 +15,7 @@ import type { SqliteStepsRunStore } from '../workflows/steps/SqliteStepsRunStore
 import type { AutomationFire } from './AutomationFire';
 import type { AutomationFireThreads } from './AutomationFireThreads';
 import type { AutomationOutcomes, FireResult } from './AutomationOutcomes';
-import { checkDueFire, type DueCheckDeps } from './checkDueFire';
+import { checkDueFire, refusalNow, type DueCheckDeps, type DueVerdict } from './checkDueFire';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -30,14 +30,12 @@ export interface AutomationFireRunnerDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
   fireThreads: Pick<AutomationFireThreads, 'make' | 'putAwayUnused'>;
   outcomes: Pick<AutomationOutcomes, 'record' | 'changed'>;
-  /** What a fire of the clock is held to before it is started. */
+  /** What a fire is held to before it is started. */
   check: DueCheckDeps;
   starter: Pick<WorkflowRunStarter, 'startFromSnapshot' | 'stop'>;
   runs: Pick<SqliteRunRepository, 'findByStartRequest'>;
   store: Pick<SqliteStepsRunStore, 'isActive' | 'status'>;
   rows: Pick<SqliteRunStepRepository, 'list' | 'stopPending'>;
-  /** Whether the hub may not start anything now (an upgrade not confirmed yet). */
-  isBlocked(): boolean;
   announce: AnnounceRun;
   notificationBus: Pick<NotificationBus, 'emit'>;
   now(): number;
@@ -55,6 +53,8 @@ export class AutomationFireRunner {
   private timer: NodeJS.Timeout | null = null;
   /** The fires being taken up now. */
   private readonly takenUp = new Set<number>();
+  /** How many changes, turnings off and removals of each automation are under way. */
+  private readonly held = new Map<number, number>();
   private closed = false;
 
   constructor(private readonly deps: AutomationFireRunnerDeps) {}
@@ -62,6 +62,23 @@ export class AutomationFireRunner {
   /** What starts, changes, removes and cancels of one automation go through, one at a time. */
   locked<T>(automationId: number, work: () => Promise<T>): Promise<T> {
     return this.locks.withLock(String(automationId), work);
+  }
+
+  /**
+   * Keeps runs of an automation from being made from the moment a person asks for something that takes it away, which
+   * may then have to wait for the lock. The call returned lets go.
+   */
+  hold(automationId: number): () => void {
+    this.held.set(automationId, (this.held.get(automationId) ?? 0) + 1);
+    return () => {
+      const left = this.held.get(automationId)! - 1;
+      if (left === 0) this.held.delete(automationId);
+      else this.held.set(automationId, left);
+    };
+  }
+
+  isHeld(automationId: number): boolean {
+    return this.held.has(automationId);
   }
 
   /** Takes up what is not ended, and looks again from time to time. */
@@ -203,21 +220,21 @@ export class AutomationFireRunner {
   private async startReserved(fire: AutomationFire): Promise<void> {
     const automation = this.deps.automations.find(fire.automationId);
     if (!automation) return;
-    const parent = this.deps.threads.find(automation.threadId);
-    const calledOff = fire.cancelRequested ? 'cancelled_by_user' : !parent || parent.archivedAt !== null ? 'thread_archived' : null;
-    if (calledOff) {
-      this.deps.fires.setCancelled(fire.id, calledOff);
-      return this.afterNoRun(fire);
+    const verdict = fire.kind === 'due'
+      ? await checkDueFire(fire, this, this.deps.check)
+      : refusalNow(fire.id, this, this.deps.check);
+    if (this.closed) return;
+    if (verdict && !this.apply(fire, verdict)) {
+      if (verdict.type !== 'wait') await this.afterNoRun(fire);
+      return;
     }
-    if (this.deps.isBlocked()) return;
-    if (fire.kind === 'due' && !await this.passesCheck(fire)) return;
     try {
       const childThreadId = fire.childThreadId ?? await this.deps.fireThreads.make(fire, automation);
       const { snapshot: written, fingerprint } = this.deps.fires.startsFrom(fire.id);
       const snapshot = JSON.parse(written) as WorkflowRunSnapshot;
       const run = await this.deps.starter.startFromSnapshot(childThreadId, {
         snapshot, projectId: automation.projectId, fingerprint, serverName: snapshot.target.server.name!, requestId: fire.startRequestId,
-      }, () => this.calledOff(fire.id));
+      }, () => this.lastLook(fire.id));
       if (!this.deps.fires.setStarted(fire.id, run.id)) return this.stopUnwanted(fire.id, { taskId: childThreadId, runId: run.id });
       this.changed(automation.id);
       this.settle(fire.id);
@@ -227,12 +244,10 @@ export class AutomationFireRunner {
   }
 
   /**
-   * Looks at a fire of the clock, also one looked at before: what was approved may have changed since. True when its run
-   * is to be started, with what it starts from written down.
+   * Writes down what a verdict makes of a fire with no run. True when its run is to be started, with what it starts from
+   * written down.
    */
-  private async passesCheck(fire: AutomationFire): Promise<boolean> {
-    const verdict = await checkDueFire(fire, this, this.deps.check);
-    if (this.closed) return false;
+  private apply(fire: AutomationFire, verdict: DueVerdict): boolean {
     switch (verdict.type) {
       case 'start':
         return this.deps.fires.setSnapshot(fire.id, JSON.stringify(verdict.snapshot), verdict.fingerprint);
@@ -247,19 +262,22 @@ export class AutomationFireRunner {
         break;
       case 'failed':
         this.deps.outcomes.record(fire, 'failure', () => this.deps.fires.setFailed(fire.id, verdict.reason, verdict.detail, null));
+        break;
+      case 'wait':
+        break;
     }
-    await this.afterNoRun(fire);
     return false;
   }
 
-  /** Why no run is to be made for the fire any more, as things are at this moment, or null. */
-  private calledOff(fireId: number): StartProblem | null {
-    const off = problem('fire_called_off', 'The fire is no longer to be started');
+  /** Asked at the moment the run is made: what turns the fire away is written at once, and the start refused. */
+  private lastLook(fireId: number): StartProblem | null {
+    const refusal = refusalNow(fireId, this, this.deps.check);
+    if (!refusal) return null;
     const fire = this.deps.fires.find(fireId);
-    if (fire?.state !== 'reserved' || fire.cancelRequested) return off;
-    const automation = this.deps.automations.find(fire.automationId);
-    if (!automation || (fire.kind === 'due' && (!automation.enabled || automation.rev !== fire.automationRev))) return off;
-    return this.deps.isBlocked() ? problem('hub_blocked', 'The hub may not start anything now') : null;
+    if (fire) this.apply(fire, refusal);
+    return refusal.type === 'wait'
+      ? problem('fire_waits', 'The fire is not to be started now')
+      : problem('fire_called_off', 'The fire is no longer to be started');
   }
 
   /** A run nobody is waiting for must not go on unnoticed. */
@@ -275,8 +293,8 @@ export class AutomationFireRunner {
     // What fails because the hub stops is not kept: the next start takes the fire up.
     if (this.closed || !fire) return;
     if (fire.state !== 'reserved') {
-      // Cancelled while the start was waiting, so no run was made of it.
-      if (fire.state === 'cancelled' && !this.runOf(fire)) await this.afterNoRun(fire);
+      // Cancelled or skipped while the start was waiting, so no run was made of it.
+      if (!this.runOf(fire)) await this.afterNoRun(fire);
       return;
     }
     const run = this.runOf(fire);
@@ -287,11 +305,9 @@ export class AutomationFireRunner {
     const code = err instanceof WorkflowRunError || err instanceof ThreadError ? err.code : 'unexpected_error';
     if (run) {
       this.deps.outcomes.record(fire, 'failure', () => this.deps.fires.setFailed(fire.id, 'start_failed', messageOf(err), run.runId));
-    } else if (code === 'hub_blocked') {
-      // Stays to be started: the next look after the hub may start again takes it up.
+    } else if (code === 'fire_waits') {
+      // Stays to be started: a later look takes it up.
       return;
-    } else if (code === 'fire_called_off') {
-      this.deps.fires.setCancelled(fire.id, 'automation_off');
     } else if (err instanceof ResourceExhaustedError) {
       const since = fire.waitingSince === null ? this.deps.now() : Date.parse(fire.waitingSince);
       if (this.deps.now() - since < ROOM_WAIT_MS) {

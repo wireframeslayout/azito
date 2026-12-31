@@ -105,13 +105,23 @@ export class SqliteAutomationRepository {
     this.db.prepare('UPDATE automations SET next_at = ? WHERE id = ? AND enabled = 1').run(nextAt, id);
   }
 
-  /** Turns it on by what was approved. False when `rev` is not current or the thread was put away. */
-  approve(id: number, rev: number, approval: { fingerprint: string; view: string; at: string; nextAt: string }): boolean {
+  /** Which approval it is on, or was last on: every turning on is a new one. */
+  approvalNo(id: number): number {
+    return this.db.prepare('SELECT approval_no FROM automations WHERE id = ?').pluck().get(id) as number;
+  }
+
+  /** How often a person has turned it off: a turning on asked for before the latest one gives way to it. */
+  offNo(id: number): number {
+    return this.db.prepare('SELECT off_no FROM automations WHERE id = ?').pluck().get(id) as number;
+  }
+
+  /** Turns it on by what was approved. False when `rev` or `offNo` is not current, or the thread was put away. */
+  approve(id: number, rev: number, offNo: number, approval: { fingerprint: string; view: string; at: string; nextAt: string }): boolean {
     return this.db.prepare(`
       UPDATE automations SET enabled = 1, paused_reason = NULL, failures = 0, approved_fingerprint = ?, approved_view_json = ?, approved_at = ?,
-        next_at = ?, updated_at = datetime('now')
-      WHERE id = ? AND rev = ? AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = automations.thread_id AND t.archived_at IS NULL)
-    `).run(approval.fingerprint, approval.view, approval.at, approval.nextAt, id, rev).changes > 0;
+        next_at = ?, approval_no = approval_no + 1, updated_at = datetime('now')
+      WHERE id = ? AND rev = ? AND off_no = ? AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = automations.thread_id AND t.archived_at IS NULL)
+    `).run(approval.fingerprint, approval.view, approval.at, approval.nextAt, id, rev, offNo).changes > 0;
   }
 
   approvedFingerprint(id: number): string | null {
@@ -127,7 +137,7 @@ export class SqliteAutomationRepository {
   /** Turned off by a person: what was approved goes with it. */
   turnOff(id: number): void {
     this.db.prepare(`UPDATE automations SET enabled = 0, paused_reason = NULL, approved_fingerprint = NULL, approved_view_json = NULL,
-      approved_at = NULL, next_at = NULL, updated_at = datetime('now') WHERE id = ?`).run(id);
+      approved_at = NULL, next_at = NULL, off_no = off_no + 1, updated_at = datetime('now') WHERE id = ?`).run(id);
   }
 
   /** Turned off by the hub. What was approved stays, to be compared with. False when it was not on. */

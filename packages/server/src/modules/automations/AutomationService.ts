@@ -15,12 +15,13 @@ import type { ApprovedView, AutomationPreview } from './AutomationPreview';
 import { checkSettings, type CheckedSettings, type SettingsCheckDeps } from './checkSettings';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import { nextRunAt } from './nextRunAt';
+import { recordDueTime } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 export interface AutomationServiceDeps extends SettingsCheckDeps {
   repo: SqliteAutomationRepository;
-  fires: Pick<SqliteAutomationFireRepository, 'find' | 'page'>;
-  runner: Pick<AutomationFireRunner, 'locked' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle'>;
+  fires: Pick<SqliteAutomationFireRepository, 'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped'>;
+  runner: Pick<AutomationFireRunner, 'locked' | 'hold' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle'>;
   threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
   auditLog: AutomationAudit;
@@ -107,12 +108,19 @@ export class AutomationService {
     const current = this.require(id);
     if (current.rev !== body.rev) throw this.conflict(current);
     const checked = normalized(body);
-    await this.assertSettings(current.projectId, checked);
-    const automation = await this.deps.runner.locked(id, async () => {
-      // Looked at again where it is written: another screen may have saved while the settings were checked.
-      if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
-      return this.require(id);
-    });
+    // No run is made from here on by the settings being replaced, while the new ones are checked or the lock waited for.
+    const release = this.deps.runner.hold(id);
+    let automation: Automation;
+    try {
+      await this.assertSettings(current.projectId, checked);
+      automation = await this.deps.runner.locked(id, async () => {
+        // Looked at again where it is written: another screen may have saved while the settings were checked.
+        if (!this.deps.repo.update(id, body.rev, { ...checked, maxParallel: body.maxParallel })) throw this.conflict(this.require(id));
+        return this.require(id);
+      });
+    } finally {
+      release();
+    }
     auditAutomation(this.deps.auditLog, actor, 'automation.updated', automation);
     return automationView(automation, new Date());
   }
@@ -141,6 +149,17 @@ export class AutomationService {
    * never starts either way. The lock is let go of while a run is being stopped.
    */
   private async onceOutOfTheWay(
+    id: number, running: 'stop' | 'keep' | undefined, remove: (automation: Automation) => Promise<void>,
+  ): Promise<void> {
+    const release = this.deps.runner.hold(id);
+    try {
+      await this.clearThenRemove(id, running, remove);
+    } finally {
+      release();
+    }
+  }
+
+  private async clearThenRemove(
     id: number, running: 'stop' | 'keep' | undefined, remove: (automation: Automation) => Promise<void>,
   ): Promise<void> {
     for (;;) {
@@ -187,8 +206,10 @@ export class AutomationService {
     return fireView(after);
   }
 
-  /** Turns on what was shown: only while what would run now is still that. */
+  /** Turns on what was shown: only while what would run now is still that, and nobody has turned it off since asked. */
   async enable(id: number, fingerprint: string, actor: Principal): Promise<AutomationView> {
+    this.require(id);
+    const offNo = this.deps.repo.offNo(id);
     return this.deps.runner.locked(id, async () => {
       const automation = this.require(id);
       const { trigger, target, projectId, rev } = automation;
@@ -200,11 +221,19 @@ export class AutomationService {
       const view = approvedView(current);
       this.deps.gate.assertProjectOpen(projectId);
       const now = new Date(this.deps.now());
-      const approved = this.deps.repo.approve(id, rev, {
-        fingerprint, view, at: now.toISOString(), nextAt: nextRunAt(trigger, now).toISOString(),
+      this.deps.repo.transaction(() => {
+        // A time that passed under the approval before is recorded, not run: the new one waits from now.
+        recordDueTime(id, now, 'settings_changed', { automations: this.deps.repo, fires: this.deps.fires });
+        const approved = this.deps.repo.approve(id, rev, offNo, {
+          fingerprint, view, at: now.toISOString(), nextAt: nextRunAt(trigger, now).toISOString(),
+        });
+        if (approved) return;
+        if (this.deps.repo.offNo(id) !== offNo) {
+          throw new AutomationError(409, 'turned_off_meanwhile', 'The automation was turned off after this was asked for');
+        }
+        // The thread may have been put away while it was looked at.
+        throw new AutomationError(409, 'thread_archived', 'The thread is archived: restore it first');
       });
-      // The thread may have been put away while it was looked at.
-      if (!approved) throw new AutomationError(409, 'thread_archived', 'The thread is archived: restore it first');
       const enabled = this.require(id);
       auditAutomation(this.deps.auditLog, actor, 'automation.enabled', enabled);
       this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: enabled.threadId } });
@@ -213,16 +242,15 @@ export class AutomationService {
   }
 
   /**
-   * Turns it off: nothing new starts, and a fire with no run never does. Runs at work are left to go on unless `stop` is
-   * said. It is off even when one is then not seen to have stopped.
+   * Turns it off: nothing new starts, and a fire with no run never does. It is off at once, before anything under way is
+   * waited for. Runs at work are left to go on unless `stop` is said; it stays off when one is then not seen to have
+   * stopped.
    */
   async disable(id: number, running: 'stop' | 'keep', actor: Principal): Promise<AutomationView> {
-    await this.deps.runner.locked(id, async () => {
-      const automation = this.require(id);
-      this.deps.repo.turnOff(id);
-      auditAutomation(this.deps.auditLog, actor, 'automation.disabled', automation);
-      this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
-    });
+    const automation = this.require(id);
+    this.deps.repo.turnOff(id);
+    auditAutomation(this.deps.auditLog, actor, 'automation.disabled', automation);
+    this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: automation.threadId } });
     await this.onceOutOfTheWay(id, running, async () => undefined);
     return this.get(id);
   }

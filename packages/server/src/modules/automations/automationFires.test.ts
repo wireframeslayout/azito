@@ -392,6 +392,8 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     room();
     const lock = waited();
     const held = gate.withKeyLock(String(parentId), () => lock.done);
+    // The mark of an archive under way turns the fire away before this: kept out, to reach the look in the lock.
+    vi.spyOn(parts.threadArchive, 'isArchiving').mockReturnValue(false);
     const away = archive(parentId);
     const back = parts.threadArchive.unarchive(parentId);
     const reached = waited();

@@ -1,19 +1,15 @@
 // The clock's part ends with the record of a fire; looking at it, starting and cancelling it are `AutomationFireRunner`'s.
-import { randomUUID } from 'crypto';
 import type { Clock } from '../held-answers/HeldAnswerService';
 import type { NotificationBus } from '../notifications/NotificationBus';
-import type { Automation } from './Automation';
 import type { AutomationFireRunner } from './AutomationFireRunner';
-import { dueTime } from './dueTime';
-import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
+import { recordDueTime, type RecordDueTimeDeps } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
 /** How long after one look the next one comes. */
 export const SCHEDULE_EVERY_MS = 30_000;
 
-export interface AutomationScheduleDeps {
-  automations: Pick<SqliteAutomationRepository, 'transaction' | 'enabledIds' | 'find' | 'nextAt' | 'setNextAt'>;
-  fires: Pick<SqliteAutomationFireRepository, 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped'>;
+export interface AutomationScheduleDeps extends RecordDueTimeDeps {
+  automations: RecordDueTimeDeps['automations'] & Pick<SqliteAutomationRepository, 'transaction' | 'enabledIds'>;
   runner: Pick<AutomationFireRunner, 'locked' | 'recover'>;
   /** Whether the hub may not start anything now (an upgrade not confirmed yet, a rollback). */
   isBlocked(): boolean;
@@ -69,41 +65,12 @@ export class AutomationSchedule {
     }
   }
 
-  /** Records the fire and moves the time waited for in one write, so that a time is taken once. True with a fire to start. */
   private record(id: number): boolean {
     if (this.closed || this.deps.isBlocked()) return false;
-    const recorded = this.deps.automations.transaction(() => {
-      const automation = this.deps.automations.find(id);
-      if (!automation?.enabled || automation.trigger.kind !== 'schedule') return null;
-      const waitingFor = this.deps.automations.nextAt(id);
-      if (waitingFor === null) throw new Error(`Automation ${id} is on and waits for no time`);
-      const found = dueTime(automation.trigger, new Date(waitingFor), new Date(this.deps.clock.now()));
-      if (!found) return null;
-      this.deps.automations.setNextAt(id, found.nextAt.toISOString());
-      return found.due && this.insert(automation, found.due);
-    });
+    const recorded = this.deps.automations.transaction(() => recordDueTime(id, new Date(this.deps.clock.now()), null, this.deps));
     if (!recorded) return false;
     this.deps.notificationBus.emit({ type: 'thread:updated', payload: { threadId: recorded.threadId } });
-    return !recorded.missed;
-  }
-
-  private insert(automation: Automation, { at, missed }: { at: Date; missed: boolean }): { threadId: number; missed: boolean } | null {
-    const dueAt = at.toISOString();
-    const sourceKey = `at:${dueAt}`;
-    if (!this.deps.fires.markSeen(automation.id, sourceKey)) return null;
-    const { target } = automation;
-    if (target.kind !== 'fixed') throw new Error(`Automation ${automation.id} is on with a target a schedule cannot take`);
-    const number = this.deps.fires.nextNumber(automation.id);
-    const fire = this.deps.fires.insertDue({
-      automationId: automation.id,
-      number,
-      automationRev: automation.rev,
-      dueAt,
-      input: { title: `${automation.name} #${number}`, request: target.request, author: null, fetchedAt: new Date(this.deps.clock.now()).toISOString() },
-      startRequestId: randomUUID(),
-    }, sourceKey);
-    if (missed) this.deps.fires.setSkipped(fire.id, 'hub_was_stopped');
-    return { threadId: automation.threadId, missed };
+    return recorded.toStart;
   }
 }
 

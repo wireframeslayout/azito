@@ -7,7 +7,7 @@ import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 const FAILURES_TO_PAUSE = 3;
 
 export interface AutomationOutcomesDeps {
-  automations: Pick<SqliteAutomationRepository, 'transaction' | 'find' | 'pause' | 'countFailure' | 'resetFailures'>;
+  automations: Pick<SqliteAutomationRepository, 'transaction' | 'find' | 'approvalNo' | 'pause' | 'countFailure' | 'resetFailures'>;
   auditLog: AutomationAudit;
   notificationBus: Pick<NotificationBus, 'emit'>;
 }
@@ -17,7 +17,7 @@ export type FireResult = 'failure' | 'success' | 'neither';
 
 /**
  * What an automation makes of how its fires end. Each is taken in with the change of the fire's state, so that an end
- * seen twice counts once. Only a fire of the clock made under the settings that are on counts.
+ * seen twice counts once. Only a fire of the clock made under the settings and the approval that are on counts.
  */
 export class AutomationOutcomes {
   constructor(private readonly deps: AutomationOutcomesDeps) {}
@@ -27,7 +27,9 @@ export class AutomationOutcomes {
     const paused = this.deps.automations.transaction(() => {
       if (!write() || fire.kind !== 'due' || result === 'neither') return null;
       const automation = this.deps.automations.find(fire.automationId);
-      if (!automation?.enabled || automation.rev !== fire.automationRev) return null;
+      if (!automation?.enabled || automation.rev !== fire.automationRev || this.deps.automations.approvalNo(automation.id) !== fire.approvalNo) {
+        return null;
+      }
       if (result === 'success') {
         this.deps.automations.resetFailures(automation.id);
         return null;
