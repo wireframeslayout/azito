@@ -259,6 +259,14 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
 
+#### まとめて進める（まだ始められません）
+
+複数のサブスレッドを順に進めて 1 つの枝にまとめるステップ（`kind = "threads"`）は、定義と preview だけがあります。**この版では始められません**（409 `batch_not_available`）。
+
+- 定義: `workflow`（サブスレッドを 1 件ずつ進めるワークフローの名前）が必須。`target.many = true` のワークフローに 1 つだけ書く。そのワークフローは `input.kind = "request"` で、`threads` を含まないこと。`on_fail` で `threads` のステップやその前へは戻れない。
+- ぶつかった時の直しは、組み込みの `merge-fix`（`standalone = false`。ほかのワークフローから使われるだけで、単独では始められない: 409 `workflow_not_standalone`）。
+- preview と開始の本文: `items`（`threadId`・`request`・先に終わるもの `after`）と `maxParallel`（1〜3）。preview は `batch` に、1 件ごとの依頼文と外の人の文、1 件ずつに使うワークフローと直しのワークフロー（どの層のものか）を返す。問題には、どのサブスレッドのものか `threadId` が付く。
+
 #### ワークフローが残したものの扱い
 
 - `steps` の実行が作った（続けて使った）作業ツリーは、**コミットしていない変更（未追跡のファイルを含む）があるか、確かめられない間は、消さない・作り直さない**。ブランチに乗っていない（detached）ときも残す。枝は、どの場合も自動では消さない。
