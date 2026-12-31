@@ -278,7 +278,7 @@ describe('the tab of a new thread', () => {
     await act(async () => { await router.navigate('/', { state: { openNewThread: {} } }); });
     expect(form()).toHaveLength(1);
     expect(form()[0]).toHaveAttribute('aria-selected', 'true');
-    expect(router.state.location.state).toEqual({});
+    expect(router.state.location.state).toEqual({ tabViews: expect.any(Array) });
   });
 });
 
@@ -297,7 +297,7 @@ describe('a request to open a conversation', () => {
   it('opens it in a tab, and takes the state off the location', async () => {
     const router = await mount({ pathname: '/workspace/3', state: { openChat: chat } });
     expect(await screen.findByRole('tab', { name: 'Hi' })).toHaveAttribute('aria-selected', 'true');
-    expect(router.state.location.state).toEqual({});
+    expect(router.state.location.state).toEqual({ tabViews: expect.any(Array) });
     expect(targets.activeTabId).toBe('chat:9');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
@@ -431,7 +431,7 @@ describe('a request to open a tab by its kind', () => {
   it('opens the archive of threads, read as a saved tab is', async () => {
     const router = await mount({ pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } });
     expect(await screen.findByRole('tab', { name: /Archive/ })).toBeInTheDocument();
-    expect(router.state.location.state).toEqual({});
+    expect(router.state.location.state).toEqual({ tabViews: expect.any(Array) });
   });
 
   it('takes the keyboard to the tab where what asked for it is gone', async () => {

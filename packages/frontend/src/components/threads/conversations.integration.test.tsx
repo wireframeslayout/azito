@@ -50,7 +50,7 @@ const layers = (selected: number, isVisible = true) => (
   <HotkeyProvider>
     <ConversationLayers
       conversations={[{ id: 1 }, { id: 2 }] as ThreadConversation[]} selected={selected} isVisible={isVisible}
-      idPrefix="t" threadTitle="Thread" onOpenSession={() => {}}
+      idPrefix="t" threadTitle="Thread" onOpenSession={() => {}} hasRow headerSlot={null}
     />
   </HotkeyProvider>
 );

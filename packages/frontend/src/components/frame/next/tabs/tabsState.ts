@@ -15,6 +15,7 @@ import {
   type PaneNode,
 } from '../../../../hooks/paneLayoutTree';
 import { UPPER_RULES } from './tabRules';
+import { nextTabNo } from './tabNumbers';
 import type { KnownTab, NextTab, TabsState } from './tabTypes';
 
 export type NewTab = Pick<KnownTab, 'key' | 'kind' | 'data' | 'title'>;
@@ -96,7 +97,7 @@ export function splitWith(state: TabsState, key: string, paneId: string, side: S
  */
 export function openTab(state: TabsState, tab: NewTab): TabsState {
   if (!state.tabs.some((t) => t.key === tab.key)) {
-    const added = { ...tab, status: 'ok', openerId: activeKey(state), raw: null } as KnownTab;
+    const added = { ...tab, no: nextTabNo(), status: 'ok', openerId: activeKey(state), raw: null } as KnownTab;
     const { root, paneId } = openInTree(state.layout.root, tab.key, state.layout.focusedPaneId);
     return arrange([...state.tabs, added], root, paneId);
   }
@@ -124,7 +125,8 @@ export function replaceTab(state: TabsState, key: string, tab: NewTab): TabsStat
     return closeTab(activeKey(state) === key ? selectTab(state, tab.key) : state, key);
   }
   const tabs = state.tabs.map((t): NextTab => {
-    if (t.key === key) return { ...tab, status: 'ok', openerId: t.openerId, raw: null } as KnownTab;
+    // The number stays: "back" to it shows what was put in its place.
+    if (t.key === key) return { ...tab, no: t.no, status: 'ok', openerId: t.openerId, raw: null } as KnownTab;
     return t.openerId === key ? { ...t, openerId: tab.key } : t;
   });
   return { tabs, layout: { ...state.layout, root: replaceTabId(state.layout.root, key, tab.key) } };

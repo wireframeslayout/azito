@@ -15,6 +15,7 @@ const openNow = new Set<Closable>();
 let watcher: Watcher | null = null;
 
 export const isOpen = (item: Closable): boolean => openNow.has(item);
+export const isAnythingOpen = (): boolean => openNow.size > 0;
 
 /** Returns what takes it off the list again. */
 export function addClosable(item: Closable): () => void {

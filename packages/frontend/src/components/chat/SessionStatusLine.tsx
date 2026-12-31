@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Badge } from '../ui';
+import { Badge, MenuButton } from '../ui';
 import { Icon, type IconName } from '../ui/Icon';
 import type { ChatSession } from './sessionTypes';
 import { folderName, useFolders } from './useStartFolders';
@@ -34,33 +34,49 @@ export default function SessionStatusLine({ session, onOpenSettings }: SessionSt
     </div>
   );
 
+  const unreachable = session.activity === 'unreachable';
+  /** What a narrow screen has no room for in the line. */
+  const rest = [
+    ...(unreachable ? [] : [`${t('server')}: ${session.serverName}`]),
+    ...(branch ? [`${t('branch')}: ${branch}`] : []),
+  ];
+
   return (
-    <dl className="chat-status" aria-label={t('status.label')}>
-      {item('folder-open', t('folder'), folderName(session.cwd, folders), 'chat-status-folder', `${session.cwd}（${t('server')}: ${session.serverName}）`)}
-      {session.activity === 'unreachable'
-        ? <div className="chat-status-unreachable"><Icon name="warning" size={14} /><dt className="sr-only">{t('server')}</dt><dd>{t('status.unreachable', { server: session.serverName })}</dd></div>
-        : item('servers', t('server'), session.serverName, 'chat-status-server')}
-      {branch && item('git-commit', t('branch'), branch)}
-      <div className="chat-status-model">
-        <dt className="sr-only">{t('model')}</dt>
-        <dd>
-          {onOpenSettings
-            ? (
-              <button type="button" className="chat-status-button" onClick={onOpenSettings} aria-label={t('status.changeSettings', { value: shown })}>
-                <span>{shown}</span>
-                <Icon name="chevron-down" size={14} />
-              </button>
-            )
-            : shown}
-        </dd>
-        {applied && applied.model !== session.model && next(session.model ?? t('default'))}
-      </div>
-      {/* Always shown: whether the agent asks before it changes anything. */}
-      <div>
-        <dt className="sr-only">{t('permission.label')}</dt>
-        <dd>{unknown ? t('status.checking') : <Badge tone={mode === 'bypassPermissions' ? 'orange' : 'neutral'}><span className={mode === 'bypassPermissions' ? 'chat-status-warning' : undefined}>{t(`permission.${mode}`)}</span></Badge>}</dd>
-        {applied && applied.permissionMode !== session.permissionMode && next(t(`permission.${session.permissionMode}`))}
-      </div>
-    </dl>
+    <div className="chat-status-row">
+      <dl className="chat-status" aria-label={t('status.label')}>
+        {item('folder-open', t('folder'), folderName(session.cwd, folders), 'chat-status-folder', `${session.cwd}（${t('server')}: ${session.serverName}）`)}
+        {unreachable
+          ? <div className="chat-status-unreachable"><Icon name="warning" size={14} /><dt className="sr-only">{t('server')}</dt><dd>{t('status.unreachable', { server: session.serverName })}</dd></div>
+          : item('servers', t('server'), session.serverName, 'chat-status-server')}
+        {branch && item('git-commit', t('branch'), branch, 'chat-status-branch')}
+        <div className="chat-status-model">
+          <dt className="sr-only">{t('model')}</dt>
+          <dd>
+            {onOpenSettings
+              ? (
+                <button type="button" className="chat-status-button" onClick={onOpenSettings} aria-label={t('status.changeSettings', { value: shown })}>
+                  <span>{shown}</span>
+                  <Icon name="chevron-down" size={14} />
+                </button>
+              )
+              : shown}
+          </dd>
+          {applied && applied.model !== session.model && next(session.model ?? t('default'))}
+        </div>
+        {/* Always shown: whether the agent asks before it changes anything. */}
+        <div className="chat-status-permission">
+          <dt className="sr-only">{t('permission.label')}</dt>
+          <dd>{unknown ? t('status.checking') : <Badge tone={mode === 'bypassPermissions' ? 'orange' : 'neutral'}><span className={mode === 'bypassPermissions' ? 'chat-status-warning' : undefined}>{t(`permission.${mode}`)}</span></Badge>}</dd>
+          {applied && applied.permissionMode !== session.permissionMode && next(t(`permission.${session.permissionMode}`))}
+        </div>
+      </dl>
+      {rest.length > 0 && (
+        <div className="chat-status-more">
+          <MenuButton label={t('status.more')} className="chat-status-rest" items={rest.map((label) => ({ label, disabled: true, onClick: () => {} }))}>
+            <Icon name="more" size={14} />
+          </MenuButton>
+        </div>
+      )}
+    </div>
   );
 }

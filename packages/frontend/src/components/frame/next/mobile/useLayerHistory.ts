@@ -1,14 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { newThreadRequestFromLocation, requestFromLocation, tabRequestFromLocation, threadRequestFromLocation } from '../openRequest';
-import { isGlobalPagePath, projectIdOfPath } from '../../../../paths';
+import { asksToOpen } from '../openRequest';
+import { historyIndex } from '../history/historyIndex';
+import { isGlobalPagePath, paths } from '../../../../paths';
 import { isTabsSheet, layerState, readLayers } from './mobileLayers';
-
-/** Whether the location still asks for something to be opened. */
-function asksToOpen(pathname: string, search: string, state: unknown): boolean {
-  return tabRequestFromLocation(state) !== null || newThreadRequestFromLocation(state) !== null
-    || threadRequestFromLocation(search, state) !== null || requestFromLocation(search, state, projectIdOfPath(pathname)) !== null;
-}
 
 /**
  * With nothing open, the list of threads is what is shown. It is written into the entry, so that "back" from what is chosen
@@ -33,4 +28,22 @@ export function useUnpromptedList(tabCount: number | null): void {
       navigate(to, { replace: true, state: layerState(state, { list: true, unprompted: layers.list ? layers.unprompted : true, sheet }) });
     }
   }, [tabCount, pathname, search, state, navigate]);
+}
+
+/**
+ * Entered with something shown: the list is put under it, once, so that "back" comes to the list before it leaves the app.
+ */
+export function useListUnderneath(tabCount: number | null): void {
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const done = useRef(false);
+
+  useEffect(() => {
+    if (done.current || tabCount === null || asksToOpen(pathname, search, state)) return;
+    done.current = true;
+    const layers = readLayers(state);
+    if (historyIndex() > 0 || layers.list || layers.sheet !== null || (tabCount === 0 && !isGlobalPagePath(pathname))) return;
+    navigate(paths.root(), { replace: true, state: layerState(null, { list: true, unprompted: false, sheet: null }) });
+    navigate(`${pathname}${search}${hash}`, { state });
+  }, [tabCount, pathname, search, hash, state, navigate]);
 }

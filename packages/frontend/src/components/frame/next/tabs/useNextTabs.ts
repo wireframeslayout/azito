@@ -34,6 +34,8 @@ export interface TabItem {
   closable: boolean;
   /** What the menu calls its second way to close; null without one. */
   endLabel: string | null;
+  /** Its content does without the row of tabs, on a narrow screen. */
+  hidesRow: boolean;
   /** Draws the content; null for a tab this version cannot read. */
   Body: ComponentType<TabBodyProps<KnownTab['data']>> | null;
 }
@@ -72,6 +74,7 @@ export interface NextTabs {
   setTitle: (key: string, title: string) => void;
   setData: (key: string, data: TabData[TabKindName]) => void;
   setDirty: (key: string, dirty: boolean, names?: readonly string[]) => void;
+  setHidesRow: (key: string, hides: boolean) => void;
   setWatched: (key: string, id: string | null) => void;
   /** A tab whose content could not be drawn: the person does not see it. */
   setFailed: (key: string, failed: boolean) => void;
@@ -113,7 +116,8 @@ function usePersistedTabs({ load, save }: Pick<TabSetConfig, 'load' | 'save'>) {
 
   useEffect(() => {
     // Only a change is written: opening the screen alone leaves the saved value as another tab of the browser left it.
-    if (state === initial.state || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
+    // Numbers just given are a change: the history names the tabs by them after a reload too.
+    if ((state === initial.state && !initial.renumbered) || (initial.canSave && save({ state, envelope: initial.envelope })) || saveFailureSaid) return;
     saveFailureSaid = true;
     showToast(t('frame.next.tabs.saveFailed'), { error: true });
   }, [state, initial, save, showToast, t]);
@@ -168,13 +172,14 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
   const { storageKey } = config;
-  useEffect(() => publishTabs(storageKey, state.tabs), [storageKey, state.tabs]);
   useEffect(() => () => withdrawTabs(storageKey), [storageKey]);
   useForgottenTitles(readOnly, state.tabs, setState);
   // Null: what is unsaved goes by the tab's own title.
   const [dirty, putDirty] = useKeyMap<readonly string[] | null>();
   const [failed, putFailed] = useKeyMap<true>();
   const [watched, putWatched] = useKeyMap<string>();
+  const [rowless, putRowless] = useKeyMap<true>();
+  const setHidesRow = useCallback((key: string, hides: boolean) => putRowless(key, hides || undefined), [putRowless]);
   const setDirty = useCallback((key: string, isDirty: boolean, names?: readonly string[]) => putDirty(key, isDirty ? names ?? null : undefined), [putDirty]);
   const setFailed = useCallback((key: string, hasFailed: boolean) => putFailed(key, hasFailed || undefined), [putFailed]);
   const setWatched = useCallback((key: string, id: string | null) => putWatched(key, id ?? undefined), [putWatched]);
@@ -201,6 +206,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
       key: tab.key,
       title,
       dirty: dirty.has(tab.key),
+      hidesRow: rowless.has(tab.key),
       unsaved: dirty.has(tab.key) ? dirty.get(tab.key) ?? [title] : [],
     });
     if (tab.status === 'unknown') {
@@ -261,6 +267,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     setState((current) => replaceTab(current, replaced, { key, kind, data, title }));
   }, [open, setState]);
   const select = useCallback((key: string) => setState((current) => selectTab(current, key)), [setState]);
+  useEffect(() => publishTabs(storageKey, { state, select }), [storageKey, state, select]);
   const move = useCallback((key: string, toIndex: number) => setState((current) => moveTab(current, key, toIndex)), [setState]);
   const moveTo = useCallback((key: string, side: Side) => setState((current) => moveToSide(current, key, side, undefined, maxPanes)), [maxPanes, setState]);
   const toPane = useCallback((key: string, paneId: string, index?: number) => setState((current) => moveToPane(current, key, paneId, index)), [setState]);
@@ -314,7 +321,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
 
   return {
     items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
-    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setWatched, setFailed,
+    moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setHidesRow, setWatched, setFailed,
   };
 }
 

@@ -8,7 +8,7 @@ export interface TabRules {
   dirs: readonly Extract<LayoutNode, { type: 'split' }>['dir'][];
   maxPanes: number;
   /** Always there, exactly once. */
-  fixed?: Pick<KnownTab, 'key' | 'kind' | 'data' | 'title'>;
+  fixed?: Pick<KnownTab, 'key' | 'no' | 'kind' | 'data' | 'title'>;
 }
 
 /** The screen's own tabs. */

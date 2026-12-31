@@ -92,6 +92,8 @@ test('opens a chat found by search in a tab, which a reload brings back beside o
     const value = JSON.parse(localStorage.getItem('azito.frame.next.tabs')!);
     localStorage.setItem('azito.frame.next.tabs', JSON.stringify({ ...value, tabs: [...value.tabs, entry], activeId: entry.id }));
   }, newer);
+  // As a browser tab opened anew: an entry of the history that names a tab would keep that one selected.
+  await page.evaluate(() => history.replaceState({ ...history.state, usr: null }, ''));
   await page.reload();
   await expect(page.getByText('このタブは、この版では開けません')).toBeVisible();
   // Only the selected tab is loaded.

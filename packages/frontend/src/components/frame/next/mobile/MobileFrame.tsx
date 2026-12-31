@@ -9,7 +9,7 @@ import MobileMenuSheet from './MobileMenuSheet';
 import MobileNav from './MobileNav';
 import MobileThreadList from './MobileThreadList';
 import { MENU_SHEET } from './mobileLayers';
-import { useUnpromptedList } from './useLayerHistory';
+import { useListUnderneath, useUnpromptedList } from './useLayerHistory';
 import { useFocusWhenListed } from './useFocusWhenListed';
 import { useMobileLayers } from './useMobileLayers';
 import './mobileFrame.css';
@@ -30,6 +30,7 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
   const openActions = useOpenActions();
   const openNewThread = useOpenNewThread();
   useUnpromptedList(activeTab?.tabCount ?? null);
+  useListUnderneath(activeTab?.tabCount ?? null);
   useFocusWhenListed(activeTab?.tabCount ?? null, layers.list);
 
   const menuOpen = layers.sheet === MENU_SHEET;

@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { isOpen, watchClosables, type Closable } from '../../../../lib/closeOnBack';
+import { historyIndex } from '../history/historyIndex';
 
 /** Grows over reloads too: an entry of before is never taken for one of now. */
 let lastMarker = Date.now();
 
-const markerOf = (state: unknown): number | null => (state as { closesOnBack?: number } | null)?.closesOnBack ?? null;
-const historyIndex = (): number => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+export const markerOf = (state: unknown): number | null => (state as { closesOnBack?: number } | null)?.closesOnBack ?? null;
+
+let dropped: number | null = null;
+/** Whether the entry is being left because what it was for has closed by itself; true once for each such leave. */
+export function takeDropped(marker: number): boolean {
+  const taken = marker === dropped;
+  if (taken) dropped = null;
+  return taken;
+}
+
+let holding: Map<Closable, number> | null = null;
+/** Whether the entry is one of something that is gone, which is passed over at once (where these take entries at all). */
+export const isPassedOver = (marker: number): boolean => holding !== null && ![...holding.values()].includes(marker);
 
 /**
  * Gives each sheet and dialog that opens a history entry of its own, so that "back" closes the top one, and never leaves
@@ -22,6 +34,11 @@ export default function BackCloses(): null {
   const dropping = useRef(false);
   const waiting = useRef<Closable[]>([]);
   const last = useRef({ key: location.key, index: historyIndex() });
+
+  useEffect(() => {
+    holding = held.current;
+    return () => { holding = null; };
+  }, []);
 
   const push = useCallback((item: Closable) => {
     const marker = ++lastMarker;
@@ -45,6 +62,7 @@ export default function BackCloses(): null {
         held.current.delete(item);
         if (markerOf((window.history.state as { usr?: unknown } | null)?.usr) !== marker) return;
         dropping.current = true;
+        dropped = marker;
         navigate(-1);
       });
     },

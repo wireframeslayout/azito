@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { callApiWithStatus } from '../../../api/contractClient';
@@ -43,8 +43,12 @@ async function isListed(threadId: number, sessionId: number): Promise<boolean> {
   }
 }
 
-/** Opens the tab that search, a notification or a URL asks for, and takes the request off the location. */
-export function useTabRequests(open: OpenTab): void {
+/**
+ * Opens the tab that search, a notification or a URL asks for, and takes the request off the location. True while the hub
+ * is still being asked what to open.
+ */
+export function useTabRequests(open: OpenTab): boolean {
+  const [waiting, setWaiting] = useState(0);
   const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
   const chats = useChatSessions();
@@ -113,6 +117,7 @@ export function useTabRequests(open: OpenTab): void {
         return;
       }
       const deadline = new Promise<undefined>((resolve) => setTimeout(resolve, GIVE_UP_MS));
+      setWaiting((count) => count + 1);
       void before(deadline, readSession(sessionId)).then(async (session) => {
         // Not answered: the conversation asked for is opened by itself, where the address says of which project.
         if (session === undefined) {
@@ -127,7 +132,7 @@ export function useTabRequests(open: OpenTab): void {
         if (mine !== latest.current) return;
         if (hidden) openChat(session.projectId);
         else openThread(thread.threadId);
-      });
+      }).finally(() => setWaiting((count) => count - 1));
       return;
     }
     const openIn = (threadId: number | null) => {
@@ -140,9 +145,11 @@ export function useTabRequests(open: OpenTab): void {
       return;
     }
     const deadline = new Promise<undefined>((resolve) => setTimeout(resolve, GIVE_UP_MS));
+    setWaiting((count) => count + 1);
     void before(deadline, readSession(chat!.sessionId)).then(async (session) => {
       const threadId = session?.taskId ?? null;
       openIn(threadId !== null && await before(deadline, isListed(threadId, chat!.sessionId)) ? threadId : null);
-    });
+    }).finally(() => setWaiting((count) => count - 1));
   }, [pathname, search, state, navigate, open]);
+  return waiting > 0;
 }

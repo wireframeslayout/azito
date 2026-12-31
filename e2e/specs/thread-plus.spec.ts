@@ -97,8 +97,9 @@ test('a side chat is started to the right, comes back after a reload, and fits a
   await page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill('ひとつだけの発言');
   await page.getByRole('button', { name: '開始' }).click();
   await expect(done(page)).toHaveCount(1);
-  // Alone, its row is where "+" is.
-  await expect(conversations(page)).toHaveCount(1);
+  // Alone, it has no row of conversations, and "+" is in the thread's heading.
+  await expect(conversations(page)).toHaveCount(0);
+  await expect(page.locator('.thread-header').filter({ visible: true }).getByRole('button', { name: 'タブを追加' })).toBeVisible();
   await shot(page, 'phone-320-single-no-tabs');
   await plus(page).click();
   await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name: 'サブチャット' }).click();
