@@ -69,6 +69,8 @@ const FORGOTTEN_PREFIXES = [
   // Also the new thread's issue, which is held on the screen too (`forgetIssueTarget`).
   'azito.transcript.draftChoices.',
   'azito.workflow.skipPr.',
+  // What was chosen for a batch, with what was written for its sub-threads.
+  'azito.workflow.batch.',
   'azito:chat-outbox:',
   'azito:chat-pending:',
   // Tabs as earlier versions kept them, and a saved value set aside as unreadable.

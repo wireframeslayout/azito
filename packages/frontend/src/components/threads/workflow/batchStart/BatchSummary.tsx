@@ -1,0 +1,52 @@
+import { useTranslation } from 'react-i18next';
+import type { WorkflowRunPreview } from '@azito/contract';
+import { VisibleText } from '../../../ui';
+import StepPreviewList from '../StepPreviewList';
+import BatchOrder from './BatchOrder';
+import type { DraftItem } from './batchModel';
+
+interface BatchSummaryProps {
+  preview: WorkflowRunPreview & { batch: NonNullable<WorkflowRunPreview['batch']> };
+  items: readonly DraftItem[];
+  titleOf: (threadId: number) => string;
+}
+
+/** What a start of the batch does, the points first and the steps folded away. */
+export default function BatchSummary({ preview, items, titleOf }: BatchSummaryProps) {
+  const { t } = useTranslation('workspace');
+  const { batch, target, steps, problems } = preview;
+  const ran = [steps, batch.workflow?.steps ?? [], batch.fix?.steps ?? []].flat();
+  const permissions = [...new Set(ran.flatMap((step) => step.profiles.map((profile) => profile.permissionMode))
+    .filter((mode) => mode !== null))];
+  const facts: [string, string][] = [
+    ['count', t('workflow.batchStart.summary.countValue', { count: items.length })],
+    ['parallel', String(batch.maxParallel)],
+    ['base', target.baseBranch ?? '—'],
+    ['branch', target.workBranch ?? t('workflow.start.workBranchAuto')],
+    ['permissions', permissions.length > 0 ? permissions.join(', ') : t('workflow.batchStart.summary.defaultPermission')],
+  ];
+  return (
+    <section className="batch-summary" aria-label={t('workflow.batchStart.summary.title')}>
+      <h3 className="batch-heading">{t('workflow.batchStart.summary.title')}</h3>
+      <dl className="batch-facts">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{t(`workflow.batchStart.summary.${name}`)}</dt>
+            <dd><VisibleText text={value} /></dd>
+          </div>
+        ))}
+      </dl>
+      <p className="workflow-meta">{t(target.skipPr ? 'workflow.batchStart.summary.noPr' : 'workflow.batchStart.summary.onePr')}</p>
+      <p className="workflow-meta">{t('workflow.batchStart.summary.conflict')}</p>
+      <BatchOrder items={items} titleOf={titleOf} />
+      {([['each', batch.workflow], ['fix', batch.fix]] as const).map(([name, workflow]) => workflow && (
+        <details key={name} className="batch-steps">
+          <summary>
+            <VisibleText text={t(`workflow.batchStart.summary.${name}`, { workflow: workflow.label, count: workflow.steps.length })} />
+          </summary>
+          <StepPreviewList steps={workflow.steps} problems={problems.filter((problem) => problem.threadId === undefined)} />
+        </details>
+      ))}
+    </section>
+  );
+}

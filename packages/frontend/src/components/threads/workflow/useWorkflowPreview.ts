@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useLoaded } from '../../../hooks/useLoaded';
-import { useNotificationChannel } from '../../../hooks/useNotificationChannel';
 import type { SessionRefusal } from '../../chat/sessionErrors';
+import { useThreadNotices } from './useThreadNotices';
 
 /** A preview runs git: the words of the request are waited for. */
 export const TYPING_PAUSE_MS = 800;
-/** The least time between two reads that notices ask for. */
-const NOTICE_GAP_MS = 1_000;
 
 export interface WorkflowPreview {
   /** The last one read; it may be of choices made before. */
@@ -21,13 +19,19 @@ export interface WorkflowPreview {
   replace: (sent: WorkflowRunRequest, preview: WorkflowRunPreview) => void;
 }
 
-const withoutRequest = ({ request: _request, ...rest }: WorkflowRunRequest): string => JSON.stringify(rest);
+/**
+ * What is asked for at once when it changes. A list of sub-threads is not: each preview reads git for every one of them, so
+ * what is chosen or written of them is waited for, as the request is.
+ */
+const withoutTyped = ({ request: _request, items: _items, ...rest }: WorkflowRunRequest): string => JSON.stringify(rest);
 
 /** `body` null: not enough is chosen to ask. */
 export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | null): WorkflowPreview {
+  /** The read under way, which what is asked next takes the place of. */
+  const reading = useRef<{ key: string; controller: AbortController } | null>(null);
   const key = body ? JSON.stringify(body) : '';
   const [asked, setAsked] = useState(key);
-  const chosen = body ? withoutRequest(body) : '';
+  const chosen = body ? withoutTyped(body) : '';
   const askedChoice = useRef(chosen);
   useEffect(() => {
     const ask = () => {
@@ -42,9 +46,14 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
     return () => clearTimeout(timer);
   }, [key, chosen]);
 
-  const loaded = useLoaded<WorkflowRunPreview | false>(asked, () => (asked === ''
-    ? Promise.resolve({ status: 200, body: false })
-    : callApiWithStatus('POST /api/threads/:id/workflow-runs/preview', { params: { id: String(threadId) }, body: JSON.parse(asked) as WorkflowRunRequest })));
+  const loaded = useLoaded<WorkflowRunPreview | false>(asked, () => {
+    if (reading.current && reading.current.key !== asked) reading.current.controller.abort();
+    if (asked === '') return Promise.resolve({ status: 200, body: false });
+    const controller = new AbortController();
+    reading.current = { key: asked, controller };
+    return callApiWithStatus('POST /api/threads/:id/workflow-runs/preview',
+      { params: { id: String(threadId) }, body: JSON.parse(asked) as WorkflowRunRequest }, { signal: controller.signal });
+  });
   const { data, dataSeq, refresh } = loaded;
 
   const [given, setGiven] = useState<{ key: string; seq: number; preview: WorkflowRunPreview } | null>(null);
@@ -56,20 +65,8 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
   const now = useRef({ asked, dataSeq });
   now.current = { asked, dataSeq };
 
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  // Not put off by further notices: the last one is always followed by a read.
-  const soon = useCallback(() => {
-    timer.current ??= setTimeout(() => {
-      timer.current = undefined;
-      refresh();
-    }, NOTICE_GAP_MS);
-  }, [refresh]);
-  useNotificationChannel({
-    onThreadUpdated: (id) => { if (id === threadId) soon(); },
-    onTaskStatus: ({ taskId }) => { if (taskId === threadId) soon(); },
-    onConnected: soon,
-  });
+  const listed = body?.items;
+  useThreadNotices((id) => id === threadId || (listed?.some((item) => item.threadId === id) ?? false), refresh);
 
   return {
     preview: body ? read ?? last : null,

@@ -252,6 +252,7 @@ const COMPUTED: Record<string, string[]> = {
   'components/frame/next/tabs/tabsStorage.ts `${storageKey}.broken`': ['azito.frame.next.tabs.broken', 'azito.frame.next.thread.1.broken'],
   'components/threads/useThreadTabs.ts key': ['azito.frame.next.thread.1'],
   'components/threads/workflow/workflowSkipPrDraft.ts keyOf(threadId)': ['azito.workflow.skipPr.1'],
+  'components/threads/workflow/batchStart/batchDraft.ts keyOf(threadId)': ['azito.workflow.batch.1'],
   'components/workspace/ActiveWindowsSection.tsx storageKey': ['active-windows-collapsed', 'azito.frame.next.activeWindowsCollapsed'],
   'components/transcript/transcriptDrafts.ts draftKey(sessionId)': ['azito.transcript.draft.session-1'],
   'hooks/usePaneLayout.ts storageKey': ['workspace-layout'],

@@ -1503,7 +1503,9 @@
       "missing": {
         "choose": "ワークフロー・実行設定・サーバーを選ぶと、動く内容が出ます。",
         "workspace": "「前の続き」か「新しく」を選んでください。",
-        "request": "依頼文を書くと始められます。"
+        "request": "依頼文を書くと始められます。",
+        "items": "対象を選んでください。",
+        "tooLong": "長すぎる依頼文があります。短くしてください。"
       },
       "abandon": "やめて、入力に戻る",
       "abandonFailed": "始まったかどうかを確かめられません: {{reason}}",
@@ -1519,7 +1521,9 @@
         "changed": "変わった",
         "added": "増えた"
       },
-      "previewLabel": "動く内容"
+      "previewLabel": "動く内容",
+      "items": "件数",
+      "parallel": "同時に進める数"
     },
     "run": {
       "tab": "ワークフロー",
@@ -1609,7 +1613,25 @@
       "insufficient_resources": "サーバーの空きが足りないため、始めていません。",
       "start_withdrawn": "この開始は取り下げられています。もう一度「始める」を押してください。",
       "items_required": "この画面では対象のサブスレッドをまだ選べないため、サブスレッドをまとめて進めるワークフローはここから始められません（API からは始められます）。",
-      "workflow_not_standalone": "このワークフローは、ほかのワークフローから使われるもので、単独では始められません。"
+      "workflow_not_standalone": "このワークフローは、ほかのワークフローから使われるもので、単独では始められません。",
+      "owned_by_batch": "ほかのまとめが進めています。",
+      "previous_batch_unsettled": "前のまとめが、まだ終わったと確かめられていません。該当のサブスレッドを開いて止めてください。",
+      "items_too_many": "一度に選べるのは 50 件までです。",
+      "max_parallel_invalid": "同時に進める数は 1〜3 です。",
+      "item_request_empty": "依頼文を書いてください。",
+      "item_after_cycle": "互いに待つ指定になっています。待つ指定を直してください。",
+      "item_after_unknown": "選んでいないサブスレッドを待っています。",
+      "item_is_self": "このスレッド自身は選べません。",
+      "item_not_child": "このスレッドのサブスレッドではありません。",
+      "item_project_mismatch": "別のプロジェクトのサブスレッドです。",
+      "item_archived": "しまわれています。元に戻すと選べます。",
+      "item_run_active": "実行が動いています。終わるか、止めるまで選べません。",
+      "item_steps_still_running": "前の実行が止まったと確かめられていません。開いて、もう一度止めてください。",
+      "item_unreadable": "作業フォルダーを読めません。",
+      "item_choice_required": "前の作業の扱いを選んでください。",
+      "item_previous_worktree": "前の作業フォルダーがあります。続きからにするか、外してください。",
+      "item_choice_invalid": "その扱いは、いまは選べません。",
+      "repository_not_registered": "このプロジェクトのリポジトリのイシューではありません。"
     },
     "level": {
       "beside": "並んで進む",
@@ -1651,6 +1673,79 @@
       "waiting_for_place": "会話の空きを待っています。"
     },
     "threads": "サブスレッド",
-    "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める"
+    "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める",
+    "batchStart": {
+      "title": "対象",
+      "requestScope": "全体の依頼文は、まとめた後のステップで使います。サブスレッドには、1 件ずつの依頼文を渡します。",
+      "nested": "サブスレッドの中では、まとめて進められません。親のスレッドで始めてください。",
+      "fromIssues": "イシューから加える",
+      "kept": "加えたサブスレッドは、始めるのをやめても残ります。",
+      "empty": "サブスレッドがまだありません。イシューから加えるか、作ってください。",
+      "open": "開く",
+      "openNamed": "「{{name}}」を開く",
+      "detail": "依頼文と順番",
+      "waits": "{{count}} 件を待つ",
+      "request": "このサブスレッドの依頼文",
+      "sent": "渡す依頼文",
+      "after": "これが終わってから",
+      "circle": "互いに待つことになるため選べません",
+      "order": "進む順",
+      "gone": "無くなったため外しました: {{names}}",
+      "unlinked": "「{{name}}」を外したので、{{others}} が待つ指定も外しました。",
+      "toChoose": "扱いを選んでいないものが {{count}} 件あります。",
+      "unread": "外の人が書いた文を確かめてください（残り {{count}} 件）。",
+      "verdict": {
+        "carry": "引き継ぐ（済み）",
+        "merge": "取り込みだけ",
+        "continue": "続きから",
+        "new": "新しく",
+        "choose": "選んでください"
+      },
+      "changed": {
+        "fingerprint": "依頼の中身が前と違います。",
+        "ran_since": "そのあとに実行がありました。",
+        "committed_since": "そのあとにコミットがあります。",
+        "merge_missing": "前に取り込んだ内容が、統合の枝にありません。"
+      },
+      "commits": "統合の枝にコミットが {{count}} 件入ります。",
+      "otherBase": "元の枝が違います（{{branch}}）。",
+      "later": "引き継いだあとに {{count}} 件のコミットがあります。打ち消されていないか確かめてください。",
+      "choice": {
+        "label": "前の作業の扱い",
+        "carry": "引き継ぐ",
+        "redo": "やり直す",
+        "continue": "続きから",
+        "leave": "外す"
+      },
+      "summary": {
+        "title": "確かめる",
+        "count": "件数",
+        "countValue": "{{count}} 件",
+        "parallel": "同時に進める数",
+        "base": "元の枝",
+        "branch": "まとめる枝",
+        "permissions": "許可の種類",
+        "defaultPermission": "指定なし",
+        "onePr": "サブスレッドごとの PR は作らず、まとめて 1 つにします。",
+        "noPr": "PR は作りません。",
+        "conflict": "取り込みでぶつかったら、1 回だけ直します。直しの計画は人が確かめます。",
+        "each": "1 件ずつ: {{workflow}}（{{count}} 段階）",
+        "fix": "ぶつかったとき: {{workflow}}（{{count}} 段階）"
+      },
+      "issues": {
+        "title": "イシューから加える",
+        "repository": "リポジトリ",
+        "search": "イシューを検索",
+        "none": "イシューがありません。",
+        "noRepository": "このプロジェクトに、リポジトリがありません。",
+        "loadFailed": "イシューを読めませんでした。",
+        "more": "さらに読む",
+        "add": "加える（{{count}} 件）",
+        "added": "加えました。",
+        "there": "このイシューのサブスレッドがあるので、それを使います。",
+        "archived": "このイシューのサブスレッドはしまわれています。開いて元に戻してください。",
+        "unanswered": "返事がありません。もう一度押しても、2 つはできません。"
+      }
+    }
   }
 }
