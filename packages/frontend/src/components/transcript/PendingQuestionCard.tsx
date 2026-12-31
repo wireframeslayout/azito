@@ -12,6 +12,8 @@ export interface PendingQuestionChoice {
   onSelect: (questionIndex: number, optionIndex: number) => void;
   /** `data-press` of an option. */
   press?: (questionIndex: number, optionIndex: number) => string;
+  /** The first question still awaiting an answer. */
+  answerMissingIndex?: number;
 }
 
 interface PendingQuestionCardProps {
@@ -40,6 +42,7 @@ function QuestionBlock({ question, index, total, choice, below }: {
     label: option.label,
     description: option.description,
     press: choice?.press?.(index, optionIndex),
+    answerMissing: choice?.answerMissingIndex === index && optionIndex === 0,
   }));
   const selected = new Set((choice?.selected[index] ?? []).map((optionIndex) => String(optionIndex + 1)));
 

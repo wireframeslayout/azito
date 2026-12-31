@@ -216,6 +216,13 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
       body: '詳細の欄から反映した。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
     }),
   });
+  const { proposalId: rejectedProposalId } = await harness.api<{ proposalId: number }>('/wiki/proposals', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: { type: 'project', projectId }, pageId: 'from-detail-rejected', title: '詳細から断るページ', kind: 'fact', source: 'e2e',
+      body: '詳細の欄から断った。', conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+    }),
+  });
   const outside: string[] = [];
   app.on('request', (request) => { if (request.url().includes('example.invalid')) outside.push(request.url()); });
   await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
@@ -241,15 +248,68 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   expect(outside).toEqual([]);
 
   await row('詳細から反映するページ').getByRole('button', { name: '詳細から反映するページ' }).click();
+  await app.setViewportSize({ width: 320, height: 568 });
   await detail.getByRole('button', { name: '反映' }).click();
   await detail.getByRole('button', { name: '送る' }).click();
   await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${proposalId}`)).status, { timeout: 20_000 }).toBe('applied');
+
+  await expect(detail.getByRole('button', { name: '次の項目へ' })).toBeVisible();
+  await detail.getByRole('button', { name: '次の項目へ' }).click();
+  await app.setViewportSize({ width: 390, height: 844 });
+  await expect(detail.getByRole('heading', { level: 3, name: '詳細から断るページ' })).toBeVisible();
+  await detail.getByRole('button', { name: '断る' }).click();
+  await detail.getByRole('button', { name: '送る' }).click();
+  await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${rejectedProposalId}`)).status, { timeout: 20_000 }).toBe('rejected');
 
   await app.setViewportSize({ width: 320, height: 800 });
   expect(await app.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   const overflowing = await app.locator('.actions-split').evaluate((split) => [split, ...split.querySelectorAll('.action-detail, .action-detail-scroll, .action-detail-foot')]
     .some((element) => element.scrollWidth > element.clientWidth));
   expect(overflowing).toBe(false);
+});
+
+test('the wiki answer hint scrolls only inside its detail frame on short phones', async ({ app, harness }) => {
+  const projectId = await harness.createProject('e2e-wiki-answer-hint-scroll');
+  const diffBody = Array.from({ length: 40 }, (_, index) => `Line ${index + 1}: changed proposal text`).join('\n');
+  const proposals = [
+    { pageId: 'hint-390', title: '40 lines at 390' },
+    { pageId: 'hint-320', title: '40 lines at 320' },
+  ];
+  for (const { pageId, title } of proposals) {
+    await harness.api('/wiki/proposals', {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: { type: 'project', projectId }, pageId, title, kind: 'fact', source: 'e2e',
+        body: diffBody, conflict: 'none', autoApply: false, provenance: { by: 'agent', source: 'chat' },
+      }),
+    });
+  }
+  await app.addInitScript(() => localStorage.setItem('azito.workspaceFrame', 'next'));
+  await app.goto(harness.baseUrl);
+  await app.getByRole('button', { name: /^アクション/ }).click();
+  const detail = app.getByRole('region', { name: '詳細' });
+  const row = (title: string) => app.locator('.action-row', { hasText: title });
+
+  for (const [title, viewport] of [
+    [proposals[0].title, { width: 390, height: 664 }],
+    [proposals[1].title, { width: 320, height: 568 }],
+  ] as const) {
+    await app.setViewportSize(viewport);
+    await row(title).getByRole('button', { name: title }).click();
+    await expect(detail.getByRole('heading', { level: 3, name: title })).toBeVisible();
+    const hint = detail.getByRole('button', { name: /答える場所へ移動/ });
+    await expect(hint).toBeVisible();
+    await expect(hint).toBeInViewport();
+    const before = await detail.boundingBox();
+    expect(before).not.toBeNull();
+    await hint.click();
+    await expect(detail.getByRole('button', { name: '反映' })).toBeInViewport();
+    const after = await detail.boundingBox();
+    expect(after).not.toBeNull();
+    expect(after!.y).toBeCloseTo(before!.y, 0);
+    expect(after!.height).toBeCloseTo(before!.height, 0);
+    if (title !== proposals[1].title) await detail.getByRole('button', { name: /一覧に戻る/ }).click();
+  }
 });
 
 test.describe('the detail under a finger', () => {
