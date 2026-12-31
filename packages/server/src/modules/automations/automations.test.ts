@@ -92,7 +92,7 @@ beforeEach(async () => {
     const header = request.headers['x-principal'];
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
-  const trial = new AutomationTrial({ ...sources, fires, runner, gate, now: () => 0 });
+  const trial = new AutomationTrial({ ...sources, runs, fires, runner, gate, now: () => 0 });
   await app.register(automationRoutes, { service, preview: new AutomationPreview(sources), trial });
 });
 

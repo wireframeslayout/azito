@@ -145,7 +145,7 @@ const cancel = (fireId: number) => app.inject({ method: 'POST', url: `/api/autom
 const remove = (query = '') => app.inject({ method: 'DELETE', url: `/api/automations/${automationId}${query}` });
 const archive = (threadId: number) => parts.threadArchive.archive(threadId, OPERATOR_PRINCIPAL, { endConversations: true });
 const noRoom = () => whileResourcesAreMeasured(() => {
-  throw new ResourceExhaustedError('local', { ok: false, memAvailablePercent: 1, memAvailablePercentMin: 10, loadPerCore: 0, loadPerCoreMax: 2, skipped: null });
+  throw new ResourceExhaustedError('local', { ok: false, memAvailablePercent: 1, memAvailablePercentMin: 10, loadPerCore: 0, loadPerCoreMax: 2, reasons: [], skipped: null });
 });
 const room = () => whileResourcesAreMeasured(() => undefined);
 
