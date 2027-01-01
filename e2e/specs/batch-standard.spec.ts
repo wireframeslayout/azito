@@ -108,6 +108,7 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
   await expect(outside).toHaveCount(2);
   for (const box of await outside.all()) await box.check();
   await expect(dialog.getByText('サブスレッドごとの PR は作らず、まとめて 1 つにします。')).toBeVisible();
+  await expect(dialog.getByText('PR の向き先: main', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '始める', exact: true }).click();
   await expect(dialog).toBeHidden();
 
