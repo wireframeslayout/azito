@@ -28,9 +28,20 @@ function workFolders({ reason, merge, retry }: Detail): Array<{ name: 'parentFol
   return (inSub ? [sub, parent] : [parent, sub]).flatMap(({ path, ...rest }) => (path === null ? [] : [{ ...rest, path }]));
 }
 
+/**
+ * A branch name that reads as one word in every shell the command may be pasted into. git also takes `;`, `$` and the like
+ * in a name: no command is offered for one of those.
+ */
+const PLAIN_NAME = /^[\p{L}\p{M}\p{N}._/-]+$/u;
+
+function renameCommand({ branch, renameTo }: NonNullable<Detail['retry']['heldBranch']>): string | null {
+  return renameTo !== null && PLAIN_NAME.test(branch) && PLAIN_NAME.test(renameTo) ? `git branch -m ${branch} ${renameTo}` : null;
+}
+
 function Content({ detail }: DetailProps<Detail, ItemDraft>) {
   const { t } = useTranslation('workspace');
   const { retry, merge } = detail;
+  const rename = retry.heldBranch && renameCommand(retry.heldBranch);
   return (
     <>
       {detail.attempt > 0 && <p className="action-meta-line">{t('actions.detail.step.attempt', { attempt: detail.attempt })}</p>}
@@ -73,9 +84,11 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
         </p>
         {retry.heldBranch !== null && (
           <>
-            <p className="action-meta-line"><VisibleText text={t('actions.detail.item.heldBranch', { branch: retry.heldBranch.branch })} /></p>
+            <p className="action-meta-line">
+              <VisibleText text={t(`actions.detail.item.${rename === null ? 'heldBranchByHand' : 'heldBranch'}`, { branch: retry.heldBranch.branch })} />
+            </p>
             <CopyableCommand command={retry.heldBranch.repository} />
-            <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.renameTo}`} />
+            {rename !== null && <CopyableCommand command={rename} />}
           </>
         )}
       </section>
@@ -121,7 +134,8 @@ export const runItemKind = defineKind<Detail, ItemDraft>({
     attempt: String(attempt),
     fixUsed: String(fixUsed),
     dependents: JSON.stringify(dependents),
-    // How many files are not committed is shown, and changes as the person does what they were told to: it does not undo a choice.
-    retry: JSON.stringify({ ...retry, uncommittedFiles: null }),
+    // How many files are not committed, and the branch in the way, are shown, and change as the person does what they
+    // were told to: neither undoes a choice. A start a branch still stands in the way of is refused and asked again.
+    retry: JSON.stringify({ ...retry, uncommittedFiles: null, heldBranch: null }),
   }),
 });

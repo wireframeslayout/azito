@@ -1,9 +1,9 @@
-// A batch of sub-threads over the API, on a real hub with a scripted `claude` (fixtures/batchHub.ts): three carried out, one
+// A batch of sub-threads over the API, on a real hub with a scripted `claude` (fixtures/batch.ts): three carried out, one
 // of them conflicting, with a question and confirmations answered from the list of actions, a restart, a stop, and going on.
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { startBatchHub } from '../fixtures/batchHub';
+import { startBatchHub } from '../fixtures/batch';
 
 let batch: Awaited<ReturnType<typeof startBatchHub>>;
 
@@ -46,7 +46,9 @@ test('is stopped, and goes on from where it was', async () => {
   ];
   const first = await start(parent, items, 'new');
   const answered: string[] = [];
-  await until(parent, first, (run) => run.steps[0].items?.map((item) => item.state).join() === 'done,running', answered);
+  // `running` is said from before the sub-thread's run is made: stopped only once its work is with `claude`.
+  await until(parent, first, (run) => run.steps[0].items?.map((item) => item.state).join() === 'done,running'
+    && hub.heard('phase:impl', release), answered);
   await post(`/threads/${parent}/workflow-runs/${first}/stop`, {});
   expect(await statesOf(parent, first)).toEqual(['done', 'running']);
 

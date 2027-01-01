@@ -15,6 +15,8 @@ import type { SqliteThreadReferenceRepository } from './references/SqliteThreadR
 import type { AddReferenceBody } from '@azito/contract';
 import { ThreadReferenceError } from './references/ThreadReference';
 import { issueReferenceOf } from './references/referenceTarget';
+import { addIssueSubthread } from './issueSubthread';
+import type { IProjectRepository } from '../projects/Project';
 
 export interface ThreadRouteOptions {
   threadArchiveService: ThreadArchiveService;
@@ -22,7 +24,8 @@ export interface ThreadRouteOptions {
   threadViews: ThreadViews;
   sessionService: SessionService;
   notificationBus: NotificationBus;
-  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads'>;
+  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads' | 'add' | 'syncAutomatic'>;
+  projectRepo: Pick<IProjectRepository, 'findById'>;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -92,7 +95,7 @@ async function withChangedArchiveNotifications(work: () => Promise<void>, id: nu
   }
 }
 
-const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus, referenceRepo }, done) => {
+const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus, referenceRepo, projectRepo }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
   registerRoute(fastify, 'GET /api/threads', async (request, reply) => answer(reply, () => {
@@ -188,6 +191,18 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     emitUpdated(notificationBus, thread.id);
     reply.status(201);
     return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/subthreads/from-issue', async (request, reply) => answer(reply, async () => {
+    const parent = requireThread(threadRepo, Number(request.params.id));
+    const made = await addIssueSubthread(parent, request.body, {
+      threads: threadRepo, archive: threadArchiveService, references: referenceRepo, projects: projectRepo,
+    });
+    if (made.created) {
+      emitUpdated(notificationBus, parent.id);
+      emitUpdated(notificationBus, made.threadId);
+    }
+    return made;
   }), options);
 
   registerRoute(fastify, 'POST /api/threads/:id/conversations', async (request, reply) => answer(reply, async () => {

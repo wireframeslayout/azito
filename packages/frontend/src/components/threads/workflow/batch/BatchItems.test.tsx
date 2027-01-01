@@ -25,8 +25,8 @@ const tree = (items: BatchItem[], active = true) => (
   </MemoryRouter>
 );
 
-const rows = () => screen.getAllByRole('listitem').filter((row) => row.classList.contains('batch-item'));
-const numbers = () => rows().map((row) => row.querySelector('.batch-item-number')!.textContent);
+const rows = () => screen.getAllByRole('listitem').filter((row) => row.classList.contains('batch-run-item'));
+const numbers = () => rows().map((row) => row.querySelector('.batch-run-item-number')!.textContent);
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
@@ -58,7 +58,7 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   render(tree([
     item(1, 'running', { current: { label: 'plan', status: 'confirm' }, waitingItem: { source: 'run_step', id: '3' } }),
     item(2, 'confirm', { reason: 'merge_check: sub_uncommitted: a.txt', waitingItem: { source: 'run_item', id: '8' } }),
-    item(3, 'waiting', { after: [1, 4] }),
+    item(3, 'waiting', { after: [1, 4], run: { id: 31, number: 2 } }),
     item(4, 'carried'),
     item(5, 'waiting'),
     item(6, 'confirm', { reason: 'something_new: as written' as never }),
@@ -78,7 +78,8 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   fireEvent.click(batch);
   expect(mocks.openItem).toHaveBeenCalledWith({ source: 'run_item', id: '8' });
   fireEvent.click(screen.getByRole('button', { name: /#3/ }));
-  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 3, title: 'sub 3', focus: true });
+  // With the run the row is about in front.
+  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 3, title: 'sub 3', showRun: 31, focus: true });
 });
 
 it('folds many finished ones away, and keeps them unfolded when read again', () => {

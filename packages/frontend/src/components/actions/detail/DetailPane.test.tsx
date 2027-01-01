@@ -942,12 +942,46 @@ describe('each source', () => {
       reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
       retry: {
         continues: false, path: null, uncommittedFiles: null, takenPath: null,
-        heldBranch: { branch: 'task/g2-2-a', repository: '/repo', renameTo: 'saved/task/g2-2-a' },
+        heldBranch: { branch: 'task/g2-2-a', repository: '/repo', renameTo: 'saved-g2-2-a' },
       },
     };
     await answering(sourced(1, 'run_item', { choices }), item, async () => {
-      expect(detail()).toHaveTextContent('git branch -m task/g2-2-a saved/task/g2-2-a');
+      expect(detail()).toHaveTextContent('git branch -m task/g2-2-a saved-g2-2-a');
       expect(detail()).not.toHaveTextContent('A new worktree');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
+  it('a sub-thread whose branch was renamed as told: the choice stays and is sent at the first press', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = (heldBranch: object | null) => ({
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: { continues: false, path: null, uncommittedFiles: null, takenPath: null, heldBranch },
+    });
+    const post = await answering(sourced(1, 'run_item', { choices }), item({ branch: 'task/g2-2-a', repository: '/repo', renameTo: null }), async () => {
+      // No free name was found: the branch is named, and no command.
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+      hub.details.set('1', item(null));
+    });
+    expect(post).toMatchObject({ answer: { action: 'retry' } });
+  });
+
+  it('a sub-thread whose branch name a shell would read as more than a name: no command to paste', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const branch = 'task/g2-2-a;touch${IFS}x';
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch, repository: '/repo', renameTo: 'saved-g2-2-a;touch${IFS}x' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent(branch);
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
       await choose(/^Have the AI redo it/);
     });
   });

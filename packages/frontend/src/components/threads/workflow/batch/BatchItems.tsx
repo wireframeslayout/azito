@@ -20,7 +20,8 @@ export default function BatchItems({ items, ...row }: BatchItemsProps) {
   const { t } = useTranslation('workspace');
   const [unfolded, setUnfolded] = useState(false);
   const openThread = useOpenThread();
-  const onOpenThread = (threadId: number, title: string) => openThread({ threadId, title, focus: true });
+  /** The sub-thread, with the run the row is about in front. */
+  const onOpenThread = (threadId: number, title: string, runId: number | undefined) => openThread({ threadId, title, showRun: runId, focus: true });
   const { active } = row;
   const counts = countItems(items, active);
   return (
@@ -34,7 +35,7 @@ export default function BatchItems({ items, ...row }: BatchItemsProps) {
         ))}
       </ul>
       {/* One list, so that a row that changes its group keeps its element. */}
-      <ul className="batch-items" aria-label={t('workflow.batch.label')}>
+      <ul className="batch-run-items" aria-label={t('workflow.batch.label')}>
         {groupItems(items, active).flatMap(({ group, items: grouped }) => {
           const folds = group === 'done' && grouped.length > DONE_SHOWN;
           const rows = (folds && !unfolded ? [] : grouped).map((item) => (

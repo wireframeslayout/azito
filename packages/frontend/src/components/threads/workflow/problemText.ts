@@ -9,6 +9,10 @@ const WORDED: ReadonlySet<string> = new Set([
   'unknown_variables', 'workflow_not_found', 'workflow_broken', 'profile_not_found', 'conversation_profiles', 'skill_not_found',
   'skill_broken', 'skill_unreadable', 'module_not_found', 'too_large', 'target_invalid', 'run_not_found', 'hub_stopping', 'id_reused',
   'insufficient_resources', 'start_withdrawn', 'items_required', 'workflow_not_standalone',
+  'owned_by_batch', 'previous_batch_unsettled', 'items_too_many', 'max_parallel_invalid', 'item_request_empty', 'item_after_cycle',
+  'item_after_unknown', 'item_is_self', 'item_not_child', 'item_project_mismatch', 'item_archived', 'item_run_active',
+  'item_steps_still_running', 'item_unreadable', 'item_choice_required', 'item_previous_worktree', 'item_choice_invalid',
+  'repository_not_registered',
   // Of an automation's settings.
   'workflow_many_targets', 'trigger_not_allowed', 'target_needs_issues', 'input_not_accepted', 'repository_not_found', 'invisible_label',
   'reserved_label', 'public_repository_needs_label', 'repository_unreadable', 'unknown_time_zone', 'repository_unavailable',

@@ -34,6 +34,10 @@ const BODY_LIMIT = 4 * MAX_RUN_SNAPSHOT_BYTES;
 const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fastify, { starter }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
+  registerRoute(fastify, 'GET /api/threads/:id/batch-candidates', async (request, reply) => (
+    answer(reply, async () => ({ items: starter.candidates(Number(request.params.id)) }))
+  ), options);
+
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/preview', async (request, reply) => (
     answer(reply, () => starter.preview(Number(request.params.id), request.body))
   ), { ...options, bodyLimit: BODY_LIMIT });

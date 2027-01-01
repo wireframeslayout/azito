@@ -70,6 +70,45 @@ describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
     expect(runCount(parent)).toBe(0);
   });
 
+  it('lists the sub-threads as choices, oldest first, with why one cannot be chosen', async () => {
+    const parent = newThread();
+    const [free, archived] = [sub(parent, 'Free'), sub(parent, 'Archived')];
+    harness.db.prepare("UPDATE tasks SET description = 'what to do' WHERE id = ?").run(free);
+    harness.db.prepare("UPDATE tasks SET archived_at = datetime('now'), updated_at = datetime('now', '+1 day') WHERE id = ?").run(archived);
+
+    harness.db.prepare("UPDATE tasks SET source = 'github', source_ref = 'https://github.com/acme/app/issues/12' WHERE id = ?").run(free);
+
+    expect(starter.candidates(parent)).toEqual([
+      { threadId: free, title: 'Free', description: 'what to do', issueNumber: 12, unavailable: null },
+      { threadId: archived, title: 'Archived', description: null, issueNumber: null, unavailable: { code: 'item_archived' } },
+    ]);
+    expect(starter.candidates(newThread())).toEqual([]);
+  });
+
+  it('says whether a step of the batch\'s own workflow pushes', async () => {
+    const dir = path.join(fixture.root, 'workflows');
+    const pushing = `${BATCH.replace('name = "batch"', 'name = "pushing"')}
+[[steps]]
+id = "check"
+skill = "plan-skill"
+after = ["items"]
+confirm = true
+
+[[steps]]
+id = "push"
+skill = "impl-skill"
+after = ["check"]
+writes = true
+verify = "push"
+`;
+    fs.writeFileSync(path.join(dir, 'pushing.toml'), pushing);
+    const parent = newThread();
+    const items = [item(sub(parent, 'One'))];
+
+    expect((await starter.preview(parent, batch(items))).batch!.pushes).toBe(false);
+    expect((await starter.preview(parent, asked({ workflow: 'pushing', items }))).batch!.pushes).toBe(true);
+  });
+
   it('asks for the sub-threads where none are listed', async () => {
     const preview = await starter.preview(newThread(), asked({ workflow: 'batch' }));
     expect(preview.problems.map((p) => p.code)).toEqual(['items_required']);

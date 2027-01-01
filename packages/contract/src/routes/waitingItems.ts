@@ -72,8 +72,8 @@ const runItemDetailSchema = z.object({
     heldBranch: z.object({
       branch: z.string(),
       repository: z.string(),
-      /** A name no branch has, and that the start does not take for an attempt's branch. */
-      renameTo: z.string(),
+      /** A name no branch has, and that the start does not take for an attempt's branch; null where none was found. */
+      renameTo: z.string().nullable(),
     }).nullable(),
   }),
 });

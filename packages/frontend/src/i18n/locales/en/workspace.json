@@ -940,7 +940,8 @@
         },
         "parentFolderOnly": "Parent folder",
         "subFolderOnly": "Sub-thread folder",
-        "heldBranch": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename the branch with this command in this folder."
+        "heldBranch": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename the branch with this command in this folder.",
+        "heldBranchByHand": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename or delete the branch in this folder."
       },
       "issue": {
         "text": "What the agent is given (all of it)",
@@ -1554,7 +1555,9 @@
       "missing": {
         "choose": "Choose a workflow, a profile and a server to see what would run.",
         "workspace": "Choose Continue or Start fresh.",
-        "request": "Write a request to start."
+        "request": "Write a request to start.",
+        "items": "Choose the sub-threads.",
+        "tooLong": "A request is too long. Shorten it."
       },
       "abandon": "Cancel and go back",
       "abandonFailed": "Could not check whether it started: {{reason}}",
@@ -1570,7 +1573,9 @@
         "changed": "Changed",
         "added": "Added"
       },
-      "previewLabel": "What would run"
+      "previewLabel": "What would run",
+      "items": "Sub-threads",
+      "parallel": "At once"
     },
     "run": {
       "tab": "Workflow",
@@ -1659,7 +1664,7 @@
       "id_reused": "This request number was used for something else. Press Start again.",
       "insufficient_resources": "The server does not have enough free resources, so it was not started.",
       "start_withdrawn": "This start was withdrawn. Press Start again.",
-      "items_required": "This screen cannot choose the sub-threads yet, so a workflow that carries out several sub-threads cannot be started here (the API can).",
+      "items_required": "Choose the sub-threads to carry out.",
       "workflow_not_standalone": "Other workflows use this one; it cannot be started by itself.",
       "workflow_many_targets": "A workflow that works on many at once cannot be used. Choose another",
       "trigger_not_allowed": "This workflow cannot be started this way",
@@ -1671,7 +1676,25 @@
       "public_repository_needs_label": "A public repository needs a label",
       "repository_unreadable": "Whether the repository is public cannot be read. Name a label, or try again later",
       "unknown_time_zone": "Unknown time zone. Choose again",
-      "repository_unavailable": "The repository cannot be read. Check the server and folder"
+      "repository_unavailable": "The repository cannot be read. Check the server and folder",
+      "owned_by_batch": "Another batch is carrying it out.",
+      "previous_batch_unsettled": "The batch before is not known to be over. Open the sub-thread and stop it.",
+      "items_too_many": "50 sub-threads at most.",
+      "max_parallel_invalid": "1 to 3 at once.",
+      "item_request_empty": "Write what is to be done.",
+      "item_after_cycle": "They wait for each other. Change the order.",
+      "item_after_unknown": "It waits for one that is not chosen.",
+      "item_is_self": "The thread itself cannot be chosen.",
+      "item_not_child": "Not a sub-thread of this thread.",
+      "item_project_mismatch": "It belongs to another project.",
+      "item_archived": "Archived. Restore it to choose it.",
+      "item_run_active": "A run is at work. Wait or stop it.",
+      "item_steps_still_running": "An earlier run is not known to have stopped. Open it and stop it again.",
+      "item_unreadable": "Its worktree cannot be read.",
+      "item_choice_required": "Choose what to do with the earlier work.",
+      "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
+      "item_choice_invalid": "That choice is not possible now.",
+      "repository_not_registered": "Not an issue of this project's repositories."
     },
     "level": {
       "beside": "Side by side",
@@ -1881,6 +1904,111 @@
       "checking": "Checking the push",
       "pr_not_checked": "The pull request was not checked",
       "accepted_unchecked": "Counted as done without a check"
+    },
+    "batchStart": {
+      "title": "Sub-threads",
+      "requestScope": "Each sub-thread gets its own request.",
+      "nested": "A sub-thread has no sub-threads of its own. Start this on the parent thread.",
+      "fromIssues": "Add from issues",
+      "kept": "Added sub-threads stay even if you do not start.",
+      "empty": "No sub-threads yet. Add them from issues, or create one.",
+      "open": "Open",
+      "openNamed": "Open “{{name}}”",
+      "detail": "Request and order",
+      "waits_one": "after {{count}}",
+      "waits_other": "after {{count}}",
+      "request": "Request for this sub-thread",
+      "sent": "Request to be sent",
+      "after": "Start after",
+      "circle": "They would wait for each other",
+      "order": "What waits for what",
+      "gone": "Removed, as they no longer exist: {{names}}",
+      "unlinked": "Removed “{{name}}”, so {{others}} no longer wait for it.",
+      "toChoose_one": "{{count}} sub-thread needs your choice.",
+      "toChoose_other": "{{count}} sub-threads need your choice.",
+      "unread_one": "Read the text written by others ({{count}} left).",
+      "unread_other": "Read the text written by others ({{count}} left).",
+      "verdict": {
+        "carry": "Already done",
+        "merge": "Only bring in",
+        "continue": "Go on",
+        "new": "Start anew",
+        "choose": "Choose",
+        "redoOnTop": "Do again on the earlier work"
+      },
+      "changed": {
+        "fingerprint": "What is asked has changed.",
+        "ran_since": "It has run since.",
+        "committed_since": "It has new commits.",
+        "merge_missing": "What was brought in before is missing."
+      },
+      "commits_one": "{{count}} commit will be brought in.",
+      "commits_other": "{{count}} commits will be brought in.",
+      "otherBase": "It started from another branch ({{branch}}).",
+      "later_one": "{{count}} commit was made after it. Check that it was not undone.",
+      "later_other": "{{count}} commits were made after it. Check that it was not undone.",
+      "choice": {
+        "label": "Earlier work",
+        "carry": "Keep as done",
+        "redo": "Do again",
+        "continue": "Go on",
+        "leave": "Remove"
+      },
+      "summary": {
+        "title": "Check",
+        "count": "Sub-threads",
+        "countValue_one": "{{count}} sub-thread",
+        "countValue_other": "{{count}} sub-threads",
+        "parallel": "At once",
+        "base": "Base branch",
+        "branch": "Combined branch",
+        "permissions": "Permissions",
+        "defaultPermission": "Not set",
+        "onePr": "No PR for each sub-thread: one for the whole.",
+        "noPr": "No PR is created.",
+        "conflict": "A conflict is fixed once. You check the plan for the fix.",
+        "each_one": "Each: {{workflow}} ({{count}} step)",
+        "each_other": "Each: {{workflow}} ({{count}} steps)",
+        "fix_one": "On conflict: {{workflow}} ({{count}} step)",
+        "fix_other": "On conflict: {{workflow}} ({{count}} steps)"
+      },
+      "issues": {
+        "title": "Add from issues",
+        "repository": "Repository",
+        "search": "Search issues",
+        "none": "No issues.",
+        "noRepository": "This project has no repository.",
+        "loadFailed": "Could not read the issues.",
+        "more": "Load more",
+        "add_one": "Add ({{count}})",
+        "add_other": "Add ({{count}})",
+        "added": "Added.",
+        "there": "Using the sub-thread this issue already has.",
+        "archived": "Its sub-thread is archived. Open it and restore it.",
+        "unanswered": "No answer. Adding again makes no second one.",
+        "chosen": "Chosen issues"
+      },
+      "textChanged": "The text of this sub-thread was changed elsewhere. Check the request.",
+      "atOnce_one": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
+      "atOnce_other": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
+      "noWait": "Waits for nothing",
+      "afterThese": "After {{names}}",
+      "toFix_one": "{{count}} thing has to be put right.",
+      "toFix_other": "{{count}} things have to be put right.",
+      "toFirstFix": "Go there",
+      "footParallel": "{{count}} at once",
+      "foot": {
+        "onePr": "one PR at the end",
+        "noPr": "no PR"
+      },
+      "footSeparator": " · ",
+      "laterRequest": "Request for after the batch (given to the later steps)",
+      "ownRequest": "Request for this batch (kept with the run)",
+      "staysMerged": "What was brought in before stays on the branch.",
+      "reused": "Using the sub-thread that is already there.",
+      "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
+      "toLook_one": "{{count}} thing has to be looked at.",
+      "toLook_other": "{{count}} things have to be looked at."
     }
   }
 }

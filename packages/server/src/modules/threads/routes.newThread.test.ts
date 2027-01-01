@@ -46,6 +46,7 @@ beforeEach(async () => {
     sessionService: hub.sessions.service,
     notificationBus,
     referenceRepo: new SqliteThreadReferenceRepository(hub.db),
+    projectRepo: { findById: () => null },
   });
 });
 

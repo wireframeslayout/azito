@@ -78,7 +78,7 @@ export default function StepPreviewList({ steps, problems, marks, modeName }: {
                   {step.profiles.map((profile, lane) => <Partner key={lane} profile={profile} modeName={modeName} />)}
                 </div>
                 {problems.filter((problem) => problem.stepId === step.id).map((problem, index) => (
-                  <p key={index} className="workflow-step-problem"><ProblemText problem={problem} /></p>
+                  <p key={index} className="workflow-step-problem" data-problem tabIndex={-1}><ProblemText problem={problem} /></p>
                 ))}
               </li>
             ))}
