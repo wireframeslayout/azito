@@ -179,7 +179,9 @@ async function wholeLife(page: Page, name: string, label: string): Promise<void>
 
   // One that waits is called off.
   comeDue(automation.id);
-  await expect(row(page, 4).getByText('承認待ち')).toBeVisible({ timeout: 60_000 });
+  // The keyboard is still in the list, which adds no row by itself meanwhile: it says there is one, and shows it when asked.
+  await page.getByRole('button', { name: '新しい回があります' }).click({ timeout: 60_000 });
+  await expect(row(page, 4).getByText('承認待ち')).toBeVisible();
   await row(page, 4).getByRole('button', { name: '取り消す' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '取り消す' }).click();
   await expect(row(page, 4).getByText('取り消した')).toBeVisible();
