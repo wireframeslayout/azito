@@ -13,7 +13,7 @@ import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
 import { RemoteWorktreeService } from '../../git/RemoteWorktreeService';
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServerRepository';
-import { runnerRecord, until } from '../../sessions/testing/sessionHarness';
+import { until, liveClaudes } from '../../sessions/testing/sessionHarness';
 import { SqliteExecutionLogRepository } from '../../tasks/SqliteExecutionLogRepository';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
@@ -631,13 +631,14 @@ describe('deleting a task whose conversation is idle in its worktree', { timeout
 
   it('ends the conversation\'s process before the folder is removed', async () => {
     const { threadId, row } = await stopped();
-    // The process stays after its turn was stopped, with the worktree as its folder.
-    const { claudePid } = runnerRecord(fixture, row.sessionId!);
-    const alive = () => { try { process.kill(claudePid, 0); return true; } catch { return false; } };
-    expect(alive()).toBe(true);
+    // A stop ends the process; something said in the conversation since leaves one at rest, with the worktree as its folder.
+    const id = randomUUID();
+    await harness.sessions.service.send(row.sessionId!, { id, text: 'hello', kind: 'typed' });
+    await until(() => harness.sessions.service.progress(row.sessionId!, id).turn?.state === 'completed', 'the answer');
+    expect(liveClaudes(fixture)).toHaveLength(1);
 
     expect((await deleteTask(threadId)).statusCode).toBe(200);
-    await until(() => !alive(), 'the conversation\'s process to end');
+    await until(() => liveClaudes(fixture).length === 0, 'the conversation\'s process to end');
   });
 });
 
