@@ -79,6 +79,8 @@ export class ScriptedMerge implements MergePort {
 export let merge: ScriptedMerge;
 /** Rows whose partner does not stop when it is called off. */
 export let stubborn: Set<number>;
+/** What became of asking the partner of each row: settled once its worktree is there. */
+let begun: Map<number, Promise<unknown>>;
 
 export const TIMING = { retryMs: 150, stopAnswerMs: 3000 };
 
@@ -109,11 +111,14 @@ export function assembleWithGit(port: MergePort = gitMerge()): void {
 export async function setUpBatch(maxParallel = 2, confirm = false): Promise<void> {
   merge = new ScriptedMerge();
   stubborn = new Set();
+  begun = new Map();
   const prototype = SessionStepRuntime.prototype;
   // As the real partner does before it asks anything: the run's worktree is there.
   vi.spyOn(prototype, 'start').mockImplementation(async function start(this: unknown, step) {
     const { deps } = this as { deps: { workspace: Pick<StepWorkspace, 'ensureWorktree'> } };
-    await deps.workspace.ensureWorktree({ taskId: step.taskId, runId: step.runId }, step.target);
+    const made = deps.workspace.ensureWorktree({ taskId: step.taskId, runId: step.runId }, step.target);
+    begun.set(step.stepRowId, made);
+    await made;
   });
   vi.spyOn(prototype, 'resume').mockResolvedValue(undefined);
   vi.spyOn(prototype, 'release').mockResolvedValue(undefined);
@@ -201,7 +206,11 @@ export async function finish(threadId: number, outcome: 'done' | 'failed' = 'don
   const end = outcome === 'done'
     ? { outcome, summary: 'seen', reason: null, choice: null }
     : { outcome, summary: null, reason: 'broke' };
-  await execution.runner.onEnd(childRow(threadId).id, end);
+  // A partner works in its worktree, so it has nothing to report before that is there.
+  const { id } = childRow(threadId);
+  await until(() => begun.has(id), () => `the partner of row ${id} to be asked`);
+  await begun.get(id);
+  await execution.runner.onEnd(id, end);
 }
 
 export async function stateIs(run: RunRef, threadId: number, state: string): Promise<void> {
