@@ -7,6 +7,7 @@ import { AUTOMATION_DRAFT_PREFIX } from '../components/automations/form/draft';
 import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
 import { forgetIssueTarget } from '../components/threads/newThreadDraft';
+import { unsentBatchDraftCount } from '../components/threads/workflow/batchStart/batchDraft';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
@@ -70,6 +71,8 @@ const FORGOTTEN_PREFIXES = [
   // Also the new thread's issue, which is held on the screen too (`forgetIssueTarget`).
   'azito.transcript.draftChoices.',
   'azito.workflow.skipPr.',
+  // What was chosen for a batch, with what was written for its sub-threads.
+  'azito.workflow.batch.',
   // A request and settings as they were being written.
   AUTOMATION_DRAFT_PREFIX,
   'azito:chat-outbox:',
@@ -209,4 +212,4 @@ export interface UnsentWork {
   queued: number;
 }
 
-export const countUnsentWork = (): UnsentWork => ({ drafts: unsentDraftCount(), queued: unsentOutboxCount() });
+export const countUnsentWork = (): UnsentWork => ({ drafts: unsentDraftCount() + unsentBatchDraftCount(), queued: unsentOutboxCount() });

@@ -1343,7 +1343,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
    .raised-surface / .raised-hover mark the places whose background is set inline.
    :where() keeps this weak, so that .fixed-dark-surface below wins. */
 :root[data-bg-scope="app"] :where(
-  .raised-surface, .raised-hover:hover, .next-tab:hover, .next-tab.is-active, .next-mobile-nav-count, .next-mobile-list, .thread-conversation:hover, .thread-conversation.is-active, .overlay-panel, .upload-conflicts, .storage-selection-bar,
+  .raised-surface, .raised-hover:hover, .next-tab:hover, .next-tab.is-active, .next-mobile-nav-count, .next-mobile-list, .thread-conversation:hover, .thread-conversation.is-active, .overlay-panel, .upload-conflicts, .storage-selection-bar, .batch-run-item[data-status="confirm"],
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,

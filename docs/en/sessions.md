@@ -259,6 +259,7 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
+- When a run is over (`review` or `failed`), and a `verify = "push"` step of it is done and `skipPr` is not set, the hub asks the repository the run was started with for the open pull request whose head is the work branch, and records it in `runs.pr_url` (`prUrl` of the progress, and the thread's references). Where none can be told nothing is recorded, and the run's outcome is unchanged. It is not a check of the step's success
 - Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step stops), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with). With `skipPr` the two about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
 - A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
@@ -266,7 +267,7 @@ Main reasons it cannot start: `thread_archived`, `project_required`, `run_active
 
 #### Carrying out several sub-threads
 
-A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`). For now it is started through the API (the screen has no field for the sub-threads yet).
+A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`). It is started from “Start workflow” on the screen, or through the API.
 
 What it takes for granted:
 
@@ -281,11 +282,32 @@ Rules:
 - Not started: on a machine other than the hub's (`server_unsupported`), on an isolated server, with no sub-thread (`items_required`), a sub-thread of another project, one another batch holds, an archived one, one with a run at work, an order that goes in a circle, a batch inside a batch. Automations do not start one
 - Merging (`merge --no-ff`) is one item at a time. Nothing is done and a person is asked (`merge_check: …`) when the sub-thread's folder has uncommitted changes or is on another branch, when the parent has a change in a tracked file, its head is at a commit the batch does not know, or git is in the middle of an operation there, when there is a file git could lose without saying so (untracked or ignored), or when a file marked `assume-unchanged` / `skip-worktree` is edited. No hook, signature, editor, autostash or rerere of the repository takes part. Directory renames are not followed: a file added to a renamed folder stays under the old name. While the git of a merge is not known to have ended, the item stays held and is looked at again every 60 seconds
 - A conflicting merge is taken back (`merge --abort`) and the built-in `merge-fix` (`standalone = false`: it cannot be started by itself) is run once per item; the second conflict is `merge_conflict`. Such a confirmation offers `remerge` (merge again, no new run); where the parent's head had moved, this accepts the commit that was shown. When `merge --abort` itself fails and the merge is left, the reason is `merge_left_in_progress`
-- In the run's progress (`GET …/workflow-runs/:runId`) the `threads` step has `items`: each one's state (`waiting`, `running`, `merging`, `confirm`, `done`, `skipped`, `carried`), what it waits for, its attempt, the sub-thread's run, the merged commit and the confirmation that waits. The parent thread's activity keeps what was taken in, gone on without and conflicted (`batch_item`)
+- In the run's progress (`GET …/workflow-runs/:runId`) the `threads` step has `items`: each one's state (`waiting`, `running`, `merging`, `confirm`, `done`, `skipped`, `carried`, `deleted`), what it waits for, its attempt, the sub-thread's run, the merged commit, the confirmation that waits (the batch's, or one of the sub-thread's run), the step the run is at (`current`), whether it is archived, and whether it is not known to have stopped (`unstopped`). The parent thread's activity keeps what was taken in, gone on without and conflicted (`batch_item`)
+
+##### On screen
+
+- Where nothing is running and something asks, the head says how many answers are waited for
+- The `threads` step of the run's tab has the counts (need you, running, waiting, done, skipped) and a row per sub-thread, ordered in that sense, with more than 5 finished ones folded. A row opens the sub-thread; "Answer" on a row that asks opens the action's detail
+- The screen words each reason and what to do about it by code (`packages/shared/src/batchReasons.ts`); a reason it does not know is shown as written
+- The confirmation to stop says how many sub-threads are stopped with the run. A run that is over says how many were merged and skipped, and links the pull request recorded on the run where there is one. One that did not finish has "Go on from here", or "Open the run that went on" where a later run works in its worktree
+- Opening a thread with a run at work brings the run's tab forward, unless a conversation was asked for; `openThread` takes a `showRun` to name the run to show; a run that already has its tab, or a thread come to by back or forward, brings nothing forward by opening alone (no history entry is added). A row of a batch opens its sub-thread with that item's run in front
+- A sub-thread a batch holds is headed by a link to the parent, its current step and the answer it waits for, and can neither start a workflow nor be archived. Its mark in the list follows the batch (`batch` of `GET /api/threads`)
+
+##### Starting it from the screen
+
+A workflow with `target.many = true` adds a field for the sub-threads.
+
+- Choose sub-threads. One that cannot be chosen (archived, a run at work, held by another batch) says why. The list is `GET /api/threads/:id/batch-candidates` (title, description and that reason; no git is read, so the preview is what decides whether a run can be started)
+- **Add from issues**: each chosen issue of a registered repository gets one sub-thread (`POST /api/threads/:id/subthreads/from-issue { url, title, body }`). A child **made from** the same issue (host, repository, number) is returned instead of a second one being made (`archived: true` when it is archived); it keeps `source` and the issue's URL as `source_ref`. A child holding the short form (`owner/repo#12`, from an import, the screen or `/azt-link`) counts as the same issue, and the issue list finds the linked task by either form. A child that only refers to the issue is not used. A new one is `untrusted` with the issue's body as its description, so all of it has to be read before the start. A `read` client is given nothing of it until it has run; afterwards it sees what it sees of an imported task
+- Each has its own request (at first that of the batch before when going on, else the description) and what it starts after. The overall request is used by the steps after the batch and is not passed to the sub-threads
+- A request that was rewritten is part of what has to be read where the sub-thread holds text from outside. Nothing has to be read of a carried one, as it is not run
+- When the description of a sub-thread whose request was not rewritten changes elsewhere, its card opens with the new text and nothing starts until it was looked at (for one with outside text, reading all of it is that look)
+- Choosing one again after removing it brings back what was written and chosen for it
+- The choice is kept in that browser until the start (and deleted if the device becomes read-only)
 
 ##### Going on from the batch before
 
-Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens. To **leave one out**, do not list it in `items`.
+Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens, and `resume.choices` the values of `previous` that make something else of it. `batch.pushes` says whether the parent's workflow has a step that pushes, which is what makes the one PR. To **leave one out**, do not list it in `items`.
 
 | How it was | `verdict` | `previous` it takes |
 |---|---|---|

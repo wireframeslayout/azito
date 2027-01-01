@@ -1,10 +1,11 @@
+import type { BatchItemReason } from '@azito/shared';
 import { isStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 import type { TaskStatus } from '../../tasks/TaskStatus';
 import { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { BatchState } from './BatchState';
 
 /** Where the run of an item stands. It is read from the run each time, and kept nowhere. */
-export type ChildOutcome = 'working' | 'done' | 'child_failed' | 'child_stopped' | 'child_lost';
+export type ChildOutcome = 'working' | 'done' | Extract<BatchItemReason, 'child_failed' | 'child_stopped' | 'child_lost'>;
 
 export function childOutcome(state: BatchState, threadId: number, childRunId: number): ChildOutcome {
   const run = state.db.prepare('SELECT status FROM runs WHERE id = ?').get(childRunId) as { status: TaskStatus } | undefined;

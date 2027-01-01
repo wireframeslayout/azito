@@ -65,6 +65,7 @@ beforeEach(async () => {
     sessionService: { create: createSession, absence } as never,
     notificationBus,
     referenceRepo: new SqliteThreadReferenceRepository(db),
+    projectRepo: { findById: () => null },
   });
 });
 

@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react';
+import { issueRefKey } from '../../lib/issueRef';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { paths } from '../../paths';
@@ -271,7 +272,7 @@ export default function TabContentRenderer({
           }}
           linkedTask={(() => {
             const ref = `${tab.issueData.owner}/${tab.issueData.repo}#${tab.issueData.number}`;
-            const t = tasks.find((tk) => tk.sourceRef === ref);
+            const t = tasks.find((tk) => tk.sourceRef && issueRefKey(tk.sourceRef) === issueRefKey(ref));
             return t ? { id: t.id, title: t.title } : null;
           })()}
           onOpenTask={(taskId, title) => handleOpenTask({ id: taskId, title } as Task, 'workspace')}
@@ -444,7 +445,7 @@ export default function TabContentRenderer({
               presetSource: { source: isSupportedProvider(d.provider) ? d.provider : 'github', sourceRef: `${d.owner}/${d.repo}#${issue.number}` },
             });
           }}
-          linkedTasksByRef={new Map(tasks.filter((t) => t.sourceRef && t.source && t.source !== 'local').map((t) => [t.sourceRef!, { id: t.id, title: t.title }]))}
+          linkedTasksByRef={new Map(tasks.filter((t) => t.sourceRef && t.source && t.source !== 'local').map((t) => [issueRefKey(t.sourceRef!), { id: t.id, title: t.title }]))}
           onOpenTask={(taskId, title) => handleOpenTask({ id: taskId, title } as Task, 'workspace')}
         />
       )}

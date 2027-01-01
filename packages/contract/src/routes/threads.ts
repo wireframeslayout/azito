@@ -32,6 +32,17 @@ export const threadSchema = z.object({
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
   run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean() }).nullable(),
+  /**
+   * A sub-thread as a batch of its parent has it. `held`: the batch has not let go of it. Once it has, this is there only
+   * while the sub-thread's newest run is one a batch made. `confirm`: the batch asks a person about it.
+   */
+  batch: z.object({
+    parentThreadId: z.number().int().positive(),
+    /** The parent's run the batch is a step of. */
+    runId: z.number().int().positive(),
+    held: z.boolean(),
+    state: z.enum(['waiting', 'running', 'confirm', 'done', 'skipped']),
+  }).nullable(),
   /** Of a thread that has an automation. */
   automation: z.object({
     enabled: z.boolean(),
@@ -151,6 +162,15 @@ export const threadRouteContract = {
     summary: 'Create a subthread.', params: idParam,
     body: z.object({ title: titleSchema, projectId: z.number().int().positive().optional() }),
     status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'POST /api/threads/:id/subthreads/from-issue': {
+    summary: 'The subthread of the thread for an issue of one of its project\'s repositories: the one there is, or a new one. '
+      + 'A new one is `untrusted`, with the issue\'s text as its description.',
+    params: idParam,
+    body: z.object({ url: z.string().url().max(2048), title: z.string().trim().min(1), body: z.string().nullable() }).strict(),
+    response: z.object({ threadId: z.number().int().positive(), created: z.boolean(), archived: z.boolean() }),
+    errors: commonThreadErrors,
+    validateInput: true,
   },
   'POST /api/threads/:id/conversations': {
     summary: 'Add a conversation to a thread. It does not run until a message is sent.',

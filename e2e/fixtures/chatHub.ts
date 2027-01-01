@@ -42,6 +42,8 @@ export interface ChatHub {
   slowStart(ms: number): void;
   /** How many times a message with this text was handed to `claude`. */
   given(text: string): number;
+  /** Whether `claude` was handed a message that holds all of these. */
+  heard(...fragments: string[]): boolean;
   /** The MCP key the chat's claude was last given (read from `claude.log`). */
   sessionKey(harnessSessionId: string): string;
   /** Calls one MCP tool with the key of that conversation's claude. */
@@ -76,6 +78,8 @@ export async function startChatHub(): Promise<ChatHub> {
     slowStart: (ms) => fs.writeFileSync(path.join(bin, 'slow'), String(ms)),
     given: (text) => (fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').split('\n').filter((line) => line.includes(`"text":${JSON.stringify(text)}`)).length : 0),
     sessionKey,
+    heard: (...fragments) => fs.existsSync(claudeLog) && fs.readFileSync(claudeLog, 'utf8').split('\n')
+      .some((line) => fragments.every((fragment) => line.includes(fragment))),
     mcpTool: async (harnessSessionId, name, args) => {
       const res = await fetch(`${harness.baseUrl}/api/mcp`, {
         method: 'POST',

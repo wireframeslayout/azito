@@ -30,6 +30,19 @@ function addConversation(taskId: number, projectId: number, { updatedAt, archive
 }
 
 describe('SqliteThreadViewRepository', () => {
+  it('reads what a batch says of the threads with the list, in as many statements however many there are', () => {
+    const prepare = vi.spyOn(db, 'prepare');
+    const listed = (): number => {
+      prepare.mockClear();
+      views.list({ archived: false, limit: 50, offset: 0 });
+      return prepare.mock.calls.length;
+    };
+    threads.create({ title: 'One', projectId: 1 });
+    const one = listed();
+    for (let n = 0; n < 5; n += 1) threads.create({ title: `More ${n}`, projectId: 1 });
+    expect(listed()).toBe(one);
+  });
+
   it('shows ordinary tasks as threads and counts only unarchived subthreads', () => {
     const parent = threads.create({ title: 'Thread parent', projectId: 1 });
     const ordinaryTask = Number(db.prepare("INSERT INTO tasks (project_id, parent_id, title) VALUES (1, ?, 'ordinary task')").run(parent.id).lastInsertRowid);

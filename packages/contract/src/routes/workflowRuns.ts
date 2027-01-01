@@ -115,6 +115,8 @@ export const workflowRunPreviewSchema = z.object({
   /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */
   batch: z.object({
     maxParallel: z.number(),
+    /** The workflow has a step that pushes: the one PR of the batch is made by it. */
+    pushes: z.boolean(),
     items: z.array(z.object({
       threadId: z.number(),
       title: z.string(),
@@ -131,6 +133,8 @@ export const workflowRunPreviewSchema = z.object({
         verdict: z.enum(['carry', 'merge', 'continue', 'new', 'choose']),
         /** How it differs from what the batch before took in. */
         changed: z.array(z.enum(['fingerprint', 'ran_since', 'committed_since', 'merge_missing'])),
+        /** What `previous` may say of it. */
+        choices: z.array(z.enum(['continue', 'carry', 'redo'])),
         /** The worktree it has. `commits` of its branch would come into the parent's; `otherBase`: it started elsewhere. */
         worktree: z.object({
           branch: z.string(), baseBranch: z.string().nullable(), commits: z.number().int().nonnegative(), otherBase: z.boolean(),
@@ -173,14 +177,21 @@ const batchItemProgressSchema = z.object({
   threadId: z.number(),
   title: z.string(),
   /** `carried`: done by a batch before, and not run again. */
-  state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped', 'carried']),
+  /** `deleted`: the sub-thread is not there any more, and nothing of what became of it is kept. */
+  state: z.enum(['waiting', 'running', 'merging', 'confirm', 'done', 'skipped', 'carried', 'deleted']),
+  archived: z.boolean(),
   reason: z.string().nullable(),
   after: z.array(z.number()),
   attempt: z.object({ number: z.number(), kind: z.enum(['work', 'fix']) }).nullable(),
   /** The sub-thread's run of the latest attempt. */
   run: z.object({ id: z.number(), number: z.number() }).nullable(),
   mergedCommit: z.string().nullable(),
-  waitingItem: z.object({ source: z.literal('run_item'), id: z.string() }).nullable(),
+  /** The step the sub-thread's run is at, while it is carried out; null where none can be told. */
+  current: z.object({ label: z.string(), status: z.enum(['running', 'confirm']) }).nullable(),
+  /** A run asked for it is not known to have stopped, though nothing of it should be going on. */
+  unstopped: z.boolean(),
+  /** `run_item`: the batch asks about the sub-thread. The others: a step of the sub-thread's own run asks. */
+  waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
 
 const stepProgressSchema = z.object({
@@ -225,10 +236,13 @@ export const workflowRunProgressSchema = z.object({
   unstopped: z.boolean(),
   /** What the run was started with cannot be read, so nothing moves it on and its steps cannot be listed. */
   held: z.boolean(),
+  workflowName: z.string().nullable(),
   workflowLabel: z.string().nullable(),
   request: z.string().nullable(),
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
+  /** The pull request the hub found of the run's work branch after its push step; null where none is known. */
+  prUrl: z.string().nullable(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   steps: z.array(stepProgressSchema),
@@ -241,7 +255,26 @@ export type WorkflowRunPreview = z.infer<typeof workflowRunPreviewSchema>;
 
 const errorSchema = apiErrorSchema.extend({ code: z.string().optional() });
 
+const batchCandidateSchema = z.object({
+  threadId: z.number(),
+  title: z.string(),
+  description: z.string().nullable(),
+  /** The number of the issue it is made from; null where it is not. */
+  issueNumber: z.number().nullable(),
+  /** Why it cannot be chosen; null when nothing known without reading its files says it cannot. */
+  unavailable: z.object({ code: z.string(), detail: z.string().optional() }).nullable(),
+});
+
+export type BatchCandidate = z.infer<typeof batchCandidateSchema>;
+
 export const workflowRunRouteContract = {
+  'GET /api/threads/:id/batch-candidates': {
+    summary: 'The sub-threads of a thread, as choices for a `many` workflow. The preview is what says whether a run can be started.',
+    params: z.object({ id: idText }),
+    response: z.object({ items: z.array(batchCandidateSchema) }),
+    errors: { 400: invalidRequestSchema, 404: apiErrorSchema.extend({ code: z.string().optional() }) },
+    validateInput: true,
+  },
   'POST /api/threads/:id/workflow-runs/preview': {
     summary: 'What a workflow run started on the thread would do, or why it cannot be started.',
     params: z.object({ id: idText }),

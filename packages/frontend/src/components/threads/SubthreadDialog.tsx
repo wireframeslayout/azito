@@ -13,9 +13,11 @@ interface SubthreadDialogProps {
   parent: Pick<ThreadDetail, 'id' | 'projectId'>;
   onClose: () => void;
   onCreated: (thread: ThreadDetail) => void;
+  /** The subthread is of the parent's project, with no other to choose. */
+  lockProject?: boolean;
 }
 
-export default function SubthreadDialog({ parent, onClose, onCreated }: SubthreadDialogProps) {
+export default function SubthreadDialog({ parent, onClose, onCreated, lockProject = false }: SubthreadDialogProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState(parent.projectId);
@@ -74,9 +76,11 @@ export default function SubthreadDialog({ parent, onClose, onCreated }: Subthrea
             aria-describedby={error ? `${titleId}-error` : undefined}
           />
         </FormField>
-        <FormField label={t('thread.project')} htmlFor={projectFieldId}>
-          <ProjectChoice variant="field" id={projectFieldId} value={projectId} onChange={setProjectId} />
-        </FormField>
+        {!lockProject && (
+          <FormField label={t('thread.project')} htmlFor={projectFieldId}>
+            <ProjectChoice variant="field" id={projectFieldId} value={projectId} onChange={setProjectId} />
+          </FormField>
+        )}
       </form>
     </Modal>
   );

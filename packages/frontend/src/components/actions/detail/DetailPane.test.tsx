@@ -583,7 +583,7 @@ describe('what stays', () => {
         taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
       }, target: /Approve/ },
       { item: sourced(1, 'run_item', { choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
-        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null,
       }, target: /Retry/ },
     ];
     for (const testCase of cases) {
@@ -710,8 +710,8 @@ describe('what stays', () => {
         questions: [{ text: 'Which one?', type: 'text' }], questionsReadable: true,
       }, answer: () => type(/Which\?/, 'answer') },
       { item: sourced(1, 'run_item', { openFirst: false, choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
-        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null,
-      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, takenPath: null, uncommittedFiles: 0 }, merge: null }, answer: () => choose('Retry') },
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null,
+      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null }, answer: () => choose(/^Retry/) },
     ];
 
     for (const [index, testCase] of cases.entries()) {
@@ -859,15 +859,19 @@ describe('each source', () => {
       { id: 'skip_dependents', label: 'skip', labelKey: 'skip_dependents' as const, recommended: false, answer: { action: 'skip_dependents' } },
     ];
     const item = {
-      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, dependents: [{ threadId: 3, title: 'Waits for it' }],
-      retry: { continues: true, uncommittedFiles: 2, takenPath: null },
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [{ threadId: 3, title: 'Waits for it' }],
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 2, takenPath: null, heldBranch: null },
     };
     const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
-      expect(detail()).toHaveTextContent('child_stopped');
+      expect(detail()).toHaveTextContent('The run was stopped in the sub-thread.');
+      expect(detail()).toHaveTextContent('Choose “Have the AI redo it” to go on');
+      expect(detail()).toHaveTextContent('/repo/sub');
+      // What a choice does is read before it is chosen.
+      expect(detail()).toHaveTextContent('Goes on without this one and the 1 that waits for it.');
       expect(detail()).toHaveTextContent('#3 Waits for it');
       expect(detail()).toHaveTextContent('with 2 files not committed');
       expect(sendable()).toBe(false);
-      await choose('Skip what waits for it too');
+      await choose(/^Skip what waits for it too/);
     });
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
   });
@@ -875,20 +879,94 @@ describe('each source', () => {
   it('a sub-thread that stopped at its merge: the folders and where the parent moved are read, and it is merged again', async () => {
     const choices = [{ id: 'remerge', label: 'remerge', labelKey: 'remerge' as const, recommended: false, answer: { action: 'remerge' } }];
     const item = {
-      reason: 'merge_check: parent_moved', parentThreadId: 1, threadId: 2, attempt: 1, dependents: [],
+      reason: 'merge_check: parent_moved', parentThreadId: 1, threadId: 2, attempt: 1, fixUsed: false, dependents: [],
       merge: {
         parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' },
         knownHead: 'a'.repeat(40), seenHead: 'b'.repeat(40),
       },
-      retry: { continues: true, uncommittedFiles: 0, takenPath: null },
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 0, takenPath: null, heldBranch: null },
     };
     const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
-      expect(detail()).toHaveTextContent('Parent: /repo/parent (branch work)');
-      expect(detail()).toHaveTextContent('Sub-thread: /repo/sub (branch side)');
+      expect(detail()).toHaveTextContent('Parent folder (branch work)');
+      expect(detail()).toHaveTextContent('/repo/parent');
+      expect(detail()).toHaveTextContent('Accepts the parent branch’s current head');
+      // No fix has been run for it yet: a conflict starts one.
+      expect(detail()).toHaveTextContent('On a conflict, the fix workflow starts, once');
+      expect(detail()).toHaveTextContent('Sub-thread folder (branch side)');
+      expect(detail()).toHaveTextContent('/repo/sub');
       expect(detail()).toHaveTextContent(`from ${'a'.repeat(12)} to ${'b'.repeat(12)}`);
-      await choose('Merge again');
+      await choose(/^Merge again/);
     });
     expect(post).toMatchObject({ openedDetail: true, answer: { action: 'remerge' } });
+  });
+
+  it('a sub-thread to be merged again: a conflict after its one fix is asked about, and committing meanwhile keeps the choice', async () => {
+    const choices = [{ id: 'remerge', label: 'remerge', labelKey: 'remerge' as const, recommended: false, answer: { action: 'remerge' } }];
+    const folders = { parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' }, knownHead: 'a'.repeat(40), seenHead: null };
+    const item = (uncommittedFiles: number) => ({
+      reason: 'merge_check: sub_uncommitted: a.txt', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: true, dependents: [], merge: folders,
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles, takenPath: null, heldBranch: null },
+    });
+    const post = await answering(sourced(1, 'run_item', { choices }), item(1), async () => {
+      expect(detail()).toHaveTextContent('On a conflict, you are asked again.');
+      await choose(/^Merge again/);
+      // What they were told to do: the number of files changes, and what they chose stays chosen.
+      hub.details.set('1', item(0));
+      await notify();
+      expect(detail()).toHaveTextContent('with 0 files not committed');
+      expect(within(detail()).getByRole('radio', { name: /^Merge again/ })).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(post).toMatchObject({ answer: { action: 'remerge' } });
+  });
+
+  it('a sub-thread whose earlier branch is in the way: the command to rename it, and no new worktree promised', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch: 'task/g2-2-a', repository: '/repo', renameTo: 'saved-g2-2-a' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('git branch -m task/g2-2-a saved-g2-2-a');
+      expect(detail()).not.toHaveTextContent('A new worktree');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
+  it('a sub-thread whose branch was renamed as told: the choice stays and is sent at the first press', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = (heldBranch: object | null) => ({
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: { continues: false, path: null, uncommittedFiles: null, takenPath: null, heldBranch },
+    });
+    const post = await answering(sourced(1, 'run_item', { choices }), item({ branch: 'task/g2-2-a', repository: '/repo', renameTo: null }), async () => {
+      // No free name was found: the branch is named, and no command.
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+      hub.details.set('1', item(null));
+    });
+    expect(post).toMatchObject({ answer: { action: 'retry' } });
+  });
+
+  it('a sub-thread whose branch name a shell would read as more than a name: no command to paste', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const branch = 'task/g2-2-a;touch${IFS}x';
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch, repository: '/repo', renameTo: 'saved-g2-2-a;touch${IFS}x' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent(branch);
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+    });
   });
 
   it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {

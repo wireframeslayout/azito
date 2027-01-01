@@ -8,7 +8,7 @@ import {
   stateIs, states, stubborn, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import {
-  asked, execution, fixture, gate, harness, newThread, starter, threads, whileResourcesAreMeasured, worktreeOf,
+  asked, execution, fixture, gate, git, harness, newThread, starter, threads, whileResourcesAreMeasured, worktreeOf,
 } from '../../../app/testing/workflowStartHarness';
 import { parseRunSnapshot } from '../snapshot/fingerprint';
 import type { RunRef } from '../../runs/Run';
@@ -25,6 +25,8 @@ import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
 import { WaitingBatchItems } from './waitingBatchItems';
+import type { HeldBranch } from './batchWorkspace';
+import { atWork } from '../../../app/testing/batchGit';
 import { BatchCoordinator } from './BatchCoordinator';
 
 beforeEach(() => setUpBatch(2));
@@ -91,6 +93,47 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     expect(worktreeOf(childRuns(a)[1].id)).toBe(worktreeOf(first.id));
   });
 
+  it('takes a new attempt where the worktree was removed by hand, and says which branch is in the way', async () => {
+    const { parent, a, b } = threeOf();
+    const run = await startBatch(parent, [item(a), item(b)]);
+    await started(a);
+    await started(b);
+    const [first] = childRuns(a);
+    await until(() => worktreeOf(first.id) !== null, 'the worktree of the first attempt');
+    await starter.stop(a, first.id);
+    await stateIs(run, a, 'confirm');
+    fs.rmSync(worktreeOf(first.id), { recursive: true, force: true });
+    expect(await source().detail(String(itemOf(run, a).id))).toMatchObject({ retry: { continues: false, heldBranch: null } });
+
+    await answer(itemOf(run, a).id, 'retry');
+    await started(a, 2);
+
+    // A commit left on the branch of an attempt is not given up with its folder.
+    const [, second] = childRuns(a);
+    const folder = await atWork(a, 2);
+    fs.writeFileSync(path.join(folder, 'work.txt'), 'work\n');
+    git(folder, 'add', '-A');
+    git(folder, 'commit', '-qm', 'work');
+    await starter.stop(a, second.id);
+    await stateIs(run, a, 'confirm');
+    fs.rmSync(folder, { recursive: true, force: true });
+    const heldOf = async () => (await source().detail(String(itemOf(run, a).id)) as { retry: { heldBranch: HeldBranch | null } }).retry.heldBranch;
+    const shown = (await heldOf())!;
+    expect(shown).toEqual({ branch: expect.stringMatching(/^task\//), repository: fixture.project, renameTo: `saved-${shown.branch.slice('task/'.length)}` });
+    // A name somebody has taken meanwhile is not the one shown.
+    // A branch called as a folder does not stand in the way either.
+    git(fixture.project, 'branch', 'saved', 'main');
+    git(fixture.project, 'branch', shown.renameTo!, 'main');
+    const held = (await heldOf())!;
+    expect(held.renameTo).toBe(`${shown.renameTo}-2`);
+
+    // The command as the screen shows it, then the choice it was shown for.
+    git(held.repository, 'branch', '-m', held.branch, held.renameTo!);
+    expect(await heldOf()).toBeNull();
+    await answer(itemOf(run, a).id, 'retry');
+    await started(a, 3);
+  });
+
   it('asks about what failed, and skipping says what becomes of what waits for it', async () => {
     const { parent, a, b, c } = threeOf();
     const run = await startBatch(parent, [item(a), item(b, [a]), item(c, [b])]);
@@ -135,6 +178,8 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     await finish(a);
     await stateIs(run, a, 'confirm');
     expect(itemOf(run, a).reason).toBe('merge_check: parent_uncommitted: a.txt');
+    // No run has resolved a conflict yet: merging again may start one.
+    expect(await source().detail(String(itemOf(run, a).id))).toMatchObject({ fixUsed: false });
     expect(parentRow(run).state).toBe('running');
   });
 
@@ -340,6 +385,7 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
 
     await stateIs(run, a, 'confirm');
     expect(itemOf(run, a).reason).toBe('merge_conflict');
+    expect(await source().detail(String(itemOf(run, a).id))).toMatchObject({ fixUsed: true });
   });
 
   it('makes no timer once it is closed', () => {

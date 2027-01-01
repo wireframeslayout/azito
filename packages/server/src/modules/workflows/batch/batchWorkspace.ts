@@ -1,10 +1,20 @@
+import { hostPathFor } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { IServerRepository } from '../../servers/Server';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { RunTarget } from '../snapshot/RunSnapshotContent';
+import { heldBranch } from '../start/checkWorkspace';
 import type { StepWorkspace } from '../steps/runtime/StepWorkspace';
+
+/** A branch in the way of a new worktree's run: where it is, and a free name the start does not take for an attempt's. */
+export interface HeldBranch {
+  branch: string;
+  repository: string;
+  /** Null where no free name was found: the person names it. */
+  renameTo: string | null;
+}
 
 /** What the coordinator reads and prepares on the parent's server. */
 export interface BatchWorkspace {
@@ -18,6 +28,27 @@ export interface BatchWorkspace {
   /** The folder a new worktree of the thread would take, when something is there already; else null. */
   takenPlace(target: RunTarget, threadId: number): Promise<string | null>;
   uncommittedFiles(serverName: string, path: string): Promise<number>;
+  /** Takes the registration of the thread's worktree off git's list where its folder is gone; branches are not touched. */
+  forgetGoneWorktree(target: RunTarget, threadId: number): Promise<void>;
+  /** The branch of an earlier run of the thread that a new worktree's run would be refused for, and where it is. */
+  heldBranch(target: RunTarget, threadId: number, baseBranch: string): Promise<HeldBranch | null>;
+}
+
+/** How many numbered names are tried before the person is left to name it. */
+const RENAME_TRIES = 50;
+
+/**
+ * `saved-<branch>` in one level, numbered while it is taken; null when none of the tries is free. One level, so that no
+ * branch named as a folder of it can stand in the way: only a branch of that name, or one under it, does.
+ */
+export function freeBranchName(branch: string, taken: readonly string[]): string | null {
+  const base = `saved-${branch.replace(/^task\//, '').replaceAll('/', '-')}`;
+  const clashes = (name: string): boolean => taken.some((other) => other === name || other.startsWith(`${name}/`));
+  for (let number = 1; number <= RENAME_TRIES; number += 1) {
+    const name = number === 1 ? base : `${base}-${number}`;
+    if (!clashes(name)) return name;
+  }
+  return null;
 }
 
 export function createBatchWorkspace(
@@ -48,6 +79,12 @@ export function createBatchWorkspace(
     // The full name: the short one of a branch that shares its name with a tag is `heads/<name>`.
     return result.stdout.trim().replace(/^refs\/heads\//, '');
   };
+  const placeOf = async (target: RunTarget, threadId: number) => {
+    const transport = transportOf(target.server.name!);
+    const dir = target.task.workingDirectory || target.server.workingDirectory!;
+    const worktrees = worktreeServiceFactory.create(transport);
+    return { transport, dir, worktrees, path: await worktrees.plannedPath(dir, threadId) };
+  };
   return {
     async head(run, target) {
       const { server, path, branch } = await workspace.ensureWorktree(run, target);
@@ -68,10 +105,26 @@ export function createBatchWorkspace(
     },
     folderExists: async (serverName, path) => await transportOf(serverName).files().stat(path) !== null,
     async takenPlace(target, threadId) {
-      const transport = transportOf(target.server.name!);
-      const path = await worktreeServiceFactory.create(transport)
-        .plannedPath(target.task.workingDirectory || target.server.workingDirectory!, threadId);
+      const { transport, path } = await placeOf(target, threadId);
       return await transport.files().stat(path) === null ? null : path;
+    },
+    async forgetGoneWorktree(target, threadId) {
+      const { transport, dir, worktrees, path } = await placeOf(target, threadId);
+      if (await transport.files().stat(path) !== null) return;
+      const api = hostPathFor(transport.files().platform);
+      // One a person has locked is theirs to keep: the start then says the place is taken.
+      if (!(await worktrees.list(dir)).some((entry) => !entry.locked && api.samePath(entry.path, path))) return;
+      const removed = await runGit(transport, dir, ['worktree', 'remove', path]);
+      if (removed.exitCode !== 0) throw new Error(`git worktree remove failed: ${combinedOutput(removed)}`);
+    },
+    async heldBranch(target, threadId, baseBranch) {
+      const { transport, dir } = await placeOf(target, threadId);
+      const branch = await heldBranch(transport, dir, threadId, baseBranch);
+      if (branch === null) return null;
+      const listed = await runGit(transport, dir, ['for-each-ref', '--format=%(refname)', 'refs/heads']);
+      if (listed.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(listed)}`);
+      const taken = listed.stdout.split('\n').map((line) => line.trim().replace(/^refs\/heads\//, '')).filter((line) => line !== '');
+      return { branch, repository: dir, renameTo: freeBranchName(branch, taken) };
     },
     uncommittedFiles,
   };

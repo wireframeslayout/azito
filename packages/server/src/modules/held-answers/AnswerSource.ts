@@ -26,6 +26,7 @@ export interface SourceItem {
    * goes only there (never into a held answer, a notice or a log).
    */
   subject?: string;
+  reason?: string;
   /** Set when `title` is only a name, which the screen words by this key. */
   titleKey?: z.infer<typeof titleKeySchema>;
   open: boolean;

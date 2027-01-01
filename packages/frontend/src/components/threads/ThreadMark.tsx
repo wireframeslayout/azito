@@ -18,6 +18,7 @@ export default function ThreadMark({ signals }: { signals: ThreadSignals }) {
         {kind === 'mine' && <Badge tone="orange">{signals.mine}</Badge>}
         {kind === 'working' && <BrailleSpinner />}
         {kind === 'fresh' && <FinishedIndicator />}
+        {kind === 'batchDone' && <Icon name="check" size={14} />}
       </span>
       <span className="sr-only">{label}</span>
     </span>

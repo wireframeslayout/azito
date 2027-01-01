@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { BatchItemReason } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 
 export type RunItemState = 'waiting' | 'running' | 'merging' | 'confirm' | 'done' | 'skipped';
@@ -14,7 +15,7 @@ export interface RunItem {
   after: number[];
   state: RunItemState;
   /** Why it waits, or waits for a person. */
-  reason: string | null;
+  reason: BatchItemReason | null;
   /** Where the parent's branch was found, when it was not where the batch had left it. */
   seenHead: string | null;
   /** What it was to be carried out with; of a carried item, what it was done with. */
@@ -71,6 +72,11 @@ const toAttempt = ({ conflictFiles, remergeAsked, ...attempt }: AttemptRow): Run
   ...attempt, conflictFiles: conflictFiles === null ? [] : JSON.parse(conflictFiles) as string[], remergeAsked: remergeAsked === 1,
 });
 
+/** The id of the newest item a thread has been in, as a subquery; `threadId` is an SQL expression. */
+export function latestItemIdSql(threadId: string): string {
+  return `(SELECT MAX(i.id) FROM run_items i WHERE i.thread_id = ${threadId})`;
+}
+
 export class SqliteRunItemRepository {
   constructor(private readonly db: SqliteDatabase) {}
 
@@ -119,13 +125,13 @@ export class SqliteRunItemRepository {
     return row ? toItem(row) : null;
   }
 
-  setState(id: number, state: RunItemState, reason: string | null): void {
+  setState(id: number, state: RunItemState, reason: BatchItemReason | null): void {
     this.db.prepare(`UPDATE run_items SET state = ?, reason = ?,
       skipped_at = CASE WHEN ? = 'skipped' THEN datetime('now') ELSE skipped_at END WHERE id = ?`).run(state, reason, state, id);
   }
 
   /** A carried item whose work is not there to be carried: it becomes an item of its own, which a person is asked about. */
-  demoteCarried(id: number, reason: string, seenHead: string | null): void {
+  demoteCarried(id: number, reason: BatchItemReason, seenHead: string | null): void {
     this.db.prepare("UPDATE run_items SET state = 'confirm', reason = ?, seen_head = ?, carried_from = NULL WHERE id = ?")
       .run(reason, seenHead, id);
   }

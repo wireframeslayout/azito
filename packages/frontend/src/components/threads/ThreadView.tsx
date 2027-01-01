@@ -11,6 +11,7 @@ import AutomationBar from '../automations/AutomationBar';
 import FireList from '../automations/fires/FireList';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
+import BatchOwnerNotice from './BatchOwnerNotice';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
@@ -27,6 +28,7 @@ import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
+import { useShownRun } from './useShownRun';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -98,12 +100,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
-  useEffect(() => {
-    if (showRun === undefined) return;
-    tabs.open('workflow', { threadId, runId: showRun });
-    onRunShown?.();
-    // Once for what was asked: the callbacks are made anew at every render.
-  }, [showRun]);
   const made = useConversationMade(isVisible);
   const narrow = useIsMobile();
   const screenTabs = useContext(TabCountContext);
@@ -123,6 +119,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
     innerTabs: tabs.items.length,
     canAdd,
   });
+  useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown });
   // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
   const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
   useEffect(() => {
@@ -244,6 +241,9 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
+      {data.batch?.held && data.parent && (
+        <BatchOwnerNotice threadId={threadId} parent={data.parent} batch={data.batch} isVisible={isVisible} />
+      )}
       <AutomationBar
         state={automation}
         open={open}

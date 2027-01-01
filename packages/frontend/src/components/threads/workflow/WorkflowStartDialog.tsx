@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { WorkflowRunRequest } from '@azito/contract';
@@ -10,12 +10,16 @@ import { trustFolder } from '../../chat/createSession';
 import { sessionErrorText } from '../../chat/sessionErrors';
 import FormField from '../../FormField';
 import { panelDomId } from '../../frame/next/tabs/domIds';
+import { useOpenThread } from '../../frame/next/useOpenThread';
 import { focusWhenUsable } from '../../frame/next/tabs/focusWhenUsable';
 import Modal from '../../Modal';
 import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
 import { Button, FormTextarea, LoadingState, Notice, VisibleText } from '../../ui';
 import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
+import BatchSummary, { prOf } from './batchStart/BatchSummary';
+import BatchTargets from './batchStart/BatchTargets';
+import { isToBeRead, outsideKey, useBatchTarget } from './batchStart/useBatchTarget';
 import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
 import PushNotices from './PushNotices';
@@ -32,7 +36,7 @@ import { loadWorkflowSkipPrDraft, saveWorkflowSkipPrDraft } from './workflowSkip
 import './workflow.css';
 
 /** Said beside the button instead of in the list: they are what is still to be filled in. */
-const TO_BE_CHOSEN: ReadonlySet<string> = new Set(['request_required', 'workspace_required']);
+const TO_BE_CHOSEN: ReadonlySet<string> = new Set(['request_required', 'workspace_required', 'items_required']);
 const REQUEST_MAX = 100_000;
 
 /** The one that was chosen, or the only one there is. */
@@ -45,8 +49,13 @@ function isSeen(element: HTMLElement): boolean {
   return own.top >= Math.max(0, panel.top) && own.bottom <= Math.min(window.innerHeight, panel.bottom);
 }
 
+type WorkflowStartDialogProps = PlusPickerProps & {
+  /** What is chosen as it opens, for going on from a run. */
+  initial?: { workflow: string; workspace: WorkspaceMode };
+};
+
 /** Starts a workflow run on a thread: what is shown here is what is run. */
-export default function WorkflowStartDialog(props: PlusPickerProps) {
+export default function WorkflowStartDialog(props: WorkflowStartDialogProps) {
   const { t } = useTranslation('workspace');
   const { thread, onClose } = props;
   if (thread.projectId === null) {
@@ -59,7 +68,7 @@ export default function WorkflowStartDialog(props: PlusPickerProps) {
   return <StartDialog {...props} projectId={thread.projectId} />;
 }
 
-function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProps & { projectId: number }) {
+function StartDialog({ thread, open, place, onClose, initial, projectId }: WorkflowStartDialogProps & { projectId: number }) {
   const { t } = useTranslation(['workspace', 'chat']);
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -70,12 +79,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const [request, setRequest] = useState(() => loadDraft(draftKey));
   const [skipPrChoice, setSkipPrChoice] = useState<boolean | null>(() => loadWorkflowSkipPrDraft(thread.id));
   const [skipPrDefault, setSkipPrDefault] = useState<{ workspace: WorkspaceMode; value: boolean } | null>(null);
-  const [workflow, setWorkflow] = useState('');
+  const [workflow, setWorkflow] = useState(initial ? initial.workflow : '');
   const [profile, setProfile] = useState('');
   const [server, setServer] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
   const [workBranch, setWorkBranch] = useState('');
-  const [mode, setMode] = useState<WorkspaceMode>();
+  const [mode, setMode] = useState<WorkspaceMode | undefined>(initial?.workspace);
   const [notice, setNotice] = useState<string | null>(null);
   const [hasPrevious, setHasPrevious] = useState<boolean>();
   /** The outside text the person has said they read, as it was. */
@@ -96,6 +105,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   // What only other workflows run cannot be started by itself.
   const offered = workflows.data && { ...workflows.data, workflows: workflows.data.workflows.filter((entry) => entry.workflow.standalone) };
   const workflowName = chosenOf(workflow, offered?.workflows.map((entry) => entry.workflow.name) ?? []);
+  const many = offered?.workflows.find((entry) => entry.workflow.name === workflowName)?.workflow.target?.many === true;
+  // There is one level of sub-threads only.
+  const nested = many && thread.parentId !== null;
+  const batch = useBatchTarget(thread.id, many && !nested);
+  const openThread = useOpenThread();
+  const externalHeads = useRef(new Map<number, HTMLParagraphElement>());
   const profileName = chosenOf(profile, profiles.data?.map((entry) => entry.name) ?? []);
   const usable = servers?.filter((entry) => entry.unusable === null) ?? [];
   const serverName = usable.some((entry) => entry.name === server) ? server : usable[0]?.name ?? '';
@@ -104,7 +119,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const text = request.trim();
   // A default belongs to a start mode. `body` is a resolved copy for this start only.
   const skipPr = skipPrChoice ?? (skipPrDefault && skipPrDefault.workspace === workspace ? skipPrDefault.value : undefined);
-  const body: WorkflowRunRequest | null = workflowName === '' || profileName === '' || serverName === '' ? null : {
+  const unready = workflowName === '' || profileName === '' || serverName === '' || (many && batch.body === null);
+  const body: WorkflowRunRequest | null = unready ? null : {
     workflow: workflowName,
     defaultProfile: profileName,
     serverName,
@@ -113,30 +129,64 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     ...(baseBranch.trim() !== '' && { baseBranch: baseBranch.trim() }),
     ...(workspace === 'new' && workBranch.trim() !== '' && { workBranch: workBranch.trim() }),
     ...(text !== '' && { request: text }),
+    ...(many && batch.body),
   };
-  const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
+  const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body, batch.rewritten);
   useEffect(() => {
     if (skipPrChoice !== null || !preview || !workspace) return;
     const value = workspace === 'continue' ? preview.previousWorktree?.skipPr ?? preview.target.taskSkipPr : preview.target.taskSkipPr;
     setSkipPrDefault((current) => current?.workspace === workspace && current.value === value ? current : { workspace, value });
   }, [skipPrChoice, preview, workspace]);
   if (preview && hasPrevious !== (preview.previousWorktree !== null)) setHasPrevious(preview.previousWorktree !== null);
-
-  const { change, refused, seen } = useChangedPreview(body, preview, current);
-  const changed = change !== null;
-  const listed = preview !== null;
-  // The first step that is marked, or what says what happened where none is.
-  const toChange = () => (stepList.current?.querySelector<HTMLElement>('[data-marked]') ?? changeNotice.current)?.focus();
-  // The person is taken to what has changed.
+  // What was read of another workflow says nothing of the sub-threads of this one.
+  const batchPreview = many && preview?.workflow?.name === workflowName && preview.batch ? { ...preview, batch: preview.batch } : null;
+  const follow = batch.follow;
+  const readBatch = current ? batchPreview?.batch : undefined;
   useEffect(() => {
-    if (changed && listed) toChange();
-  }, [changed, listed]);
+    if (readBatch) follow(readBatch);
+  }, [readBatch, follow]);
+
+  const { change, refused, seen } = useChangedPreview(body, preview, current, many ? {
+    // The requests of the batch before are where the unwritten ones come from.
+    chosen: JSON.stringify([batch.selection.items.map(({ threadId, after, previous }) => [threadId, after, previous]),
+      batch.selection.maxParallel, batch.previous]),
+    written: JSON.stringify(batch.selection.items.map((item) => item.request)),
+  } : undefined);
+  const changed = change !== null;
+  const textChanged = many && batch.unseenTexts.size > 0;
+  const listed = preview !== null;
+  // The first sub-thread or step that is marked, or what says what happened where none is.
+  const toChange = () => (stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-marked]')
+    ?? changeNotice.current)?.focus();
+  // The person is taken to what has changed, but not out of what they are writing.
+  useEffect(() => {
+    const writing = many && document.activeElement?.matches('textarea');
+    if ((changed || textChanged) && listed && !writing) toChange();
+  }, [changed, textChanged, listed]);
 
   const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
   // A text that changed has not been read, also should it change back.
   if (external !== null && readExternal !== null && readExternal !== external) setReadExternal(null);
-  const unread = external !== null && readExternal !== external;
-  const startable = current && !!preview?.fingerprint && !unread && !changed;
+  const chosenItems = new Set(batch.selection.items.map((item) => item.threadId));
+  // The preview may be of a choice made before: only what is chosen now has a card to be taken to.
+  const unreadItems = batchPreview?.batch.items.filter((item) => (
+    chosenItems.has(item.threadId) && isToBeRead(item) && batch.read.get(item.threadId) !== outsideKey(item)
+  )) ?? [];
+  const unreadOwn = external !== null && readExternal !== external;
+  const unread = unreadOwn || unreadItems.length > 0;
+  const toUnread = () => (unreadOwn ? externalHead.current : externalHeads.current.get(unreadItems[0].threadId))!.focus();
+  const headRef = (id: number): RefCallback<HTMLParagraphElement> => (element) => {
+    if (element) externalHeads.current.set(id, element);
+    else externalHeads.current.delete(id);
+  };
+  const startable = current && !!preview?.fingerprint && !unread && !changed && !textChanged;
+  // A change of outside texts alone has been looked at once they are read.
+  const changeRead = current && change?.onlyTexts === true && change.items.size > 0 && [...change.items].every((id) => (
+    batchPreview?.batch.items.some((item) => item.threadId === id && isToBeRead(item) && batch.read.get(id) === outsideKey(item))
+  ));
+  useEffect(() => {
+    if (changeRead) seen();
+  }, [changeRead, seen]);
 
   const openRun = (runId: number) => {
     const focus = shown.current;
@@ -206,8 +256,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   };
   // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
   const submitByKey = () => {
-    if (current && unread) externalHead.current!.focus();
-    else if (current && changed) toChange();
+    if (current && unread) toUnread();
+    else if (current && (changed || textChanged)) toChange();
     else if (!startable) return;
     else if (isSeen(submitButton.current!)) submit();
     else stepList.current?.focus();
@@ -230,10 +280,33 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     refresh();
   };
 
-  const general = preview?.problems.filter((problem) => problem.stepId === null && !TO_BE_CHOSEN.has(problem.code)) ?? [];
-  const missing = !body ? 'choose'
-    : preview?.problems.some((problem) => problem.code === 'workspace_required') ? 'workspace'
-      : text === '' ? 'request' : null;
+  const stepIds = new Set(preview?.steps.map((step) => step.id));
+  // A sub-thread's own reasons are said on its card; a step of a workflow that is run for each is not in the list below.
+  const general = preview?.problems.filter((problem) => (problem.threadId === undefined
+    ? (problem.stepId === null || !stepIds.has(problem.stepId)) && !TO_BE_CHOSEN.has(problem.code)
+    : !chosenItems.has(problem.threadId) || problem.code === 'previous_batch_unsettled')) ?? [];
+  // Nothing is to be chosen where no batch can be had; what keeps the sub-threads from being read is said with them.
+  const noBatch = nested || (many && batch.error !== null);
+  const stillToChoose = workflowName === '' || profileName === '' || serverName === '';
+  const missing = noBatch ? null
+    : many && batch.tooLong ? 'tooLong'
+      : !body ? (stillToChoose ? 'choose' : null)
+        : preview?.problems.some((problem) => problem.code === 'workspace_required') ? 'workspace'
+          : text === '' ? 'request'
+            : many && batch.selection.items.length === 0 ? 'items' : null;
+  const openSubthread = (id: number, title: string) => {
+    close();
+    openThread({ threadId: id, title, focus: true });
+  };
+  /** What keeps a batch from being started and has to be put right where it is said. */
+  const problemCount = preview?.problems.filter((problem) => problem.threadId !== undefined || !TO_BE_CHOSEN.has(problem.code)).length ?? 0;
+  const toFix = !many || !current ? 0 : batch.unseenTexts.size + problemCount;
+  const toFirstFix = () => stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-problem], [data-marked]')?.focus();
+  // A batch's own request goes to what comes after it, not to the sub-threads. The hub asks for one also where nothing does.
+  const requestLabel = !many ? t('workflow.start.request')
+    : t(batchPreview && batchPreview.steps.every((step) => step.kind === 'threads')
+      ? 'workflow.batchStart.ownRequest' : 'workflow.batchStart.laterRequest');
+  const titleOf = (id: number) => batch.candidates?.find((each) => each.threadId === id)?.title ?? `#${id}`;
   const readError = workflows.error ?? profiles.error ?? rows.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
 
@@ -289,7 +362,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         )}
         {(!workflows.data || !profiles.data || !servers) && !readError && <LoadingState />}
         {offered && <WorkflowField id={ids.workflow} list={offered} value={workflowName} onChange={setWorkflow} />}
-        <FormField label={t('workflow.start.request')} htmlFor={ids.request}>
+        <FormField label={requestLabel} htmlFor={ids.request}>
           <FormTextarea
             id={ids.request}
             rows={5}
@@ -302,21 +375,25 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submitByKey(); }}
           />
         </FormField>
-        <label className="workflow-skip-pr">
-          <input
-            type="checkbox"
-            checked={skipPr ?? false}
-            onChange={(event) => {
-              const value = event.target.checked;
-              setSkipPrChoice(value);
-              saveWorkflowSkipPrDraft(thread.id, value);
-            }}
-          />
-          <span>
-            <span className="workflow-skip-pr-label">{t('workflow.start.skipPr')}</span>
-            <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
-          </span>
-        </label>
+        {many && <p className="workflow-meta">{t('workflow.batchStart.requestScope')}</p>}
+        {/* A batch makes a PR only by a step of its own workflow that pushes. */}
+        {(!many || batchPreview?.batch.pushes) && (
+          <label className="workflow-skip-pr">
+            <input
+              type="checkbox"
+              checked={skipPr ?? false}
+              onChange={(event) => {
+                const value = event.target.checked;
+                setSkipPrChoice(value);
+                saveWorkflowSkipPrDraft(thread.id, value);
+              }}
+            />
+            <span>
+              <span className="workflow-skip-pr-label">{t('workflow.start.skipPr')}</span>
+              <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
+            </span>
+          </label>
+        )}
         <div className="workflow-fields">
           {profiles.data && (
             <ProfileField id={ids.profile} list={profiles.data} value={profileName} onChange={setProfile}
@@ -325,13 +402,13 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           )}
           {servers && <ServerField id={ids.server} servers={servers} value={serverName} onChange={setServer} />}
           {serverName !== '' && (
-            <FormField label={t('workflow.start.baseBranch')} htmlFor={ids.base}>
+            <FormField label={t(many ? 'workflow.batchStart.summary.base' : 'workflow.start.baseBranch')} htmlFor={ids.base}>
               <BranchInput id={ids.base} value={baseBranch} onChange={setBaseBranch} serverName={serverName} projectId={projectId}
                 placeholder={preview?.target.baseBranch ?? ''} />
             </FormField>
           )}
           {serverName !== '' && workspace === 'new' && (
-            <FormField label={t('workflow.start.workBranch')} htmlFor={ids.work}>
+            <FormField label={t(many ? 'workflow.batchStart.summary.branch' : 'workflow.start.workBranch')} htmlFor={ids.work}>
               <BranchInput id={ids.work} value={workBranch} onChange={setWorkBranch} serverName={serverName} projectId={projectId}
                 placeholder={t('workflow.start.workBranchAuto')} />
             </FormField>
@@ -345,6 +422,11 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             onChange={setMode}
           />
         )}
+        {nested && <Notice tone="info">{t('workflow.batchStart.nested')}</Notice>}
+        {many && !nested && (
+          <BatchTargets threadId={thread.id} projectId={projectId} batch={batch} preview={batchPreview} current={current}
+            marks={new Set([...(change?.items ?? []), ...batch.unseenTexts])} headRef={headRef} onOpenThread={openSubthread} />
+        )}
         {error && (
           <Notice tone="danger" role="alert" sub={error.error} action={<Button size="sm" onClick={refresh}>{t('workflow.retry')}</Button>}>
             {t('workflow.start.previewFailed')}
@@ -356,10 +438,15 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           <div ref={stepList} tabIndex={-1} role="group" aria-label={t('workflow.start.previewLabel')} className="workflow-preview" aria-busy={!current || undefined}>
             {general.length > 0 && (
               <Notice tone="danger" role="alert">
-                <ul className="workflow-problems">
+                <ul className="workflow-problems" data-problem tabIndex={-1}>
                   {general.map((problem, index) => (
                     <li key={index}>
                       <ProblemText problem={problem} />
+                      {problem.threadId !== undefined && (
+                        <Button size="sm" onClick={() => openSubthread(problem.threadId!, titleOf(problem.threadId!))}>
+                          <VisibleText text={t('workflow.batchStart.openNamed', { name: titleOf(problem.threadId) })} />
+                        </Button>
+                      )}
                       {problem.code === 'trust_required' && problem.detail !== undefined && (
                         <Button size="sm" onClick={() => void trust(problem.detail!)}>{t('workflow.start.trust')}</Button>
                       )}
@@ -368,26 +455,48 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
                 </ul>
               </Notice>
             )}
+            {batchPreview && batch.selection.items.length > 0 && (
+              <BatchSummary preview={batchPreview} items={batch.selection.items} titleOf={titleOf} />
+            )}
             <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
-            <p className="workflow-meta" role="status">
-              {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
-            </p>
+            {!many && (
+              <p className="workflow-meta" role="status">
+                {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
+              </p>
+            )}
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
-                checked={!unread}
+                checked={!unreadOwn}
                 onChange={(checked) => setReadExternal(checked ? external : null)}
                 headRef={externalHead}
               />
             )}
           </div>
         )}
+        {batchPreview && batch.selection.items.length > 0 && (
+          <p className="workflow-footline">
+            {[
+              t('workflow.batchStart.summary.countValue', { count: batch.selection.items.length }),
+              t('workflow.batchStart.footParallel', { count: batchPreview.batch.maxParallel }),
+              t(`workflow.batchStart.foot.${prOf(batchPreview)}`),
+            ].join(t('workflow.batchStart.footSeparator'))}
+          </p>
+        )}
         <p className="workflow-meta" role="status">
-          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking') : unread ? t('workflow.start.externalUnread') : ''}
+          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error && !noBatch ? t('workflow.start.checking')
+            : unreadItems.length > 0 ? t('workflow.batchStart.unread', { count: unreadItems.length })
+              : unread ? t('workflow.start.externalUnread') : ''}
         </p>
+        {toFix > 0 && (
+          <div className="workflow-to-fix">
+            <p className="batch-problem" role="status">{t(problemCount === 0 ? 'workflow.batchStart.toLook' : 'workflow.batchStart.toFix', { count: toFix })}</p>
+            <Button size="sm" onClick={toFirstFix}>{t('workflow.batchStart.toFirstFix')}</Button>
+          </div>
+        )}
         {unread && (
           <div>
-            <Button size="sm" onClick={() => externalHead.current!.focus()}>{t('workflow.start.toExternal')}</Button>
+            <Button size="sm" onClick={toUnread}>{t('workflow.start.toExternal')}</Button>
           </div>
         )}
         {change && (
@@ -396,7 +505,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               tone="warning"
               role="alert"
               sub={change.removed.length > 0 ? <VisibleText text={t('workflow.start.removed', { steps: change.removed.join(', ') })} />
-                : change.marks.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
+                : change.marks.size === 0 && change.items.size === 0 ? t('workflow.start.changedBeyondSteps') : undefined}
               action={<Button size="sm" onClick={lookedAt}>{t('workflow.start.seen')}</Button>}
             >
               {t('workflow.start.changed')}

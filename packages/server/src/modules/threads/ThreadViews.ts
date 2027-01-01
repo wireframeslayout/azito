@@ -17,6 +17,7 @@ export interface ThreadView {
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
   run: ThreadViewRow['run'];
+  batch: ThreadViewRow['batch'];
   automation: ThreadViewRow['automation'];
 }
 
@@ -119,6 +120,7 @@ export class ThreadViews {
       openSubthreads: thread.openSubthreads,
       openActions: thread.openActions,
       run: thread.run,
+      batch: thread.batch,
       automation: thread.automation,
     };
   }
