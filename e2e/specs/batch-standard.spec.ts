@@ -3,6 +3,8 @@
 // review of the whole, and the hub opens the pull request. A real hub, a scripted `claude` (the skills are the user's,
 // written for the script), an `origin` on disk and a made-up GitHub.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { answerWaiting, write } from '../fixtures/batch';
@@ -54,6 +56,10 @@ test.beforeAll(async () => {
   for (const [name, body] of Object.entries(SKILLS)) {
     write(path.join(hub.harness.dataDir, 'sidekicks', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\n---\n${body}\n`);
   }
+  // The real push script, for the run whose agent runs it.
+  const script = path.join(hub.harness.dataDir, 'sidekicks', 'pushing-default', 'scripts', 'push.sh');
+  write(script, fs.readFileSync(path.resolve(__dirname, '../../harness/sidekicks/pushing-default/scripts/push.sh'), 'utf8'));
+  fs.chmodSync(script, 0o755);
 });
 test.afterAll(async () => {
   await hub?.stop();
@@ -151,4 +157,38 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
   const shown = (file: string) => execFileSync('git', ['-C', origin, 'show', `${pull.head}:${file}`], { encoding: 'utf8' });
   expect(shown('shared.txt')).toBe('resolved\n');
   expect(shown('own.txt')).toBe('own\n');
+});
+
+test('keeps leftovers out of the pull request of a repository with no .gitignore, takes the new sources in, and stops for neither', async () => {
+  test.setTimeout(900_000);
+  const { id: parent } = await post<{ id: number }>('/threads', { title: '残りかす', projectId: hub.projectId });
+  const items = [];
+  for (const name of ['c', 'd']) {
+    const { id } = await post<{ id: number }>(`/threads/${parent}/subthreads`, { title: name });
+    const request = `commit:${name}.txt=${name} leave:__pycache__/${name}.pyc forgot:new_${name}.py run-push`;
+    items.push({ threadId: id, request, after: [] });
+  }
+  const body = { workflow: 'batch-standard', defaultProfile: 'std', workspace: 'new', baseBranch: 'main', request: 'run-push', items };
+  const preview = await post<{ fingerprint: string | null; problems: unknown[] }>(`/threads/${parent}/workflow-runs/preview`, body);
+  expect(preview.problems).toEqual([]);
+  const opened = github.pulls.length;
+  const { run } = await post<{ run: { id: number } }>(`/threads/${parent}/workflow-runs`, { ...body, fingerprint: preview.fingerprint, requestId: randomUUID() });
+  const progress = () => get<Progress>(`/threads/${parent}/workflow-runs/${run.id}`);
+
+  const answered: string[] = [];
+  const deadline = Date.now() + 600_000;
+  for (;;) {
+    const now = await progress();
+    if (now.status === 'review') break;
+    if (Date.now() > deadline || now.status === 'failed' || now.steps[0].items?.some((item) => item.state === 'confirm')) {
+      throw new Error(JSON.stringify(now));
+    }
+    await answerWaiting(hub, answered);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  expect(github.pulls).toHaveLength(opened + 1);
+  const files = execFileSync('git', ['-C', origin, 'ls-tree', '-r', '--name-only', github.pulls.at(-1)!.head], { encoding: 'utf8' }).split('\n');
+  expect(files).toEqual(expect.arrayContaining(['c.txt', 'd.txt', 'new_c.py', 'new_d.py']));
+  expect(files.filter((file) => file.endsWith('.pyc'))).toEqual([]);
 });
