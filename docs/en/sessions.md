@@ -286,10 +286,11 @@ Rules:
 
 ##### On screen
 
+- Where nothing is running and something asks, the head says how many answers are waited for
 - The `threads` step of the run's tab has the counts (need you, running, waiting, done, skipped) and a row per sub-thread, ordered in that sense, with more than 5 finished ones folded. A row opens the sub-thread; "Answer" on a row that asks opens the action's detail
 - The screen words each reason and what to do about it by code (`packages/shared/src/batchReasons.ts`); a reason it does not know is shown as written
 - The confirmation to stop says how many sub-threads are stopped with the run. A run that is over says how many were merged and skipped, and links the pull request recorded on the run where there is one. One that did not finish has "Go on from here", or "Open the run that went on" where a later run works in its worktree
-- Opening a thread with a run at work brings the run's tab forward, unless a conversation was asked for; `openThread` takes a `runId` to name the run to show
+- Opening a thread with a run at work brings the run's tab forward, unless a conversation was asked for; `openThread` takes a `showRun` to name the run to show; a run that already has its tab is not brought forward by opening alone
 - A sub-thread a batch holds is headed by a link to the parent, its current step and the answer it waits for, and can neither start a workflow nor be archived. Its mark in the list follows the batch (`batch` of `GET /api/threads`)
 
 ##### Going on from the batch before
