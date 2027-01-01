@@ -2,6 +2,7 @@ import { readPrOtherBase } from '@azito/shared';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
+import { pressValue } from '../../../hooks/usePressGuard';
 import { hubTime } from '../../../lib/hubTime';
 import QuoteCard from '../../actions/detail/QuoteCard';
 import { useActionStore } from '../../actions/useWaitingItems';
@@ -44,6 +45,8 @@ function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { h
   // One just started may not be listed yet.
   const selected = runId ?? runs[0]?.id;
   if (selected === undefined) return <EmptyState title={t('workflow.run.none')} />;
+  // The newest first; one not listed yet is not older than any.
+  const newer = runs.findIndex((run) => run.id === selected) > 0 ? runs[0] : undefined;
   const name = (run: WorkflowRunSummary) => t('workflow.run.option', { number: run.number, date: new Date(hubTime(run.startedAt)).toLocaleString(i18n.language) });
   return (
     <>
@@ -54,6 +57,11 @@ function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { h
             {runs.map((run) => <option key={run.id} value={run.id}>{name(run)}</option>)}
           </FormSelect>
         </div>
+      )}
+      {newer && (
+        <Notice tone="info" role="status" action={<Button size="sm" data-press={pressValue('run', String(newer.id))} onClick={() => onSelectRun(newer.id)}>{t('workflow.run.openNewer')}</Button>}>
+          {t('workflow.run.newer', { number: newer.number })}
+        </Notice>
       )}
       <Run key={selected} host={host} runId={selected} runs={runs} isVisible={isVisible} onSelectRun={onSelectRun} />
     </>

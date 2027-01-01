@@ -1611,7 +1611,9 @@
       "reason": "理由",
       "openItem": "確認の項目を開く",
       "pressedChanged": "内容が変わりました。もう一度押してください。",
-      "prOtherBase": "PR #{{number}} は {{base}} 向きです（確かめでは {{shown}}）。向き先は変えていません。"
+      "prOtherBase": "PR #{{number}} は {{base}} 向きです（確かめでは {{shown}}）。向き先は変えていません。",
+      "newer": "新しい実行 #{{number}} があります。",
+      "openNewer": "開く"
     },
     "kept": {
       "title": "作業フォルダーを残しました",

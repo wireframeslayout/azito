@@ -153,3 +153,20 @@ it('says at the head that the PR that was there goes into another branch than wa
   expect(screen.getByText('PR #3 goes into main (the check showed release). Its target was not changed.')).toBeInTheDocument();
   expect(screen.queryByText(/pr_other_base/)).toBeNull();
 });
+
+it('tells of a newer run without turning to it', async () => {
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/tasks/:id/runs') {
+      return { status: 200, body: [9, 10].map((id) => ({ id, number: id - 7, engine: 'steps', startedAt: '2026-12-31 00:00:00' })) };
+    }
+    return { status: 200, body: detail };
+  }) as never);
+  const onSelectRun = vi.fn();
+  render(<ThreadActivityContext.Provider value={host}><WorkflowRunTab runId={9} isVisible onSelectRun={onSelectRun} /></ThreadActivityContext.Provider>);
+  for (let i = 0; i < 4; i++) await wait();
+  expect(screen.getByRole('region', { name: 'Run #2' })).toBeInTheDocument();
+  expect(screen.getByText('A newer run, #3, is there.')).toBeInTheDocument();
+  expect(onSelectRun).not.toHaveBeenCalled();
+  await click('Show it');
+  expect(onSelectRun).toHaveBeenCalledWith(10);
+});

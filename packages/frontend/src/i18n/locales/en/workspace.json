@@ -1611,7 +1611,9 @@
       "reason": "Reason",
       "openItem": "Open the confirmation",
       "pressedChanged": "It changed. Press again.",
-      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed."
+      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed.",
+      "newer": "A newer run, #{{number}}, is there.",
+      "openNewer": "Show it"
     },
     "kept": {
       "title": "Worktrees were kept",
