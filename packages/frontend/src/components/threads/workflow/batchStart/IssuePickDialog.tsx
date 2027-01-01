@@ -88,7 +88,8 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
     }
   };
 
-  const resultOf = (url: string) => {
+  const resultOf = (issue: RemoteIssue) => {
+    const url = issue.htmlUrl;
     const result = results.get(url);
     if (!result) return null;
     return (
@@ -97,7 +98,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
           {result.kind === 'failed' ? <VisibleText text={result.reason} /> : t(`workflow.batchStart.issues.${result.kind}`)}
         </p>
         {result.kind === 'archived' && (
-          <Button size="sm" data-press={pressValue('open', url)} onClick={() => onOpenThread(result.threadId, chosen.get(url)!.title)}>
+          <Button size="sm" data-press={pressValue('open', url)} onClick={() => onOpenThread(result.threadId, issue.title)}>
             {t('workflow.batchStart.open')}
           </Button>
         )}
@@ -160,7 +161,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
                   <input type="checkbox" checked disabled={adding} onChange={() => toggle(issue, false)} />
                   <span className="batch-issue-title"><span className="workflow-meta">#{issue.number}</span> <VisibleText text={issue.title} /></span>
                 </label>
-                {resultOf(url)}
+                {resultOf(issue)}
               </li>
             ))}
           </ul>
@@ -181,7 +182,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
                       <span className="workflow-meta">#{issue.number}</span> <VisibleText text={issue.title} />
                     </span>
                   </label>
-                  {resultOf(key)}
+                  {resultOf(issue)}
                 </li>
               );
             })}

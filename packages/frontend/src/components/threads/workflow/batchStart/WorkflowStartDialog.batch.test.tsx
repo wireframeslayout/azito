@@ -278,6 +278,9 @@ describe('choosing the sub-threads', () => {
   it('says so on a thread that is itself a sub-thread', async () => {
     await mount({ parentId: 5 });
     expect(screen.getByText(/A sub-thread has no sub-threads of its own/)).toBeInTheDocument();
+    // Nothing is left to be chosen or waited for.
+    expect(screen.queryByText(/Choose a workflow, a profile/)).toBeNull();
+    expect(screen.queryByText(/Checking/)).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Sub 1' })).toBeNull();
   });
 

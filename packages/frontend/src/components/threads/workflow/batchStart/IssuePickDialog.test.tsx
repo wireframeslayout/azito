@@ -93,6 +93,11 @@ it('leads to the archived sub-thread of an issue instead of choosing it', async 
   expect(added).not.toHaveBeenCalled();
   await press(/^Open$/);
   expect(openThread).toHaveBeenCalledWith(11, 'Issue 1');
+  // Also once it is unticked.
+  openThread.mockClear();
+  tick(/Issue 1/);
+  await press(/^Open$/);
+  expect(openThread).toHaveBeenCalledWith(11, 'Issue 1');
 });
 
 it('shows nothing of an earlier search under a new one', async () => {

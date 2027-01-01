@@ -273,11 +273,15 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const general = preview?.problems.filter((problem) => (problem.threadId === undefined
     ? (problem.stepId === null || !stepIds.has(problem.stepId)) && !TO_BE_CHOSEN.has(problem.code)
     : !chosenItems.has(problem.threadId) || problem.code === 'previous_batch_unsettled')) ?? [];
-  const missing = many && batch.tooLong ? 'tooLong'
-    : !body ? 'choose'
-      : preview?.problems.some((problem) => problem.code === 'workspace_required') ? 'workspace'
-        : text === '' ? 'request'
-          : many && !nested && batch.selection.items.length === 0 ? 'items' : null;
+  // Nothing is to be chosen where no batch can be had; what keeps the sub-threads from being read is said with them.
+  const noBatch = nested || (many && batch.error !== null);
+  const stillToChoose = workflowName === '' || profileName === '' || serverName === '';
+  const missing = noBatch ? null
+    : many && batch.tooLong ? 'tooLong'
+      : !body ? (stillToChoose ? 'choose' : null)
+        : preview?.problems.some((problem) => problem.code === 'workspace_required') ? 'workspace'
+          : text === '' ? 'request'
+            : many && batch.selection.items.length === 0 ? 'items' : null;
   const openSubthread = (id: number, title: string) => {
     close();
     openThread({ threadId: id, title, focus: true });
@@ -465,7 +469,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           </p>
         )}
         <p className="workflow-meta" role="status">
-          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking')
+          {missing ? t(`workflow.start.missing.${missing}`) : !current && !error && !noBatch ? t('workflow.start.checking')
             : unreadItems.length > 0 ? t('workflow.batchStart.unread', { count: unreadItems.length })
               : unread ? t('workflow.start.externalUnread') : ''}
         </p>
