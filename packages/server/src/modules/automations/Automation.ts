@@ -42,7 +42,7 @@ export class AutomationError extends Error {
     readonly status: number, readonly code: string, message: string,
     readonly details: {
       fields?: FieldProblem[]; automation?: AutomationView; preview?: AutomationTrialPreview; current?: AutomationPreviewView;
-      fires?: AutomationFireView[];
+      fires?: AutomationFireView[]; fire?: AutomationFireView;
     } = {},
   ) {
     super(message);

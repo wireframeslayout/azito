@@ -18,7 +18,6 @@ export interface ThreadView {
   openActions: { confirm: number; todo: number };
   run: ThreadViewRow['run'];
   automation: ThreadViewRow['automation'];
-  automationFire: ThreadViewRow['automationFire'];
 }
 
 export interface ThreadDetailView extends ThreadView {
@@ -121,7 +120,6 @@ export class ThreadViews {
       openActions: thread.openActions,
       run: thread.run,
       automation: thread.automation,
-      automationFire: thread.automationFire,
     };
   }
 }

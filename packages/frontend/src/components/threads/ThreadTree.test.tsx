@@ -415,3 +415,13 @@ it('lists automations apart, says in words how each stands, and leaves out the r
   expect(names()).toContain('run over with a question');
   expect(names()).not.toContain('run over');
 });
+
+it('hides nothing of what the hub lists: which runs stay is the hub\'s to say', async () => {
+  mocks.list = listed([
+    aThread(5, { title: 'nightly', automation: anAutomation() }),
+    aThread(7, { parentId: 5, title: 'a run the hub kept', automationFire: 'done' }),
+  ]);
+  await mount();
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(names()).toContain('a run the hub kept');
+});

@@ -55,7 +55,7 @@ describe('SqliteThreadViewRepository', () => {
     expect([reads.detail(plain.id)!.hasAutomation, reads.detail(automated.id)!.hasAutomation]).toEqual([false, true]);
   });
 
-  it('says how an automation stands, and which subthreads are of a fire', () => {
+  it('says how an automation stands', () => {
     const owner = threads.create({ title: 'Automated', projectId: 1 });
     const [done, waiting, plain] = ['done', 'waiting', 'by hand'].map((title) => threads.create({ title, projectId: 1, parentId: owner.id }).id);
     db.prepare(`
@@ -71,13 +71,16 @@ describe('SqliteThreadViewRepository', () => {
     fire.run(3, 'skipped', null, null, '2027-01-01 02:00:00');
 
     expect(views.find(owner.id)).toMatchObject({
-      automationFire: null,
       automation: { enabled: true, pausedReason: null, nextRunAt: '2027-01-02T00:00:00.000Z', timeZone: 'Asia/Tokyo', waitingApproval: 1, lastFailure: 'failed' },
     });
-    expect([done, waiting, plain].map((id) => views.find(id)!.automationFire)).toEqual(['done', 'active', null]);
-    expect(views.find(done)!.automation).toBeNull();
+    expect([done, waiting, plain].map((id) => views.find(id)!.automation)).toEqual([null, null, null]);
 
-    // The next run that ends well takes the word back; one that was stopped says so.
+    // A try says nothing of it, nor does a run a person stopped.
+    db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, ended_at) VALUES (7, 6, 'trial', 1, 'failed', '2027-01-01 02:30:00')").run();
+    db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, outcome, reason, ended_at) VALUES (7, 7, 'due', 1, 'ended', 'stopped', 'stopped_by_user', '2027-01-01 02:40:00')").run();
+    expect(views.find(owner.id)!.automation!.lastFailure).toBeNull();
+
+    // The next run that ends well takes the word back; one the hub stopped says so.
     fire.run(4, 'ended', 'completed', null, '2027-01-01 03:00:00');
     expect(views.find(owner.id)!.automation!.lastFailure).toBeNull();
     fire.run(5, 'ended', 'stopped', null, '2027-01-01 04:00:00');
@@ -107,6 +110,32 @@ describe('SqliteThreadViewRepository', () => {
     const detail = new ThreadViews(views, () => new Map()).detail(owner.id)!;
     expect(detail.subthreads.map(({ id }) => id).sort()).toEqual([atWork, talked, byHand].sort());
     expect(detail.doneFireSubthreads).toBe(2);
+  });
+
+  it('keeps a run that is over while something of it is still for a person', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{}', '{}', 1)
+    `).run(owner.id);
+    const run = db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (?, ?, ?, 'steps')");
+    const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, child_thread_id, run_id) VALUES (7, ?, 'due', 1, 'ended', ?, ?)");
+    const made = ['over', 'gone on and waiting', 'gone on and done', 'with a window', 'with a schedule left'].map((title, index) => {
+      const id = threads.create({ title, projectId: 1, parentId: owner.id }).id;
+      fire.run(index + 1, id, Number(run.run(id, 1, 'review').lastInsertRowid));
+      return id;
+    });
+    const [, waiting, later, window, scheduled] = made;
+    run.run(waiting, 2, 'waiting_input');
+    run.run(later, 2, 'review');
+    db.prepare("INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label) VALUES ('task', ?, 'local', 's:w', 'w')").run(window);
+    addConversation(scheduled, 1, { forStep: true });
+    db.prepare('UPDATE sessions SET schedules_left = 1 WHERE task_id = ?').run(scheduled);
+
+    const kept = [waiting, later, window, scheduled].sort();
+    const listed = views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires: true }).threads.map(({ id }) => id);
+    expect(listed.sort()).toEqual([owner.id, ...kept].sort());
+    expect(new ThreadViews(views, () => new Map()).detail(owner.id)!.subthreads.map(({ id }) => id).sort()).toEqual(kept);
   });
 
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {

@@ -60,6 +60,24 @@ describe('trying once', () => {
     expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 30, focus: true });
   });
 
+  it('shows the request the fingerprint is of, not the one the screen held', async () => {
+    const saved = (request: string) => automation({ target: { kind: 'fixed', request } });
+    const of = (request: string, fingerprint: string) => ({ ...preview('', fingerprint), issue: null, automation: saved(request) });
+    answers.preview = () => ({ status: 200, body: of('Delete the old files', 'a') });
+    answers.start = async () => ({ status: 409, body: { error: 'x', code: 'workflow_changed', preview: of('Delete every file', 'b') } });
+    // What was read before another screen saved the request.
+    render(<HotkeyProvider><TrialDialog automation={saved('Look for old files')} onClose={vi.fn()} onGo={vi.fn()} /></HotkeyProvider>);
+    await act(async () => {});
+    expect(document.body).toHaveTextContent('Delete the old files');
+    expect(document.body).not.toHaveTextContent('Look for old files');
+    await click(button('Try'));
+    const changes = screen.getByRole('list', { name: 'Request' });
+    expect(changes).toHaveTextContent('Delete every file');
+    expect(button('Try').disabled).toBe(true);
+    await click(button('I have read it'));
+    expect(button('Try').disabled).toBe(false);
+  });
+
   it('asks to read again when the issue changed just before', async () => {
     answers.start = async () => ({ status: 409, body: { error: 'x', code: 'workflow_changed', preview: preview('New words', 'b') } });
     await pickIssue();

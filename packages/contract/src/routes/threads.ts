@@ -44,8 +44,6 @@ export const threadSchema = z.object({
     /** How the fire that ended last came out, where it did not come out well. */
     lastFailure: z.enum(['failed', 'stopped']).nullable(),
   }).nullable(),
-  /** Of a subthread made for a fire: whether the fire is still to be done with. */
-  automationFire: z.enum(['active', 'done']).nullable(),
 });
 
 const conversationListItemSchema = z.object({

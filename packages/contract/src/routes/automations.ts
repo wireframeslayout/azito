@@ -239,7 +239,7 @@ export const automationFireSchema = z.object({
   rerunOf: z.number().nullable(),
 });
 
-const trialPreviewSchema = automationPreviewSchema.pick({ workflow: true, steps: true, target: true, issueRepository: true, contents: true, problems: true }).extend({
+const trialPreviewSchema = automationPreviewSchema.pick({ automation: true, workflow: true, steps: true, target: true, issueRepository: true, contents: true, problems: true }).extend({
   /** The number the fire would get. */
   number: z.number(),
   /** Of the run, with its title and request. Null while there are problems. */
@@ -365,8 +365,10 @@ export const automationRouteContract = {
   'POST /api/automations/:id/fires/:fireId/cancel': {
     summary: 'Cancel a fire: one with no run never starts, a run is stopped. 409 `steps_still_running` while not seen to have stopped.',
     params: fireParams,
+    // The state the person was shown: where the fire is in another, nothing is done and 409 `fire_changed` carries it.
+    query: z.object({ state: automationFireSchema.shape.state.optional() }),
     response: z.object({ fire: automationFireSchema }),
-    errors: { ...errors, 503: errorSchema },
+    errors: { ...errors, 409: errorSchema.extend({ fire: automationFireSchema.optional() }), 503: errorSchema },
     validateInput: true,
   },
   'POST /api/automations/:id/preview': {

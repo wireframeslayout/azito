@@ -8,7 +8,7 @@ import { canonicalJson, hashRunSnapshot } from '../workflows/snapshot/fingerprin
 import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
 import { targetView } from '../workflows/start/previewView';
 import { problem } from '../workflows/start/problems';
-import { auditAutomation, AutomationError, automationNotFound, type Automation, type AutomationAudit } from './Automation';
+import { auditAutomation, AutomationError, automationNotFound, automationView, type Automation, type AutomationAudit } from './Automation';
 import { issueRepositoryOf } from './AutomationPreview';
 import { fireView, type AutomationFire, type FireInput, type FireIssue } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
@@ -146,6 +146,8 @@ export class AutomationTrial {
       startable,
       tried,
       preview: {
+        // The settings this was built from: what a person reads and what the fingerprint is of come in one answer.
+        automation: automationView(automation, new Date(this.deps.now())),
         number,
         fingerprint: startable && trialFingerprint(hashRunSnapshot(startable.snapshot), startable.input.issue),
         workflow: described.workflow,

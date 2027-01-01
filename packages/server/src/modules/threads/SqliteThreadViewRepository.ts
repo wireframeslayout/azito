@@ -27,7 +27,6 @@ export interface ThreadViewRow {
     waitingApproval: number;
     lastFailure: 'failed' | 'stopped' | null;
   } | null;
-  automationFire: 'active' | 'done' | null;
 }
 
 export interface ThreadConversationRow {
@@ -75,7 +74,6 @@ interface ThreadDbRow {
   automation_time_zone: string | null;
   automation_waiting: number;
   automation_last_failure: 'failed' | 'stopped' | null;
-  fire_state: string | null;
 }
 
 interface ConversationDbRow {
@@ -87,8 +85,6 @@ interface ConversationDbRow {
   archived_at: string | null;
   updated_at: string;
 }
-
-const ACTIVE_FIRE: ReadonlySet<string> = new Set(['waiting_approval', 'reserved', 'started']);
 
 function automationOf(row: ThreadDbRow): ThreadViewRow['automation'] {
   if (row.automation_id === null) return null;
@@ -118,7 +114,6 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
     run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
     automation: automationOf(row),
-    automationFire: row.fire_state === null ? null : ACTIVE_FIRE.has(row.fire_state) ? 'active' : 'done',
   };
 }
 
@@ -128,17 +123,30 @@ const openActionCount = (kind: ActionKind) =>
 const CURRENT_RUN_JOIN = `LEFT JOIN runs run ON run.id = ${currentRunSql('t.id')}`;
 
 /**
- * The subthread `t` of a fire that is over, with nothing left in it for a person: the list of the automation's fires leads
- * to it. An automation that runs often makes thousands, which every read of the threads would carry.
+ * The subthread `t` of a fire that is over and holds nothing for a person: the list of the automation's fires leads to it.
+ * An automation that runs often makes thousands, which every read of the threads would carry. This is the one place that
+ * says which of them are left out; a screen hides nothing of what it is given.
+ *
+ * It is left in while anything of it is a person's or at work: an unanswered action, a run that has not ended or has a
+ * partner not seen to have stopped, a run made after the fire's own, a conversation that is not archived (one with
+ * something scheduled too), or a terminal window. What is unread does not keep it.
  */
-const DONE_FIRE = `t.id IN (SELECT f.child_thread_id FROM automation_fires f WHERE f.child_thread_id IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
+const DONE_FIRE = `(t.id, COALESCE(${currentRunSql('t.id')}, 0)) IN (
+    SELECT f.child_thread_id, COALESCE(f.run_id, 0) FROM automation_fires f
+    WHERE f.child_thread_id IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = ${currentRunSql('t.id')} AND r.status NOT IN ('review', 'done', 'failed', 'archived'))
   AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.thread_id = t.id AND a.state = 'open')
-  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.for_step = 0 AND s.archived_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.archived_at IS NULL AND (s.for_step = 0 OR s.schedules_left = 1))
+  AND NOT EXISTS (SELECT 1 FROM windows w WHERE w.task_id = t.id)
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_steps p ON p.run_id = r.id WHERE r.task_id = t.id AND p.stop_pending = 1)`;
 
-/** Skipped and cancelled fires say nothing of how a run came out. */
-const LAST_FAILURE = `(SELECT CASE WHEN f.state = 'failed' THEN 'failed' WHEN f.outcome = 'stopped' THEN 'stopped' END
-    FROM automation_fires f WHERE f.automation_id = auto.id AND f.state IN ('ended', 'failed')
+/**
+ * How the fire that ended last of those the automation made by itself came out, where it did not come out well. One a
+ * person tried is not among them, and one a person stopped is nothing to attend to. Skipped and cancelled fires say
+ * nothing of how a run came out.
+ */
+const LAST_FAILURE = `(SELECT CASE WHEN f.state = 'failed' THEN 'failed' WHEN f.outcome = 'stopped' AND f.reason IS NOT 'stopped_by_user' THEN 'stopped' END
+    FROM automation_fires f WHERE f.automation_id = auto.id AND f.kind = 'due' AND f.state IN ('ended', 'failed')
     ORDER BY f.ended_at DESC, f.id DESC LIMIT 1)`;
 
 const THREAD_SELECT = `
@@ -158,11 +166,9 @@ const THREAD_SELECT = `
     CASE WHEN auto.enabled = 1 THEN auto.next_at END AS automation_next_at,
     json_extract(auto.trigger_json, '$.timeZone') AS automation_time_zone,
     (SELECT COUNT(*) FROM automation_fires f WHERE f.automation_id = auto.id AND f.state = 'waiting_approval') AS automation_waiting,
-    ${LAST_FAILURE} AS automation_last_failure,
-    fire.state AS fire_state
+    ${LAST_FAILURE} AS automation_last_failure
   FROM tasks t ${CURRENT_RUN_JOIN}
-  LEFT JOIN automations auto ON auto.thread_id = t.id
-  LEFT JOIN automation_fires fire ON fire.child_thread_id = t.id`;
+  LEFT JOIN automations auto ON auto.thread_id = t.id`;
 
 export class SqliteThreadViewRepository {
   constructor(private readonly db: SqliteDatabase) {}
