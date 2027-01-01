@@ -77,16 +77,17 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     setTimeout: (work: () => void, ms: number) => { const timer = { work, ms }; world.timers.push(timer); return timer; },
     clearTimeout: (timer: unknown) => { world.timers = world.timers.filter((other) => other !== timer); },
   };
+  const worktrees = new TaskCleanupService({
+    taskRepo: new SqliteTaskRepository(db, null as never),
+    serverRepo: harness.serverRepo,
+    transportFactory: harness.transportFactory,
+    worktreeServiceFactory: new WorktreeServiceFactory(),
+    folders: new FolderGuard(db, async () => false),
+  } as unknown as TaskCleanupDeps);
   const cleanup = new AutomationWorktreeCleanup({
     fires,
     automations,
-    worktrees: new TaskCleanupService({
-      taskRepo: new SqliteTaskRepository(db, null as never),
-      serverRepo: harness.serverRepo,
-      transportFactory: harness.transportFactory,
-      worktreeServiceFactory: new WorktreeServiceFactory(),
-      folders: new FolderGuard(db, async () => false),
-    } as unknown as TaskCleanupDeps),
+    worktrees,
     runs,
     store,
     rows: new SqliteRunStepRepository(db),
@@ -127,5 +128,5 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     isBlocked, notificationBus, clock, warn,
   });
   const approval = new AutomationFireApproval({ fires, automations, threads, threadArchive, runner, auditLog, notificationBus });
-  return { fires, runner, cleanup, threadArchive, schedule, automations, issues, projectRepo, watch, approval };
+  return { fires, runner, cleanup, worktrees, threadArchive, schedule, automations, issues, projectRepo, watch, approval };
 }

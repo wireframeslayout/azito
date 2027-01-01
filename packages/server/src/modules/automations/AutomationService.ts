@@ -235,9 +235,9 @@ export class AutomationService {
     }
   }
 
-  async fires(id: number, limit: number, before: number | null): Promise<{ fires: AutomationFireView[]; nextBefore: number | null; worktreesLeft: number }> {
+  fires(id: number, limit: number, before: number | null): { fires: AutomationFireView[]; nextBefore: number | null; worktreesLeft: number } {
     this.require(id);
-    const worktreesLeft = await this.deps.cleanup.worktreesLeft(id);
+    const worktreesLeft = this.deps.cleanup.worktreesLeft(id);
     // One more than asked for says whether there is a page after this one.
     const found = this.deps.fires.page(id, limit + 1, before);
     const page = found.slice(0, limit);

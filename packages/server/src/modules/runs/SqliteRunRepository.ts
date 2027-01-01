@@ -153,10 +153,14 @@ export class SqliteRunRepository {
       .get(taskId, branch) !== undefined;
   }
 
-  /** The commit the run's worktree was made from; null when this run made none, or before it was kept. */
-  worktreeBaseCommit(runId: number): string | null {
-    const row = this.db.prepare('SELECT worktree_base_commit AS commitId FROM runs WHERE id = ?').get(runId) as { commitId: string | null } | undefined;
-    return row?.commitId ?? null;
+  /**
+   * What the run's worktree was made from: the commit (null when this run made none, or before it was kept), and whether
+   * its branch was made with it (false also where that is not known).
+   */
+  worktreeStart(runId: number): { commit: string | null; madeBranch: boolean } {
+    const row = this.db.prepare('SELECT worktree_base_commit AS commitId, worktree_made_branch AS made FROM runs WHERE id = ?')
+      .get(runId) as { commitId: string | null; made: number | null } | undefined;
+    return { commit: row?.commitId ?? null, madeBranch: row?.made === 1 };
   }
 
   /** Whether a run of another task works, or worked, on the branch. */

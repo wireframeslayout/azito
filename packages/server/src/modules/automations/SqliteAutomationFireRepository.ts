@@ -401,9 +401,13 @@ export class SqliteAutomationFireRepository {
     this.db.prepare('UPDATE automation_fires SET worktree_cleanup = NULL, worktree_path = NULL, worktree_branch = NULL WHERE id = ?').run(id);
   }
 
-  /** The fires whose worktree is still to be looked at, or was being removed. */
+  /**
+   * The fires whose worktree is still to be looked at, or was being removed; and those left partly removed, which git may
+   * yet have finished.
+   */
   cleanupUnfinished(): number[] {
-    return this.db.prepare("SELECT id FROM automation_fires WHERE worktree_cleanup IN ('pending', 'removing') ORDER BY id").pluck().all() as number[];
+    return this.db.prepare(`SELECT id FROM automation_fires WHERE worktree_cleanup IN ('pending', 'removing')
+      OR (worktree_cleanup = 'kept' AND worktree_code = 'partly_removed' AND worktree_path IS NOT NULL) ORDER BY id`).pluck().all() as number[];
   }
 
   /** The worktrees written on the runs of the automation's fires that are over, by server and path. */

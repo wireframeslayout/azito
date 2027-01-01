@@ -364,6 +364,11 @@ export class TaskCleanupService {
       const worktrees = api.dirname(worktreePath);
       const unconfirmed = keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree');
       if (taskIdOfWorktreePath(platform, worktreePath) !== removal.taskId || api.basename(worktrees) !== '.worktrees') return keep(unconfirmed);
+      // A worktree that was made and has lost its `.git` is what a removal left half way: git there would speak of the
+      // repository around it.
+      if (branch !== null && await transport.files().stat(api.join(worktreePath, '.git'), { followLinks: false }) === null) {
+        return keep(keptFor('partly_removed', 'it is only partly removed: look at what is left, delete the folder by hand and run git worktree prune', worktreePath));
+      }
       const service = this.deps.worktreeServiceFactory.create(transport);
       const reason = await this.deps.folders.whileUnused(server.name, transport.files(), worktreePath, removal, async () => {
         if (branch === null) {

@@ -83,7 +83,7 @@ describe('the fires of an automation', () => {
     worktreesLeft = 2;
     await mount();
     expect(row(3)).toHaveTextContent('The working folder was cleared away (no changes)');
-    expect(row(2)).toHaveTextContent('It is only partly removed. Look at what is left and delete it (/p/.worktrees/g2-9).');
+    expect(row(2)).toHaveTextContent('delete the folder by hand, then run git worktree prune in the repository (/p/.worktrees/g2-9).');
     expect(row(1)).not.toHaveTextContent('folder');
     expect(screen.getByText(/Working folders left: 2/)).toBeInTheDocument();
   });

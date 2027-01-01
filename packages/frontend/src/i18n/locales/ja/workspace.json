@@ -1635,7 +1635,7 @@
       "has_commits": "コミットがあるため、残しました（{{detail}}）。",
       "has_pull_request": "PR が記録されているため、残しました（{{detail}}）。",
       "conversation_at_work": "会話が動いているため、残しました。",
-      "partly_removed": "途中まで消えています。中を確かめて消してください（{{detail}}）。"
+      "partly_removed": "途中まで消えています。中を確かめてから、フォルダーを手で消し、リポジトリで git worktree prune を実行してください（{{detail}}）。"
     },
     "problem": {
       "thread_archived": "スレッドがしまわれています。元に戻してから始めてください。",

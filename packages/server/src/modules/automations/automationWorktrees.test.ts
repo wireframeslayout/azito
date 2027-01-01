@@ -5,9 +5,10 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationFireView, AutomationTrialPreview } from '@azito/contract';
 import {
-  execution, fixture, git, handedOver, harness, release, removeWorktree, report, setUp, starter, tearDown, worktreeOf,
+  begin, execution, fixture, git, handedOver, harness, release, removeWorktree, report, setUp, starter, tearDown, worktreeOf,
 } from '../../app/testing/workflowStartHarness';
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
+import { LocalFileOps } from '../../shared/fs/LocalFileOps';
 import { RemoteWorktreeService } from '../git/RemoteWorktreeService';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
 import { until } from '../sessions/testing/sessionHarness';
@@ -136,7 +137,19 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
       fs.mkdirSync(path.join(worktree, 'built'));
       git(path.join(worktree, 'built'), 'init');
     }],
-    ['a base that has moved', 'check_failed', () => { git(fixture.project, 'commit', '--allow-empty', '-m', 'moved'); }],
+    ['a base made again without the commit it started at', 'check_failed', () => {
+      git(fixture.project, 'commit', '--amend', '--allow-empty', '-m', 'made again');
+    }],
+    ['a commit made on no branch', 'has_commits', (worktree: string) => {
+      const branch = git(worktree, 'branch', '--show-current').trim();
+      git(worktree, 'switch', '--detach');
+      git(worktree, 'commit', '--allow-empty', '-m', 'on no branch');
+      git(worktree, 'switch', branch);
+    }],
+    ['a commit its branch was reset away from', 'has_commits', (worktree: string) => {
+      git(worktree, 'commit', '--allow-empty', '-m', 'reset away');
+      git(worktree, 'reset', '--hard', 'HEAD~1');
+    }],
   ])('is kept with %s', async (_what, code, change) => {
     const { fire, worktree, branch } = await atWork();
     beforeTheLook(() => change(worktree));
@@ -151,6 +164,90 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     expect(fs.existsSync(worktree)).toBe(true);
     expect(branchExists(branch)).toBe(true);
     expect((await listed()).worktreesLeft).toBe(1);
+  });
+
+  it('is removed though the base branch has gone on meanwhile', async () => {
+    const { fire, worktree, branch } = await atWork();
+    beforeTheLook(() => git(fixture.project, 'commit', '--allow-empty', '-m', 'the base goes on'));
+    await finish(fire);
+    await looked(fire.id, 'removed');
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(branchExists(branch)).toBe(false);
+  });
+
+  it('leaves a branch of the name that was there before the run', async () => {
+    const original = RemoteWorktreeService.prototype.create;
+    vi.spyOn(RemoteWorktreeService.prototype, 'create').mockImplementation(async function (this: RemoteWorktreeService, ...args) {
+      const [, taskId, slug] = args;
+      git(fixture.project, 'branch', `task/g2-${taskId}-${slug}`, 'main');
+      return original.apply(this, args);
+    });
+    const { fire, worktree, branch } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'removed');
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(branchExists(branch)).toBe(true);
+  });
+
+  it('is not said to be removed when something is at its place again', async () => {
+    const original = RemoteWorktreeService.prototype.removeIfClean;
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target) {
+      const kept = await original.call(this, dir, target);
+      fs.mkdirSync(target);
+      return kept;
+    });
+    const { fire, worktree } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'kept');
+    expect(fireOf(fire.id).cleanup).toMatchObject({ code: 'unconfirmed', detail: worktree });
+    expect(worktreeOf(fire.runId!)).toBe(worktree);
+  });
+
+  it('is said to be partly removed when git is cut off after deleting some of it', async () => {
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async (_dir, target) => {
+      fs.rmSync(path.join(target, 'kept.txt'));
+      throw new Error('the command timed out');
+    });
+    const { fire, worktree } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'kept');
+    expect(fireOf(fire.id).cleanup).toMatchObject({ code: 'partly_removed', detail: worktree });
+  });
+
+  it('is tried again when git is cut off before it deleted anything', async () => {
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockRejectedValueOnce(new Error('the command timed out'));
+    const { fire, worktree } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'removed');
+    expect(fs.existsSync(worktree)).toBe(false);
+  });
+
+  it('refuses the deletion of its thread as partly removed once it has lost its .git', async () => {
+    const { fire, worktree } = await atWork();
+    hub.parts.cleanup.close();
+    await finish(fire);
+    fs.rmSync(path.join(worktree, '.git'));
+    await execution.runner.stopAndLetGo(fire.childThreadId!);
+    expect(await hub.parts.worktrees.removeStepsWorktreeOf({ taskId: fire.childThreadId! }))
+      .toMatchObject({ code: 'partly_removed', path: worktree, detail: worktree });
+  });
+
+  it('says a conversation of a cleared run has lost its folder', async () => {
+    const { fire } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'removed');
+    const sessionId = harness.db.prepare('SELECT id FROM sessions WHERE task_id = ?').pluck().get(fire.childThreadId) as number;
+    await expect(harness.sessions.service.send(sessionId, { id: randomUUID(), text: 'and now?', kind: 'typed' }))
+      .rejects.toMatchObject({ code: 'folder_removed' });
+  });
+
+  it('lists the runs without waiting for a folder that does not answer', async () => {
+    const { fire, worktree } = await atWork();
+    hub.parts.cleanup.close();
+    await finish(fire);
+    const stat = vi.spyOn(LocalFileOps.prototype, 'stat').mockImplementation(() => new Promise<never>(() => {}));
+    expect((await listed()).worktreesLeft).toBe(1);
+    expect(stat).toHaveBeenCalledWith(worktree);
   });
 
   it('is kept when a pull request is on record, though the branch holds no commit', async () => {
@@ -194,9 +291,10 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     expect(fireOf(fire.id).cleanup).toBeNull();
     expect(fs.existsSync(worktree)).toBe(true);
     expect((await listed()).worktreesLeft).toBe(1);
-    // Removed by hand, it is no longer counted.
+    // Removed by hand, it is no longer counted once the folders are looked for again.
     await removeWorktree(fire.childThreadId!, worktree);
-    expect((await listed()).worktreesLeft).toBe(0);
+    world.now += 31_000;
+    await vi.waitFor(async () => expect((await listed()).worktreesLeft).toBe(0), { timeout: 30_000 });
   });
 
   /** The hub goes away while git removes the folder: `before` is how far git got. */
@@ -227,6 +325,33 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     expect(fs.existsSync(path.join(worktree, 'kept.txt'))).toBe(false);
     expect(branchExists(branch)).toBe(true);
     expect((await listed()).worktreesLeft).toBe(1);
+  });
+
+  it('is said to be removed once what was left of it is gone', async () => {
+    const { fire, worktree, branch } = await cutOff('kept', (target) => { fs.rmSync(path.join(target, 'kept.txt')); });
+    fs.rmSync(worktree, { recursive: true, force: true });
+    await looked(fire.id, 'removed');
+    expect(branchExists(branch)).toBe(false);
+    expect(git(fixture.project, 'worktree', 'list')).not.toContain(path.basename(worktree));
+  });
+
+  it('says nothing of a folder a run started since has, after a hub went away', async () => {
+    let reached = false;
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(() => {
+      reached = true;
+      return new Promise<never>(() => {});
+    });
+    const { fire, worktree } = await atWork();
+    await finish(fire);
+    await until(() => {
+      void hub.parts.cleanup.recover();
+      return reached;
+    }, 'the removal to be under way', 60_000);
+    await begin(fire.childThreadId!, { workflow: 'auto', workspace: 'continue', request: 'Go on' });
+    hub = await restartAutomationHub(world, hub);
+    await hub.parts.cleanup.recover();
+    expect(fireOf(fire.id).cleanup).toBeNull();
+    expect(fs.existsSync(path.join(worktree, 'kept.txt'))).toBe(true);
   });
 
   it('has its registration and branch tidied after a hub went away with the folder gone', async () => {
