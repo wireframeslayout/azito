@@ -184,9 +184,16 @@ export const childRow = (threadId: number): { id: number } => harness.db.prepare
   'SELECT s.id FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE r.task_id = ? ORDER BY s.id DESC LIMIT 1',
 ).get(threadId) as { id: number };
 
+/** What the batch holds of a thread: why a run that did not start was not asked for, or was refused. */
+const batchOf = (threadId: number): string => JSON.stringify({
+  items: harness.db.prepare('SELECT * FROM run_items WHERE thread_id = ? ORDER BY id').all(threadId),
+  attempts: harness.db.prepare(`SELECT a.* FROM run_item_attempts a JOIN run_items i ON i.id = a.item_id
+    WHERE i.thread_id = ? ORDER BY a.id`).all(threadId),
+});
+
 export async function started(threadId: number, count = 1): Promise<void> {
   await until(() => childRuns(threadId).length === count && childRuns(threadId).at(-1)!.status === 'running',
-    () => `run ${count} of thread ${threadId}: ${JSON.stringify(childRuns(threadId))}`);
+    () => `run ${count} of thread ${threadId}: ${JSON.stringify(childRuns(threadId))} ${batchOf(threadId)}`);
 }
 
 /** The partner of the sub-thread's step reports the end of its work. */
