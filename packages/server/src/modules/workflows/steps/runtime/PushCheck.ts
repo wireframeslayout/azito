@@ -10,6 +10,7 @@ import type { TransportFactory } from '../../../servers/transport/TransportFacto
 import type { ITaskRepository } from '../../../tasks/Task';
 import { findOrCreatePullRequest, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
 import { isPushed, readBranchHeads, type BranchHeads } from '../../../tasks/execution/PushVerifier';
+import { isAsTheHubWroteIt } from '../../batch/batchPullRequest';
 import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
@@ -25,7 +26,7 @@ export interface PushCheckDeps {
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   workspace: Pick<StepWorkspace, 'assertPlace'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById' | 'findById'>;
-  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'getBranchHeadSha' | 'getDefaultBranch' | 'hasCredential'>;
+  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'updatePullRequestBody' | 'getBranchHeadSha' | 'getDefaultBranch' | 'hasCredential'>;
   warn(message: string): void;
   /** How long to wait before each further try of what may only have failed for a moment. */
   retryDelaysMs?: readonly number[];
@@ -236,12 +237,13 @@ export class PushCheck {
       base: target.branches.target === '' ? undefined : target.branches.target,
       ...(batch ?? pullRequestContent(run.taskId, target.task)),
     };
-    const { pr } = await findOrCreatePullRequest(
+    const { pr, created } = await findOrCreatePullRequest(
       () => this.read(calledOff, find),
       // Read before, and by itself, so that only the reading is tried again: the creation is asked once.
       async (made) => this.open(repository, { ...made, base: made.base ?? await this.read(calledOff, defaultBranch) }, find, calledOff),
       params,
     );
+    if (!created && batch) await this.rewrite(repository, pr, batch.body, calledOff);
     return this.withPullRequest(pr);
   }
 
@@ -253,6 +255,20 @@ export class PushCheck {
       if (there === pushed || tried >= delays.length) return there;
       await pause(delays[tried], calledOff);
       if (calledOff.aborted) throw new Unverifiable('called_off');
+    }
+  }
+
+  /**
+   * A run that went on from another lists what is in now on the PR the first one opened, where its body is still as the
+   * hub wrote it. The PR is there either way, so a failure is only told to the log.
+   */
+  private async rewrite(repository: ProjectRepositoryWithToken, pr: RemotePullRequest, body: string, calledOff: AbortSignal): Promise<void> {
+    if (pr.body === null || pr.body === body || !isAsTheHubWroteIt(pr.body)) return;
+    try {
+      await this.within(calledOff, (signal) => this.deps.gitProvider.updatePullRequestBody(repository, pr.number, body, { signal }));
+    } catch (err) {
+      const why = err instanceof GitProviderHttpError ? err.status : 'no answer';
+      this.deps.warn(`[steps] the body of pull request ${pr.number} was not brought up to date: ${why}`);
     }
   }
 

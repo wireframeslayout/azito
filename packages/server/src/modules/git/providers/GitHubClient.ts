@@ -355,6 +355,17 @@ export class GitHubClient implements IGitProviderClient {
     return this.toRemotePullRequest(raw);
   }
 
+  async updatePullRequestBody(ref: RepoRef, number: number, body: string, opts?: RequestOptions): Promise<void> {
+    const { owner, repoName: repo } = ref;
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    await this.request<unknown>(baseUrl, `/repos/${owner}/${repo}/pulls/${number}`, this.resolveToken(ref.token, host), {
+      ...opts,
+      method: 'PATCH',
+      body: JSON.stringify({ body }),
+    });
+    this.invalidatePullsCache(baseUrl, owner, repo);
+  }
+
   private toRemoteRepositorySummary(raw: any): RemoteRepositorySummary {
     return {
       provider: 'github',

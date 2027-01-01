@@ -1,10 +1,9 @@
-// The title and body of the one PR of a batch. The titles of the sub-threads may be someone else's words: in the body
-// each is a code span, where nothing is formatted, mentioned or taken as a word that closes an issue.
+// The title and body of the one PR of a batch. The titles of the threads may be someone else's words: in the body each is
+// a code span, where nothing is formatted, mentioned or taken as a word that closes an issue.
+import { createHash } from 'crypto';
 
-/** A title of a sub-thread is cut to this many characters in the list. */
+/** A title is cut to this many characters where it stands in the body. */
 const ITEM_TITLE_MAX = 100;
-/** A PR title made from someone else's words is cut to this many characters. */
-const OUTSIDE_TITLE_MAX = 200;
 /** GitHub takes 65,536 characters; the list is cut short of that, the lines that close issues are all kept. */
 export const BODY_MAX = 60_000;
 
@@ -65,6 +64,20 @@ function listWithin(items: readonly BatchPullItem[], room: number): string[] {
   return lines;
 }
 
+/** The last line of a body the hub wrote: what it wrote above it, as a digest, so that a body that was edited shows. */
+const MARK = /\n\n<!-- azito-batch: ([0-9a-f]{64}) -->$/;
+
+const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
+const marked = (text: string): string => `${text}\n\n<!-- azito-batch: ${digest(text)} -->`;
+
+/** Whether a PR's body is still as the hub wrote it: only such a body is written over by a later run. */
+export function isAsTheHubWroteIt(body: string): boolean {
+  // A forge may keep the line ends its own way.
+  const read = body.replace(/\r\n/g, '\n').trimEnd();
+  const found = MARK.exec(read);
+  return found !== null && digest(read.slice(0, found.index)) === found[1];
+}
+
 export function batchPullRequestContent({ taskId, title, outside, items }: BatchPullSource): { title: string; body: string } {
   const taken = items.filter((item) => !item.skipped);
   const skipped = items.filter((item) => item.skipped);
@@ -72,13 +85,14 @@ export function batchPullRequestContent({ taskId, title, outside, items }: Batch
   const closes = [...new Set(taken.flatMap((item) => (item.issueNumber === null ? [] : [item.issueNumber])))]
     .map((number) => `Closes #${number}`);
   const tail = [...(closes.length > 0 ? [closes.join('\n')] : []), '----', `AZITO task ${taskId}`].join('\n\n');
-  const room = (BODY_MAX - tail.length - 200) / (skipped.length > 0 ? 2 : 1);
+  const room = (BODY_MAX - tail.length - 600) / (skipped.length > 0 ? 2 : 1);
   const section = (heading: string, listed: readonly BatchPullItem[]): string[] => (
     listed.length === 0 ? [] : [`## ${heading} (${listed.length})\n\n${listWithin(listed, room).join('\n')}`]
   );
+  // A title takes no formatting, and a forge reads references and URLs in it: someone else's words go into the body.
+  const head = outside ? [`From the thread: ${codeSpan(plain(title, ITEM_TITLE_MAX) || '(no title)')}`] : [];
   return {
-    // A title takes no formatting: someone else's is kept from mentioning and from closing by what it is written with.
-    title: outside ? plain(title, OUTSIDE_TITLE_MAX).replaceAll('@', '＠').replaceAll('#', '＃') || `AZITO task ${taskId}` : title,
-    body: [...section('Taken in', taken), ...section('Skipped', skipped), tail].join('\n\n'),
+    title: outside ? `AZITO task ${taskId}` : title,
+    body: marked([...head, ...section('Taken in', taken), ...section('Skipped', skipped), tail].join('\n\n')),
   };
 }

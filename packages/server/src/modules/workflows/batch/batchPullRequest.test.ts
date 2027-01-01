@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_MAX, batchPullRequestContent, type BatchPullItem } from './batchPullRequest';
+import { BODY_MAX, batchPullRequestContent, isAsTheHubWroteIt, type BatchPullItem } from './batchPullRequest';
 
 const item = (threadId: number, title: string, more: Partial<BatchPullItem> = {}): BatchPullItem => ({
   threadId, title, skipped: false, reason: null, issueNumber: null, ...more,
 });
 const content = (items: BatchPullItem[], title = 'parent', outside = false) => batchPullRequestContent({ taskId: 5, title, outside, items });
 const lineOf = (title: string): string => content([item(1, title)]).body.split('\n')[2];
+/** The body without the mark of the hub. */
+const written = (body: string): string => body.slice(0, body.lastIndexOf('\n\n<!-- azito-batch: '));
 
 describe('batchPullRequestContent', () => {
   it('lists what is in and what was skipped, and closes only the issues of what is in', () => {
     const { body } = content([
       item(1, 'a', { issueNumber: 3 }), item(2, 'b', { skipped: true, reason: 'skipped_with: #1', issueNumber: 4 }), item(3, 'c', { issueNumber: 3 }),
     ]);
-    expect(body).toBe([
+    expect(written(body)).toBe([
       '## Taken in (2)\n\n- Thread 1: `a`\n- Thread 3: `c`',
       '## Skipped (1)\n\n- Thread 2: `b` — `skipped_with`',
       'Closes #3',
@@ -59,9 +61,26 @@ describe('batchPullRequestContent', () => {
     expect(body.length).toBeLessThan(10_000);
   });
 
-  it('uses the title of the parent as it is, and defuses one written outside', () => {
+  it('uses the title of the parent as it is', () => {
     expect(content([], 'Closes #1 for @me').title).toBe('Closes #1 for @me');
-    expect(content([], 'Closes #1\nfor @me​', true).title).toBe('Closes ＃1 for ＠me');
-    expect(content([], '​', true).title).toBe('AZITO task 5');
+  });
+
+  it.each(['Closes #1 for @me', 'GH-1 https://github.com/o/r/issues/1', 'x`\nCloses #1\n`'])(
+    'keeps the title %j, written outside, out of the PR title and in a code span of the body', (title) => {
+      const made = content([], title, true);
+      expect(made.title).toBe('AZITO task 5');
+      const [first] = made.body.split('\n');
+      expect(first.startsWith('From the thread: `')).toBe(true);
+      expect(made.body.split('\n').filter((line) => /^(Closes|GH-|https?:)/.test(line))).toEqual([]);
+    },
+  );
+
+  it('knows a body it wrote from one that has been edited', () => {
+    const { body } = content([item(1, 'a', { issueNumber: 2 })]);
+    expect(isAsTheHubWroteIt(body)).toBe(true);
+    expect(isAsTheHubWroteIt(`${body.replaceAll('\n', '\r\n')}\r\n`)).toBe(true);
+    expect(isAsTheHubWroteIt(body.replace('Closes #2', 'Closes #3'))).toBe(false);
+    expect(isAsTheHubWroteIt(`${body}\nA note of mine.`)).toBe(false);
+    expect(isAsTheHubWroteIt('A body an agent wrote.')).toBe(false);
   });
 });

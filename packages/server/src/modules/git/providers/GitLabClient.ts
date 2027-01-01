@@ -372,6 +372,18 @@ export class GitLabClient implements IGitProviderClient {
     return this.toRemotePullRequest(raw, baseUrl, owner, repo);
   }
 
+  async updatePullRequestBody(ref: RepoRef, number: number, body: string, opts?: RequestOptions): Promise<void> {
+    const { owner, repoName: repo } = ref;
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${owner}/${repo}`);
+    await this.request<unknown>(baseUrl, `/projects/${projectPath}/merge_requests/${number}`, this.resolveToken(ref.token, new URL(baseUrl).host), {
+      ...opts,
+      method: 'PUT',
+      body: JSON.stringify({ description: body }),
+    });
+    this.invalidateMrCache(baseUrl, owner, repo);
+  }
+
   private toRemoteRepositorySummary(raw: any): RemoteRepositorySummary {
     const pathWithNamespace: string = raw.path_with_namespace || raw.name || '';
     const segments = pathWithNamespace.split('/').filter((s: string) => s.length > 0);

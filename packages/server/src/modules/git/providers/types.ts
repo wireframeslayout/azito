@@ -169,6 +169,7 @@ export interface IGitProviderClient {
   getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string>;
   /** PR/MRを作成して返す */
   createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest>;
+  updatePullRequestBody(ref: RepoRef, number: number, body: string, opts?: RequestOptions): Promise<void>;
   /** ブランチの HEAD SHA を返す。ブランチ不在なら null、リポジトリ不在なら throw */
   getBranchHeadSha(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<string | null>;
   /**

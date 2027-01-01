@@ -37,6 +37,16 @@ describe.each(clients)('%s', (provider, make, branch) => {
     await expect(make().getDefaultBranch(ref)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('writes the body of a pull request over, and nothing else of it', async () => {
+    fetched.mockResolvedValueOnce(answer(200, {}));
+    await make().updatePullRequestBody(ref, 7, 'new body');
+    const [url, init] = fetched.mock.calls[0];
+    expect(String(url)).toContain(provider === 'github' ? '/repos/o/r/pulls/7' : '/projects/o%2Fr/merge_requests/7');
+    expect([init?.method, JSON.parse(String(init?.body))]).toEqual(
+      provider === 'github' ? ['PATCH', { body: 'new body' }] : ['PUT', { description: 'new body' }],
+    );
+  });
+
   it('hands the signal of a stop to every request of a check, the creation included', async () => {
     const { signal } = new AbortController();
     fetched.mockImplementation(async () => answer(500, {}));
