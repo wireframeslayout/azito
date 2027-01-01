@@ -212,6 +212,14 @@ export class SessionHandoff {
     return this.opening.has(sessionId);
   }
 
+  /** Whether a `claude` runs in the CLI window the conversation has: `toChat` refuses that without `end`. Reads only. */
+  async hasClaudeInWindow(sessionId: number): Promise<boolean> {
+    const session = this.require(sessionId);
+    if (session.owner !== 'cli' || session.windowId === null || !hasTerminal(session.harness)) return false;
+    const window = await this.deps.terminal.find(this.serverOf(session), session.windowId, session.harness, this.idsOf(session));
+    return window !== null && (window.claudes.length > 0 || window.otherClaude);
+  }
+
   /** After a start of the hub. Rejects when its CLI window cannot be looked for: the periodic look tries again. */
   async recover(sessionId: number): Promise<void> {
     await this.deps.delivery.exclusive(sessionId, () => this.look(sessionId));

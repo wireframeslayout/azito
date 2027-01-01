@@ -4,7 +4,7 @@ import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { hostPathFor } from '@azito/shared';
 import { FileOpsError } from '../../shared/fs/fileOps';
-import { assertSafeBranch, assertNotOptionLike, assertGitPathArg } from './assertSafeGitArgs';
+import { assertSafeBranch, assertNotOptionLike, assertGitPathArg, normalizeBranchRef } from './assertSafeGitArgs';
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { bringToBase, leftoverBranch } from './leftoverBranch';
@@ -13,7 +13,7 @@ import { nestedWork } from './nestedWork';
 import { waitUntilFree } from './waitUntilFree';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
-import { namedBranchRef } from './namedBranchRef';
+import { baseBranchRef, namedBranchRef } from './namedBranchRef';
 
 export class RemoteWorktreeService implements IWorktreeService {
   constructor(private transport: IServerTransport) {}
@@ -43,7 +43,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     const dir = await this.realDirectory(workingDir);
-    const branch = branchName || `task/${taskResourceName(taskId)}-${taskSlug}`;
+    const branch = branchName ? normalizeBranchRef(branchName) : `task/${taskResourceName(taskId)}-${taskSlug}`;
     const api = hostPathFor(platform);
     const worktreesDir = this.worktreesDir(dir);
     // The task's existing worktree is made again where it is (whatever its name); anything new carries this version's name.
@@ -69,7 +69,8 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
 
     if (branchName) {
-      if (await namedBranchRef(this.transport, dir, branch) !== null) {
+      const named = await namedBranchRef(this.transport, dir, branch);
+      if (named?.where === 'local') {
         const addExisting = ['worktree', 'add', worktreePath, branch];
         const result = await runGit(this.transport, dir, addExisting);
         if (result.exitCode !== 0) {
@@ -86,22 +87,48 @@ export class RemoteWorktreeService implements IWorktreeService {
             throw new Error(`git worktree add failed: ${combined}`);
           }
         }
+      } else if (named) {
+        this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', '--track', '-b', branch, worktreePath, named.ref]));
       } else {
-        const result = await runGit(this.transport, dir, ['worktree', 'add', '-b', branch, worktreePath, baseBranch]);
-        this.assertWorktreeSuccess(result);
+        await this.addNewBranch(dir, branch, worktreePath, await this.startPoint(dir, baseBranch));
       }
     } else {
-      const asItIs = await this.settleLeftoverBranch(dir, branch, baseBranch, recorded.branch, rules);
-      const added = asItIs ? [worktreePath, branch] : ['-b', branch, worktreePath, baseBranch];
-      this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', ...added]));
+      const start = await this.startPoint(dir, baseBranch);
+      if (await this.settleLeftoverBranch(dir, branch, { name: baseBranch, ref: start.ref }, recorded.branch, rules)) {
+        this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', worktreePath, branch]));
+      } else {
+        await this.addNewBranch(dir, branch, worktreePath, start);
+      }
     }
 
     const verified = await this.exists(worktreePath);
     if (!verified) {
       throw new Error(`Worktree directory not found after creation: ${worktreePath}`);
     }
+    await this.assertOnBranch(dir, worktreePath, branch);
 
     return { path: worktreePath, branch, ...(keptAside !== undefined ? { keptAside } : {}) };
+  }
+
+  /** Where a new branch starts: refused when the base is not a branch here or on `origin`. */
+  private async startPoint(dir: string, baseBranch: string): Promise<{ ref: string; track: boolean }> {
+    const found = await baseBranchRef(this.transport, dir, baseBranch);
+    if (found === null) throw new Error(`There is no branch ${baseBranch} to work from: no branch, tag or commit has that name`);
+    // A base asked by its plain name and found on origin only does not become the new branch's upstream.
+    return { ref: found.ref, track: found.where !== 'origin' || baseBranch.startsWith('origin/') };
+  }
+
+  private async addNewBranch(dir: string, branch: string, worktreePath: string, { ref, track }: { ref: string; track: boolean }): Promise<void> {
+    this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', ...(track ? [] : ['--no-track']), '-b', branch, worktreePath, ref]));
+  }
+
+  /** What was just made is recorded as on the branch only if it is; elsewhere it is removed only when nothing would be lost. */
+  private async assertOnBranch(dir: string, worktreePath: string, branch: string): Promise<void> {
+    const head = await runGit(this.transport, worktreePath, ['symbolic-ref', '--quiet', 'HEAD']);
+    if (head.exitCode === 0 && head.stdout.trim() === `refs/heads/${branch}`) return;
+    const kept = await this.removeIfClean(dir, worktreePath);
+    const left = kept === null ? '' : `. It was left at ${worktreePath}: ${kept.reason}`;
+    throw new Error(`The new worktree is not on branch ${branch}${left}`);
   }
 
   async plannedPath(workingDir: string, taskId: number): Promise<string> {
@@ -164,20 +191,20 @@ export class RemoteWorktreeService implements IWorktreeService {
    * is refused. So is one the task did not record that holds work.
    */
   private async settleLeftoverBranch(
-    dir: string, branch: string, baseBranch: string, recorded: string | null | undefined, rules: WorktreeRules | undefined,
+    dir: string, branch: string, base: { name: string; ref: string }, recorded: string | null | undefined, rules: WorktreeRules | undefined,
   ): Promise<boolean> {
-    const state = await leftoverBranch(this.transport, dir, branch, baseBranch);
+    const state = await leftoverBranch(this.transport, dir, branch, base.ref);
     if (state === 'absent') return false;
     const kept = rules !== undefined && (rules.exclusive || rules.keptBranches.includes(branch));
     if (state === 'empty' && kept) {
       // A branch in use elsewhere is not moved under whoever works on it.
       const holder = (await this.list(dir)).find((entry) => entry.branch === branch);
       if (holder) throw new Error(`branch_in_use: branch ${branch} is checked out in ${holder.path}`);
-      await bringToBase(this.transport, dir, branch, baseBranch);
+      await bringToBase(this.transport, dir, branch, base.ref);
       return true;
     }
     if (state === 'ahead' && (kept || recorded !== branch)) {
-      throw new Error(`Branch ${branch} already exists and holds commits that are not in ${baseBranch}. Nothing was removed: name another branch to work on, or rename or delete it, then run the task again`);
+      throw new Error(`Branch ${branch} already exists and holds commits that are not in ${base.name}. Nothing was removed: name another branch to work on, or rename or delete it, then run the task again`);
     }
     await runGit(this.transport, dir, ['branch', '-D', branch]);
     return false;

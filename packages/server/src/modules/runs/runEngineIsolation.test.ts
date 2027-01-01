@@ -31,6 +31,7 @@ import type { Task } from '../tasks/Task';
 import type { Unit } from '../units/Unit';
 import type { ServerConfig } from '../servers/Server';
 import type { ProjectDetail } from '../projects/Project';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 vi.mock('../git/ensureGitIdentity', () => ({ ensureGitIdentity: vi.fn(async () => ({ action: 'already_set' })) }));
 vi.mock('../agents/claude/prepareClaudeLaunch', () => ({ prepareClaudeLaunch: vi.fn(async () => {}) }));
@@ -437,6 +438,7 @@ function buildExecuteUseCase(ctx: Ctx, options: ExecuteUseCaseOptions = {}) {
     { claudeConfigDir: null, codexHome: null },
     { check: vi.fn(async () => ({ status: 'resume' as const })) } as never,
     threadGateOf(ctx),
+    { assertStays: () => {} },
   );
   return { useCase, tmux, windowRepo, paneEnvService };
 }
@@ -844,7 +846,7 @@ describe('runEngine isolation (real SQLite)', () => {
       {} as never, {} as never, {} as never, {} as never,
       { hostProfileFor: () => null } as never,
       {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
-      true, () => ({}), '', {} as never, {} as never, threadGateOf(ctx),
+      true, () => ({}), '', {} as never, {} as never, threadGateOf(ctx), UNGUARDED_FOLDERS,
     );
     await expect(respawnService.resumeLegacySession(taskId, makeServer())).rejects.toBeInstanceOf(RunEngineUnsupportedError);
     expect(snapshot(ctx.db)).toEqual(before);
@@ -853,7 +855,7 @@ describe('runEngine isolation (real SQLite)', () => {
     ctx.taskRepo.updateStatus({ taskId, runId: Number(legacy.id) }, 'archived');
     const archived = snapshot(ctx.db);
     const legacyArchived = recordsOfRun(ctx.db, Number(legacy.id));
-    const restoreService = new TaskRestoreService({ taskRepo: ctx.taskRepo, threadGate: threadGateOf(ctx) } as never);
+    const restoreService = new TaskRestoreService({ folders: UNGUARDED_FOLDERS, taskRepo: ctx.taskRepo, threadGate: threadGateOf(ctx) } as never);
     await expect(restoreService.restore(ctx.taskRepo.findById(taskId)!, { warn: vi.fn() })).rejects.toBeInstanceOf(RunEngineUnsupportedError);
     expect(snapshot(ctx.db)).toEqual(archived);
     expect(recordsOfRun(ctx.db, Number(legacy.id))).toEqual(legacyArchived);

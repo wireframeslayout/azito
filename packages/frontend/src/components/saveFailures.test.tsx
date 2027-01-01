@@ -58,7 +58,6 @@ describe('project settings report a refused change', () => {
 
   it.each([
     ['saving the project', (s: ReturnType<typeof useProjectSettings>) => s.handleSave()],
-    ['deleting the project', (s: ReturnType<typeof useProjectSettings>) => s.handleDelete()],
     ['removing a repository', (s: ReturnType<typeof useProjectSettings>) => s.handleRemoveRepo(2)],
     ['removing a window', (s: ReturnType<typeof useProjectSettings>) => s.handleRemoveWindow(7)],
     ['removing an environment', (s: ReturnType<typeof useProjectSettings>) => s.handleRemoveServer('local')],

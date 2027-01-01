@@ -1,6 +1,7 @@
 import { hostPathFor } from '@azito/shared';
 import { taskResourceName } from '../../../shared/resourceNames';
 import type { IWorktreeService, WorktreeEntry } from '../../git/IWorktreeService';
+import { baseBranchRef, namedBranchRef, UnusableBranchNameError } from '../../git/namedBranchRef';
 import { leftoverBranch } from '../../git/leftoverBranch';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import { combinedOutput, runGit } from '../../git/runGit';
@@ -57,8 +58,17 @@ export async function checkRepository(
     const valid = await runGit(transport, workingDir, ['check-ref-format', '--branch', branch]);
     if (valid.exitCode !== 0) return { problem: problem('invalid_branch', `${branch} is not a branch name git takes`, branch) };
   }
-  const base = await runGit(transport, workingDir, ['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`]);
-  if (base.exitCode !== 0) return { problem: problem('no_base_branch', `There is no branch ${baseBranch} to work from`, baseBranch) };
+  if (await baseBranchRef(transport, workingDir, baseBranch) === null) {
+    return { problem: problem('no_base_branch', `There is no branch ${baseBranch} to work from`, baseBranch) };
+  }
+  if (workBranch !== null) {
+    try {
+      await namedBranchRef(transport, workingDir, workBranch);
+    } catch (err) {
+      if (!(err instanceof UnusableBranchNameError)) throw err;
+      return { problem: problem('invalid_branch', err.message, workBranch) };
+    }
+  }
   return { entries };
 }
 
@@ -69,8 +79,10 @@ export async function checkRepository(
 export async function heldBranch(transport: IServerTransport, dir: string, taskId: number, baseBranch: string): Promise<string | null> {
   const own = await runGit(transport, dir, ['for-each-ref', '--format=%(refname:short)', `refs/heads/task/${taskResourceName(taskId)}-*`]);
   if (own.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(own)}`);
+  const base = await baseBranchRef(transport, dir, baseBranch);
+  if (base === null) throw new Error(`There is no branch ${baseBranch} to work from`);
   for (const branch of own.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
-    if (await leftoverBranch(transport, dir, branch, baseBranch) === 'ahead') return branch;
+    if (await leftoverBranch(transport, dir, branch, base.ref) === 'ahead') return branch;
   }
   return null;
 }

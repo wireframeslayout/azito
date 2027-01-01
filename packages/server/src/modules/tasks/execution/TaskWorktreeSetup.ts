@@ -1,3 +1,4 @@
+import { FolderBeingRemovedError } from '../../../shared/folderBeingRemoved';
 import { generateTaskSlug } from './generateTaskSlug';
 import type { ITaskRepository, Task } from '../Task';
 import type { RunRef } from '../../runs/Run';
@@ -18,6 +19,8 @@ import { resolveWorktreeCreateBaseBranch } from './TaskExecutionEnv';
 
 /** What a task's worktree step needs from the use case that runs it (the collaborators, not the use case itself). */
 export interface TaskWorktreeDeps {
+  /** No worktree is made from a folder that is being removed. */
+  folders: { assertStays(serverName: string, folder: string): void };
   taskRepo: Pick<ITaskRepository, 'findOwnTitle' | 'update' | 'updateRun'>;
   contentExtractor: IContentExtractor;
   transportFactory: TransportFactory;
@@ -88,6 +91,7 @@ export async function createTaskWorktree(
 
   let wt: WorktreeInfo;
   try {
+    deps.folders.assertStays(server.name, workingDir);
     const slug = request.slug ?? await generateTaskSlug(taskRepo, deps.contentExtractor, task);
     // `task.branch` is a persisted value, not fresh API input: a fully-qualified ref saved before the API refused them is normalized
     // here, like the base branch.
@@ -97,6 +101,7 @@ export async function createTaskWorktree(
     const message = err instanceof Error ? err.message : String(err);
     deps.appendLog(request.run, unitId, 'command', { type: 'worktree_failed', message });
     await onFailure({ reason: 'worktree_creation_failed_rollback', message });
+    if (err instanceof FolderBeingRemovedError) throw err;
     throw new TaskWorktreeError(`Worktree creation failed: ${message}`);
   }
 
