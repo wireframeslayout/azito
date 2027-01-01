@@ -114,7 +114,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 
 const step = (over: Record<string, unknown> = {}) => ({
   reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null, canRecheck: false,
-  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4 }],
+  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }],
   previous: [], ...over,
 });
 
@@ -639,7 +639,7 @@ describe('what stays', () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     width = 500;
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
-    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4 }] }));
+    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }] }));
     await mount();
     await open('Question 1');
     const hint = () => within(detail()).getByRole('button', { name: /Go to the answer/ });
@@ -674,6 +674,16 @@ describe('what stays', () => {
     expect(unseen).not.toHaveAttribute('data-answer-missing');
     await click(secrets);
     expect(unseen).toHaveAttribute('data-answer-missing', '');
+  });
+
+  it('shows what the hub put together as its own words, as written, and not as a text of an agent', async () => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ previous: [{ name: 'items', summary: '1 merged, 0 skipped\n\n- #12 **bold** [link](https://example.invalid): merged', byHub: true }] }));
+    await mount();
+    await open('Question 1');
+    const card = screen.getByText('Put together by AZITO').closest('figure')!;
+    expect(card.querySelector('strong, a')).toBeNull();
+    expect(card).toHaveTextContent('**bold** [link](https://example.invalid)');
   });
 
   it('points to a choice again when the plan revision makes the previous choice stale', async () => {
@@ -1273,7 +1283,7 @@ describe('when what is asked changes', () => {
     await shown(item, step());
     await choose('Send back');
     await type('What to do instead', 'again');
-    await change(item, step({ partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'Other', choice: null, sessionNumber: 4 }] }));
+    await change(item, step({ partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'Other', choice: null, sessionNumber: 4, byHub: false }] }));
     expect(radio('Send back')).toHaveAttribute('aria-checked', 'false');
     expect(field('What to do instead')).toHaveValue('again');
     await type('What to do instead', 'again, slowly');

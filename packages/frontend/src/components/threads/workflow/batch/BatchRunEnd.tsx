@@ -22,8 +22,8 @@ export default function BatchRunEnd({ host, run, resumedBy, onSelectRun }: Batch
   const readOnly = useIsReadOnly();
   const [resuming, setResuming] = useState(false);
   const counts = countItems(run.steps.flatMap((step) => step.items ?? []), run.active);
-  // One that took nothing in can be gone on from, as one that did not finish.
-  const finished = run.status === 'review' && !run.nothingMerged;
+  // What was skipped can be gone on with, as what did not finish can.
+  const allIn = run.status === 'review' && counts.skipped === 0 && !run.nothingMerged;
   const thread = host.detail.data;
   return (
     <div className="batch-end">
@@ -34,10 +34,10 @@ export default function BatchRunEnd({ host, run, resumedBy, onSelectRun }: Batch
           <Icon name="external-link" size={14} /> {t('workflow.batch.openPull')}
         </a>
       )}
-      {!finished && resumedBy !== null && (
+      {!allIn && resumedBy !== null && (
         <Button size="sm" onClick={() => onSelectRun(resumedBy)}>{t('workflow.batch.openResumed')}</Button>
       )}
-      {!finished && resumedBy === null && !readOnly && thread && thread.archivedAt === null && run.workflowName !== null && (
+      {!allIn && resumedBy === null && !readOnly && thread && thread.archivedAt === null && run.workflowName !== null && (
         <Button size="sm" onClick={() => setResuming(true)}>{t('workflow.batch.resume')}</Button>
       )}
       {resuming && thread && run.workflowName !== null && (

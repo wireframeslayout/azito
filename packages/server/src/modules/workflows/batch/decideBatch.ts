@@ -43,7 +43,8 @@ export function batchResult(
     if (item.state !== 'done') return `skipped${item.reason === null ? '' : ` (${item.reason})`}`;
     return `merged${item.reason === null ? '' : notes[item.reason]}${fixed(item) ? ' (a conflict was fixed)' : ''}`;
   };
-  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${became(item)}`);
+  // One line each, whatever a title holds.
+  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId).replace(/\s+/g, ' ')}: ${became(item)}`);
   return {
     summary: [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n'),
     reason: merged === 0 ? NOTHING_MERGED : null,

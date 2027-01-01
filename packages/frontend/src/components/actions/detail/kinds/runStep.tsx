@@ -43,6 +43,7 @@ const needsChoice = ({ choices, partners }: Detail): boolean => (
 function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: DetailProps<Detail, StepDraft>) {
   const { t } = useTranslation('workspace');
   const agentText = t('actions.detail.agentText');
+  const hubText = t('actions.detail.hubText');
   const reasons = detail.reasons.filter((reason) => reason !== HELD);
   const text = draft?.action === 'answer' && holds('q0') ? draft.text : '';
   return (
@@ -68,7 +69,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
               partner.choice !== null && t('actions.detail.step.chose', { choice: partner.choice }),
             ].filter(Boolean).join(' · ');
             return partner.summary !== null
-              ? <QuoteCard key={index} label={agentText} content={partner.summary} source={about} />
+              ? <QuoteCard key={index} label={partner.byHub ? hubText : agentText} plain={partner.byHub} content={partner.summary} source={about} />
               : <p key={index} className="action-meta-line"><VisibleText text={about} oneLine /></p>;
           })}
         </section>
@@ -77,7 +78,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
         <section className="action-section">
           <h4>{t('actions.detail.step.previous')}</h4>
           {detail.previous.map((entry, index) => (entry.summary !== null
-            ? <QuoteCard key={index} label={agentText} content={entry.summary} source={entry.name} />
+            ? <QuoteCard key={index} label={entry.byHub ? hubText : agentText} plain={entry.byHub} content={entry.summary} source={entry.name} />
             : <p key={index} className="action-meta-line"><VisibleText text={entry.name} oneLine /></p>))}
         </section>
       )}

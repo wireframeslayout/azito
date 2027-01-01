@@ -124,7 +124,8 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
       target: run(),
     }),
     step_ended: (e) => ({
-      icon: 'check', title: e.summary || e.stepId, target: run(),
+      // A summary can be many lines; the row says the first.
+      icon: 'check', title: e.summary?.split('\n')[0] || e.stepId, target: run(),
       kind: e.pushUnchecked ? `${event(e.kind)}: ${t('workflow.push.accepted_unchecked')}` : event(e.kind),
     }),
     action_created: (e) => aboutAction(event(e.kind), e),

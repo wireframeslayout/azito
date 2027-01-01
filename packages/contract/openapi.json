@@ -71654,6 +71654,9 @@
                                       "null"
                                     ]
                                   },
+                                  "byHub": {
+                                    "type": "boolean"
+                                  },
                                   "choice": {
                                     "type": [
                                       "string",
@@ -71673,6 +71676,7 @@
                                   "state",
                                   "reason",
                                   "summary",
+                                  "byHub",
                                   "choice",
                                   "sessionNumber"
                                 ]
@@ -71691,11 +71695,15 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "byHub": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "name",
-                                  "summary"
+                                  "summary",
+                                  "byHub"
                                 ]
                               }
                             }
