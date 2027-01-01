@@ -163,10 +163,12 @@ test.describe('on a phone', () => {
     await shot(page, '320-asking');
     await page.setViewportSize({ width: 390, height: 780 });
 
-    // The next read puts the other row above the pressed one: it stays where it is until the finger is lifted.
+    // The next read puts the other row above the pressed one, and says something more above them all: the rows stay in their
+    // order until the finger is lifted, but move down under it.
     await page.route(new RegExp(`/threads/${parent}/workflow-runs/\\d+$`), async (route) => {
       const response = await route.fetch();
-      const run = await response.json() as { steps: Array<{ items: Array<Record<string, unknown>> }> };
+      const run = await response.json() as { held: boolean; steps: Array<{ items: Array<Record<string, unknown>> }> };
+      run.held = true;
       const [first, second] = run.steps[0].items;
       first.state = 'waiting';
       second.state = 'confirm';
@@ -180,6 +182,7 @@ test.describe('on a phone', () => {
     await hub.harness.api(`/threads/${parent}`, { method: 'PATCH', body: JSON.stringify({ title: 'batch（改）' }) });
     await read;
     await expect(page.locator('.batch-run-item-number').first()).toHaveText(`#${a}`);
+    await expect.poll(async () => (await pressed.boundingBox())!.y).toBeGreaterThan(box.y);
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     // The sub-thread that was pressed is the one that opens.
     await expect(page.getByRole('heading', { name: new RegExp(`#${a}`) })).toBeVisible();

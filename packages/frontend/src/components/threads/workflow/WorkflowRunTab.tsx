@@ -3,6 +3,7 @@ import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
 import { pressValue } from '../../../hooks/usePressGuard';
+import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { hubTime } from '../../../lib/hubTime';
 import QuoteCard from '../../actions/detail/QuoteCard';
 import { useActionStore } from '../../actions/useWaitingItems';
@@ -30,7 +31,9 @@ export default function WorkflowRunTab(props: WorkflowRunTabProps) {
   // A tab not seen yet reads nothing.
   const [seen, setSeen] = useState(props.isVisible);
   if (props.isVisible && !seen) setSeen(true);
-  return <div className="workflow-tab">{seen && <Runs host={host} {...props} />}</div>;
+  // What is said above the rows comes and goes as the run moves: a press is done where it began, wherever that has gone.
+  const pressed = usePressedTarget();
+  return <div className="workflow-tab" {...pressed}>{seen && <Runs host={host} {...props} />}</div>;
 }
 
 function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { host: ActivityHost }) {

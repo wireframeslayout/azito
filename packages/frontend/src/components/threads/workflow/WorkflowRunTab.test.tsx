@@ -170,3 +170,38 @@ it('tells of a newer run without turning to it', async () => {
   await click('Show it');
   expect(onSelectRun).toHaveBeenCalledWith(10);
 });
+
+it.each([
+  ['a button that came to where another was pressed', 'plan'],
+  ['where nothing is, what was pressed having moved', null],
+])('does what was pressed when the click comes to %s', async (_what, landsOn) => {
+  detail = progress([
+    step('plan', { status: 'confirm', waitingItem: { source: 'run_step', id: '1' }, partners: [] }),
+    step('work', { status: 'confirm', waitingItem: { source: 'run_step', id: '2' }, partners: [] }),
+  ]);
+  await mount();
+  const [first, second] = screen.getAllByRole('button', { name: 'Open the confirmation' });
+  await act(async () => {
+    // jsdom has no `PointerEvent`: a mouse event of the name carries where it was.
+    fireEvent(second, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    fireEvent(second, new MouseEvent('pointerup', { bubbles: true }));
+    // What is above has grown: the pressed button is lower than it was.
+    second.getBoundingClientRect = () => ({ top: 60, left: 0 }) as DOMRect;
+    fireEvent.click(landsOn === null ? screen.getByRole('region') : first);
+  });
+  expect(mocks.requestOpen.mock.calls).toEqual([[{ source: 'run_step', id: '2' }, 612]]);
+});
+
+it('does not stop the run by a press that began elsewhere, and does nothing of one that became a scroll', async () => {
+  await mount();
+  const answer = screen.getByRole('button', { name: 'Open the confirmation' });
+  await act(async () => {
+    fireEvent(screen.getByRole('region'), new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    // Taken over for scrolling: no click of it is to come, and a later one is not held to it.
+    fireEvent(answer, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    fireEvent(answer, new MouseEvent('pointercancel', { bubbles: true }));
+  });
+  expect(vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route.endsWith('/stop'))).toEqual([]);
+  expect(mocks.requestOpen).not.toHaveBeenCalled();
+});
