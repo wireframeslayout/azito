@@ -6,6 +6,7 @@ import type { TaskStatus } from '../modules/tasks/TaskStatus';
 import type { StepToolServices } from '../modules/mcp/stepTools';
 import type { Sessions } from '../modules/sessions/createSessions';
 import type { StepReports } from '../modules/workflows/steps/runtime/StepReports';
+import { GitProviderHttpError } from '../modules/git/providers/types';
 import { PushCheck, type PushCheckDeps } from '../modules/workflows/steps/runtime/PushCheck';
 import { ReadOnlyGuard } from '../modules/workflows/steps/runtime/ReadOnlyGuard';
 import { SessionStepRuntime } from '../modules/workflows/steps/runtime/SessionStepRuntime';
@@ -153,7 +154,8 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
       // Nothing waits for it: the provider may be slow, and the run is over whatever it answers.
       recordPullRequest(db, run, deps.pullRequests)
         .then((written) => { if (written) deps.changed(run, null); })
-        .catch((err: unknown) => warn(`[steps] the pull request of run ${run.runId} could not be looked up: ${err instanceof Error ? err.message : String(err)}`));
+        // Only the status: what the provider answered may hold what is not to be logged.
+        .catch((err: unknown) => warn(`[steps] the pull request of run ${run.runId} could not be looked up: ${err instanceof GitProviderHttpError ? err.status : 'no answer'}`));
     }
   });
   const waiting = new WaitingBatchItems(db);

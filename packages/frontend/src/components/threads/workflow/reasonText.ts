@@ -9,7 +9,7 @@ const WORDS: ReadonlySet<string> = new Set([
   'stop_timeout', 'also_caused_by', 'in_terminal', 'no_question', 'waiting_for_place',
   // The hub's check of a push step.
   'push_uncommitted', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
-  'origin_unreadable', 'pr_unreachable', 'pr_lookup_refused', 'pr_create_refused', 'repository_changed', 'git_failed', 'check_failed',
+  'origin_unreadable', 'pr_unreachable', 'pr_lookup_refused', 'pr_create_refused', 'repository_changed', 'git_failed', 'check_failed', 'pushed_elsewhere', 'pr_create_invalid', 'pr_url_missing',
   ...BATCH_STEP_REASONS,
 ]);
 
@@ -28,7 +28,7 @@ export interface Reason {
 }
 
 /** Words of the hub's that are followed by a number of their own, not by something quoted. */
-const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'pr_lookup_refused', 'pr_create_refused']);
+const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'pr_lookup_refused', 'pr_create_refused', 'pr_create_invalid']);
 
 /** Takes a reason apart: its parts are joined with `; `, and each may start with words of the hub's. */
 export function readReason(reason: string, vocabulary: ReadonlySet<string> = WORDS): Reason {

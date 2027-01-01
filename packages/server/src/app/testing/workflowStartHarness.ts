@@ -119,6 +119,7 @@ export async function setUp(): Promise<void> {
   runChanged = () => undefined;
   findPullRequest = async () => null;
   createPullRequest = async () => { throw new Error('no PR is expected to be opened'); };
+  getBranchHeadSha = async () => null;
   hubHasKey = true;
   duringTrustCheck = () => undefined;
   executing = new Set();
@@ -141,6 +142,8 @@ export function setFindPullRequest(next: GitProviderService['findPullRequestByBr
 
 export let createPullRequest: GitProviderService['createPullRequest'] = async () => { throw new Error('no PR is expected to be opened'); };
 export function setCreatePullRequest(next: GitProviderService['createPullRequest']): void { createPullRequest = next; }
+export let getBranchHeadSha: GitProviderService['getBranchHeadSha'] = async () => null;
+export function setGetBranchHeadSha(next: GitProviderService['getBranchHeadSha']): void { getBranchHeadSha = next; }
 export let hubHasKey = true;
 export function setHubHasKey(next: boolean): void { hubHasKey = next; }
 
@@ -192,6 +195,7 @@ export function attach(batch?: TestBatch): void {
       gitProvider: {
         findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch),
         createPullRequest: (repo, params) => createPullRequest(repo, params),
+        getBranchHeadSha: (repo, branch) => getBranchHeadSha(repo, branch),
         hasCredential: () => hubHasKey,
       },
     },

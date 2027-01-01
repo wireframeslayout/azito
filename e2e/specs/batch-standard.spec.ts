@@ -29,13 +29,13 @@ const SKILLS: Record<string, string> = {
 };
 
 test.beforeAll(async () => {
-  github = await startFakeGitHub([
-    { title: TITLES[0], body: 'commit:shared.txt=from-a ship:ship-a.txt' },
-    { title: TITLES[1], body: 'commit:shared.txt=from-b ship:ship-b.txt' },
-  ]);
   hub = await startChatHub();
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args]);
   origin = path.join(hub.harness.rootDir, 'origin.git');
+  github = await startFakeGitHub([
+    { title: TITLES[0], body: 'commit:shared.txt=from-a ship:ship-a.txt' },
+    { title: TITLES[1], body: 'commit:shared.txt=from-b ship:ship-b.txt' },
+  ], origin);
   git(hub.harness.rootDir, 'init', '-q', '--bare', '-b', 'main', origin);
   git(hub.projectDir, 'init', '-q', '-b', 'main');
   // The hub's home has none, and a merge of a batch is committed under one.

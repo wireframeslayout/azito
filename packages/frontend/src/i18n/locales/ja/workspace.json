@@ -1743,7 +1743,7 @@
       "item_run_active": "サブスレッドで別の実行が動いています。",
       "batch_interrupted": "まとめが途中で止まりました。",
       "push_uncommitted": "コミットしていないファイルが {{n}} 件残っています。",
-      "push_not_pushed": "作業の枝の先頭が origin にありません（push できていません）。",
+      "push_not_pushed": "作業の枝の先頭が origin にありません（push できていません）。origin が先に進んでいれば取り込んでから push してください。強制の push はしないでください。",
       "push_no_pr": "開いている PR がありません。",
       "push_no_changes": "変更が無く、push するものがありません。",
       "push_unverifiable": "push と PR を確かめられませんでした。",
@@ -1755,7 +1755,10 @@
       "repository_changed": "登録されているリポジトリが、始めた時と変わっています。",
       "git_failed": "git を実行できませんでした。",
       "check_failed": "確かめる途中で失敗しました。",
-      "nothing_merged": "すべてのサブスレッドをとばしたので、取り込んだものはありません。後ろのステップは動かしていません。"
+      "nothing_merged": "すべてのサブスレッドをとばしたので、取り込んだものはありません。後ろのステップは動かしていません。",
+      "pushed_elsewhere": "push した先と、登録したリポジトリが違います（登録したリポジトリのこの枝に、いまの先頭がありません）。",
+      "pr_create_invalid": "PR の作成を受け付けられませんでした（{{n}}）。取り込み先の枝と、登録したリポジトリを確かめてください。",
+      "pr_url_missing": "PR の返事に URL がありませんでした。"
     },
     "threads": "サブスレッド",
     "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める",

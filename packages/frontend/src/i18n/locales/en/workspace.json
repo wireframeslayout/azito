@@ -1743,7 +1743,7 @@
       "item_run_active": "A sub-thread has a run of its own at work.",
       "batch_interrupted": "The batch was interrupted.",
       "push_uncommitted": "Files not committed: {{n}}.",
-      "push_not_pushed": "origin does not have the head of the work branch: it was not pushed.",
+      "push_not_pushed": "origin does not have the head of the work branch: it was not pushed. If origin is ahead, take its commits in before pushing. Do not force-push.",
       "push_no_pr": "There is no open pull request.",
       "push_no_changes": "There is no change, so there is nothing to push.",
       "push_unverifiable": "The push and the pull request could not be checked.",
@@ -1755,7 +1755,10 @@
       "repository_changed": "The registered repository is not the one of the start.",
       "git_failed": "git could not be run.",
       "check_failed": "The check itself failed.",
-      "nothing_merged": "Every sub-thread was skipped, so nothing was taken in. The steps after this one are not run."
+      "nothing_merged": "Every sub-thread was skipped, so nothing was taken in. The steps after this one are not run.",
+      "pushed_elsewhere": "What was pushed to is not the registered repository: this branch there does not have the commit checked out.",
+      "pr_create_invalid": "The pull request was not accepted ({{n}}). Check the target branch and the registered repository.",
+      "pr_url_missing": "The answer about the pull request had no URL."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",

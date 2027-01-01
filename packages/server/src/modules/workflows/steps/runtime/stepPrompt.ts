@@ -159,7 +159,8 @@ function givenContent(lacks: readonly PushLack[]): string[] {
 
 const LACK_TEXT: Record<PushLack['kind'], (lack: PushLack) => string> = {
   uncommitted: (lack) => `${(lack as { files: number }).files} file(s) in the worktree are not committed.`,
-  not_pushed: () => 'The commit checked out is not the one `origin` has for the work branch: push it.',
+  not_pushed: () => 'The commit checked out is not the one `origin` has for the work branch: push it. If `origin` is ahead, '
+    + 'take its commits in first. Do not force-push.',
   no_pr: () => 'No open pull request of the work branch was found, and the hub has no key to open one with, whatever the '
     + 'instructions above say about who opens it: make sure one is open (for example with `gh pr create`, or `glab mr create`).',
 };

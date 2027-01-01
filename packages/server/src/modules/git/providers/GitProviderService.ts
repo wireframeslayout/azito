@@ -2,6 +2,7 @@ import type {
   IGitProviderClient, GetIssueOptions, ListIssuesOptions, ListIssuesResult, RemoteIssue,
   ListPullRequestsOptions, ListPullRequestsResult, RemotePullRequest,
   RepoRef, CreatePullRequestParams, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
+  RequestOptions,
 } from './types';
 import type { ProjectRepositoryWithToken as ProjectRepository } from '../../projects/Project';
 import { GitHubClient } from './GitHubClient';
@@ -77,19 +78,19 @@ export class GitProviderService {
     return this.getClient(ref.provider).getPullRequest(ref, prNumber);
   }
 
-  async findPullRequestByBranch(repo: ProjectRepository, branch: string): Promise<RemotePullRequest | null> {
+  async findPullRequestByBranch(repo: ProjectRepository, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null> {
     const ref = this.toRepoRef(repo);
-    return this.getClient(ref.provider).findPullRequestByBranch(ref, branch);
+    return this.getClient(ref.provider).findPullRequestByBranch(ref, branch, opts);
   }
 
-  async createPullRequest(repo: ProjectRepository, params: CreatePullRequestParams): Promise<RemotePullRequest> {
+  async createPullRequest(repo: ProjectRepository, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest> {
     const ref = this.toRepoRef(repo);
-    return this.getClient(ref.provider).createPullRequest(ref, params);
+    return this.getClient(ref.provider).createPullRequest(ref, params, opts);
   }
 
-  async getBranchHeadSha(repo: ProjectRepository, branch: string): Promise<string | null> {
+  async getBranchHeadSha(repo: ProjectRepository, branch: string, opts?: RequestOptions): Promise<string | null> {
     const ref = this.toRepoRef(repo);
-    return this.getClient(ref.provider).getBranchHeadSha(ref, branch);
+    return this.getClient(ref.provider).getBranchHeadSha(ref, branch, opts);
   }
 
   /**

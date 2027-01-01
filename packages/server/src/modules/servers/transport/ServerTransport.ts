@@ -36,7 +36,8 @@ export interface IServerTransport {
    * a program that cannot start, a timeout and too much output reject with a `CommandError` that keeps the output so far,
    * and an unreachable agent with `AgentUnreachableError`.
    */
-  run(spec: CommandSpec): Promise<CommandResult>;
+  /** `signal` stops the command on the hub's own machine; a remote transport does not carry it. */
+  run(spec: CommandSpec, options?: { signal?: AbortSignal }): Promise<CommandResult>;
 
   /**
    * The file operations of the server's host (Node `fs` there, no shell; see `IFileOps`). The route is chosen here, once, from

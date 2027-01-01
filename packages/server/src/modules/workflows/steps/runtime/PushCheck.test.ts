@@ -1,6 +1,7 @@
 // What the hub finds when it looks at a push step: a real work folder with a real `origin` on disk, and a made-up provider.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +27,8 @@ let registered: ProjectRepositoryWithToken | null;
 let hasKey: boolean;
 let find: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['findPullRequestByBranch']>>;
 let create: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['createPullRequest']>>;
+/** What the registered repository says the branch is at: by default what is checked out. */
+let headThere: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['getBranchHeadSha']>>;
 let warnings: string[];
 
 const git = (cwd: string, ...args: string[]): string => execFileSync(
@@ -49,7 +52,7 @@ const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck(
   transportFactory: { getTransport: () => transport },
   workspace: { assertPlace: async () => undefined },
   projectRepo: { findRepositoryById: () => registered, findById: () => ({ repositories: [repository] }) as never },
-  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, hasCredential: () => hasKey },
+  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, getBranchHeadSha: headThere, hasCredential: () => hasKey },
   warn: (message) => warnings.push(message),
   retryDelaysMs: [1, 1],
   requestMs: 200,
@@ -81,6 +84,7 @@ beforeEach(() => {
   hasKey = true;
   find = vi.fn(async () => null);
   create = vi.fn(async () => pr());
+  headThere = vi.fn(async () => git(work, 'rev-parse', 'HEAD').trim());
   warnings = [];
 });
 afterEach(() => {
@@ -135,6 +139,17 @@ describe('what is pushed', { timeout: 60_000 }, () => {
     expect(JSON.stringify([verdict, warnings])).not.toContain(TOKEN);
   });
 
+  it('does not count what is untracked inside a submodule', async () => {
+    const sub = path.join(root, 'sub');
+    git(root, 'init', '-b', 'main', 'sub');
+    git(sub, 'commit', '--allow-empty', '-m', 'in sub');
+    git(work, '-c', 'protocol.file.allow=always', 'submodule', 'add', sub, 'module');
+    git(work, 'commit', '-qm', 'add the submodule');
+    push();
+    fs.writeFileSync(path.join(work, 'module', 'built'), 'x');
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+  });
+
   it('cannot tell when the worktree is not where the run left it', async () => {
     const moved = checker({ workspace: { assertPlace: async () => { throw new Error('branch_changed: /w is on x, not on topic'); } } });
     expect(await moved.check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'unverifiable', code: 'branch_changed' });
@@ -144,7 +159,7 @@ describe('what is pushed', { timeout: 60_000 }, () => {
 describe('the pull request', { timeout: 60_000 }, () => {
   it('is opened by the hub where there is none, as a Unit has it opened', async () => {
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
-    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body: 'by date\n\n----\n\nAZITO Task #7' });
+    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body: 'by date\n\n----\n\nAZITO Task #7' }, { signal: expect.any(AbortSignal) });
   });
 
   it('that is there already is used, and no second one is opened', async () => {
@@ -180,9 +195,34 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('is not looked for in a repository registered anew since the start', async () => {
-    registered = { ...repository, repoName: 'other' };
+  it.each([
+    ['another name', { repoName: 'other' }],
+    ['another address', { url: 'https://ghe.example.invalid/o/r' }],
+    ['another service', { provider: 'gitlab' }],
+    ['plain HTTP', { url: 'http://github.com/o/r' }],
+  ])('is not looked for in a repository given %s since the start', async (_what, changed) => {
+    registered = { ...repository, ...changed } as ProjectRepositoryWithToken;
     expect(await look()).toEqual({ type: 'unverifiable', code: 'repository_changed' });
+    expect(headThere).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([['another commit', 'a'.repeat(40)], ['no such branch', null]])(
+    'is neither looked for nor opened where the registered repository has %s', async (_what, there) => {
+      headThere.mockResolvedValue(there);
+      expect(await look()).toEqual({ type: 'unverifiable', code: 'pushed_elsewhere' });
+      expect(find).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('found without a key passes the same test of the head', async () => {
+    hasKey = false;
+    find.mockResolvedValue(pr());
+    headThere.mockResolvedValueOnce('a'.repeat(40));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pushed_elsewhere' });
+    headThere.mockRejectedValueOnce(refused(404));
+    expect(await look()).toEqual({ type: 'pr_not_checked' });
   });
 
   it('is tried again after a failure of a moment', async () => {
@@ -190,17 +230,31 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
   });
 
-  it('is given up after three tries, and a refusal is not tried again', async () => {
-    create.mockRejectedValue(refused(500));
-    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_unreachable' });
-    expect(create).toHaveBeenCalledTimes(3);
-    create.mockClear().mockRejectedValue(refused(403));
-    const verdict = await look();
-    expect(verdict).toEqual({ type: 'unverifiable', code: 'pr_create_refused: 403' });
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify([verdict, warnings])).not.toContain(TOKEN);
+  it('is asked to be opened once, whatever comes of it', async () => {
+    for (const [failure, code] of [
+      [refused(500), 'pr_unreachable'], [refused(403), 'pr_create_refused: 403'], [refused(422), 'pr_create_invalid: 422'],
+    ] as const) {
+      create.mockClear().mockRejectedValue(failure);
+      const verdict = await look();
+      expect(verdict).toEqual({ type: 'unverifiable', code });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify([verdict, warnings])).not.toContain(TOKEN);
+    }
     find.mockRejectedValue(refused(401));
     expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_lookup_refused: 401' });
+  });
+
+  it('that did not answer in time is looked for, and not asked for again', async () => {
+    create.mockImplementation(() => new Promise(() => {}));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_unreachable' });
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockClear().mockImplementation(() => {
+      find.mockResolvedValue(pr());
+      return new Promise(() => {});
+    });
+    find.mockResolvedValue(null);
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('is not waited for without end', async () => {
@@ -217,6 +271,16 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
   });
 
+  it.each([undefined, '', 'not a url', 'javascript:alert(1)'])('without a web address (%s) is not taken for one', async (said) => {
+    create.mockResolvedValue(pr({ htmlUrl: said as string }));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_url_missing' });
+  });
+
+  it('keeps no user or key of the address it is answered with', async () => {
+    create.mockResolvedValue(pr({ htmlUrl: `https://someone:${TOKEN}@example.invalid/o/r/pull/1?token=${TOKEN}` }));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+  });
+
   it('is not opened once the check has been called off', async () => {
     const calledOff = new AbortController();
     find.mockImplementation(async () => {
@@ -224,6 +288,73 @@ describe('the pull request', { timeout: 60_000 }, () => {
       return null;
     });
     await look(calledOff.signal);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('a check that is called off', { timeout: 60_000 }, () => {
+  /** A server that takes a connection and never answers; `open` counts those that have not been closed. */
+  async function silent(): Promise<{ url: string; open: () => number; asked: () => number; close: () => void }> {
+    const sockets = new Set<net.Socket>();
+    let taken = 0;
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      taken += 1;
+      socket.on('error', () => undefined);
+      socket.on('data', () => undefined);
+      socket.on('close', () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return {
+      url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}/o/r.git`,
+      open: () => sockets.size,
+      asked: () => taken,
+      close: () => {
+        for (const socket of sockets) socket.destroy();
+        server.close();
+      },
+    };
+  }
+
+  /** Calls it off once `reached` holds, and says how long the check took to end after that. */
+  async function endedAfter(reached: () => boolean, more: Partial<PushCheckDeps> = {}): Promise<number> {
+    const calledOff = new AbortController();
+    const checking = checker({ requestMs: 60_000, ...more }).check({ taskId: 7, runId: 9 }, calledOff.signal);
+    await vi.waitFor(() => expect(reached()).toBe(true), { timeout: 20_000 });
+    const at = Date.now();
+    calledOff.abort();
+    await checking;
+    return Date.now() - at;
+  }
+
+  it('ends the git that asks a silent `origin`', async () => {
+    const origin = await silent();
+    try {
+      git(work, 'remote', 'set-url', 'origin', origin.url);
+      expect(await endedAfter(() => origin.open() > 0)).toBeLessThan(2_000);
+      await vi.waitFor(() => expect(origin.open()).toBe(0), { timeout: 5_000 });
+    } finally {
+      origin.close();
+    }
+  });
+
+  it.each(['head', 'find', 'create'] as const)('does not wait for a silent provider (%s), and hands it the signal', async (which) => {
+    let handed: AbortSignal | undefined;
+    const never = (opts?: { signal?: AbortSignal }): Promise<never> => {
+      handed = opts?.signal;
+      return new Promise(() => {});
+    };
+    if (which === 'head') headThere.mockImplementation((_repo, _branch, opts) => never(opts));
+    if (which === 'find') find.mockImplementation((_repo, _branch, opts) => never(opts));
+    if (which === 'create') create.mockImplementation((_repo, _params, opts) => never(opts));
+    expect(await endedAfter(() => handed !== undefined)).toBeLessThan(500);
+    expect(handed!.aborted).toBe(true);
+    if (which !== 'create') expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not wait out the pause before another try', async () => {
+    find.mockRejectedValue(refused(502));
+    expect(await endedAfter(() => find.mock.calls.length > 0, { retryDelaysMs: [60_000] })).toBeLessThan(500);
     expect(create).not.toHaveBeenCalled();
   });
 });
@@ -265,7 +396,7 @@ describe('the pull request of a batch', { timeout: 60_000 }, () => {
 
   it('is opened with the list of its sub-threads, closing the issues of what is in', async () => {
     expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'verified', prUrl: URL });
-    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body });
+    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body }, expect.anything());
   });
 
   it('gives the agent the same title and body where the hub has no key', async () => {

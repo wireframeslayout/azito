@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../../../shared/db/Database';
-import { GitProviderHttpError, type CreatePullRequestParams } from '../../../git/providers/types';
+import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
 import { runGit } from '../../../git/runGit';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
@@ -9,10 +9,10 @@ import type { IServerTransport } from '../../../servers/transport/ServerTranspor
 import type { TransportFactory } from '../../../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { findOrCreatePullRequest, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
-import { isPushed, readBranchHeads } from '../../../tasks/execution/PushVerifier';
+import { isPushed, readBranchHeads, type BranchHeads } from '../../../tasks/execution/PushVerifier';
 import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
-import { findOwnPullRequest } from '../recordPullRequest';
+import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { StepWorkspace } from './StepWorkspace';
@@ -25,7 +25,7 @@ export interface PushCheckDeps {
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   workspace: Pick<StepWorkspace, 'assertPlace'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById' | 'findById'>;
-  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'hasCredential'>;
+  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'getBranchHeadSha' | 'hasCredential'>;
   warn(message: string): void;
   /** How long to wait before each further try of what may only have failed for a moment. */
   retryDelaysMs?: readonly number[];
@@ -36,6 +36,12 @@ export interface PushCheckDeps {
 const RETRY_DELAYS_MS = [2_000, 5_000];
 const REQUEST_MS = 15_000;
 const GIT_OPTIONS = { timeoutMs: 15_000, env: { GIT_TERMINAL_PROMPT: '0' } };
+
+interface PushedBranch {
+  name: string;
+  /** The commit checked out, which `origin` has too. */
+  head: string;
+}
 
 /** Why the hub cannot tell: a code for a person, never what git or the provider said (it may hold a URL with a key). */
 class Unverifiable extends Error {
@@ -50,6 +56,7 @@ const isPassing = (err: unknown): boolean => (
 
 function pause(ms: number, calledOff: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
+    if (calledOff.aborted) return resolve();
     const done = (): void => {
       clearTimeout(timer);
       calledOff.removeEventListener('abort', done);
@@ -92,10 +99,11 @@ export class PushCheck {
       return this.isOfBatch(run) ? { type: 'verified', prUrl: null } : { type: 'no_changes' };
     }
     const lacks: PushLack[] = files > 0 ? [{ kind: 'uncommitted', files }] : [];
-    if (!await this.pushed(transport, cwd!, branch!, calledOff)) lacks.push({ kind: 'not_pushed' });
+    const heads = await this.heads(transport, cwd!, branch!, calledOff);
+    if (!isPushed(heads)) lacks.push({ kind: 'not_pushed' });
     if (lacks.length > 0) return { type: 'missing', lacks };
     if (target.task.skipPr) return { type: 'verified', prUrl: null };
-    return this.pullRequest(run, snapshot, branch!, calledOff);
+    return this.pullRequest(run, snapshot, { name: branch!, head: heads.localSha }, calledOff);
   }
 
   /** The reasons of the place are words of the hub's; what follows them names paths and is left out. */
@@ -115,7 +123,7 @@ export class PushCheck {
   }
 
   private async uncommitted(transport: IServerTransport, cwd: string): Promise<number> {
-    const status = await this.git(transport, cwd, ['status', '--porcelain', '--untracked-files=all']);
+    const status = await this.git(transport, cwd, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=untracked']);
     return status.split('\n').filter((line) => line !== '').length;
   }
 
@@ -138,12 +146,13 @@ export class PushCheck {
     ).get(run.runId) !== undefined;
   }
 
-  private async pushed(transport: IServerTransport, cwd: string, branch: string, calledOff: AbortSignal): Promise<boolean> {
+  /** What is checked out and what `origin` has. A stop ends the git that asks `origin`. */
+  private async heads(transport: IServerTransport, cwd: string, branch: string, calledOff: AbortSignal): Promise<BranchHeads> {
     return this.retrying(calledOff, async () => {
       try {
-        return isPushed(await readBranchHeads(transport, cwd, `refs/heads/${branch}`, GIT_OPTIONS));
+        return await readBranchHeads(transport, cwd, `refs/heads/${branch}`, GIT_OPTIONS, calledOff);
       } catch {
-        throw new Unverifiable('origin_unreadable');
+        throw new Unverifiable(calledOff.aborted ? 'called_off' : 'origin_unreadable');
       }
     }, () => true);
   }
@@ -161,64 +170,92 @@ export class PushCheck {
     }
   }
 
-  private within<T>(request: Promise<T>): Promise<T> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('timeout')), this.deps.requestMs ?? REQUEST_MS);
+  /** One request to the repository: ended by its time or by a stop, also when the provider does not look at the signal. */
+  private within<T>(calledOff: AbortSignal, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (calledOff.aborted) return Promise.reject(new Unverifiable('called_off'));
+    const signal = AbortSignal.any([calledOff, AbortSignal.timeout(this.deps.requestMs ?? REQUEST_MS)]);
+    return new Promise((resolve, reject) => {
+      const end = (): void => reject(calledOff.aborted ? new Unverifiable('called_off') : new Error('timeout'));
+      // Before the request listens: why it ended is said here.
+      signal.addEventListener('abort', end, { once: true });
+      request(signal).then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
     });
-    return Promise.race([request, late]).finally(() => clearTimeout(timer));
   }
 
-  private async pullRequest(run: RunRef, snapshot: WorkflowRunSnapshot, branch: string, calledOff: AbortSignal): Promise<PushVerdict> {
+  /** A request that only reads, tried again after a failure of a moment. */
+  private async read<T>(calledOff: AbortSignal, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    try {
+      return await this.retrying(calledOff, () => this.within(calledOff, request), (err) => !(err instanceof Unverifiable) && isPassing(err));
+    } catch (err) {
+      if (err instanceof Unverifiable) throw err;
+      throw new Unverifiable(isPassing(err) ? 'pr_unreachable' : `pr_lookup_refused: ${(err as GitProviderHttpError).status}`);
+    }
+  }
+
+  /**
+   * The repository is asked itself whether the branch is where the work is: `origin` can be another one than the
+   * registered, and a PR there would be of other work, however the remote's URL is written.
+   */
+  private async pullRequest(run: RunRef, snapshot: WorkflowRunSnapshot, branch: PushedBranch, calledOff: AbortSignal): Promise<PushVerdict> {
     const { target } = snapshot;
     const asked = target.repository;
     if (!asked?.owner || !asked.repoName) return { type: 'pr_not_checked' };
     const repository = this.deps.projectRepo.findRepositoryById(asked.id);
-    // One that has since been pointed elsewhere is not the one the run was started with.
-    if (!repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) {
-      throw new Unverifiable('repository_changed');
-    }
+    if (!repository || !isRepositoryOfStart(asked, repository)) throw new Unverifiable('repository_changed');
+    // The PR of a run with a batch lists its sub-threads; the hub writes it, or hands it to the agent that has to.
     const batch = snapshot.batch
       ? readBatchPullRequest(
         this.deps.db, run, snapshot, this.deps.taskRepo, repository,
         this.deps.projectRepo.findById(this.deps.taskRepo.findByRun(run)!.projectId!)!.repositories,
       )
       : null;
-    const find = () => this.within(findOwnPullRequest(this.deps.gitProvider, repository, branch));
+    const find = (signal: AbortSignal) => findOwnPullRequest(this.deps.gitProvider, repository, branch.name, { signal });
+    const head = (signal: AbortSignal) => this.deps.gitProvider.getBranchHeadSha(repository, branch.name, { signal });
+    const elsewhere = new Unverifiable('pushed_elsewhere');
     if (!this.deps.gitProvider.hasCredential(repository)) {
       // A public repository answers without a key; whatever else comes of it says nothing.
-      const seen = await find().catch(() => null);
-      return seen ? { type: 'verified', prUrl: seen.htmlUrl } : { type: 'keyless_no_pr', ...(batch && { content: batch }) };
+      const seen = await this.within(calledOff, find).catch(() => null);
+      if (!seen) return { type: 'keyless_no_pr', ...(batch && { content: batch }) };
+      const there = await this.within(calledOff, head).catch(() => undefined);
+      if (there === undefined) return { type: 'pr_not_checked' };
+      if (there !== branch.head) throw elsewhere;
+      return this.withPullRequest(seen);
     }
-    const content = batch ?? pullRequestContent(run.taskId, target.task);
-    return { type: 'verified', prUrl: await this.openPullRequest(repository, { head: branch, base: target.branches.target, ...content }, find, calledOff) };
+    if (await this.read(calledOff, head) !== branch.head) throw elsewhere;
+    const params = {
+      head: branch.name,
+      base: target.branches.target === '' ? undefined : target.branches.target,
+      ...(batch ?? pullRequestContent(run.taskId, target.task)),
+    };
+    const { pr } = await findOrCreatePullRequest(
+      () => this.read(calledOff, find), (made) => this.open(repository, made, find, calledOff), params,
+    );
+    return this.withPullRequest(pr);
   }
 
-  /** An empty `base` is the repository's default branch. */
-  private async openPullRequest(
-    repository: ProjectRepositoryWithToken, asked: CreatePullRequestParams,
-    find: () => ReturnType<typeof findOwnPullRequest>, calledOff: AbortSignal,
-  ): Promise<string> {
-    const params = { ...asked, base: asked.base === '' ? undefined : asked.base };
-    // Which request failed; read through an object, as it is written inside the callbacks.
-    const at = { step: 'lookup' };
+  private withPullRequest(pr: RemotePullRequest): PushVerdict {
+    const prUrl = pullRequestUrl(pr.htmlUrl);
+    if (!prUrl) throw new Unverifiable('pr_url_missing');
+    return { type: 'verified', prUrl };
+  }
+
+  /**
+   * Asked once in a check: one that did not answer may still have made it, so it is looked for and never asked for again.
+   */
+  private async open(
+    repository: ProjectRepositoryWithToken, params: CreatePullRequestParams,
+    find: (signal: AbortSignal) => Promise<RemotePullRequest | null>, calledOff: AbortSignal,
+  ): Promise<RemotePullRequest> {
     try {
-      const { pr } = await this.retrying(calledOff, () => {
-        at.step = 'lookup';
-        return findOrCreatePullRequest(find, (made) => {
-          if (calledOff.aborted) throw new Unverifiable('called_off');
-          at.step = 'create';
-          return this.within(this.deps.gitProvider.createPullRequest(repository, made));
-        }, params);
-      }, (err) => !(err instanceof Unverifiable) && isPassing(err));
-      return pr.htmlUrl;
+      return await this.within(calledOff, (signal) => this.deps.gitProvider.createPullRequest(repository, params, { signal }));
     } catch (err) {
       if (err instanceof Unverifiable) throw err;
+      // Opened after all, or meanwhile by the agent or by a person.
+      const opened = await this.read(calledOff, find).catch(() => null);
+      if (opened) return opened;
       if (isPassing(err)) throw new Unverifiable('pr_unreachable');
-      // Refused because one was opened in the meantime, by the agent or by a person.
-      const opened = at.step === 'create' ? await find().catch(() => null) : null;
-      if (opened) return opened.htmlUrl;
-      throw new Unverifiable(`${at.step === 'create' ? 'pr_create_refused' : 'pr_lookup_refused'}: ${(err as GitProviderHttpError).status}`);
+      const { status } = err as GitProviderHttpError;
+      throw new Unverifiable(`${status === 422 ? 'pr_create_invalid' : 'pr_create_refused'}: ${status}`);
     }
   }
 }

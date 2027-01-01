@@ -1,5 +1,6 @@
 // A GitHub Enterprise instance on this machine, as far as the hub asks it: one private repository, its issues and its pull
 // requests.
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 
 export interface FakeGitHub {
@@ -10,7 +11,8 @@ export interface FakeGitHub {
   stop(): Promise<void>;
 }
 
-export async function startFakeGitHub(asked: Array<string | { title: string; body: string }>): Promise<FakeGitHub> {
+/** `origin`: the repository on disk that is pushed to, which the branches are read from. */
+export async function startFakeGitHub(asked: Array<string | { title: string; body: string }>, pushedTo?: string): Promise<FakeGitHub> {
   let origin = '';
   const issues = () => asked.map((each, index) => ({
     number: index + 1,
@@ -39,6 +41,11 @@ export async function startFakeGitHub(asked: Array<string | { title: string; bod
       }
       const head = url.searchParams.get('head')?.replace(/^o:/, '');
       return pulls.flatMap((pull, index) => (pull.head === head ? [pullOf(pull, index)] : []));
+    }
+    const branch = /^\/api\/v3\/repos\/o\/r\/branches\/(.+)$/.exec(url.pathname)?.[1];
+    if (branch !== undefined && pushedTo !== undefined) {
+      const ref = `refs/heads/${decodeURIComponent(branch)}`;
+      return { commit: { sha: execFileSync('git', ['-C', pushedTo, 'rev-parse', ref], { encoding: 'utf8' }).trim() } };
     }
     const number = /^\/api\/v3\/repos\/o\/r\/issues\/(\d+)$/.exec(url.pathname)?.[1];
     return issues().find((issue) => String(issue.number) === number);

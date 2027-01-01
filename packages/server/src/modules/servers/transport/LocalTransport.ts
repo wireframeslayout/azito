@@ -82,8 +82,8 @@ export class LocalTransport implements IServerTransport, IMuxTransport, IHostBou
     return this.fileOps;
   }
 
-  run(spec: CommandSpec): Promise<CommandResult> {
-    return runCommandSpec(spec, runHostOf(this.host));
+  run(spec: CommandSpec, options?: { signal?: AbortSignal }): Promise<CommandResult> {
+    return runCommandSpec(spec, { ...runHostOf(this.host), ...options });
   }
 
   listProcesses(options?: ListProcessesOptions): Promise<ProcessEntry[]> {
