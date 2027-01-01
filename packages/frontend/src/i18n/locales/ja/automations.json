@@ -194,7 +194,7 @@
     },
     "permission": "{{name}}: {{mode}}",
     "unknown": "読めません",
-    "pushes": "push して PR を作るステップがあります",
+    "pushes": "push して PR を作るステップがあります。できたかはハブが確かめ、確かめられないときは確認待ちになります",
     "noPush": "push・PR のステップはありません",
     "unaskedAuthors": "承認なしの作者（{{authors}}）のイシューは、人が見ないまま、コマンドを確かめずに実行します。",
     "problems": "直すところがあり、入れられません",

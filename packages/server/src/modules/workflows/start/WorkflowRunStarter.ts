@@ -27,6 +27,7 @@ import { resolveBatch } from './resolveBatch';
 import { resumeBatch, type ResumedBatch, type ResumeBatchDeps } from './resumeBatch';
 import { serverProblem, type RunTargetDeps } from './resolveRunTarget';
 import type { SnapshotSourceDeps } from './snapshotSources';
+import type { GitProviderService } from '../../git/providers/GitProviderService';
 import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
@@ -45,6 +46,8 @@ export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, Sna
   /** Whether a Unit execution of the task is under way, which its run may not say yet. */
   isExecuting(taskId: number): boolean;
   announce: AnnounceRun;
+  /** Whether the hub can open the PR of a run, which the preview says. */
+  gitProvider: Pick<GitProviderService, 'hasCredential'>;
 }
 
 export class WorkflowRunError extends Error {

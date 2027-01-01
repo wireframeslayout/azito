@@ -1,5 +1,6 @@
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
+import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
 import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart } from '../StepRuntime';
 
@@ -25,6 +26,23 @@ export class FakeStepRuntime implements StepRuntime {
   readonly compared: number[] = [];
   changes: (stepRowId: number) => Promise<string | null> = async () => null;
   now: TreeState | null = null;
+
+  /** The runs whose push was checked. */
+  readonly pushChecks: number[] = [];
+  readonly told: Array<[number, PushLack[]]> = [];
+  push: (calledOff: AbortSignal) => Promise<PushVerdict> = async () => ({ type: 'verified', prUrl: null });
+  /** What the real runtime writes with the message it hands over. */
+  onTell: (stepRowId: number) => Promise<void> = async () => undefined;
+
+  async checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+    this.pushChecks.push(run.runId);
+    return this.push(calledOff);
+  }
+
+  async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
+    this.told.push([stepRowId, lacks]);
+    await this.onTell(stepRowId);
+  }
 
   record(_start: BatchStart): void {}
 

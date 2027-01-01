@@ -1,5 +1,8 @@
 export type StepState = 'running' | 'confirm' | 'done' | 'failed' | 'cancelled';
 
+/** `accepted_unchecked`: a person let the step be done although the hub did not find it so. */
+export type PushCheckState = 'checking' | 'verified' | 'pr_not_checked' | 'accepted_unchecked';
+
 /** One request of one step to one partner (`run_steps`). A step that has not started has no row. */
 export interface StepRow {
   id: number;
@@ -24,6 +27,10 @@ export interface StepRow {
   answeredQuestionId: string | null;
   /** The held answer the row's last confirmation or question was answered with. */
   decisionAnswerId: string | null;
+  /** Where the hub's check of a push step stands; null for a row it has not checked. */
+  pushCheck: PushCheckState | null;
+  /** The agent was told what its push step lacks; it is told once. */
+  pushTold: boolean;
 }
 
 export type StepAction =

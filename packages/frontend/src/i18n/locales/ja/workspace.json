@@ -960,7 +960,11 @@
         "reject": "差し戻す",
         "evaluation": "評価の答え",
         "asAnswered": "各相手の答えのまま",
-        "instruction": "差し戻しの指示"
+        "instruction": "差し戻しの指示",
+        "redo": "もう一度やらせる",
+        "recheck": "自分でやったので確かめ直す",
+        "accept": "このまま済みにする",
+        "stop": "止める"
       },
       "field": {
         "title": "題",
@@ -1474,7 +1478,9 @@
       "push_no_remote": "このリポジトリにはリモート origin がありません。push と PR 作成は「{{step}}」のステップで止まります。",
       "push_only_no_remote": "このリポジトリにはリモート origin がありません。push は「{{step}}」のステップで止まります。",
       "pr_not_possible": "origin はこのマシンのフォルダーです。「{{step}}」のステップは push まで行います。PR は作れません。",
-      "pr_uncertain": "origin に PR を作れるかを確かめられません。「{{step}}」のステップで push はしますが、PR は作れないことがあります。"
+      "pr_uncertain": "origin に PR を作れるかを確かめられません。「{{step}}」のステップで push はしますが、PR は作れないことがあります。",
+      "pr_by_hub": "PR は、「{{step}}」のステップのあとにハブが作ります（先にあればそれを使います）。",
+      "pr_by_agent": "PR は、「{{step}}」のステップで AI が作ります。ハブはこのリポジトリの鍵を持っていません。"
     },
     "outcome": {
       "running": "動いています",
@@ -1696,7 +1702,20 @@
       "item_gone": "サブスレッドが削除されました。",
       "owned_by_batch": "ほかのまとめが、サブスレッドを進めています。",
       "item_run_active": "サブスレッドで別の実行が動いています。",
-      "batch_interrupted": "まとめが途中で止まりました。"
+      "batch_interrupted": "まとめが途中で止まりました。",
+      "push_uncommitted": "コミットしていないファイルが {{n}} 件残っています。",
+      "push_not_pushed": "作業の枝の先頭が origin にありません（push できていません）。",
+      "push_no_pr": "開いている PR がありません。",
+      "push_no_changes": "変更が無く、push するものがありません。",
+      "push_unverifiable": "push と PR を確かめられませんでした。",
+      "push_tell_failed": "足りないことを会話に伝えられませんでした。",
+      "origin_unreadable": "origin を読めませんでした。",
+      "pr_unreachable": "リポジトリのサービスに届きませんでした。",
+      "pr_lookup_refused": "PR の問い合わせを断られました（{{n}}）。鍵と権限を確かめてください。",
+      "pr_create_refused": "PR の作成を断られました（{{n}}）。鍵と権限を確かめてください。",
+      "repository_changed": "登録されているリポジトリが、始めた時と変わっています。",
+      "git_failed": "git を実行できませんでした。",
+      "check_failed": "確かめる途中で失敗しました。"
     },
     "threads": "サブスレッド",
     "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める",
@@ -1842,6 +1861,11 @@
         "start_refused_retrying": "自動でもう一度試します。"
       },
       "openResumed": "続きの実行を開く"
+    },
+    "push": {
+      "checking": "push を確かめています",
+      "pr_not_checked": "PR は確かめていません",
+      "accepted_unchecked": "確かめずに済みにしました"
     }
   }
 }

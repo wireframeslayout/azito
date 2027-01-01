@@ -70,7 +70,10 @@ describe('reading the list', () => {
         execution_approval: executionApprovalSource({ db, warn } as never),
         run_step: runStepSource({
           waiting: new WaitingSteps(db, warn),
-          runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
+          runner: {
+            decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); },
+            stop: async () => { throw new Error('not used'); },
+          },
         }),
         run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: {} as never }),
         automation_fire: automationFireSource({

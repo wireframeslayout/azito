@@ -154,12 +154,12 @@ export class SqliteThreadActivityRepository {
   }
 
   private steps(threadId: number, limit: number, before: ActivityCursor | null): EventWithoutCursor[] {
-    type Row = { at: string; source_id: number; run_id: number; step_id: string; attempt: number; lane: number; state: string; summary: string | null };
+    type Row = { at: string; source_id: number; run_id: number; step_id: string; attempt: number; lane: number; state: string; summary: string | null; push_check: string | null };
     const rows = this.select<Row>('step_ended', threadId, limit, before, `
-      SELECT ${ISO('st.ended_at')} AS at, st.ended_at AS event_at, st.id AS source_id, st.run_id, st.step_id, st.attempt, st.lane, st.state, st.summary
+      SELECT ${ISO('st.ended_at')} AS at, st.ended_at AS event_at, st.id AS source_id, st.run_id, st.step_id, st.attempt, st.lane, st.state, st.summary, st.push_check
       FROM run_steps st JOIN runs r ON r.id = st.run_id
       WHERE r.task_id = ? AND st.ended_at IS NOT NULL AND st.state != 'confirm'`);
-    return this.read(rows, (row) => ({ id: eventId('step_ended', row.source_id), at: row.at, kind: 'step_ended', runId: row.run_id, stepId: row.step_id, attempt: row.attempt, lane: row.lane, state: row.state, summary: row.summary, _sourceId: row.source_id }));
+    return this.read(rows, (row) => ({ id: eventId('step_ended', row.source_id), at: row.at, kind: 'step_ended', runId: row.run_id, stepId: row.step_id, attempt: row.attempt, lane: row.lane, state: row.state, summary: row.summary, pushUnchecked: row.push_check === 'accepted_unchecked', _sourceId: row.source_id }));
   }
 
   /**

@@ -145,6 +145,8 @@ export interface ListAccessibleRepositoriesResult {
 }
 
 export interface IGitProviderClient {
+  /** Whether requests for the repository would carry a key. Asks nothing of the network. */
+  hasCredential(ref: RepoRef): boolean;
   listIssues(ref: RepoRef, opts?: ListIssuesOptions): Promise<ListIssuesResult>;
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
   getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;

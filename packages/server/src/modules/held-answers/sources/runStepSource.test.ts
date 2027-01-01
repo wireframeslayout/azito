@@ -421,3 +421,43 @@ describe('a run that cannot be moved on, or is put away', () => {
     expect(body.safeParse({ ...input, answer: { action: 'approve' } }).success).toBe(true);
   });
 });
+
+describe('a push the hub has not found done', () => {
+  const pushStep = [step('push', [], { verify: 'push' })];
+  async function unchecked(): Promise<{ run: RunRef; item: SourceItem }> {
+    runtime.push = async () => ({ type: 'unverifiable', code: 'origin_unreadable' });
+    const run = await begin(pushStep);
+    await runner.onEnd(rowId('push'), done);
+    return { run, item: only() };
+  }
+
+  it('can be looked at again, and is a new thing to answer when it is found as before', async () => {
+    const { item } = await unchecked();
+    expect(await source.detail(item.itemId)).toMatchObject({ canRecheck: true, reasons: ['push_unverifiable: origin_unreadable'] });
+    const id = held(item, { action: 'recheck' });
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    await vi.waitFor(() => expect(rows()).toEqual(['push#1.0:confirm']));
+    expect(runtime.pushChecks).toHaveLength(2);
+    expect(only().rev).not.toBe(item.rev);
+  });
+
+  it('can stop the run from where it is asked', async () => {
+    const { run, item } = await unchecked();
+    const id = held(item, { action: 'stop' });
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    expect(rows()).toEqual(['push#1.0:cancelled']);
+    expect(new SqliteRunRepository(db).current(run.taskId)).toEqual(run);
+    expect(listed()).toEqual([]);
+  });
+
+  it('is not what a confirmation of another step can be answered with', async () => {
+    await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    for (const action of ['recheck', 'stop'] as const) {
+      expect(() => held(item, { action })).toThrow(expect.objectContaining({ code: 'answer_mismatch' }));
+    }
+  });
+});

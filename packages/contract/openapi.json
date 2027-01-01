@@ -19693,6 +19693,32 @@
                               "text"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "recheck"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "action": {
+                                "type": "string",
+                                "const": "stop"
+                              }
+                            },
+                            "required": [
+                              "action"
+                            ],
+                            "additionalProperties": false
                           }
                         ]
                       }
@@ -55375,6 +55401,9 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "pushUnchecked": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -55386,7 +55415,8 @@
                               "attempt",
                               "lane",
                               "state",
-                              "summary"
+                              "summary",
+                              "pushUnchecked"
                             ]
                           },
                           {
@@ -62414,6 +62444,22 @@
                                     "null"
                                   ]
                                 },
+                                "pushCheck": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "checking",
+                                        "verified",
+                                        "pr_not_checked",
+                                        "accepted_unchecked"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "sessionId": {
                                   "type": [
                                     "number",
@@ -62434,6 +62480,7 @@
                                 "reason",
                                 "summary",
                                 "choice",
+                                "pushCheck",
                                 "sessionId",
                                 "sessionNumber"
                               ]
@@ -70276,6 +70323,9 @@
                                 }
                               ]
                             },
+                            "canRecheck": {
+                              "type": "boolean"
+                            },
                             "partners": {
                               "type": "array",
                               "items": {
@@ -70362,6 +70412,7 @@
                             "attempt",
                             "question",
                             "choices",
+                            "canRecheck",
                             "partners",
                             "previous"
                           ]
@@ -118440,7 +118491,9 @@
                                 "enum": [
                                   "push_no_remote",
                                   "pr_not_possible",
-                                  "pr_uncertain"
+                                  "pr_uncertain",
+                                  "pr_by_hub",
+                                  "pr_by_agent"
                                 ]
                               },
                               "stepId": {
@@ -119875,7 +119928,9 @@
                             "enum": [
                               "push_no_remote",
                               "pr_not_possible",
-                              "pr_uncertain"
+                              "pr_uncertain",
+                              "pr_by_hub",
+                              "pr_by_agent"
                             ]
                           },
                           "stepId": {

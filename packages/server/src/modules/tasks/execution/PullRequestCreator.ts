@@ -1,6 +1,7 @@
 import type { ITaskRepository } from '../Task';
 import type { ProjectRepositoryWithToken as ProjectRepository } from '../../projects/Project';
 import type { GitProviderService } from '../../git/providers/GitProviderService';
+import type { CreatePullRequestParams, RemotePullRequest } from '../../git/providers/types';
 import type { AppendLogFn } from './WorkerWaiter';
 import type { RunRef } from '../../runs/Run';
 
@@ -11,12 +12,31 @@ export interface PullRequestSourceTask {
   targetBranch: string | null;
 }
 
+/** The title and body of the PR the hub opens for a task. */
+export function pullRequestContent(
+  taskId: number, { title, description }: Pick<PullRequestSourceTask, 'title' | 'description'>,
+): { title: string; body: string } {
+  const descriptionExcerpt = description ? description.slice(0, 500) : '';
+  return { title, body: [descriptionExcerpt, '----', `AZITO Task #${taskId}`].filter(Boolean).join('\n\n') };
+}
+
+/** Looks before it makes one, so that asking again does not make a second. */
+export async function findOrCreatePullRequest(
+  find: () => Promise<RemotePullRequest | null>,
+  create: (params: CreatePullRequestParams) => Promise<RemotePullRequest>,
+  params: CreatePullRequestParams,
+): Promise<{ pr: RemotePullRequest; created: boolean }> {
+  const existing = await find();
+  if (existing) return { pr: existing, created: false };
+  return { pr: await create(params), created: true };
+}
+
 /**
  * Server-side PR/MR creation for the pushing phase (Issue: git provider
  * abstraction Phase 4-A — moved off the worker's push.sh so remote workers no
  * longer need a gh/glab CLI dependency).
  *
- * Idempotent by construction: always checks findPullRequestByBranch first and
+ * Idempotent by construction: `findOrCreatePullRequest` looks for the branch's PR first and
  * only creates when nothing exists, so a repeated call (the pushing
  * completion probe polls on an idle timeout) never double-creates.
  * Best-effort: a create failure (permissions, provider outage, missing repo
@@ -40,17 +60,12 @@ export class PullRequestCreator {
     const { taskId } = run;
     if (!repo || !repo.owner || !repo.repoName) return;
     try {
-      const existing = await this.gitProvider.findPullRequestByBranch(repo, branch);
-      if (existing) return;
-
-      const descriptionExcerpt = task.description ? task.description.slice(0, 500) : '';
-      const body = [descriptionExcerpt, '----', `AZITO Task #${taskId}`].filter(Boolean).join('\n\n');
-      const pr = await this.gitProvider.createPullRequest(repo, {
-        head: branch,
-        base: task.targetBranch ?? undefined,
-        title: task.title,
-        body,
-      });
+      const { pr, created } = await findOrCreatePullRequest(
+        () => this.gitProvider.findPullRequestByBranch(repo, branch),
+        (params) => this.gitProvider.createPullRequest(repo, params),
+        { head: branch, base: task.targetBranch ?? undefined, ...pullRequestContent(taskId, task) },
+      );
+      if (!created) return;
       this.taskRepo.updateRun(run, { prUrl: pr.htmlUrl });
       this.appendLog(run, unitId, 'command', { type: 'pr_auto_created', prUrl: pr.htmlUrl });
     } catch (err) {

@@ -163,7 +163,8 @@ export const workflowRunPreviewSchema = z.object({
   })),
   /** What the person is to know before the start, of a step that pushes. Refuses nothing. */
   notices: z.array(z.object({
-    code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain']),
+    /** `pr_by_hub` / `pr_by_agent`: who opens the PR. The others say what would not go through. */
+    code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain', 'pr_by_hub', 'pr_by_agent']),
     stepId: z.string(),
   })),
 });
@@ -213,6 +214,8 @@ const stepProgressSchema = z.object({
     reason: z.string().nullable(),
     summary: z.string().nullable(),
     choice: z.string().nullable(),
+    /** Of a step that pushes: where the hub's check of it stands. */
+    pushCheck: z.enum(['checking', 'verified', 'pr_not_checked', 'accepted_unchecked']).nullable(),
     sessionId: z.number().nullable(),
     sessionNumber: z.number().nullable(),
   })),

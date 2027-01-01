@@ -24,9 +24,9 @@ describe('what a preview says of pushing', { timeout: 120_000 }, () => {
   });
 
   it.each([
-    ['a GitHub repository', `https://x-access-token:${TOKEN}@github.com/o/r.git`, []],
-    ['a host that cannot be told', `https://u:${TOKEN}@git.example.invalid/o/r.git`, ['pr_uncertain']],
-    ['a GitLab host not registered as one', `git@gitlab.com:o/r.git`, ['pr_uncertain']],
+    ['a GitHub repository', `https://x-access-token:${TOKEN}@github.com/o/r.git`, ['pr_by_agent']],
+    ['a host that cannot be told', `https://u:${TOKEN}@git.example.invalid/o/r.git`, ['pr_uncertain', 'pr_by_agent']],
+    ['a GitLab host not registered as one', `git@gitlab.com:o/r.git`, ['pr_uncertain', 'pr_by_agent']],
     ['a folder', '../elsewhere.git', ['pr_not_possible']],
     ['a file URL', `file:///srv/${TOKEN}.git`, ['pr_not_possible']],
   ])('sorts %s without giving its URL out', async (_name, url, codes) => {

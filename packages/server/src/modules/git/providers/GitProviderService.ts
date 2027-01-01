@@ -31,6 +31,12 @@ export class GitProviderService {
     };
   }
 
+  /** Whether there is a key to ask the repository with (its own, or the one of the provider's CLI on this machine). */
+  hasCredential(repo: ProjectRepository): boolean {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).hasCredential(ref);
+  }
+
   async listIssues(repo: ProjectRepository, opts?: ListIssuesOptions): Promise<ListIssuesResult> {
     const ref = this.toRepoRef(repo);
     return this.getClient(ref.provider).listIssues(ref, opts);

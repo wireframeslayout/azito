@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowStepKind } from '../stepKindRules';
+import type { PushLack, PushVerdict } from './pushVerdict';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { kindNameOf } from './stepKinds';
@@ -28,8 +29,11 @@ export interface BatchStepPartner extends RowPartner {
 export interface KindStepRuntimeDeps {
   db: SqliteDatabase;
   partners: Record<Exclude<WorkflowStepKind, 'threads'>, StepPartner> & { threads: BatchStepPartner };
-  /** The worktree of the read-only steps is a run's matter, whatever the kinds of its steps. */
-  worktree: Pick<StepRuntime, 'treeChanges' | 'treeNow'>;
+  /**
+   * The worktree is a run's matter, whatever the kinds of its steps. Only a conversation's step pushes, so what follows a
+   * check of it goes to the same.
+   */
+  worktree: Pick<StepRuntime, 'treeChanges' | 'treeNow' | 'checkPush' | 'tellMissing'>;
   /** Where the steps of a run leave the parent's branch, which a batch after them asks. */
   trail: Pick<ParentHeadTrail, 'starting' | 'ending'>;
 }
@@ -86,6 +90,14 @@ export class KindStepRuntime implements StepRuntime {
 
   async resume(stepRowId: number, restored: RestoredStep): Promise<void> {
     return this.ofRow(stepRowId).resume(stepRowId, restored);
+  }
+
+  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+    return this.deps.worktree.checkPush(run, calledOff);
+  }
+
+  async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
+    return this.deps.worktree.tellMissing(stepRowId, lacks);
   }
 
   decideRecovery(found: StepRecoveryRow): StepRecoveryDecision {

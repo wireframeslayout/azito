@@ -194,7 +194,7 @@
     },
     "permission": "{{name}}: {{mode}}",
     "unknown": "cannot be read",
-    "pushes": "A step pushes and opens a pull request",
+    "pushes": "A step pushes and opens a pull request. The hub checks that it was done, and asks you where it cannot tell",
     "noPush": "No step pushes or opens a pull request",
     "unaskedAuthors": "Issues by authors who need no approval ({{authors}}) run commands without checking, with no person looking.",
     "problems": "It cannot be turned on until these are fixed",

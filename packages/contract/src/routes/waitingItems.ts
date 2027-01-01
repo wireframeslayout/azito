@@ -24,6 +24,8 @@ const runStepDetailSchema = z.object({
   attempt: z.number(),
   question: z.string().nullable(),
   choices: z.array(z.string()).nullable(),
+  /** A push the hub has not found done: `recheck` and `stop` can be answered. */
+  canRecheck: z.boolean(),
   partners: z.array(z.object({
     name: z.string().nullable(),
     profile: z.string().nullable(),

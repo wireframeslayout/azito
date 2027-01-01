@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { runStepAnswerSchema } from '@azito/contract';
-import { approval } from '../../workflows/steps/approval';
+import { approval, canRecheck } from '../../workflows/steps/approval';
 import { StepRequestOutdatedError } from '../../workflows/steps/errors';
 import type { StepRunner } from '../../workflows/steps/StepRunner';
 import type { WaitingStep, WaitingSteps } from '../../workflows/steps/waitingSteps';
@@ -10,7 +10,7 @@ export type RunStepAnswer = z.infer<typeof runStepAnswerSchema>;
 
 export interface RunStepSourceDeps {
   waiting: WaitingSteps;
-  runner: Pick<StepRunner, 'decide' | 'takeAnswer'>;
+  runner: Pick<StepRunner, 'decide' | 'takeAnswer' | 'stop'>;
 }
 
 const TITLE_MAX = 100;
@@ -79,6 +79,9 @@ export function runStepSource({ waiting, runner }: RunStepSourceDeps): AnswerSou
       if ((answer.action === 'answer') !== (entry.type === 'question')) {
         throw new SourceRefusal('answer_mismatch', 'A question is answered with text, a confirmation is approved or sent back');
       }
+      if ((answer.action === 'recheck' || answer.action === 'stop') && !canRecheck(entry.step!, entry.rows)) {
+        throw new SourceRefusal('answer_mismatch', 'This confirmation is approved or sent back');
+      }
       if (answer.action !== 'approve') return;
       try {
         approval(entry.step!, entry.rows, answer.choice);
@@ -95,11 +98,18 @@ export function runStepSource({ waiting, runner }: RunStepSourceDeps): AnswerSou
           if (questionId === null) throw outdated(itemId);
           return await runner.takeAnswer(entry.rowId, { questionId, rev }, answer.text, answerId);
         }
+        if (answer.action === 'stop') {
+          if (entry.type !== 'confirm' || entry.rev !== rev) throw outdated(itemId);
+          await runner.stop({ taskId: entry.taskId, runId: entry.runId });
+          return;
+        }
         const rowIds = entry.type === 'confirm' ? entry.rows.map((row) => row.id) : [];
         const target = { stepId: entry.stepId, attempt: entry.attempt, rowIds, rev };
         const decision = answer.action === 'approve'
           ? { type: 'approve' as const, choice: answer.choice }
-          : { type: 'reject' as const, comment: answer.comment };
+          : answer.action === 'reject'
+            ? { type: 'reject' as const, comment: answer.comment }
+            : { type: 'recheck' as const };
         await runner.decide({ taskId: entry.taskId, runId: entry.runId }, target, decision, answerId);
       } catch (err) {
         throw refusalOf(itemId, err);

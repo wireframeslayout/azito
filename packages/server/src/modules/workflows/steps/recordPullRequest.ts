@@ -1,6 +1,7 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { GitProviderService } from '../../git/providers/GitProviderService';
-import type { IProjectRepository } from '../../projects/Project';
+import type { RemotePullRequest } from '../../git/providers/types';
+import type { IProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
@@ -9,6 +10,19 @@ import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 export interface PullRequestDeps {
   projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
   gitProvider: Pick<GitProviderService, 'findPullRequestByBranch'>;
+}
+
+/** The open pull request of a branch of the repository itself: one of a fork's branch of the same name is not it. */
+export async function findOwnPullRequest(
+  gitProvider: PullRequestDeps['gitProvider'], repository: ProjectRepositoryWithToken, branch: string,
+): Promise<RemotePullRequest | null> {
+  const found = await gitProvider.findPullRequestByBranch(repository, branch);
+  return found && found.headBranch === branch && found.fromFork === false ? found : null;
+}
+
+/** Called inside a `writeStepsRun`. */
+export function setRunPullRequest(db: SqliteDatabase, runId: number, url: string): void {
+  db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(url, runId);
 }
 
 /**
@@ -28,8 +42,8 @@ export async function recordPullRequest(db: SqliteDatabase, run: RunRef, deps: P
   const repository = deps.projectRepo.findRepositoryById(asked.id);
   // One that has since been pointed elsewhere is not the one the branch was pushed to.
   if (!branch || !repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) return false;
-  const found = await deps.gitProvider.findPullRequestByBranch(repository, branch);
-  if (!found || found.headBranch !== branch || found.fromFork !== false) return false;
-  writeStepsRun(db, run, () => db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(found.htmlUrl, run.runId));
+  const found = await findOwnPullRequest(deps.gitProvider, repository, branch);
+  if (!found) return false;
+  writeStepsRun(db, run, () => setRunPullRequest(db, run.runId, found.htmlUrl));
   return true;
 }
