@@ -70,6 +70,7 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
     fingerprint: found.length === 0 ? JSON.stringify(body).length.toString(16).padStart(8, '0') + [...JSON.stringify(body)].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7).toString(16) : null,
     workflow: { name: 'batch', label: 'Batch', layer: 'global' },
     steps: [step('items', { kind: 'threads', workflow: 'each', skill: null, profiles: [] })],
+    pushes,
     target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: false, continues: null, repository: null },
     previousWorktree,
     externalText: ownText,

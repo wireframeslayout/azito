@@ -48,9 +48,10 @@ export function useShownRun({ thread, tabs, sessionId, showRun, onRunShown }: Sh
     }
     const { run } = thread;
     if (!first || run?.engine !== 'steps' || !AT_WORK.has(run.status)) return;
-    const tab = tabs.items.find((item) => item.tab.status === 'ok' && item.tab.kind === 'workflow');
-    const onRun = tab && (tab.tab.data as TabData['workflow']).runId;
-    if (onRun === run.id) return;
+    const [tab] = tabs.items.flatMap(({ key, tab: held }) => (
+      held.status === 'ok' && held.kind === 'workflow' ? [{ key, runId: (held.data as TabData['workflow']).runId }] : []
+    ));
+    if (tab?.runId === run.id) return;
     const inFront = tabs.activeId === null || tabs.activeId === `conversations:${thread.id}`;
     if (!traversed && asked.current === undefined && inFront) tabs.open('workflow', { threadId: thread.id, runId: run.id });
     else if (tab && !(wentBackOrForward && navigation === 'POP')) tabs.setData(tab.key, { threadId: thread.id, runId: run.id });
