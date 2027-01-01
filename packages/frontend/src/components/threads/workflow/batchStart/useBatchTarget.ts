@@ -46,6 +46,8 @@ export function useBatchTarget(threadId: number, active: boolean) {
   const [notice, setNotice] = useState<BatchNotice | null>(null);
   /** Added and not yet among the candidates: chosen once they are. */
   const [adding, setAdding] = useState<number[]>([]);
+  /** Those an added issue already had a sub-thread for. */
+  const [reused, setReused] = useState<ReadonlySet<number>>(new Set());
   /** By sub-thread, what was said to have been read, as it was. */
   const [read, setRead] = useState<ReadonlyMap<number, string>>(new Map());
 
@@ -142,8 +144,10 @@ export function useBatchTarget(threadId: number, active: boolean) {
       update((held) => leaveOut(held, id).selection);
       setNotice(unlinked.length > 0 ? { kind: 'left', threadId: id, others: unlinked } : null);
     },
-    add: (ids: number[]) => {
-      setAdding((held) => [...held, ...ids]);
+    reused,
+    add: (id: number, wasThere = false) => {
+      setAdding((held) => [...held, id]);
+      if (wasThere) setReused((held) => new Set(held).add(id));
       refresh();
     },
     setRequest: (id: number, request: string) => update((held) => change(held, id, { request })),

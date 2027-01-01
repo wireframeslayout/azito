@@ -26,6 +26,8 @@ interface BatchItemCardProps {
   /** Its request was changed elsewhere and has not been looked at. */
   textChanged: boolean;
   read: boolean;
+  /** An issue that was added already had this sub-thread. */
+  reused: boolean;
   /** The batch before had taken it in. */
   wasDone: boolean;
   headRef: Ref<HTMLParagraphElement>;
@@ -41,7 +43,7 @@ interface BatchItemCardProps {
 
 /** One sub-thread as a choice for the batch, with what is to be done in it once it is chosen. */
 export default function BatchItemCard(props: BatchItemCardProps) {
-  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, wasDone, headRef, titleOf } = props;
+  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, reused, wasDone, headRef, titleOf } = props;
   const { t } = useTranslation('workspace');
   const [open, setOpen] = useState<boolean | null>(null);
   const ids = { title: useId(), request: useId(), detail: useId() };
@@ -70,6 +72,7 @@ export default function BatchItemCard(props: BatchItemCardProps) {
       </div>
       {/* The preview says the same of a chosen one. */}
       {reason && !problems.some((problem) => problem.code === unavailable!.code) && <p className="workflow-meta">{reason}</p>}
+      {reused && <p className="workflow-meta" role="status">{t('workflow.batchStart.reused')}</p>}
       {!item && wasDone && <p className="workflow-meta">{t('workflow.batchStart.staysMerged')}</p>}
       {problems.map((problem, index) => (
         <p key={index} className="batch-problem"><ProblemText problem={problem} /></p>

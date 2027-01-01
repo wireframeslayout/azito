@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BatchCandidate, WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 import i18n from '../../../../i18n';
-import { callApiWithStatus, callApiWithStatusAt } from '../../../../api/contractClient';
+import { callApiAt, callApiWithStatus, callApiWithStatusAt } from '../../../../api/contractClient';
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import type { ThreadDetail } from '../../threadTypes';
 import { TYPING_PAUSE_MS } from '../useWorkflowPreview';
@@ -37,6 +37,7 @@ let external: Record<number, string>;
 let pushes: boolean;
 /** A start gets no answer; withdrawing it says it had made the run. */
 let startLost: boolean;
+let fromIssue: object;
 let ownText: WorkflowRunPreview['externalText'];
 let resume: Record<number, Resume>;
 /** For what the hub makes of a sub-thread by what is sent for it. */
@@ -109,6 +110,7 @@ beforeEach(async () => {
       asked.push(input!.body!);
       return { status: 200, body: preview(input!.body!) };
     }
+    if (route === 'POST /api/threads/:id/subthreads/from-issue') return { status: 200, body: fromIssue };
     if (route === 'POST /api/threads/:id/workflow-runs/withdraw') return { status: 200, body: { run: { id: 9 } } };
     if (startLost) throw new Error('lost');
     return { status: 201, body: { run: { id: 9 } } };
@@ -197,6 +199,24 @@ describe('choosing the sub-threads', () => {
     await press(screen.getByRole('button', { name: 'Cancel and go back' }));
     expect(open).toHaveBeenCalled();
     expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
+  });
+
+  it('says that an added issue already had its sub-thread', async () => {
+    vi.mocked(callApiWithStatusAt).mockImplementation((async (route: string) => (route === 'GET /api/projects/:id'
+      ? { status: 200, body: { repositories: [{ id: 4, provider: 'github', owner: 'acme', repoName: 'app', name: null }] } }
+      : { status: 200, body: [{ serverName: 'here', workingDirectory: '/p' }] })) as never);
+    vi.mocked(callApiAt).mockImplementation((async (route: string) => (route === 'GET /api/projects/:id/remote-issues'
+      ? { issues: [{ number: 5, title: 'Issue 5', body: 'b', htmlUrl: 'https://github.com/acme/app/issues/5', isPullRequest: false }], hasMore: false }
+      : { branches: [] })) as never);
+    fromIssue = { threadId: 2, created: false, archived: false };
+    await mount();
+    await press(screen.getByRole('button', { name: 'Add from issues' }));
+    for (let i = 0; i < 4; i++) await wait();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Issue 5/ }));
+    await press(screen.getByRole('button', { name: /^Add \(1\)/ }));
+    await settle();
+    expect(within(card(2)).getByText('Using the sub-thread that is already there.')).toBeInTheDocument();
+    expect(chooser(2)).toBeChecked();
   });
 
   it('says the issue a sub-thread was made from', async () => {

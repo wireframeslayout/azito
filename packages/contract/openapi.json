@@ -57526,6 +57526,12 @@
                               "null"
                             ]
                           },
+                          "issueNumber": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
                           "unavailable": {
                             "anyOf": [
                               {
@@ -57552,6 +57558,7 @@
                           "threadId",
                           "title",
                           "description",
+                          "issueNumber",
                           "unavailable"
                         ]
                       }
@@ -117705,6 +117712,9 @@
                             "maxParallel": {
                               "type": "number"
                             },
+                            "pushes": {
+                              "type": "boolean"
+                            },
                             "items": {
                               "type": "array",
                               "items": {
@@ -118276,6 +118286,7 @@
                           },
                           "required": [
                             "maxParallel",
+                            "pushes",
                             "items",
                             "previous",
                             "workflow",
@@ -119152,6 +119163,9 @@
                         "maxParallel": {
                           "type": "number"
                         },
+                        "pushes": {
+                          "type": "boolean"
+                        },
                         "items": {
                           "type": "array",
                           "items": {
@@ -119723,6 +119737,7 @@
                       },
                       "required": [
                         "maxParallel",
+                        "pushes",
                         "items",
                         "previous",
                         "workflow",

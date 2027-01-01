@@ -1784,7 +1784,8 @@
       "footSeparator": " · ",
       "laterRequest": "Request for after the batch (given to the later steps)",
       "ownRequest": "Request for this batch (kept with the run)",
-      "staysMerged": "What was brought in before stays on the branch."
+      "staysMerged": "What was brought in before stays on the branch.",
+      "reused": "Using the sub-thread that is already there."
     }
   }
 }

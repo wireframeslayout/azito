@@ -63,7 +63,7 @@ it('adds what was chosen one by one, with the issue\'s text, and closes', async 
   tick(/Issue 1/);
   tick(/Issue 2/);
   await press(/Add \(2\)/);
-  expect(added.mock.calls).toEqual([[[11]], [[12]]]);
+  expect(added.mock.calls).toEqual([[11, false], [12, true]]);
   expect(vi.mocked(callApiWithStatus).mock.calls[0][2]?.signal).toBeInstanceOf(AbortSignal);
   expect(vi.mocked(callApiWithStatus).mock.calls[0][1]).toEqual({
     params: { id: '612' }, body: { url: 'https://github.com/acme/app/issues/1', title: 'Issue 1', body: 'body 1' },

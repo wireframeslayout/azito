@@ -118,6 +118,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
               read={view !== undefined && batch.read.get(id) === outsideKey(view)}
               headRef={headRef(id)}
               titleOf={titleOf}
+              reused={batch.reused.has(id)}
               wasDone={batch.previous.some((each) => each.threadId === id && each.state === 'done')}
               onToggle={(chosen) => batch.toggle(id, chosen)}
               onRequest={(request) => batch.setRequest(id, request)}
@@ -146,7 +147,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
       )}
       {adding === 'new' && (
         <SubthreadDialog parent={{ id: threadId, projectId }} lockProject onClose={() => setAdding(null)}
-          onCreated={(made) => { setAdding(null); batch.add([made.id]); }} />
+          onCreated={(made) => { setAdding(null); batch.add(made.id); }} />
       )}
     </section>
   );

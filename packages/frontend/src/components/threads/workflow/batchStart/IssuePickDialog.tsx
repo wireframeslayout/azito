@@ -28,8 +28,8 @@ type Added =
 interface IssuePickDialogProps {
   threadId: number;
   projectId: number;
-  /** The sub-threads that are there for the issues now. */
-  onAdded: (threadIds: number[]) => void;
+  /** A sub-thread that is there for an issue now; `reused`: it was there before. */
+  onAdded: (threadId: number, reused: boolean) => void;
   onOpenThread: (threadId: number, title: string) => void;
   onClose: () => void;
 }
@@ -113,7 +113,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
       const result = await addOne(issue);
       setResults((held) => new Map(held).set(url, result));
       if (result.kind === 'added' || result.kind === 'there') {
-        onAdded([result.threadId]);
+        onAdded(result.threadId, result.kind === 'there');
         setChosen((held) => { const next = new Map(held); next.delete(url); return next; });
       } else {
         all = false;

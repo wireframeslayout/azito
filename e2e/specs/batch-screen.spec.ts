@@ -108,7 +108,7 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
         await card(page, title).getByRole('button', { name: /依頼文と順番/ }).click();
         await card(page, title).getByRole('checkbox', { name: after }).check();
       }
-      await expect(dialog(page).getByRole('list', { name: '進む順' }).locator(':scope > li')).toHaveCount(3);
+      await expect(dialog(page).getByRole('list', { name: '順番の指定' }).getByRole('listitem')).toHaveCount(3);
       await dialog(page).getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('まとめて進める');
       await expect(dialog(page).getByRole('button', { name: '始める', exact: true })).toBeDisabled();
       await readOutsideTexts(page, 2);
@@ -125,7 +125,8 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
       await dialog(page).getByRole('radio', { name: /前の続き/ }).check();
       await expect(card(page, '外のイシュー甲').getByText('引き継ぐ（済み）')).toBeVisible();
       await expect(dialog(page).locator('.batch-item[data-chosen]')).toHaveCount(3);
-      await readOutsideTexts(page, 2);
+      // The carried one is not run again: only the other one's outside text is to be read.
+      await readOutsideTexts(page, 1);
       await dialog(page).getByRole('button', { name: '始める', exact: true }).click();
       await expect(dialog(page)).toBeHidden();
       await statesUntil(parent, (run) => run.status === 'review');

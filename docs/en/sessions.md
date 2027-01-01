@@ -288,14 +288,16 @@ Rules:
 A workflow with `target.many = true` adds a field for the sub-threads.
 
 - Choose sub-threads. One that cannot be chosen (archived, a run at work, held by another batch) says why. The list is `GET /api/threads/:id/batch-candidates` (title, description and that reason; no git is read, so the preview is what decides whether a run can be started)
-- **Add from issues**: each chosen issue of a registered repository gets one sub-thread (`POST /api/threads/:id/subthreads/from-issue { url, title, body }`). A child of the same issue (host, repository, number) is returned instead of a second one being made (`archived: true` when it is archived). A new one is `untrusted` with the issue's body as its description, so all of it has to be read before the start. A `read` client is given nothing of it until it has run; afterwards it sees what it sees of an imported task
+- **Add from issues**: each chosen issue of a registered repository gets one sub-thread (`POST /api/threads/:id/subthreads/from-issue { url, title, body }`). A child **made from** the same issue (host, repository, number) is returned instead of a second one being made (`archived: true` when it is archived); it keeps `source` and the issue's URL as `source_ref`. A child that only refers to the issue is not used. A new one is `untrusted` with the issue's body as its description, so all of it has to be read before the start. A `read` client is given nothing of it until it has run; afterwards it sees what it sees of an imported task
 - Each has its own request (at first that of the batch before when going on, else the description) and what it starts after. The overall request is used by the steps after the batch and is not passed to the sub-threads
-- A request that was rewritten is part of what has to be read where the sub-thread holds text from outside
+- A request that was rewritten is part of what has to be read where the sub-thread holds text from outside. Nothing has to be read of a carried one, as it is not run
+- When the description of a sub-thread whose request was not rewritten changes elsewhere, its card opens with the new text and nothing starts until it was looked at
+- Choosing one again after removing it brings back what was written and chosen for it
 - The choice is kept in that browser until the start (and deleted if the device becomes read-only)
 
 ##### Going on from the batch before
 
-Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens, and `resume.choices` what `previous` may say. To **leave one out**, do not list it in `items`.
+Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens, and `resume.choices` the values of `previous` that make something else of it. `batch.pushes` says whether the parent's workflow has a step that pushes, which is what makes the one PR. To **leave one out**, do not list it in `items`.
 
 | How it was | `verdict` | `previous` it takes |
 |---|---|---|
