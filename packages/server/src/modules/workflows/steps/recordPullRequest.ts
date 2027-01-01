@@ -20,9 +20,8 @@ export async function findOwnPullRequest(
   return found && found.headBranch === branch && found.fromFork === false ? found : null;
 }
 
-/** Called inside a `writeStepsRun`. */
-export function setRunPullRequest(db: SqliteDatabase, runId: number, url: string): void {
-  db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(url, runId);
+export function setRunPullRequest(db: SqliteDatabase, run: RunRef, url: string): void {
+  writeStepsRun(db, run, () => db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(url, run.runId));
 }
 
 /**
@@ -44,6 +43,6 @@ export async function recordPullRequest(db: SqliteDatabase, run: RunRef, deps: P
   if (!branch || !repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) return false;
   const found = await findOwnPullRequest(deps.gitProvider, repository, branch);
   if (!found) return false;
-  writeStepsRun(db, run, () => setRunPullRequest(db, run.runId, found.htmlUrl));
+  setRunPullRequest(db, run, found.htmlUrl);
   return true;
 }

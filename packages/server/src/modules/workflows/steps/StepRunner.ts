@@ -638,7 +638,7 @@ export class StepRunner {
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
     this.rows.update(stepRowId, { state, pushCheck: decided.pushCheck });
-    if (decided.prUrl !== null) setRunPullRequest(this.db, run.runId, decided.prUrl);
+    if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
   }
 
