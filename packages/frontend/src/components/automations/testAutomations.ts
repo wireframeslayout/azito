@@ -35,6 +35,6 @@ export const previewOf = (more: Partial<AutomationPreviewView> = {}): Automation
 
 export const aFire = (id: number, more: Partial<AutomationFireView> = {}): AutomationFireView => ({
   id, number: id, kind: 'due', trigger: 'schedule', state: 'ended', outcome: 'completed', reason: null, reasonDetail: null,
-  childThreadId: 100 + id, childThread: 'open', runId: null, cancelRequested: false, createdAt: '2027-01-01 00:00:00', endedAt: null,
+  childThreadId: 100 + id, childThread: 'open', runId: 200 + id, cancelRequested: false, createdAt: '2027-01-01 00:00:00', endedAt: null,
   issue: null, unattendedAuthor: null, rerunOf: null, ...more,
 });

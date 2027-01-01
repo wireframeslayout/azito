@@ -5,18 +5,22 @@ import RequestHead from './RequestHead';
 import { whatText, whenText } from './summary';
 
 /** When it runs, on what, with which workflow and permissions, and whether it acts outside: the whole in a few lines. */
-export default function ReviewSummary({ view, when }: { view: AutomationPreviewView; /** Said in place of the schedule. */ when?: string }) {
+export default function ReviewSummary({ view, once = false }: {
+  view: AutomationPreviewView;
+  /** Of one run a person starts: no schedule, and nobody's approval is left out. */
+  once?: boolean;
+}) {
   const { t } = useTranslation('automations');
   const { automation, workflow, contents } = view;
   const profiles = contents?.profiles ?? [];
   const unasked = profiles.filter((profile) => profile.permissionMode === 'bypassPermissions');
   const pushes = contents?.steps.some((step) => step.verify === 'push');
-  const authors = automation.target.kind === 'issues' ? automation.target.allowedAuthors : [];
+  const authors = !once && automation.target.kind === 'issues' ? automation.target.allowedAuthors : [];
   // Where a run waits for a person: known before it is left to run by itself.
   const asking = view.steps.filter((step) => step.confirm).map((step) => step.label);
   const authorNames = authors.map((author) => author.login).join(t('form.separator'));
   const items: [string, string][] = [
-    [t('review.head.when'), when ?? whenText(t, automation)],
+    [t('review.head.when'), once ? t('trial.when') : whenText(t, automation)],
     [t('review.head.what'), whatText(t, view)],
     [t('review.head.workflow'), workflow?.label ?? automation.workflow],
     // Unknown, not none, where the contents could not be read.

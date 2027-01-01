@@ -36,7 +36,7 @@ export default function IssuePicker({ projectId, repositoryId, value, disabled, 
         <FormSelect
           value={value !== null && listed.some((issue) => issue.number === value) ? String(value) : ''}
           disabled={disabled || listed.length === 0}
-          onChange={(event) => { if (event.target.value) { setTyped(''); onPick(Number(event.target.value)); } }}
+          onChange={(event) => { if (event.target.value) { setTyped(event.target.value); onPick(Number(event.target.value)); } }}
         >
           <option value="">{t(issues === null ? 'trial.readingList' : listed.length === 0 ? 'trial.noList' : 'trial.choose')}</option>
           {listed.map((issue) => <option key={issue.number} value={issue.number}>{`#${issue.number} ${issue.title}`}</option>)}

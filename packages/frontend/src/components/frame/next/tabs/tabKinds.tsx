@@ -87,6 +87,8 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
     <ThreadView
       threadId={data.threadId}
       sessionId={data.sessionId}
+      showRun={data.showRun}
+      onRunShown={() => setData({ threadId: data.threadId, sessionId: data.sessionId })}
       isVisible={isVisible}
       onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
       onTitle={setTitle}
@@ -350,7 +352,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
-    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
+    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     threadOf: (data) => data.threadId,

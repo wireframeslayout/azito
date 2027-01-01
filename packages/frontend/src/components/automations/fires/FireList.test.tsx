@@ -10,7 +10,7 @@ import FireList from './FireList';
 import { MAX_REREAD_PAGES, PAGE } from './useAutomationFires';
 
 const mocks = vi.hoisted(() => ({
-  openThread: vi.fn(), openActions: vi.fn(), requestOpen: vi.fn(), toast: vi.fn(), confirm: vi.fn(async () => true),
+  openThread: vi.fn(), openActions: vi.fn(), requestOpen: vi.fn(), toast: vi.fn(), confirm: vi.fn(async (_asked: object) => true),
   updated: (_id: number): void => {},
 }));
 vi.mock('../../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
@@ -113,8 +113,9 @@ describe('the fires of an automation', () => {
     fireEvent.pointerDown(pressed, { pointerId: 1, isPrimary: true });
     fires = [aFire(3), ...fires];
     await notice();
-    // The pressed row has not moved: what is new waits below.
-    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('data-fire'))).toEqual(['2', '1', '3']);
+    // Nothing is added while it is pressed: that there is something new is said over the list.
+    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('data-fire'))).toEqual(['2', '1']);
+    expect(screen.getByRole('button', { name: 'There are new runs' })).toBeTruthy();
     await click(row(1).querySelector('button')!);
     expect(mocks.openThread).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalled();
@@ -131,7 +132,7 @@ describe('the fires of an automation', () => {
     fires = [aFire(1, { state: 'started', childThreadId: 55 })];
     await click(row(1).querySelector('button')!);
     expect(mocks.openActions).not.toHaveBeenCalled();
-    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 55, focus: true });
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 55, focus: true, showRun: 201 });
   });
 
   it('says the state changed where a fire that waited is over and has nowhere to go', async () => {
@@ -154,6 +155,61 @@ describe('the fires of an automation', () => {
     expect(calls().some(([route]) => route.endsWith('/cancel'))).toBe(false);
     await click(screen.getByRole('button', { name: 'Cancel run' }));
     expect(calls().find(([route]) => route.endsWith('/cancel'))![1].params.fireId).toBe('1');
+  });
+
+  it('folds nothing anew while pressed, and shows what came at the top when asked', async () => {
+    const skip = { state: 'skipped', childThreadId: null, childThread: null } as const;
+    fires = [aFire(2, { state: 'reserved' }), aFire(1, skip)];
+    await mount();
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row(1), { pointerId: 1, isPrimary: true });
+    fires = [aFire(3), aFire(2, skip), aFire(1, skip)];
+    await notice();
+    expect(screen.queryByRole('button', { name: /Skipped 2 runs/ })).toBeNull();
+    expect(row(2)).toHaveTextContent('Skipped');
+    const arrived = screen.getByRole('button', { name: 'There are new runs' });
+    fireEvent.pointerDown(arrived, { pointerId: 2, isPrimary: true });
+    await click(arrived);
+    expect(screen.getAllByRole('listitem')[0].getAttribute('data-fire')).toBe('3');
+  });
+
+  it('asks again where the fire started while the person was asked to cancel it', async () => {
+    fires = [aFire(1, { state: 'reserved' })];
+    await mount();
+    const started = aFire(1, { state: 'started' });
+    vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input: { query: { state?: string } }) => {
+      if (!route.endsWith('/cancel')) return { status: 200, body: { fires: [started], nextBefore: null } };
+      return input.query.state === 'started'
+        ? { status: 200, body: { fire: started } }
+        : { status: 409, body: { error: 'x', code: 'fire_changed', fire: started } };
+    }) as never);
+    await click(screen.getByRole('button', { name: 'Cancel run' }));
+    expect(mocks.confirm).toHaveBeenCalledTimes(2);
+    expect(mocks.confirm.mock.calls[1]).toMatchObject([{ title: 'Stop #1?', message: expect.stringContaining('The state changed') }]);
+    const sent = calls().filter(([route]) => route.endsWith('/cancel')).map(([, input]) => (input as { query?: unknown }).query);
+    expect(sent).toEqual([{ state: 'reserved' }, { state: 'started' }]);
+  });
+
+  it('reads an old ended fire again when its subthread changes, many at once', async () => {
+    fires = Array.from({ length: 250 }, (_, index) => aFire(250 - index));
+    await mount();
+    for (let page = 1; page < 5; page += 1) await click(screen.getByRole('button', { name: 'Load older runs' }));
+    vi.useFakeTimers();
+    vi.mocked(callApiWithStatus).mockClear();
+    fires = fires.map((fire) => (fire.id <= 2 ? { ...fire, childThread: 'archived' } : fire));
+    act(() => { mocks.updated(101); mocks.updated(102); });
+    await notice(101);
+    expect(reads()).toEqual([{ limit: '50' }, { limit: '100', before: '3' }]);
+    expect(row(1)).toHaveTextContent('The subthread is archived');
+    expect(row(2)).toHaveTextContent('The subthread is archived');
+  }, 30_000);
+
+  it('opens a finished run on its run, and offers no way where no run was made', async () => {
+    fires = [aFire(2), aFire(1, { state: 'failed', runId: null })];
+    await mount();
+    await click(row(2).querySelector('button')!);
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 102, focus: true, showRun: 202 });
+    expect(row(1).querySelector('button.fire-row-main')).toBeNull();
   });
 
   it('runs an ended fire of an issue again through the trial', async () => {

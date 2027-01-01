@@ -463,7 +463,7 @@
           "label": "Automation",
           "on": "On",
           "off": "Off",
-          "paused": "Turned itself off",
+          "paused": "Turned off after a problem",
           "waiting": "{{count}} to approve",
           "failed": "Last run failed",
           "stopped": "Last run stopped",

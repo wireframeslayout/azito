@@ -424,7 +424,8 @@
       "skipped": "Skipped",
       "failed": "Failed",
       "stopped": "Stopped",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "declined": "Declined"
     },
     "operation": {
       "cancel": "Cancel run",
@@ -435,7 +436,9 @@
       "cancelTitle": "Cancel #{{number}}?",
       "cancelMessage": "This run will not start.",
       "stopTitle": "Stop #{{number}}?",
-      "stopMessage": "The work under way is stopped. What it made so far stays."
+      "stopMessage": "The work under way is stopped. What it made so far stays.",
+      "changed": "The state changed. Check it as it is now.",
+      "over": "#{{number}} is already over"
     },
     "reason": {
       "edited_by_other": "Someone other than the author edited it",
@@ -471,8 +474,43 @@
       "run_gone": "The record of the run is gone",
       "stopped_by_user": "Stopped by a person",
       "stopped_by_hub": "Stopped by the hub",
-      "unknown": "Reason: {{code}}"
-    }
+      "unknown": "Reason: {{code}}",
+      "unexpected_error": "Something unexpected failed",
+      "approval_conflict": "The approval had changed",
+      "author_not_chosen": "Choose the authors who need no approval again",
+      "author_not_found": "A chosen author was not found",
+      "author_unreadable": "An author could not be looked up",
+      "batch_called_off": "The batch was called off",
+      "conversations_left": "A conversation has not stopped",
+      "conversations_require_operator": "Stopping the conversations is not permitted",
+      "fire_called_off": "It was called off before it started",
+      "fire_waits": "It cannot be started now",
+      "invalid_snapshot": "What was to be run could not be read",
+      "item_is_self": "A thread cannot work on itself",
+      "item_not_child": "A target is not a subthread",
+      "item_project_mismatch": "A target is of another project",
+      "item_unreadable": "A target could not be read",
+      "owned_by_batch": "A batch is using it",
+      "parent_archived": "The parent thread is archived",
+      "parent_not_found": "The parent thread is gone",
+      "previous_batch_unsettled": "The batch before has not settled",
+      "project_closing": "The project is being deleted",
+      "project_folder_changed": "The project folder changed",
+      "project_mismatch": "It belongs to another project",
+      "project_not_found": "The project is gone",
+      "request_required": "There is no request",
+      "session_not_found": "The conversation is gone",
+      "session_not_in_thread": "The conversation is not of this thread",
+      "step_session_not_openable": "A step conversation cannot be opened",
+      "thread_closing": "The thread is being put away",
+      "thread_not_found": "The thread is gone",
+      "too_deep": "A subthread cannot have subthreads",
+      "workflow_changed": "The workflow or settings changed",
+      "workspace_required": "No place to work in was named",
+      "worktree_changed": "The working tree had changed"
+    },
+    "arrived": "There are new runs",
+    "mixedReasons": "Various reasons"
   },
   "trial": {
     "title": "Try once now: {{name}}",
@@ -492,7 +530,7 @@
     "noList": "No open issues listed",
     "listFailed": "The issues could not be listed. You can give a number.",
     "number": "Issue number",
-    "readIssue": "Read",
+    "readIssue": "View this number",
     "note": {
       "closed": "This issue is closed.",
       "label_missing": "It does not have the target labels."
@@ -501,6 +539,7 @@
     "rerunAsks": "You check the whole text first, whoever wrote it.",
     "textChanged": "The issue text changed. Read the whole of it again.",
     "changed": "What would run changed. Check it again.",
-    "goToFire": "Go to run #{{number}}"
+    "goToFire": "Go to run #{{number}}",
+    "outsideNoPush": "A try really runs commands and changes files."
   }
 }

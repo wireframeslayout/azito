@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import i18n from '../../../i18n';
 import type { AutomationFireView } from '@azito/contract';
@@ -42,8 +44,41 @@ describe('how a fire stands', () => {
       await i18n.changeLanguage(language);
       const t = i18n.getFixedT(language, 'automations');
       for (const code of REASONS) expect(i18n.exists(`automations:fires.reason.${code}`, { lng: language }), `${language} ${code}`).toBe(true);
-      expect(fireReason(t, 'something_new')).toContain('something_new');
-      expect(fireReason(t, null)).toBeNull();
+      const workspace = i18n.getFixedT(language, 'workspace');
+      expect(fireReason(t, workspace, 'something_new')).toContain('something_new');
+      expect(fireReason(t, workspace, null)).toBeNull();
+    }
+  });
+});
+
+describe('the codes the hub writes as reasons', () => {
+  const server = path.resolve(__dirname, '../../../../../server/src/modules');
+  const read = (folder: string) => fs.readdirSync(path.join(server, folder))
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('routes.ts'))
+    .map((file) => fs.readFileSync(path.join(server, folder, file), 'utf8')).join('\n');
+  const starting = ['automations', 'automations/issues', 'workflows/start', 'workflows/snapshot'].map(read).join('\n');
+  const found = (source: string, patterns: RegExp[]) => patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
+  // How a code is written where it can reach a fire: a problem of a start, a refusal of one, or a fire's own reason. Of the
+  // threads only their refusals: the rest of that folder starts nothing.
+  const codes = [...new Set([
+    ...found(starting, [
+      /problem\(\s*'([a-z_]+)'/g, /\bcode: '([a-z_]+)'/g, /WorkflowRunError\((?:\d+, )?'([a-z_]+)'/g, /\breason: '([a-z_]+)'/g,
+      /\bset(?:Failed|Cancelled|Skipped)\([\w.]+, '([a-z_]+)'/g, /field\('[\w.]+', '([a-z_]+)'/g,
+    ]),
+    ...found(read('threads'), [/ThreadError\('([a-z_]+)'/g]),
+  ])];
+
+  it('are found', () => {
+    expect(codes).toEqual(expect.arrayContaining(['profile_not_found', 'no_base_branch', 'server_not_found', 'run_gone', 'issue_closed', 'thread_closing']));
+  });
+
+  it('each have words', async () => {
+    for (const language of ['ja', 'en']) {
+      await i18n.changeLanguage(language);
+      const t = i18n.getFixedT(language, 'automations');
+      const workspace = i18n.getFixedT(language, 'workspace');
+      const unworded = codes.filter((code) => fireReason(t, workspace, code) === t('fires.reason.unknown', { code }));
+      expect(unworded, language).toEqual([]);
     }
   });
 });
@@ -55,6 +90,18 @@ describe('skipped fires said as one', () => {
     const known = new Map<number, string>();
     expect(keys(fireRows(fires, new Set(), false, known))).toEqual(['f:6', 's:3', 'f:2', 'f:1']);
     expect(keys(fireRows(fires, new Set(['s:3']), false, known))).toEqual(['f:6', 's:3', 'f:5', 'f:4', 'f:3', 'f:2', 'f:1']);
+  });
+
+  it('says the reason all of them have, and that they differ where they do', () => {
+    const rows = (fires: AutomationFireView[]) => fireRows(fires, new Set(), false, new Map());
+    expect(rows([skipped(2), skipped(1)])).toMatchObject([{ reason: 'busy' }]);
+    expect(rows([skipped(2), aFire(1, { state: 'skipped', reason: 'superseded' })])).toMatchObject([{ reason: undefined }]);
+  });
+
+  it('does not fold in a fire a person declined', () => {
+    const declined = aFire(2, { state: 'skipped', reason: 'declined' });
+    expect(resultOf(declined)).toBe('declined');
+    expect(keys(fireRows([skipped(3), declined, skipped(1)], new Set(), false, new Map()))).toEqual(['f:3', 'f:2', 'f:1']);
   });
 
   it('keeps the key of a group that grows at either end, and says that more may be among the ones not read', () => {

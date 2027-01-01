@@ -4,7 +4,6 @@ import type { AutomationFireView, AutomationView } from '@azito/contract';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useConfirm } from '../../../hooks/useConfirm';
 import { useHeldStill } from '../../../hooks/useHeldStill';
-import { useKeptPlaces } from '../../../hooks/useKeptPlaces';
 import { useNotificationChannel } from '../../../hooks/useNotificationChannel';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { OWN_GUARD } from '../../../hooks/usePressedTarget';
@@ -21,7 +20,8 @@ import { refusalText } from '../refusalText';
 import TrialDialog from '../trial/TrialDialog';
 import { useGoToFix } from '../useGoToFix';
 import { useSeenReload } from '../useSeenReload';
-import { fireRows, operationOf, type FireOperation } from './fireModel';
+import { fireReason } from './fireReason';
+import { destinationOfFire, fireRows, isFoldable, operationOf, type FireOperation } from './fireModel';
 import FireRow from './FireRow';
 import { readFire, useAutomationFires } from './useAutomationFires';
 import './fires.css';
@@ -35,8 +35,9 @@ interface FireListProps {
 /** The fires of the automation of a thread, newest first, with what can be done with each. */
 export default function FireList({ automation, isVisible, open }: FireListProps) {
   const { t } = useTranslation('automations');
+  const { t: workspace } = useTranslation('workspace');
   const { threadId } = automation;
-  const { list, error, refresh, loadMore, loadingMore, moreError } = useAutomationFires(automation.id);
+  const { list, error, refresh, touch, loadMore, loadingMore, moreError } = useAutomationFires(automation.id);
   const confirm = useConfirm();
   const { showToast } = useToast();
   const openThread = useOpenThread();
@@ -52,18 +53,39 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
 
   const reload = useSeenReload(refresh, isVisible);
   useNotificationChannel({
-    onThreadUpdated: (id) => { if (id === threadId || list?.fires.some((fire) => fire.childThreadId === id)) reload(); },
+    onThreadUpdated: (id) => {
+      const ofSubthread = list?.fires.find((fire) => fire.childThreadId === id);
+      if (ofSubthread) touch(ofSubthread.id);
+      if (ofSubthread || id === threadId) reload();
+    },
     onConnected: reload,
   });
 
   const { still, handlers: stillHandlers } = useHeldStill();
   const sayChanged = () => showToast(t('fires.changed'), { error: true });
   const guard = usePressGuard(sayChanged);
-  const [group] = useKeptPlaces(
-    [{ id: 'fires', rows: fireRows(list?.fires ?? [], openGroups, list?.nextBefore != null, groupKeys.current) }],
-    still,
-    [...openGroups].join(),
-  );
+
+  /**
+   * While something is pressed nothing is added and nothing is folded anew: the fires there were, each as it was folded.
+   * What came since waits, and older ones asked for are added at the end.
+   */
+  const frozen = useRef(new Map<number, boolean>());
+  const [, setShownAgain] = useState(0);
+  const fires = list?.fires ?? [];
+  if (!still || frozen.current.size === 0) frozen.current = new Map(fires.map((fire) => [fire.id, isFoldable(fire)]));
+  else {
+    const oldest = Math.min(...frozen.current.keys());
+    for (const fire of fires) if (fire.id < oldest) frozen.current.set(fire.id, isFoldable(fire));
+  }
+  const shown = fires.filter((fire) => frozen.current.has(fire.id));
+  const waitingBelow = fires.length - shown.length;
+  const rows = fireRows(shown, openGroups, list?.nextBefore != null, groupKeys.current, (fire) => frozen.current.get(fire.id)!);
+  const showNew = () => {
+    frozen.current.clear();
+    setShownAgain((count) => count + 1);
+    // The button goes: the keyboard goes to the newest.
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-main]')?.focus());
+  };
 
   const said = (body: unknown, status: number) => {
     const refusal = refusalOf(body);
@@ -79,8 +101,8 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
       if (now?.state === 'waiting_approval') {
         store.requestOpen({ source: 'automation_fire', id: String(now.id) }, threadId);
         openActions({ threadId });
-      } else if (now && now.childThreadId !== null && now.childThread !== 'gone') {
-        openThread({ threadId: now.childThreadId, focus: true });
+      } else if (now && destinationOfFire(now) === 'thread') {
+        openThread({ threadId: now.childThreadId!, focus: true, showRun: now.runId ?? undefined });
       } else {
         sayChanged();
         refresh();
@@ -98,10 +120,12 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
     root.current?.querySelector<HTMLElement>(`[data-fire="${id}"] [data-main]`)?.focus();
   });
 
-  const callOff = async (fire: AutomationFireView, operation: 'cancel' | 'stop') => {
+  /** `changed`: it moved on while the person was asked, and they are asked about it as it is now. */
+  const callOff = async (fire: AutomationFireView, operation: 'cancel' | 'stop', changed = false) => {
+    const message = t(`fires.confirm.${operation}Message`);
     const asked = await confirm({
       title: t(`fires.confirm.${operation}Title`, { number: fire.number }),
-      message: t(`fires.confirm.${operation}Message`),
+      message: changed ? `${t('fires.confirm.changed')}\n${message}` : message,
       confirmLabel: t(`fires.operation.${operation}`),
       danger: true,
     });
@@ -109,9 +133,14 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
     setBusy((now) => new Set(now).add(fire.id));
     try {
       const answer = await callApiWithStatus('POST /api/automations/:id/fires/:fireId/cancel', {
-        params: { id: String(automation.id), fireId: String(fire.id) },
+        params: { id: String(automation.id), fireId: String(fire.id) }, query: { state: fire.state },
       });
-      if (answer.status !== 200) showToast(said(answer.body, answer.status), { error: true });
+      const now = (answer.body as { code?: string; fire?: AutomationFireView });
+      if (answer.status === 409 && now.code === 'fire_changed' && now.fire) {
+        const next = operationOf(now.fire, automation.target.kind);
+        if (next === 'cancel' || next === 'stop') void callOff(now.fire, next, true);
+        else showToast(t('fires.confirm.over', { number: fire.number }), { error: true });
+      } else if (answer.status !== 200) showToast(said(answer.body, answer.status), { error: true });
     } catch {
       showToast(t('bar.noAnswer'), { error: true });
     } finally {
@@ -155,15 +184,19 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
             <VisibleText text={t('fires.stale')} />
           </Notice>
         )}
-        {group.rows.length === 0 && <EmptyState title={t('fires.empty')} />}
+        {waitingBelow > 0 && (
+        <div className="fire-new" role="status">
+          <Button size="sm" data-press={pressValue('new', 'new')} onClick={showNew}>{t('fires.arrived')}</Button>
+        </div>
+      )}
+      {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
         <ul className="fire-rows">
-          {group.rows.map((row) => (row.kind === 'fire' ? (
+          {rows.map((row) => (row.kind === 'fire' ? (
             <li key={row.key} data-fire={row.fire.id}>
               <FireRow
                 fire={row.fire}
                 grouped={row.grouped}
-                gone={row.gone}
-                operation={operationOf(row.fire, automation.target.kind)}
+                  operation={operationOf(row.fire, automation.target.kind)}
                 rerunNumber={list.fires.find((fire) => fire.id === row.fire.rerunOf)?.number}
                 busy={busy.has(row.fire.id)}
                 onOpen={() => void openFire(row.fire)}
@@ -174,15 +207,15 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
             <li key={row.key}>
               <button
                 type="button"
-                className={`fire-group row-hover${row.gone ? ' is-gone' : ''}`}
+                className="fire-group row-hover"
                 aria-expanded={row.open}
-                disabled={row.gone}
                 data-press={pressValue('group', row.key, row.open)}
                 onClick={() => setOpenGroups((now) => new Set(row.open ? [...now].filter((key) => key !== row.key) : [...now, row.key]))}
               >
                 <Icon name={row.open ? 'chevron-down' : 'chevron-right'} size={14} />
                 {t(row.more ? 'fires.skippedAtLeast' : 'fires.skipped', { count: row.count })}
                 <span className="fire-row-meta">#{row.fires[row.fires.length - 1].number}–#{row.fires[0].number}</span>
+                <span className="fire-row-meta">{row.reason === undefined ? t('fires.mixedReasons') : fireReason(t, workspace, row.reason)}</span>
               </button>
             </li>
           )))}

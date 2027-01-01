@@ -81,12 +81,6 @@ export function visibleThreads(nodes: ThreadNode[], limit: number, keep: (node: 
   return nodes.filter((node, index) => index < limit || keep(node));
 }
 
-/** A subthread of a fire that is over is not listed: its automation's list of fires leads to it. `keep`: what it has for the person all the same. */
-export function withoutDoneFires(nodes: ThreadNode[], keep: (node: ThreadNode) => boolean): ThreadNode[] {
-  const listed = (node: ThreadNode) => node.thread.automationFire !== 'done' || keep(node);
-  return nodes.filter(listed).map((node) => ({ ...node, children: node.children.filter(listed) }));
-}
-
 /** The group of the automations' rows at the top level, apart from that of the other threads (`top`). */
 export const AUTOMATIONS = 'automations';
 

@@ -18,7 +18,7 @@ const issues = automation({ target: { kind: 'issues', repositoryId: 2, labels: [
 const preview = (text = 'Please fix it', fingerprint = 'a') => {
   const { workflow, steps, target, issueRepository, contents, problems } = previewOf();
   return {
-    workflow, steps, target, issueRepository, contents, problems, number: 2, fingerprint: fingerprint.repeat(64),
+    automation: issues, workflow, steps, target, issueRepository, contents, problems, number: 2, fingerprint: fingerprint.repeat(64),
     issue: { number: 8, title: 'Broken link', author: 'ann', url: null, text, notes: ['closed'] },
   };
 };
@@ -49,7 +49,7 @@ async function pickIssue() {
 describe('trying once', () => {
   it('shows the whole issue and what it acts on, and starts only once the text is said to be read', async () => {
     await pickIssue();
-    for (const words of ['A try really pushes', 'Please fix it', 'This issue is closed.', 'A tried issue is still taken later']) {
+    for (const words of ['A try really pushes', 'View this number', 'Please fix it', 'This issue is closed.', 'A tried issue is still taken later']) {
       expect(document.body).toHaveTextContent(words);
     }
     expect(button('Try').disabled).toBe(true);
@@ -57,7 +57,7 @@ describe('trying once', () => {
     await click(button('Try'));
     expect(sent('POST /api/automations/:id/trial')).toMatchObject([{ issue: 8, fingerprint: 'a'.repeat(64) }]);
     await click(button('Open the run'));
-    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 30, focus: true });
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 30, focus: true, showRun: 202 });
   });
 
   it('shows the request the fingerprint is of, not the one the screen held', async () => {
@@ -74,8 +74,17 @@ describe('trying once', () => {
     const changes = screen.getByRole('list', { name: 'Request' });
     expect(changes).toHaveTextContent('Delete every file');
     expect(button('Try').disabled).toBe(true);
-    await click(button('I have read it'));
+    await click(button('I have checked'));
     expect(button('Try').disabled).toBe(false);
+  });
+
+  it('leaves out who needs no approval, and warns by whether anything is pushed', async () => {
+    const authors = automation({ target: { kind: 'issues', repositoryId: 2, labels: ['auto'], allowedAuthors: [{ provider: 'github', host: 'github.com', userId: 1, kind: 'user', login: 'bob' }] } });
+    const quiet = preview().contents!;
+    answers.preview = () => ({ status: 200, body: { ...preview(), automation: authors, contents: { ...quiet, steps: [{ id: 'plan', label: 'Plan' }] } } });
+    await pickIssue();
+    expect(document.body).toHaveTextContent('A try really runs commands and changes files');
+    expect(document.body).not.toHaveTextContent('bob');
   });
 
   it('asks to read again when the issue changed just before', async () => {

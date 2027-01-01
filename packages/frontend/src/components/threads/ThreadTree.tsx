@@ -21,9 +21,10 @@ import { CompactState } from '../ui/EmptyState';
 import ThreadListLoading from './ThreadListLoading';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
-import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, withoutDoneFires, type ThreadNode, type ThreadRowModel } from './threadList';
+import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
 import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadSignals';
 import { useThreadRowMenu, type RowTarget } from './useThreadRowMenu';
+import { useViewedRun } from './useViewedRun';
 import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
 
@@ -86,6 +87,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   /** Numbers the times a pressed row was found gone, so that each is said. */
   const [goneNotice, setGoneNotice] = useState(0);
   const viewed = useViewed(chats, viewedTab);
+  const viewedRun = useViewedRun(viewed.threadId, threads, loaded);
   /** The row whose archiving was chosen, and its place: the focus goes near it once it has left. */
   const leaving = useRef<{ key: string; index: number } | null>(null);
   const rowsRef = useRef<ThreadRowModel[]>([]);
@@ -103,15 +105,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   /** The rows on screen, and what stands around them, as last drawn. */
   const drawn = useRef({ view: '', keys: new Set<string>(), more: 0, stale: false });
   const tree = useMemo(() => {
-    const all = buildThreadTree(threads, chats);
+    const all = buildThreadTree(viewedRun ? [...threads, viewedRun] : threads, chats);
     return projectId === undefined ? all : all.filter((node) => node.thread.projectId === projectId);
-  }, [threads, chats, projectId]);
+  }, [threads, viewedRun, chats, projectId]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
-  const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
-    || node.chats.some((chat) => chat.id === viewed.sessionId)
-    || node.children.some(isViewed);
-  const listed = withoutDoneFires(tree, (node) => mustShow(totalSignals(node, sources)) || isViewed(node));
-  const totals = new Map(listed.map((node) => [node.thread.id, totalSignals(node, sources)]));
+  const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   /** Another one whenever there is something new to show. */
   const changed = useMemo(() => ({ tree, sources }), [tree, sources]);
   // An open menu holds the list too, and is not a list left alone.
@@ -121,12 +119,15 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   // Asking for more, and a list left alone, lay it out anew; nothing else does while it is held.
   const view = `${limit}:${rests}`;
   const placed = (still || usingKeys || menu.isOpen) && drawn.current.view === view && drawn.current.keys.size > 0 ? drawn.current.keys : null;
+  const isViewed = (node: ThreadNode): boolean => node.thread.id === viewed.threadId
+    || node.chats.some((chat) => chat.id === viewed.sessionId)
+    || node.children.some(isViewed);
   // Automations are all drawn: they are few, and are not what "more" is of.
-  const threadsListed = listed.filter((node) => !node.thread.automation);
+  const threadsListed = tree.filter((node) => !node.thread.automation);
   const threadsShown = visibleThreads(threadsListed, limit, (node) => mustShow(totals.get(node.thread.id)!)
     || isViewed(node)
     || placed?.has(threadKey(node.thread.id)) === true);
-  const shown = [...threadsShown, ...listed.filter((node) => node.thread.automation)];
+  const shown = [...threadsShown, ...tree.filter((node) => node.thread.automation)];
   const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
   const more = placed ? drawn.current.more : threadsListed.length - threadsShown.length;
   const rows = threadRows(groups, open, more > 0 ? 1 : 0);

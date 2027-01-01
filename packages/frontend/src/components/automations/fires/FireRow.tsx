@@ -17,6 +17,7 @@ const RESULTS: Record<FireResult, { tone: ChipTone; icon: IconName }> = {
   waiting_approval: { tone: 'orange', icon: 'warning' },
   queued: { tone: 'default', icon: 'history' },
   skipped: { tone: 'default', icon: 'chevron-right' },
+  declined: { tone: 'default', icon: 'circle-stop' },
   failed: { tone: 'red', icon: 'warning' },
   stopped: { tone: 'default', icon: 'circle-stop' },
   cancelled: { tone: 'default', icon: 'circle-stop' },
@@ -26,7 +27,6 @@ interface FireRowProps {
   fire: AutomationFireView;
   /** One of the fires a row of skipped ones stands for. */
   grouped: boolean;
-  gone: boolean;
   operation: FireOperation | null;
   /** The number of the fire this one runs again, where it is among those read. */
   rerunNumber?: number;
@@ -35,11 +35,13 @@ interface FireRowProps {
   onOperate: (operation: FireOperation) => void;
 }
 
-export default function FireRow({ fire, grouped, gone, operation, rerunNumber, busy, onOpen, onOperate }: FireRowProps) {
+export default function FireRow({ fire, grouped, operation, rerunNumber, busy, onOpen, onOperate }: FireRowProps) {
   const { t, i18n } = useTranslation('automations');
+  const { t: workspace } = useTranslation('workspace');
   const result = resultOf(fire);
-  const destination = gone ? null : destinationOfFire(fire);
-  const reason = fireReason(t, fire.reason);
+  const destination = destinationOfFire(fire);
+  // The result says a declined one already.
+  const reason = result === 'declined' ? null : fireReason(t, workspace, fire.reason);
   const trigger = fire.trigger === 'rerun' && rerunNumber !== undefined
     ? t('fires.trigger.rerunOf', { number: rerunNumber })
     : t(`fires.trigger.${fire.trigger}`);
@@ -66,11 +68,11 @@ export default function FireRow({ fire, grouped, gone, operation, rerunNumber, b
     </>
   );
   return (
-    <div className={`fire-row${grouped ? ' is-grouped' : ''}${gone ? ' is-gone' : ''}`}>
+    <div className={`fire-row${grouped ? ' is-grouped' : ''}`}>
       {destination
         ? <button type="button" className="fire-row-main row-hover" data-main data-press={pressValue('open', String(fire.id), destination)} onClick={onOpen}>{body}</button>
         : <div className="fire-row-main" tabIndex={-1} data-main>{body}</div>}
-      {operation && !gone && (
+      {operation && (
         <Button size="sm" variant="ghost" loading={busy} data-press={pressValue('operate', String(fire.id), operation, fire.state)} onClick={() => onOperate(operation)}>
           {t(`fires.operation.${operation}`)}
         </Button>

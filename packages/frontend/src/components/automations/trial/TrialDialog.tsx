@@ -14,7 +14,7 @@ import { Button, LoadingState, Notice, VisibleText } from '../../ui';
 import '../automations.css';
 import { destinationOfFire } from '../fires/fireModel';
 import { refusalText } from '../refusalText';
-import { changesBetween } from '../review/approvedChanges';
+import { changesBetween, settingsBetween } from '../review/approvedChanges';
 import ChangeList from '../review/ChangeList';
 import type { Destination } from '../review/destinationOf';
 import ReviewDetails from '../review/ReviewDetails';
@@ -54,14 +54,19 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
   const startable = !!view?.fingerprint && view.problems.length === 0 && !outdated && textRead;
   const picked = trial.subject && 'issue' in trial.subject ? trial.subject.issue : null;
 
-  const shown = (of: AutomationTrialPreview): AutomationPreviewView => ({ ...of, automation, approved: null });
+  // What is shown, what is compared and the fingerprint that is sent are all of one answer: never of what the screen held.
+  const shown = (of: AutomationTrialPreview): AutomationPreviewView => ({ ...of, approved: null });
+  const changes = view && outdated
+    ? [...settingsBetween(t, shown(outdated), shown(view)), ...changesBetween(t, outdated, view)]
+    : [];
+  const pushes = view?.contents?.steps.some((step) => step.verify === 'push') ?? true;
 
   const goToFire = (fire: AutomationFireView) => {
     onClose();
     if (destinationOfFire(fire) === 'action') {
       store.requestOpen({ source: 'automation_fire', id: String(fire.id) }, threadId);
       openActions({ threadId });
-    } else openThread({ threadId: fire.childThreadId!, focus: true });
+    } else openThread({ threadId: fire.childThreadId!, focus: true, showRun: fire.runId ?? undefined });
   };
 
   const trust = async (path: string) => {
@@ -111,7 +116,7 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
             <Notice tone="success">{t('trial.started', { number: started.number })}</Notice>
           ) : (
             <>
-              <Notice tone="warning">{t('trial.outside')}</Notice>
+              {view && <Notice tone="warning">{t(pushes ? 'trial.outside' : 'trial.outsideNoPush')}</Notice>}
               {sending.kind === 'unanswered' && <Notice tone="warning" role="alert">{t('trial.unanswered')}</Notice>}
               {sending.kind === 'refused' && refusal(sending.refusal)}
               {!rerun && target.kind === 'issues' && (
@@ -137,20 +142,21 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
               )}
               {view && (
                 <>
-                  <ReviewSummary view={shown(view)} when={t('trial.when')} />
+                  <ReviewSummary view={shown(view)} once />
                   <ReviewProblems problems={view.problems} steps={view.steps} onGo={onGo} onTrust={(path) => void trust(path)} />
                   {outdated && (
                     <Notice tone="warning" role="alert" action={<Button size="sm" onClick={trial.seen}>{t('review.seen')}</Button>}>
                       {t(outdated.issue && issue && outdated.issue.text !== issue.text ? 'trial.textChanged' : 'trial.changed')}
                     </Notice>
                   )}
-                  {outdated && <ChangeList changes={changesBetween(t, outdated, view)} />}
+                  {changes.length > 0 && <ChangeList changes={changes} />}
                   {issue && (
                     <>
                       {issue.author !== null && <p className="automation-meta"><VisibleText text={t('fires.author', { author: issue.author })} /></p>}
                       {issue.notes.map((note) => <Notice key={note} tone="warning">{t(`trial.note.${note}`)}</Notice>)}
                       <ExternalTextCheck
-                        text={{ title: issue.title, description: issue.text }}
+                        // The text the run is given begins with the title.
+                        text={{ title: '', description: issue.text }}
                         checked={textRead}
                         onChange={(checked) => setReadText(checked ? view.fingerprint : null)}
                         headRef={head}

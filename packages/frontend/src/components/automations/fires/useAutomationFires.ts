@@ -7,6 +7,8 @@ import { refusalOf, type SessionRefusal } from '../../chat/sessionErrors';
 import { isActive } from './fireModel';
 
 export const PAGE = 50;
+/** The most a page may hold. */
+const MAX_PAGE = 100;
 /** A read again goes back this many pages at most: an older fire that has not ended is read by itself. */
 export const MAX_REREAD_PAGES = 3;
 
@@ -40,10 +42,30 @@ export async function readFire(automationId: number, fireId: number): Promise<Au
   return fires[0]?.id === fireId ? fires[0] : null;
 }
 
+/** Those named, as they are now, as few pages as hold them: ids near each other are read at once. */
+async function readFires(automationId: number, ids: readonly number[]): Promise<AutomationFireView[]> {
+  let left = [...new Set(ids)].sort((a, b) => b - a);
+  const found: AutomationFireView[] = [];
+  while (left.length > 0) {
+    const { fires } = await readPage(automationId, left.length === 1 ? 1 : MAX_PAGE, left[0] + 1);
+    const wanted = new Set(left);
+    found.push(...fires.filter((fire) => wanted.has(fire.id)));
+    // One that is not in the page it would be in is gone.
+    const reached = fires[fires.length - 1]?.id ?? 0;
+    left = left.filter((id) => id < reached);
+  }
+  return found;
+}
+
 const newestFirst = (fires: Iterable<AutomationFireView>): AutomationFireView[] => [...fires].sort((a, b) => b.id - a.id);
 
-/** The newest pages, reaching back to what is held that has not ended. Numbers run without a gap within an automation. */
-async function readNewest(automationId: number, held: FireList | null): Promise<{ pages: Page; singles: AutomationFireView[] }> {
+/**
+ * The newest pages, reaching back to what is held that has not ended, and what is older of that and of `changed`. Numbers
+ * run without a gap within an automation.
+ */
+async function readNewest(
+  automationId: number, held: FireList | null, changed: readonly number[],
+): Promise<{ pages: Page; singles: AutomationFireView[] }> {
   const waited = held?.fires.filter(isActive) ?? [];
   const oldestWaited = waited.length > 0 ? waited[waited.length - 1].id : null;
   const newest = held?.fires[0]?.number ?? null;
@@ -59,8 +81,8 @@ async function readNewest(automationId: number, held: FireList | null): Promise<
     if (before === null || (joined && reached)) break;
   }
   const lowest = fires[fires.length - 1]?.id ?? Infinity;
-  const singles = await Promise.all(waited.filter((fire) => fire.id < lowest).map((fire) => readFire(automationId, fire.id)));
-  return { pages: { fires, nextBefore: before }, singles: singles.filter((fire) => fire !== null) };
+  const older = [...waited.map((fire) => fire.id), ...changed].filter((id) => id < lowest);
+  return { pages: { fires, nextBefore: before }, singles: await readFires(automationId, older) };
 }
 
 /** What was just read over what is held. Where the two no longer meet, what was held is let go, to be read again by asking for more. */
@@ -83,6 +105,8 @@ export function useAutomationFires(automationId: number) {
   held.current = list;
   const reading = useRef<{ again: boolean } | null>(null);
   const reads = useRef(0);
+  /** The fires whose subthread changed since they were read. */
+  const changed = useRef(new Set<number>());
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -100,13 +124,19 @@ export function useAutomationFires(automationId: number) {
     const current = { again: false };
     reading.current = current;
     const mine = ++reads.current;
-    void readNewest(automationId, held.current).then(
+    const asked = [...changed.current];
+    changed.current.clear();
+    void readNewest(automationId, held.current, asked).then(
       (read) => {
         if (!alive.current) return;
         setList((now) => mergeNewest(now, read));
         setError(null);
       },
-      (err: unknown) => { if (alive.current) setError(refusalIn(err)); },
+      (err: unknown) => {
+        // To be asked again by the next read.
+        for (const id of asked) changed.current.add(id);
+        if (alive.current) setError(refusalIn(err));
+      },
     ).finally(() => {
       reading.current = null;
       if (current.again && alive.current) start();
@@ -131,5 +161,8 @@ export function useAutomationFires(automationId: number) {
     }
   };
 
-  return { list, error, refresh, loadMore, loadingMore, moreError };
+  /** Says that a fire is to be read again by the next read, also one that has ended long ago. */
+  const touch = (fireId: number) => { changed.current.add(fireId); };
+
+  return { list, error, refresh, touch, loadMore, loadingMore, moreError };
 }

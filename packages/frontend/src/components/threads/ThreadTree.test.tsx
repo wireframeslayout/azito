@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   targets: { activeTabId: null as string | null, watchedThreadId: null as number | null },
   open: vi.fn(),
   refresh: vi.fn(),
+  read: vi.fn(),
 }));
+vi.mock('../../api/contractClient', () => ({ callApiWithStatus: mocks.read }));
+vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
 vi.mock('../../hooks/useThreads', () => ({ useThreads: () => mocks.list }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => mocks.targets }));
@@ -391,14 +394,12 @@ const anAutomation = (over: object = {}) => ({
   enabled: true, pausedReason: null, nextRunAt: null, timeZone: null, waitingApproval: 0, lastFailure: null, ...over,
 });
 
-it('lists automations apart, says in words how each stands, and leaves out the runs that are over', async () => {
+it('lists automations apart and says in words how each stands', async () => {
   mocks.list = listed([
     aThread(1),
     aThread(5, { title: 'nightly', automation: anAutomation({ waitingApproval: 2, lastFailure: 'failed' }) }),
     aThread(6, { title: 'halted', automation: anAutomation({ enabled: false, pausedReason: 'failures' }) }),
-    aThread(7, { parentId: 5, title: 'run over', automationFire: 'done' }),
-    aThread(8, { parentId: 5, title: 'run at work', automationFire: 'active' }),
-    aThread(9, { parentId: 5, title: 'run over with a question', automationFire: 'done', openActions: { confirm: 1, todo: 0 } }),
+    aThread(8, { parentId: 5, title: 'run at work' }),
   ]);
   const view = await mount();
   // What moved last stands first: a run counts for its automation.
@@ -407,21 +408,30 @@ it('lists automations apart, says in words how each stands, and leaves out the r
   expect(item('nightly')).toHaveTextContent('On');
   expect(item('nightly')).toHaveTextContent('2 to approve');
   expect(item('nightly')).toHaveTextContent('Last run failed');
-  expect(item('halted')).toHaveTextContent('Turned itself off');
+  expect(item('halted')).toHaveTextContent('Turned off after a problem');
   expect(item('nightly')).toHaveAttribute('aria-posinset', '2');
   expect(item('nightly')).toHaveAttribute('aria-setsize', '3');
   await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
   expect(names()).toContain('run at work');
-  expect(names()).toContain('run over with a question');
-  expect(names()).not.toContain('run over');
 });
 
 it('hides nothing of what the hub lists: which runs stay is the hub\'s to say', async () => {
   mocks.list = listed([
     aThread(5, { title: 'nightly', automation: anAutomation() }),
-    aThread(7, { parentId: 5, title: 'a run the hub kept', automationFire: 'done' }),
+    aThread(7, { parentId: 5, title: 'a run the hub kept' }),
   ]);
   await mount();
   await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
   expect(names()).toContain('a run the hub kept');
+});
+
+it('adds the run being looked at under its automation, where the list does not hold it', async () => {
+  mocks.list = listed([aThread(5, { title: 'nightly', automation: anAutomation() })]);
+  mocks.targets = { activeTabId: 'thread:7', watchedThreadId: 7 };
+  mocks.read.mockResolvedValue({ status: 200, body: aThread(7, { parentId: 5, title: 'a finished run' }) });
+  await mount();
+  await act(async () => {});
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(mocks.read).toHaveBeenCalledWith('GET /api/threads/:id', { params: { id: '7' } });
+  expect(item('a finished run')).toHaveAttribute('aria-selected', 'true');
 });
