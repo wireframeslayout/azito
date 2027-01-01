@@ -640,7 +640,10 @@ cat > "${BIN_DIR}/azito" <<WRAPPER
 set -euo pipefail
 # AZITO install prefix: ${DEFAULT_PREFIX}
 
-AZITO_PREFIX="\${AZITO_PREFIX:-${DEFAULT_PREFIX}}"
+AZITO_PREFIX="\${AZITO_PREFIX:-}"
+if [ -z "\$AZITO_PREFIX" ]; then
+  AZITO_PREFIX=${DEFAULT_PREFIX}
+fi
 CURRENT="\${AZITO_PREFIX}/hub/current"
 
 if [ ! -d "\$CURRENT" ]; then

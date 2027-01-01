@@ -681,8 +681,7 @@ chmod +x "$destination/node"
   });
 
   describe('the azito CLI wrapper', () => {
-    function runWrapper(os_: 'Darwin' | 'Linux', command: string, passPrefix = true): ReturnType<typeof bash> {
-      const prefix = path.join(dir, 'prefix');
+    function runWrapper(os_: 'Darwin' | 'Linux', command: string, passPrefix = true, prefix = path.join(dir, 'prefix')): ReturnType<typeof bash> {
       fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
       stub(path.join(prefix, 'hub', 'current', 'node'));
       const otherPrefix = path.join(dir, '.azito');
@@ -690,7 +689,8 @@ chmod +x "$destination/node"
       stub(path.join(otherPrefix, 'hub', 'current', 'node'));
       fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/bash\necho ${os_}\n`, { mode: 0o755 });
       stub(path.join(bin, 'systemctl'));
-      const wrapper = extractWrapper().replaceAll('${DEFAULT_PREFIX}', prefix);
+      const shellLiteral = `'${prefix.replaceAll("'", () => "'\\''")}'`;
+      const wrapper = extractWrapper().replaceAll('${DEFAULT_PREFIX}', shellLiteral);
       fs.writeFileSync(path.join(dir, 'azito'), wrapper, { mode: 0o755 });
       return bash(`"${dir}/azito" ${command}`, passPrefix ? { AZITO_PREFIX: prefix } : {});
     }
@@ -730,6 +730,12 @@ chmod +x "$destination/node"
     it('uses the prefix captured by the installed wrapper when AZITO_PREFIX is absent, even if ~/.azito also exists', () => {
       runWrapper('Darwin', 'service reload', false);
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
+    });
+
+    it('keeps spaces in its captured prefix when AZITO_PREFIX is absent', () => {
+      const prefix = path.join(dir, 'install prefix');
+      runWrapper('Darwin', 'service reload', false, prefix);
+      expect(calls()).toEqual([`node ${prefix}/hub/current/azito-hub.cjs service reload`]);
     });
   });
 });
