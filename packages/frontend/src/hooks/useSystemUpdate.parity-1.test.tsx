@@ -87,6 +87,29 @@ describe('更新中の画面', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('ハブに接続できなくても5分で確認不能を表示し、再接続した完了結果を反映する', async () => {
+    state = { ...done('running'), step: 'restart' };
+    const view = await open();
+    let disconnected = true;
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === '/system/update/progress') {
+        if (disconnected) throw new Error('hub unreachable');
+        return { state, log: [] };
+      }
+      if (path === '/health') return { version };
+      return { status: 'up-to-date', channel: 'stable' };
+    });
+    await tick(5 * 60 * 1000);
+    expect(view.result.current.verificationTimedOut).toBe(true);
+    expect(view.result.current.showOverlay).toBe(true);
+
+    disconnected = false;
+    state = done('failed');
+    await tick(2000);
+    expect(view.result.current.verificationTimedOut).toBe(false);
+    expect(view.result.current.progress?.state?.status).toBe('failed');
+  });
+
   it.each(['success', 'failed'])('P1034: %s は閉じられ、同じ結果は次に開いても出さない', async (status) => {
     state = done(status);
     version = status === 'success' ? 'v2' : 'v1';

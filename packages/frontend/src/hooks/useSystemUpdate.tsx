@@ -159,6 +159,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [watchedResult, setWatchedResult] = useState<string | null>(null);
   const [verificationTimedOut, setVerificationTimedOut] = useState(false);
   const lastProgressRef = useRef<{ key: string; step: UpdateStep; at: number } | null>(null);
+  const progressWatchStartedAtRef = useRef<number | null>(null);
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = useCallback(async () => {
@@ -190,6 +191,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const pollProgress = useCallback(() => {
     clearProgressPoll();
     setVerificationTimedOut(false);
+    progressWatchStartedAtRef.current = Date.now();
     progressPollRef.current = setInterval(async () => {
       try {
         const result = await fetchProgress();
@@ -213,6 +215,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
         }
       } catch {
         // サーバー再起動の直前は一時的に到達不能になるため、エラーは無視して次回ポーリングに委ねる
+        if (Date.now() - (progressWatchStartedAtRef.current ?? Date.now()) >= UPDATE_STALL_MS) {
+          setVerificationTimedOut(true);
+        }
       }
     }, PROGRESS_POLL_INTERVAL_MS);
   }, [clearProgressPoll, fetchProgress]);

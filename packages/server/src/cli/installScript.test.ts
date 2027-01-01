@@ -244,7 +244,7 @@ chmod +x "$destination/node"
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
       expect(completeRerun.status).toBe(0);
-      expect(completeRerun.stdout).toContain('already installed');
+      expect(completeRerun.stdout).toContain('is already installed');
       expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
     });
 
@@ -395,9 +395,9 @@ chmod +x "$destination/node"
       const { home, prefix, callsFile, unit, versionDir } = prepareEverything();
       const result = rerun(home, prefix, RUNNING);
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
-      expect(result.stdout).toContain('already installed');
+      expect(result.stdout).toContain('Already installed');
       expect(result.stdout).toContain('v9.9.9-rc.1');
-      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
+      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
       expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
       expect(fs.readFileSync(path.join(home, '.local/bin/azito'), 'utf-8')).toBe('keep-cli');
       expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
@@ -797,6 +797,72 @@ chmod +x "$destination/node"
     expect(kept.status).toBe(0);
     expect(fs.readFileSync(keptCli, 'utf-8')).toBe(legacyText);
     expect(fs.existsSync(path.join(dir, 'kept-prefix', 'bin', 'azito'))).toBe(true);
+  });
+
+  it.each([
+    ['missing', false], ['same-prefix marker', true], ['other-prefix marker', true],
+    ['v0.14–rc.4 unmarked wrapper', true], ['v0.13 unmarked wrapper', true], ['user wrapper', true],
+  ] as const)('routes %s wrappers correctly for both prefixes and ~/.azito hub presence', (kind, hasGlobalCli) => {
+    const userV013 = '#!/bin/bash\nAZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"\ncase "${1:-}" in\n  version) echo old ;;\n  *) echo "Usage: azito {version}" ;;\nesac\n';
+    const table = [
+      { defaultPrefix: true, homeHub: false }, { defaultPrefix: true, homeHub: true },
+      { defaultPrefix: false, homeHub: false }, { defaultPrefix: false, homeHub: true },
+    ];
+    for (const { defaultPrefix, homeHub } of table) {
+      prepareInstaller('empty');
+      const home = path.join(dir, `matrix-${kind}-${defaultPrefix}-${homeHub}`);
+      const prefix = defaultPrefix ? `${home}/.azito/` : path.join(dir, `separate-${kind}-${homeHub}`);
+      const canonicalPrefix = defaultPrefix ? path.join(home, '.azito') : prefix;
+      const globalCli = path.join(home, '.local', 'bin', 'azito');
+      fs.mkdirSync(home, { recursive: true });
+      if (homeHub) {
+        const oldHub = path.join(home, '.azito', 'hub');
+        fs.mkdirSync(oldHub, { recursive: true });
+        const incomplete = path.join(oldHub, 'incomplete');
+        fs.mkdirSync(incomplete);
+        fs.symlinkSync(incomplete, path.join(oldHub, 'current'));
+      }
+      let original: string | null = null;
+      if (hasGlobalCli) {
+        fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+        const escapedPrefix = bash(`printf '%q' '${canonicalPrefix}'`).stdout.trim();
+        original = kind === 'same-prefix marker'
+          ? `#!/bin/bash\n# AZITO install prefix: ${escapedPrefix}\necho same\n`
+          : kind === 'other-prefix marker'
+            ? '#!/bin/bash\n# AZITO install prefix: /another/azito\necho other\n'
+            : kind === 'v0.14–rc.4 unmarked wrapper'
+              ? '#!/bin/bash\n# v0.14 and later carry their own commands\necho old-v014\n'
+              : kind === 'v0.13 unmarked wrapper' ? userV013 : '#!/bin/bash\necho user-owned\n';
+        fs.writeFileSync(globalCli, original, { mode: 0o755 });
+      }
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${kind}, default=${defaultPrefix}, homeHub=${homeHub}: ${result.stderr}\n${result.stdout}`).toBe(0);
+
+      const separateCli = path.join(canonicalPrefix, 'bin', 'azito');
+      const useGlobal = kind === 'missing' || kind === 'same-prefix marker'
+        || ((kind === 'v0.14–rc.4 unmarked wrapper' || kind === 'v0.13 unmarked wrapper') && (defaultPrefix || !homeHub));
+      const expectedPath = useGlobal ? globalCli : separateCli;
+      expect(fs.existsSync(expectedPath), `${kind}, default=${defaultPrefix}, homeHub=${homeHub}: expected ${expectedPath}`).toBe(true);
+      expect(fs.readFileSync(expectedPath, 'utf-8')).toContain('# AZITO install prefix:');
+      if (hasGlobalCli && !useGlobal) expect(fs.readFileSync(globalCli, 'utf-8')).toBe(original);
+    }
+  }, 30000);
+
+  it('treats a symlinked ~/.azito spelling with a trailing slash as the same install prefix', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'canonical-home');
+    const realPrefix = path.join(dir, 'real-azito');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(realPrefix);
+    fs.symlinkSync(realPrefix, path.join(home, '.azito'));
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    fs.writeFileSync(globalCli, '#!/bin/bash\n# v0.14 and later carry their own commands\necho legacy\n', { mode: 0o755 });
+    const result = runFullInstaller(home, `${path.join(home, '.azito')}/`);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('# AZITO install prefix:');
+    expect(fs.existsSync(path.join(realPrefix, 'bin', 'azito'))).toBe(false);
   });
 });
 

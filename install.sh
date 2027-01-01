@@ -177,14 +177,41 @@ BIN_DIR="$HOME/.local/bin"
 DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
 CLI_PATH="${BIN_DIR}/azito"
 CLI_NEEDS_INSTALL=false
+
+# Resolve the real prefix even when its last directories have not been created
+# yet. This makes a symlinked ~/.azito and a trailing slash the same install.
+canonicalize_prefix() {
+  local candidate="$1" suffix=""
+  while [ ! -e "$candidate" ]; do
+    suffix="/$(basename "$candidate")${suffix}"
+    candidate=$(dirname "$candidate")
+  done
+  printf '%s%s\n' "$(cd "$candidate" && pwd -P)" "$suffix"
+}
+
+HOME_AZITO_REAL=$(canonicalize_prefix "$HOME/.azito")
+PREFIX_REAL=$(canonicalize_prefix "$PREFIX")
 if [ -x "$CLI_PATH" ]; then
   if grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
     if ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; then
       CLI_PATH="${PREFIX}/bin/azito"
     fi
-  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null; then
-    if [ -d "$HOME/.azito/hub/current" ]; then CLI_PATH="${PREFIX}/bin/azito"; fi
-    if [ "$CLI_PATH" = "${BIN_DIR}/azito" ]; then CLI_NEEDS_INSTALL=true; fi
+  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null \
+    || { grep -Fq 'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"' "$CLI_PATH" 2>/dev/null \
+      && grep -Fq 'Usage: azito {' "$CLI_PATH" 2>/dev/null; }; then
+    # v0.14+ wrappers without a marker and the recognizable v0.13 wrapper both
+    # belong to the default ~/.azito install. Keep the common install at
+    # ~/.local/bin even when the prefix is spelled through a symlink.
+    if [ "$PREFIX_REAL" != "$HOME_AZITO_REAL" ] && [ -d "$HOME/.azito/hub/current" ]; then
+      CLI_PATH="${PREFIX}/bin/azito"
+    else
+      CLI_NEEDS_INSTALL=true
+    fi
+  else
+    # The file is not ours. Preserve it even when the selected hub is partial;
+    # place this install's wrapper beside its own prefix.
+    CLI_PATH="${PREFIX}/bin/azito"
+    CLI_NEEDS_INSTALL=true
   fi
 else
   CLI_NEEDS_INSTALL=true
