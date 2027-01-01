@@ -472,6 +472,36 @@ describe('WorkflowLoader', () => {
       expect(loader.get('batch')).toMatchObject({ kind: 'broken', problem: { reason: expect.stringContaining(reason) } });
     });
 
+    /** A `threads` step, then a step that writes with no confirmation of its own. */
+    const writing = `${batch}\n[[steps]]\nid = "after"\nskill = "s"\nwrites = true\n`;
+    const withConfirm = (extra = '') => child(`confirm = true\n${extra}`);
+    const branched = `name = "one"\nlabel = "o"\n\n[input]\nkind = "request"\n\n[[steps]]\nid = "size"\nkind = "evaluate"\nquestion = "?"\nchoices = ["small", "large"]\n`
+      + '\n[[steps]]\nid = "ask"\nskill = "s"\nconfirm = true\nwhen = { size = "large" }\n';
+
+    // What a step after a batch may write on: a person's confirmation in every route of the workflow each sub-thread is run with.
+    it.each([
+      ['confirms before it writes', withConfirm('\n[[steps]]\nid = "work"\nskill = "s"\nwrites = true\n'), true],
+      ['only reads, and confirms', withConfirm(), true],
+      ['only reads, and asks nobody', child(), false],
+      ['confirms on one route only', branched, false],
+      ['is not there', null, false],
+      ['is broken', 'name = "one"', false],
+    ])('lets a step after it write only where the workflow of its sub-threads %s', (_name, content, usable) => {
+      write(globalDir, 'batch.toml', writing);
+      if (content !== null) write(globalDir, 'one.toml', content);
+      expect(makeLoader().get('batch').kind).toBe(usable ? 'found' : 'broken');
+    });
+
+    it('says why, and takes a workflow nobody is asked in where nothing after it writes or a step of its own confirms', () => {
+      write(globalDir, 'one.toml', child());
+      write(globalDir, 'batch.toml', writing);
+      expect(makeLoader().get('batch')).toMatchObject({ problem: { reason: expect.stringContaining('asks a person to confirm nothing') } });
+      write(globalDir, 'batch.toml', batch);
+      expect(makeLoader().get('batch').kind).toBe('found');
+      write(globalDir, 'batch.toml', `${batch}\n[[steps]]\nid = "look"\nskill = "s"\nconfirm = true\n\n[[steps]]\nid = "after"\nskill = "s"\nwrites = true\n`);
+      expect(makeLoader().get('batch').kind).toBe('found');
+    });
+
     it('ships merge-fix, which is run by other workflows only and can be run for a sub-thread', () => {
       const loaded = new WorkflowLoader({ builtin: path.join(resolveRoot(), 'harness', 'workflows'), global: globalDir }).get('merge-fix');
       expect(loaded.kind).toBe('found');

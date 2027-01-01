@@ -2,8 +2,7 @@ import { createHash } from 'crypto';
 import { z } from 'zod';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '@azito/contract';
 import { sanitizeDiscoveredRemoteUrl } from '../../../shared/sanitizeDiscoveredRemoteUrl';
-import { batchProblems, childStepsProblem, MAX_BATCH_ITEMS, MAX_BATCH_PARALLEL } from '../batchRules';
-import { checkStepRules } from '../stepRules';
+import { batchProblems, childConfirms, childStepsProblem, MAX_BATCH_ITEMS, MAX_BATCH_PARALLEL, stepRuleIssues } from '../batchRules';
 import { stepKindRule } from '../stepKindRules';
 import type { WorkflowLayer } from '../Workflow';
 import {
@@ -305,7 +304,8 @@ function validateUnusedEntries(snapshot: ParsedRunSnapshot): void {
 
 /** The step rules, and that every profile and skill the steps of one run name is there. */
 function validateSteps(snapshot: ParsedRunSnapshot, steps: readonly SnapshotStep[]): void {
-  const ruleIssues = checkStepRules(steps.map((step) => ruleOf(step).ruleInput(step, 'snapshot')), 'snapshot');
+  // The copies have no `threads` step (`validateBatch`), so this bears on the run's own steps only.
+  const ruleIssues = stepRuleIssues(steps, snapshot.batch !== undefined && childConfirms(snapshot.batch.child.steps));
   if (ruleIssues.length > 0) throw new Error(`Invalid run snapshot: ${formatIssues(ruleIssues)}`);
 
   for (const step of steps) {

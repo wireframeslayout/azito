@@ -1,7 +1,8 @@
 // The rules of a `threads` step that the definition check, the start and the read-back of a run snapshot share. No side
 // effects.
 import { stepKindRule } from './stepKindRules';
-import { checkStepRules } from './stepRules';
+import { checkStepRules, type StepRuleIssue } from './stepRules';
+import { enumerateRoutes } from './workflowRoutes';
 import type { Workflow, WorkflowStep } from './Workflow';
 import type { SnapshotStep } from './snapshot/RunSnapshotContent';
 
@@ -15,8 +16,40 @@ export function childStepsProblem(steps: readonly (WorkflowStep | SnapshotStep)[
   if (steps.some((step) => step.kind === 'threads')) return 'has a threads step: there is one level only';
   // Only a snapshot can name one: a definition of an unknown kind is not read.
   if (steps.some((step) => stepKindRule(step.kind) === undefined)) return 'has a step of an unknown kind';
-  const issues = checkStepRules(steps.map((step) => stepKindRule(step.kind)!.ruleInput(step, 'snapshot')), 'snapshot');
-  return issues.length === 0 ? null : `breaks the step rules: ${issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`;
+  const issues = stepRuleIssues(steps, false);
+  return issues.length === 0 ? null : `breaks the step rules: ${describeIssues(issues)}`;
+}
+
+const describeIssues = (issues: readonly StepRuleIssue[]): string => issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+
+/** The step rules over steps that have been read; `confirmed` is `childConfirms` of the workflow a `threads` step runs. */
+export function stepRuleIssues(steps: readonly (WorkflowStep | SnapshotStep)[], confirmed: boolean): StepRuleIssue[] {
+  return checkStepRules(steps.map((step) => {
+    // Only a snapshot can hold a kind this build does not know, and it is held to the rules of the default one.
+    const input = (stepKindRule(step.kind) ?? stepKindRule(undefined)!).ruleInput(step, 'snapshot');
+    return input.runsThreads ? { ...input, childConfirms: confirmed } : input;
+  }), 'snapshot');
+}
+
+/**
+ * Whether the workflow each sub-thread is run with has a person confirm something before anything follows it: on every
+ * route its answers can take, a step with `confirm = true` runs (before whatever it writes, as the rules have it). One
+ * that cannot be run for a sub-thread has none.
+ */
+export function childConfirms(steps: readonly (WorkflowStep | SnapshotStep)[]): boolean {
+  if (childStepsProblem(steps) !== null) return false;
+  const routes = enumerateRoutes(steps.map((step) => ({
+    id: step.id, after: step.after, when: step.when, choices: step.kind === 'evaluate' ? step.choices : undefined,
+  })));
+  return routes.every((route) => steps.some((step) => step.confirm && route.running.has(step.id)));
+}
+
+/** Why a workflow with a `threads` step cannot be used with the workflow it runs, as far as confirmation goes; or null. */
+export function unconfirmedWritesProblem(parent: Workflow, child: Workflow): string | null {
+  if (childConfirms(child.steps)) return null;
+  const issues = stepRuleIssues(parent.steps, false);
+  return issues.length === 0 ? null
+    : `asks a person to confirm nothing on some route, so what follows it cannot write: ${describeIssues(issues)}`;
 }
 
 /** As `childStepsProblem`, for a definition, which also says what it takes: the request of one sub-thread. */
