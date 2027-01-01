@@ -105,6 +105,7 @@ chmod +x "$destination/node"
     const args = [INSTALL_PATH, '--version', options.version ?? 'v9.9.9', '--prefix', prefix, '--yes'];
     if (!options.service) args.push('--no-service');
     return spawnSync('bash', args, {
+      cwd: dir,
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...options.env },
       encoding: 'utf-8',
       timeout: 15000,
@@ -737,6 +738,27 @@ chmod +x "$destination/node"
       runWrapper('Darwin', 'service reload', false, prefix);
       expect(calls()).toEqual([`node ${prefix}/hub/current/azito-hub.cjs service reload`]);
     });
+  });
+
+  it('runs the full installer for shell-special and relative prefixes without replacing another installation CLI', () => {
+    const { home } = prepareInstaller('empty');
+    const prefix = `${path.join(dir, "space ' dollar $ 日本")}/`;
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    fs.writeFileSync(globalCli, '#!/bin/bash\n# AZITO install prefix: /other/prefix\necho other\n', { mode: 0o755 });
+    const special = runFullInstaller(home, prefix);
+    expect(special.status, `${special.stderr}\n${special.stdout}`).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('/other/prefix');
+    const localCli = path.join(prefix, 'bin', 'azito');
+    expect(fs.readFileSync(localCli, 'utf-8')).toContain('# AZITO install prefix:');
+    expect(special.stdout).toContain(`Use this installation with: ${localCli}`);
+
+    const relativeHome = path.join(dir, 'relative-home');
+    const relative = runFullInstaller(relativeHome, 'relative prefix');
+    expect(relative.status).toBe(0);
+    const relativeWrapper = path.join(relativeHome, '.local', 'bin', 'azito');
+    expect(fs.existsSync(relativeWrapper)).toBe(true);
+    expect(bash(`"${relativeWrapper}" version`).stdout.trim()).toBe('v9.9.9');
   });
 });
 

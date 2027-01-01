@@ -67,6 +67,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 REQUESTED_VERSION="$VERSION"
+while [ "$PREFIX" != "/" ] && [[ "$PREFIX" == */ ]]; do PREFIX="${PREFIX%/}"; done
+case "$PREFIX" in /*) ;; *) PREFIX="$(pwd -P)/${PREFIX}" ;; esac
 
 # ── Prompting ──
 # Read from /dev/tty rather than stdin: under `curl … | bash` stdin is the
@@ -633,9 +635,17 @@ fi
 # Install CLI wrapper
 INSTALL_STAGE="CLI wrapper installation"
 DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
-if [ ! -x "${BIN_DIR}/azito" ] || { grep -q '# v0.14 and later carry their own commands' "${BIN_DIR}/azito" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "${BIN_DIR}/azito"; } || { grep -q '^# AZITO install prefix:' "${BIN_DIR}/azito" 2>/dev/null && ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "${BIN_DIR}/azito"; }; then
-mkdir -p "$BIN_DIR"
-cat > "${BIN_DIR}/azito" <<WRAPPER
+CLI_PATH="${BIN_DIR}/azito"
+if [ -x "$CLI_PATH" ]; then
+  if grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
+    if ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; then CLI_PATH="${PREFIX}/bin/azito"; fi
+  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && [ -d "$HOME/.azito/hub/current" ]; then
+    CLI_PATH="${PREFIX}/bin/azito"
+  fi
+fi
+if [ ! -x "$CLI_PATH" ] || { grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "$CLI_PATH"; }; then
+mkdir -p "$(dirname "$CLI_PATH")"
+cat > "$CLI_PATH" <<WRAPPER
 #!/bin/bash
 set -euo pipefail
 # AZITO install prefix: ${DEFAULT_PREFIX}
@@ -704,10 +714,14 @@ case "\${1:-}" in
     ;;
 esac
 WRAPPER
-chmod +x "${BIN_DIR}/azito"
-echo "CLI installed at ${BIN_DIR}/azito"
+chmod +x "$CLI_PATH"
+echo "CLI installed at ${CLI_PATH}"
 else
-  echo "CLI already exists at ${BIN_DIR}/azito, leaving it in place."
+  echo "CLI already exists at ${CLI_PATH}, leaving it in place."
+fi
+
+if [ "$CLI_PATH" != "${BIN_DIR}/azito" ]; then
+  echo "Use this installation with: ${CLI_PATH}"
 fi
 
 # Check PATH
