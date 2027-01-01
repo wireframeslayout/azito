@@ -82,7 +82,7 @@ describe('what a working tree was and what became of it', () => {
   });
 
   it('finds a switch of the branch with the same files', async () => {
-    expect(await after(() => { git('checkout', '-q', '-b', 'other'); })).toEqual({ files: [], head: null, branch: { from: 'main', to: 'other' } });
+    expect(await after(() => { git('checkout', '-q', '-b', 'other'); })).toEqual({ files: [], untrackedFiles: [], head: null, branch: { from: 'main', to: 'other' } });
   });
 
   it('reads the same where the settings add to what status prints', async () => {

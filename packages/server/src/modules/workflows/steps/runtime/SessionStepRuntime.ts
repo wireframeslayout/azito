@@ -7,7 +7,7 @@ import { laneName } from '../laneName';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
 import type { StepPartner } from '../KindStepRuntime';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart, TreeReport } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
@@ -99,7 +99,7 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
 
-  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<TreeReport | null> {
     return this.deps.guard.compare(run, stepRowId, calledOff);
   }
 

@@ -31,6 +31,8 @@ export interface TreeState {
 
 export interface TreeChanges {
   files: string[];
+  /** Those of `files` that are a file git does not track, or were one and are gone without being committed. */
+  untrackedFiles: string[];
   branch: { from: string | null; to: string | null } | null;
   head: { from: string | null; to: string | null } | null;
 }
@@ -241,6 +243,9 @@ async function committedBetween(reader: TreeReader, from: string | null, to: str
   return lines(await output(listed, 'git diff')).map((line) => unquoteGitPath(line).text);
 }
 
+/** An entry of a new file that is there as a file: not a link, a folder or a repository. */
+const UNTRACKED_FILE = /^\? ([0-9a-f]{40,64}|large [\d. ]+)( executable)?$/;
+
 /** What differs from `before`; null when nothing does. */
 export async function treeChangesSince(reader: TreeReader, before: TreeState): Promise<TreeChanges | null> {
   const after = await readTreeState(reader);
@@ -248,9 +253,14 @@ export async function treeChangesSince(reader: TreeReader, before: TreeState): P
   // Checking a submodule out changes nothing; the other way round (its `.git` is gone) what is in it is not seen any more.
   const wasCheckedOut = (path: string): boolean => !was.has(path) && is.get(path) === CHECKED_OUT;
   const files = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path) && !wasCheckedOut(path)));
-  for (const path of await committedBetween(reader, before.head, after.head)) files.add(path);
+  const committed = await committedBetween(reader, before.head, after.head);
+  for (const path of committed) files.add(path);
   const branch = before.branch === after.branch ? null : { from: before.branch, to: after.branch };
   const head = before.head === after.head ? null : { from: before.head, to: after.head };
   if (files.size === 0 && branch === null && head === null) return null;
-  return { files: [...files].sort(), branch, head };
+  const sorted = [...files].sort();
+  const untrackedFiles = sorted.filter((path) => (
+    is.has(path) ? UNTRACKED_FILE.test(is.get(path)!) : UNTRACKED_FILE.test(was.get(path) ?? '') && !committed.includes(path)
+  ));
+  return { files: sorted, untrackedFiles, branch, head };
 }
