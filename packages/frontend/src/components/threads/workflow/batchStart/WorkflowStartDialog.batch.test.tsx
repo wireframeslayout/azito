@@ -35,6 +35,8 @@ const step = (id: string, more: object = {}) => ({
 let candidates: BatchCandidate[];
 let external: Record<number, string>;
 let pushes: boolean;
+/** A start gets no answer; withdrawing it says it had made the run. */
+let startLost: boolean;
 let ownText: WorkflowRunPreview['externalText'];
 let resume: Record<number, Resume>;
 /** For what the hub makes of a sub-thread by what is sent for it. */
@@ -90,6 +92,7 @@ beforeEach(async () => {
   candidates = [candidate(1), candidate(2), candidate(3, { unavailable: { code: 'item_run_active' } })];
   external = {};
   pushes = true;
+  startLost = false;
   ownText = null;
   resume = {};
   resumeOf = null;
@@ -106,6 +109,8 @@ beforeEach(async () => {
       asked.push(input!.body!);
       return { status: 200, body: preview(input!.body!) };
     }
+    if (route === 'POST /api/threads/:id/workflow-runs/withdraw') return { status: 200, body: { run: { id: 9 } } };
+    if (startLost) throw new Error('lost');
     return { status: 201, body: { run: { id: 9 } } };
   }) as never);
   vi.mocked(callApiWithStatusAt).mockResolvedValue({ status: 200, body: [{ serverName: 'here', workingDirectory: '/p' }] } as never);
@@ -179,6 +184,19 @@ describe('choosing the sub-threads', () => {
     await mount();
     await choose(1);
     expect(screen.getByText('1 sub-thread · 2 at once · no PR')).toBeInTheDocument();
+  });
+
+  it('forgets the choice also where a start without an answer turns out to have made the run', async () => {
+    startLost = true;
+    await mount();
+    await writeRequest();
+    await choose(1);
+    await press(submit());
+    cleanup();
+    await mount();
+    await press(screen.getByRole('button', { name: 'Give up and go back' }));
+    expect(open).toHaveBeenCalled();
+    expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
   });
 
   it('keeps the choice until it starts, and takes out what is no longer there', async () => {

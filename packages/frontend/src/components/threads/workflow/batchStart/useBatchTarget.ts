@@ -5,7 +5,7 @@ import { useLoaded } from '../../../../hooks/useLoaded';
 import { useThreadNotices } from '../useThreadNotices';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
-  change, EMPTY_SELECTION, firstSeen, isTextUnseen, leaveOut, REQUEST_MAX, requestOf, select, takePrevious, textsOf,
+  change, firstSeen, isTextUnseen, leaveOut, REQUEST_MAX, requestOf, select, takePrevious, textsOf,
   type BatchSelection, type PreviousChoice, type PreviousItem,
 } from './batchModel';
 
@@ -150,11 +150,6 @@ export function useBatchTarget(threadId: number, active: boolean) {
     setAfter: (id: number, after: number[]) => update((held) => change(held, id, { after })),
     setPrevious: (id: number, choice: PreviousChoice | undefined) => update((held) => change(held, id, { previous: choice })),
     setMaxParallel: (maxParallel: number) => update((held) => ({ ...held, maxParallel })),
-    // Written at once: the screen that started closes before an effect would run.
-    clear: () => {
-      saveBatchDraft(threadId, EMPTY_SELECTION);
-      update(() => EMPTY_SELECTION);
-    },
   };
 }
 

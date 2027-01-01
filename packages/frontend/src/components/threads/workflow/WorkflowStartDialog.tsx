@@ -185,7 +185,6 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const after = (sent: StartBody, outcome: StartOutcome) => {
     if (outcome.kind === 'started') {
       saveWorkflowSkipPrDraft(thread.id, null);
-      if (sent.items) batch.clear();
       openRun(outcome.runId);
     } else if (outcome.kind === 'changed') {
       const { fingerprint, ...request } = sent;
