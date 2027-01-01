@@ -33,6 +33,12 @@ const COLUMNS = `id, automation_id, automation_rev, approval_no, due_at, number,
   run_id, cancel_requested, waiting_since, created_at, ended_at, rev, answer_id, unattended_author_id, rerun_of,
   (SELECT CASE WHEN t.archived_at IS NULL THEN 'open' ELSE 'archived' END FROM tasks t WHERE t.id = child_thread_id) AS child_state`;
 
+/** Whether the run of the fire `f` has a partner not seen to have stopped. */
+const PARTNER_NOT_STOPPED = `EXISTS (
+  SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
+  WHERE r.start_request_id = f.start_request_id AND r.task_id = f.child_thread_id AND s.stop_pending = 1
+)`;
+
 function toFire(row: FireRow): AutomationFire {
   return {
     id: row.id,
@@ -201,10 +207,7 @@ export class SqliteAutomationFireRepository {
   openForIssue(automationId: number, sourceKey: string): AutomationFire | null {
     const row = this.db.prepare(`
       SELECT ${COLUMNS} FROM automation_fires f WHERE f.automation_id = ? AND f.source_key = ? AND (
-        f.state IN ('waiting_approval', 'reserved', 'started') OR EXISTS (
-          SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
-          WHERE r.start_request_id = f.start_request_id AND r.task_id = f.child_thread_id AND s.stop_pending = 1
-        ))
+        f.state IN ('waiting_approval', 'reserved', 'started') OR ${PARTNER_NOT_STOPPED})
         ORDER BY f.state = 'reserved', f.id DESC LIMIT 1
     `).get(automationId, sourceKey) as FireRow | undefined;
     return row ? toFire(row) : null;
@@ -314,10 +317,7 @@ export class SqliteAutomationFireRepository {
   /** The fires of an automation that may be at work: not ended, or ended with a partner not seen to have stopped. */
   mayBeAtWork(automationId: number): AutomationFire[] {
     const rows = this.db.prepare(`
-      SELECT ${COLUMNS} FROM automation_fires f WHERE f.automation_id = ? AND (f.state IN ('reserved', 'started') OR EXISTS (
-        SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
-        WHERE r.start_request_id = f.start_request_id AND r.task_id = f.child_thread_id AND s.stop_pending = 1
-      )) ORDER BY f.id
+      SELECT ${COLUMNS} FROM automation_fires f WHERE f.automation_id = ? AND (f.state IN ('reserved', 'started') OR ${PARTNER_NOT_STOPPED}) ORDER BY f.id
     `).all(automationId) as FireRow[];
     return rows.map(toFire);
   }
