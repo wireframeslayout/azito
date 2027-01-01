@@ -388,6 +388,8 @@ describe('the base of a new branch, however it is written, with a real git', () 
     tips.tagged = commitOn(clone, 'tagged-only');
     git(clone, 'tag', 'v1', tips.tagged);
     git(clone, 'branch', '-q', '-D', 'tagged-only');
+    tips.headsNamed = commitOn(clone, 'heads/feature');
+    tips.feature = commitOn(clone, 'feature');
   });
 
   const startOf = async (base: string): Promise<string> => {
@@ -402,6 +404,16 @@ describe('the base of a new branch, however it is written, with a real git', () 
   it('reads heads/<branch> as the branch, which a tag of the same name does not replace', async () => {
     expect(await startOf('heads/both')).toBe(tips.both);
     expect(await startOf('both')).toBe(tips.both);
+  });
+
+  it('reads a branch really named heads/<name> as written, and takes heads/ off only when there is none', async () => {
+    expect(await startOf('heads/feature')).toBe(tips.headsNamed);
+    expect(await startOf('feature')).toBe(tips.feature);
+    expect(await startOf('heads/both')).toBe(tips.both);
+  });
+
+  it('reads tags/<name> written by hand as the tag', async () => {
+    expect(await startOf('tags/v1')).toBe(tips.tagged);
   });
 
   it('reads a tag where no branch has the name', async () => {

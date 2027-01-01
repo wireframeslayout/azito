@@ -726,7 +726,7 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const stillAtWork = (left: string[]) => ({ status: 409 as const, body: { error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' } });
       const gone = { status: 404 as const, body: { error: 'Task not found' } };
       const kept409 = (body: object) => ({ status: 409 as const, body });
-      const worktreeView = ({ path, reason, code, detail }: KeptWorktree): KeptWorktreeView => ({ path, reason, code, detail });
+      const worktreeView = ({ path, reason, code, detail, window }: KeptWorktree): KeptWorktreeView => ({ path, reason, code, detail, window });
       const keptBody = (kept: KeptWorktree) => ({
         error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
         code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',

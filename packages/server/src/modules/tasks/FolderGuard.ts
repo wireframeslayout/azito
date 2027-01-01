@@ -23,6 +23,8 @@ interface FolderUser {
   what: string;
   /** Set for a window. */
   windowId: number | null;
+  /** 1 for a window of the task whose folder it is. */
+  own: number;
   /**
    * 1 for a window of what is being removed: unlike a record that goes with the deletion, the window itself stays on its
    * server unless it is closed.
@@ -44,22 +46,22 @@ interface Claim {
  * of another task), windows, the registered folders of projects, and the folders and run worktrees of other threads.
  */
 const USERS = `
-  SELECT s.cwd AS path, p.name || ' / W-' || s.number AS what, NULL AS windowId, 0 AS leaving FROM sessions s JOIN projects p ON p.id = s.project_id
+  SELECT s.cwd AS path, p.name || ' / W-' || s.number AS what, NULL AS windowId, 0 AS own, 0 AS leaving FROM sessions s JOIN projects p ON p.id = s.project_id
     WHERE s.server_name = @server AND s.archived_at IS NULL AND s.project_id IS NOT @project AND (s.for_step = 0 OR s.task_id IS NOT @task)
   UNION ALL
-  SELECT w.working_directory, COALESCE(p.name, '-') || ' / ' || w.label, w.id,
+  SELECT w.working_directory, COALESCE(p.name, '-') || ' / ' || w.label, w.id, w.task_id IS @task,
       w.task_id IS @task OR (@project IS NOT NULL AND p.id IS @project) FROM windows w
     LEFT JOIN tasks t ON t.id = w.task_id LEFT JOIN projects p ON p.id = COALESCE(w.project_id, t.project_id)
     WHERE w.server_name = @server AND w.working_directory IS NOT NULL AND w.id IS NOT @closing
   UNION ALL
-  SELECT ps.working_directory, p.name, NULL, 0 FROM project_servers ps JOIN projects p ON p.id = ps.project_id
+  SELECT ps.working_directory, p.name, NULL, 0, 0 FROM project_servers ps JOIN projects p ON p.id = ps.project_id
     WHERE ps.server_name = @server AND ps.working_directory IS NOT NULL AND ps.project_id IS NOT @project
   UNION ALL
-  SELECT t.working_directory, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0 FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
+  SELECT t.working_directory, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0, 0 FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
     WHERE (t.server_name = @server OR t.server_name IS NULL) AND t.working_directory IS NOT NULL AND t.archived_at IS NULL
       AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
   UNION ALL
-  SELECT r.worktree_path, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0 FROM runs r JOIN tasks t ON t.id = r.task_id
+  SELECT r.worktree_path, COALESCE(p.name, '-') || ' / #' || t.id, NULL, 0, 0 FROM runs r JOIN tasks t ON t.id = r.task_id
     LEFT JOIN projects p ON p.id = t.project_id
     WHERE r.server_name = @server AND r.worktree_path IS NOT NULL AND t.archived_at IS NULL
       AND t.id IS NOT @task AND (@project IS NULL OR t.project_id IS NOT @project)
@@ -69,6 +71,8 @@ const USERS = `
 export class FolderGuard {
   /** The folders being removed. */
   private readonly removing = new Set<Claim>();
+  /** The saved folders of the windows being brought back: no row says yet that they are worked in. */
+  private readonly resumed = new Set<{ serverName: string; path: string }>();
 
   /** `isWindowGone`: true only for a window certainly not on its server any more. */
   constructor(private readonly db: SqliteDatabase, private readonly isWindowGone: (windowId: number) => Promise<boolean>) {}
@@ -83,6 +87,22 @@ export class FolderGuard {
   /** Asked, with nothing awaited after it, before something is written down or begun in `folder`. */
   assertStays(serverName: string, folder: string): void {
     if (this.isBeingRemoved(serverName, folder)) throw new FolderBeingRemovedError(folder);
+  }
+
+  /**
+   * The one way a window is brought back (a respawn, a wake, a restore): refused when one of its saved folders is being
+   * removed, and each of them is kept from removal while `run` lasts — the window is not on its server until then.
+   */
+  async resuming<T>(serverName: string, folders: ReadonlyArray<string | null | undefined>, run: () => Promise<T>): Promise<T> {
+    const saved = folders.filter((folder): folder is string => !!folder);
+    for (const folder of saved) this.assertStays(serverName, folder);
+    const held = saved.map((path) => ({ serverName, path }));
+    for (const one of held) this.resumed.add(one);
+    try {
+      return await run();
+    } finally {
+      for (const one of held) this.resumed.delete(one);
+    }
   }
 
   /** What keeps the folder from being removed, or null. Reads only. */
@@ -116,6 +136,11 @@ export class FolderGuard {
   ): Promise<KeptReason | null> {
     const users = this.db.prepare(USERS)
       .all({ server: serverName, task: taskId, project: deletingProjectId ?? null, closing: closingWindowId ?? null }) as FolderUser[];
+    for (const { serverName: at, path } of this.resumed) {
+      if (at === serverName) users.push({ path, what: 'a window being resumed', windowId: null, own: 0, leaving: 0 });
+    }
+    // A window of the task itself is answered only when nothing else holds the folder: closing it would not be enough.
+    let ownWindow: KeptReason | null = null;
     for (const user of users) {
       // One that cannot be resolved is compared as it is written: a folder of no concern must not keep every other one.
       const real = await realpathIfThere(files, user.path).catch((err: unknown) => {
@@ -124,9 +149,14 @@ export class FolderGuard {
       });
       if (real === null || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
       if (user.leaving === 1 && await this.isWindowGone(user.windowId!)) continue;
+      if (user.own === 1 && deletingProjectId === undefined) {
+        const label = user.what.slice(user.what.indexOf(' / ') + 3);
+        ownWindow ??= { ...keptFor('own_window_open', `the task's own window ${label} is open`, label), window: { serverName, windowId: user.windowId! } };
+        continue;
+      }
       return keptFor('in_use_elsewhere', `it is used by ${user.what}`, user.what);
     }
-    return null;
+    return ownWindow;
   }
 }
 

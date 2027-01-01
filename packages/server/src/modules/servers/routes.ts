@@ -916,7 +916,7 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       if (!workingDir) return { branches: [] };
 
       try {
-        const result = await runGit(transportFactory.getTransport(srv), workingDir, ['branch', '-a', '--format=%(refname:short)']);
+        const result = await runGit(transportFactory.getTransport(srv), workingDir, ['branch', '-a', '--format=%(refname)']);
         if (result.exitCode !== 0) return { branches: [] };
         const lines = stripTerminalArtifacts(result.stdout).trim().split('\n').filter(Boolean);
 
@@ -924,10 +924,10 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         const branches: string[] = [];
         for (const line of lines) {
           const trimmed = line.trim();
-          if (!trimmed || trimmed === 'HEAD' || trimmed.endsWith('/HEAD')) continue;
-          // git writes `heads/x` or `remotes/origin/x` where the short name is also a tag's: the branch is offered by its name.
-          const short = trimmed.replace(/^(heads|remotes)\//, '');
-          const name = short.startsWith('origin/') ? short.slice('origin/'.length) : short;
+          // Names are made from full refs: git's short form writes `heads/x` for some branches, and a branch may really be named so.
+          // A detached HEAD is listed too, and is no ref.
+          if (!trimmed.startsWith('refs/') || trimmed.endsWith('/HEAD')) continue;
+          const name = trimmed.replace(/^refs\/(heads\/|remotes\/origin\/|remotes\/)/, '');
           if (seen.has(name)) continue;
           seen.add(name);
           if (!q || name.toLowerCase().startsWith(q)) branches.push(name);

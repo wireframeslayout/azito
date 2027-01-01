@@ -37,6 +37,7 @@ import {
 } from '../../../app/testing/workflowStartHarness';
 import { noAutomation } from '../../../app/testing/noAutomation';
 import { FolderGuard } from '../../tasks/FolderGuard';
+import { UNGUARDED_FOLDERS } from '../../tasks/testing/unguardedFolders';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -316,7 +317,8 @@ describe('5 and 6. a Unit after a workflow run', { timeout: 180_000 }, () => {
     await expect(unitExecution().followUp(1, threadId, 'go on')).rejects.toMatchObject(kept);
     await expect(unitExecution().resumeStateMachine(1, successor)).rejects.toMatchObject(kept);
     const restore = new TaskRestoreService({
-      taskRepo: taskRepo(), serverRepo: harness.serverRepo, transportFactory: harness.transportFactory,
+      folders: UNGUARDED_FOLDERS,
+      taskRepo: taskRepo(), serverRepo: harness.serverRepo, transportFactory: harness.transportFactory, projectServerRepo: { find: () => undefined, findByProject: () => [] },
       threadGate: new ThreadGate(threads, new KeyedMutex()),
       startingExecutions: new Map(),
       unclosedWindows: new Map(),

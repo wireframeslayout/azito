@@ -19,6 +19,7 @@ import { WindowRespawnService } from './WindowRespawnService';
 import { MISAO_CLI } from '../../shared/misaoTestBinary';
 import { hubPaneShell } from '../tmux/misao/paneShell';
 import { endWithThisProcess } from '../../test/endWithThisProcess';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 // Drives a real misao daemon started in a throwaway directory (never the resident ~/.misao one).
 const SOCKET_BYTES_MAX = 107;
@@ -122,7 +123,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('WindowRespawnService against a real 
       '',
       { exists: async () => true },
       { check: async () => ({ status: 'resume' }) } as never,
-      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as never,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as never, UNGUARDED_FOLDERS,
     );
   });
 

@@ -108,6 +108,47 @@ describe('a folder being removed', () => {
     await expect(removal()).resolves.toMatchObject({ code: 'in_use_elsewhere' });
   });
 
+  it('refuses a window brought back after it was judged gone, and keeps the folder of one being brought back', async () => {
+    const folder = path.join(root, 'worktree');
+    fs.mkdirSync(folder);
+    db.prepare("INSERT INTO projects (id, name, slug) VALUES (1, 'P', 'p')").run();
+    db.prepare(`INSERT INTO windows (owner_type, project_id, server_name, tmux_target, label, window_type, working_directory, sleeping)
+      VALUES ('project', 1, 'local', 'a:b', 'w', 'terminal', ?, 1)`).run(folder);
+    const files = new LocalFileOps(localFileOpsHost(hostEnv));
+    const removal = { taskId: 9, deletingProjectId: 1 };
+    const typed: string[] = [];
+    const guard = new FolderGuard(db, async () => true);
+    const resume = () => guard.resuming('local', [folder], async () => { typed.push('cd'); });
+
+    // The window was judged gone; it is resumed before the folder is removed.
+    await guard.whileUnused('local', files, folder, removal, async () => {
+      await expect(resume()).rejects.toBeInstanceOf(FolderBeingRemovedError);
+      return null;
+    });
+    expect(typed).toEqual([]);
+
+    // The other order: the resume is under way when the removal asks who is there.
+    await guard.resuming('local', [folder], async () => {
+      await expect(guard.whileUnused('local', files, folder, removal, async () => null)).resolves.toMatchObject({ code: 'in_use_elsewhere' });
+    });
+    await expect(guard.whileUnused('local', files, folder, removal, async () => null)).resolves.toBeNull();
+  });
+
+  it('says a window of the task itself apart, and only when nothing else holds the folder', async () => {
+    const folder = path.join(root, 'worktree');
+    fs.mkdirSync(folder);
+    const task = Number(db.prepare("INSERT INTO tasks (title) VALUES ('t')").run().lastInsertRowid);
+    const window = Number(db.prepare(`INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label, window_type, working_directory)
+      VALUES ('task', ?, 'local', 'a:b', 'second', 'terminal', ?)`).run(task, folder).lastInsertRowid);
+    const holder = () => new FolderGuard(db, async () => false)
+      .holderOf('local', new LocalFileOps(localFileOpsHost(hostEnv)), folder, { taskId: task });
+
+    await expect(holder()).resolves.toMatchObject({ code: 'own_window_open', detail: 'second', window: { serverName: 'local', windowId: window } });
+
+    db.prepare("INSERT INTO tasks (title, working_directory) VALUES ('other', ?)").run(folder);
+    await expect(holder()).resolves.toMatchObject({ code: 'in_use_elsewhere' });
+  });
+
   it('takes no start in it or below it until the removal is over', async () => {
     const folder = path.join(root, 'worktree');
     fs.mkdirSync(folder);

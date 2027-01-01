@@ -2090,9 +2090,13 @@ export default function TaskPanel({
           title={t('workspace:workflow.kept.notDeleted')}
           open
           onClose={() => setKeptWorktree(null)}
-          actions={keptWorktree.forgettable && (
+          actions={keptWorktree.forgettable ? (
             <Button variant="danger" onClick={() => { setKeptWorktree(null); void deleteTask(`/tasks/${taskId}?forgetWorktree=true`); }}>
               {t('workspace:workflow.kept.deleteAnyway')}
+            </Button>
+          ) : keptWorktree.worktree.window && onOpenInTerminal && (
+            <Button onClick={() => { setKeptWorktree(null); onOpenInTerminal({ ...keptWorktree.worktree.window!, target: '' }); }}>
+              {t('tasks:actions.openTerminal')}
             </Button>
           )}
         >

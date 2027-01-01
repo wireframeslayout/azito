@@ -133,6 +133,7 @@ function makeRestore(serverPresent: boolean): TaskRestoreService {
     fetchDistributionService: null,
     distributionStateRepo: null,
     hubGitIdentity: null,
+    folders: UNGUARDED_FOLDERS,
     threadGate: gate,
   };
   return new TaskRestoreService(deps as unknown as TaskRestoreDeps);

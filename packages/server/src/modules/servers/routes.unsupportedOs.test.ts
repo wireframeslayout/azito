@@ -122,7 +122,7 @@ describe('branch search on a Windows server (git runs there; Git for Windows mis
   const url = '/api/servers/srv/branches?working_directory=C:%5Cwork';
 
   it('GET /api/servers/:name/branches runs git on the host instead of refusing the OS', async () => {
-    const run = vi.fn(async () => ({ exitCode: 0, signal: null, stdout: 'main\nfeature/x\n', stderr: '' }));
+    const run = vi.fn(async () => ({ exitCode: 0, signal: null, stdout: 'refs/heads/main\nrefs/heads/feature/x\n', stderr: '' }));
     const { app } = await buildApp(win32, run);
     const res = await app.inject({ method: 'GET', url });
     expect(res.statusCode).toBe(200);

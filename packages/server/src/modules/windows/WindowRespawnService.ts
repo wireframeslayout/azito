@@ -60,6 +60,7 @@ import {
 } from '../tasks/execution/WindowRotation';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { ThreadGate } from '../threads/ThreadGate';
+import type { FolderGuard } from '../tasks/FolderGuard';
 import { resolveKillOutcome } from '../tmux/killOutcome';
 import { labelRegisteredWindow } from '../tmux/labelRegisteredWindow';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -231,6 +232,8 @@ export class WindowRespawnService {
     private daemonSessionChecker: DaemonSessionChecker,
     // Serializes a start of a task's window against archiving its thread. Required: a forgotten wiring would let a start race an archive.
     private threadGate: ThreadGate,
+    // Refuses to bring a window back into a folder being removed, and keeps its folders while it is brought back.
+    private folders: Pick<FolderGuard, 'resuming'>,
     private sessionCaptureService?: SessionCaptureService,
     // The waits of the post-launch verification, injectable for tests (production uses a real timer).
     private verifySleep?: (ms: number) => Promise<void>,
@@ -260,7 +263,10 @@ export class WindowRespawnService {
     // Every conversation this window would resume goes through the one gate, and cannot change hands while it is made.
     const task = win.taskId !== null && isPrimaryTaskWindow(win) ? this.taskRepo.findById(win.taskId) : null;
     const ids = [win.agentSessionId ?? task?.agentSessionId, ...(win.paneLayout?.panes.map((pane) => pane.agentSessionId) ?? [])];
-    return this.sessionStrategyFactory.conversations.launching({ ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts));
+    const saved = [win.workingDirectory, ...(win.paneLayout?.panes.map((pane) => pane.workingDirectory) ?? []), task?.worktreePath];
+    return this.folders.resuming(server.name, saved, () => this.sessionStrategyFactory.conversations.launching(
+      { ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts),
+    ));
   }
 
   private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: RespawnOptions): Promise<RespawnResult> {
@@ -1051,7 +1057,10 @@ export class WindowRespawnService {
    * caller for the bug this pattern avoids.
    */
   async resumeLegacySession(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
-    return this.threadGate.withActive(taskId, () => this.resumeLegacySessionLocked(taskId, server));
+    const task = this.taskRepo.findById(taskId);
+    return this.threadGate.withActive(taskId, () => this.folders.resuming(
+      server.name, [task?.worktreePath, task?.workingDirectory], () => this.resumeLegacySessionLocked(taskId, server),
+    ));
   }
 
   private async resumeLegacySessionLocked(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {

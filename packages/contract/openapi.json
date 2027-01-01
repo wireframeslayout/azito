@@ -3428,13 +3428,31 @@
                                   "server_missing",
                                   "unconfirmed",
                                   "check_failed",
-                                  "in_use_elsewhere"
+                                  "in_use_elsewhere",
+                                  "own_window_open"
                                 ]
                               },
                               "detail": {
                                 "type": [
                                   "string",
                                   "null"
+                                ]
+                              },
+                              "window": {
+                                "type": "object",
+                                "properties": {
+                                  "serverName": {
+                                    "type": "string"
+                                  },
+                                  "windowId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "serverName",
+                                  "windowId"
                                 ]
                               },
                               "threadId": {
@@ -9239,13 +9257,31 @@
                             "server_missing",
                             "unconfirmed",
                             "check_failed",
-                            "in_use_elsewhere"
+                            "in_use_elsewhere",
+                            "own_window_open"
                           ]
                         },
                         "detail": {
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "window": {
+                          "type": "object",
+                          "properties": {
+                            "serverName": {
+                              "type": "string"
+                            },
+                            "windowId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "serverName",
+                            "windowId"
                           ]
                         }
                       },
@@ -9344,13 +9380,31 @@
                             "server_missing",
                             "unconfirmed",
                             "check_failed",
-                            "in_use_elsewhere"
+                            "in_use_elsewhere",
+                            "own_window_open"
                           ]
                         },
                         "detail": {
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "window": {
+                          "type": "object",
+                          "properties": {
+                            "serverName": {
+                              "type": "string"
+                            },
+                            "windowId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "serverName",
+                            "windowId"
                           ]
                         }
                       },
@@ -113809,13 +113863,31 @@
                               "server_missing",
                               "unconfirmed",
                               "check_failed",
-                              "in_use_elsewhere"
+                              "in_use_elsewhere",
+                              "own_window_open"
                             ]
                           },
                           "detail": {
                             "type": [
                               "string",
                               "null"
+                            ]
+                          },
+                          "window": {
+                            "type": "object",
+                            "properties": {
+                              "serverName": {
+                                "type": "string"
+                              },
+                              "windowId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "serverName",
+                              "windowId"
                             ]
                           },
                           "threadId": {

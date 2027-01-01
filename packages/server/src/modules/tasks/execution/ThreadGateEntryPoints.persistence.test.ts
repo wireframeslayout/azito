@@ -281,6 +281,7 @@ function buildWorld(): World {
   );
 
   const restoreService = new TaskRestoreService({
+    folders: UNGUARDED_FOLDERS,
     taskRepo,
     serverRepo,
     projectRepo,
@@ -329,7 +330,7 @@ function buildWorld(): World {
     '',
     { exists: vi.fn(async () => true) } as never,
     { check: vi.fn(async () => ({ status: 'resume' })) } as never,
-    gate,
+    gate, UNGUARDED_FOLDERS,
     undefined,
     async () => {},
   );

@@ -68,7 +68,7 @@ export interface BaseRef {
 /**
  * Where a new branch starts for the base asked for, read in this order so that a tag or a commit never replaces a branch of
  * the same name: the branch here, `origin`'s, another remote's (`upstream/x`), a tag, a commit ID. `origin/x` is `origin`'s
- * first, `heads/x` is `x`, a full ref is what it names and `HEAD` is the repository's. Null when the name is none of these.
+ * first, `heads/x` and `tags/x` are `x` when nothing is named as written, a full ref is what it names and `HEAD` is the repository's. Null when the name is none of these.
  */
 export async function baseBranchRef(transport: IServerTransport, dir: string, base: string): Promise<BaseRef | null> {
   if (base === 'HEAD') return { where: 'commit', ref: base };
@@ -76,12 +76,22 @@ export async function baseBranchRef(transport: IServerTransport, dir: string, ba
     const commit = await commitOf(transport, dir, base);
     return commit === null ? null : { where: 'commit', ref: commit };
   }
-  const name = normalizeBranchRef(base).replace(/^heads\//, '');
-  if (name.startsWith('origin/') && await has(transport, dir, `refs/remotes/${name}`)) return { where: 'origin', ref: `refs/remotes/${name}` };
-  const branch = await branchRef(transport, dir, name);
-  if (branch !== null) return branch;
-  const remote = `refs/remotes/${name}`;
-  if (await has(transport, dir, remote)) return { where: 'remote', ref: remote };
-  const commit = await commitOf(transport, dir, `refs/tags/${name}`) ?? (COMMIT_ID_LIKE.test(name) ? await commitOf(transport, dir, name) : null);
+  // As written first: a branch may really be named `heads/x`. Only when there is none is the leading `heads/` taken off.
+  const written = normalizeBranchRef(base);
+  const short = written.replace(/^heads\//, '');
+  const names = [...new Set([written, short])];
+  for (const name of names) {
+    if (name.startsWith('origin/') && await has(transport, dir, `refs/remotes/${name}`)) return { where: 'origin', ref: `refs/remotes/${name}` };
+    const branch = await branchRef(transport, dir, name);
+    if (branch !== null) return branch;
+    const remote = `refs/remotes/${name}`;
+    if (await has(transport, dir, remote)) return { where: 'remote', ref: remote };
+  }
+  // `tags/x` written by hand is the tag `x`, when no branch and no tag is named as written.
+  for (const name of [...new Set([...names, written.replace(/^tags\//, '')])]) {
+    const tagged = await commitOf(transport, dir, `refs/tags/${name}`);
+    if (tagged !== null) return { where: 'commit', ref: tagged };
+  }
+  const commit = COMMIT_ID_LIKE.test(short) ? await commitOf(transport, dir, short) : null;
   return commit === null ? null : { where: 'commit', ref: commit };
 }
