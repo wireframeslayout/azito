@@ -194,7 +194,7 @@ describe('choosing the sub-threads', () => {
     await press(submit());
     cleanup();
     await mount();
-    await press(screen.getByRole('button', { name: 'Give up and go back' }));
+    await press(screen.getByRole('button', { name: 'Cancel and go back' }));
     expect(open).toHaveBeenCalled();
     expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
   });
