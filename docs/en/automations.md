@@ -8,6 +8,7 @@ An automation is a workflow, what it works on and what starts it. One time it ru
 - **Turn it on**: "Turn on" in the thread's header opens the check. When it runs, on what, which workflow, with which permissions and whether it pushes or opens a PR come first. Skill and module texts open in full. It cannot be turned on while there is a problem. The steps that wait for a person are listed there too. What differs from what you last turned on is listed under "Changed since you last turned it on"; where a difference cannot be shown, you are asked to read all of it again.
 - **Turn it off**: one press. You are asked whether to stop runs at work only when there are some.
 - **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
+- **Where the pull request goes** is part of what is approved. When it changes, the automation stops the next time with “the settings changed” and has to be checked and turned on again (after updating from v0.15.0-rc.3, or once a base branch that was only local has been pushed to `origin`, for example).
 - A read-only device does not show any of this.
 
 ### The list of runs

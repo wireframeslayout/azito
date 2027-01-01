@@ -37,7 +37,12 @@ Where someone outside wrote a text (such as the description of a sub-thread made
 
 Under **Check**, look at the number of sub-threads, the order, how many at once, the base branch, the combined branch, the
 permissions and **Pull request into**. That is what the parent thread names, else the base branch; for a base `origin` does not
-have (a local branch, a tag, a commit) it is the repository's default branch. It stands out where it is not the base branch. Press **Trust this folder** if asked, then **Start**.
+have (a local branch, a tag, a commit) it is the repository's default branch. It stands out where it is not the base branch.
+
+For a run that goes on, the line beside it says “A PR that is already open is used, and keeps its target.” (“The earlier PR is
+used” where one is on record). An open pull request is used as it is: its target is not changed and no second one is made.
+Where that differs, the head of the run says so (“PR #3 goes into main (the check showed release)”); change its target in the
+repository if you need to. Press **Trust this folder** if asked, then **Start**.
 
 ## 4. Answer when it stops
 
@@ -73,6 +78,11 @@ When every sub-thread was skipped, the run says “Finished (nothing taken in)�
 After a stop, a failure or a skipped sub-thread, press **Go on from here** on the run that is over. It works in the same worktree and decides for each
 sub-thread (**Keep as done**, **Go on**, **Do again**, **Remove**). The rules are in
 [Going on from the batch before](./sessions.md#going-on-from-the-batch-before).
+
+## When the pull request cannot be opened
+
+Where the branch it was to go into is not in the registered repository, you are asked, with the branch named. Bring the branch
+back, or open the pull request by hand, then choose **I did it — check again**.
 
 ## How sub-threads are brought in
 
