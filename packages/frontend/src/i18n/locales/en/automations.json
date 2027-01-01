@@ -510,7 +510,9 @@
       "worktree_changed": "The working tree had changed"
     },
     "arrived": "There are new runs",
-    "mixedReasons": "Various reasons"
+    "mixedReasons": "Various reasons",
+    "worktreeRemoved": "The working folder was cleared away (no changes)",
+    "worktreesLeft": "Working folders left: {{count}}. The automations guide says how to clear them."
   },
   "trial": {
     "title": "Try once now: {{name}}",

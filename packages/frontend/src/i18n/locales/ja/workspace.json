@@ -1631,7 +1631,11 @@
       "unconfirmed": "このタスクの作業ツリーだと確かめられないため、残しました。",
       "check_failed": "確かめている途中で失敗したため、残しました: {{detail}}",
       "in_use_elsewhere": "ほかで使っているので残しました（{{detail}}）。",
-      "own_window_open": "このタスクの窓「{{detail}}」が開いています。閉じてから消してください。"
+      "own_window_open": "このタスクの窓「{{detail}}」が開いています。閉じてから消してください。",
+      "has_commits": "コミットがあるため、残しました（{{detail}}）。",
+      "has_pull_request": "PR が記録されているため、残しました（{{detail}}）。",
+      "conversation_at_work": "会話が動いているため、残しました。",
+      "partly_removed": "途中まで消えています。中を確かめて消してください（{{detail}}）。"
     },
     "problem": {
       "thread_archived": "スレッドがしまわれています。元に戻してから始めてください。",

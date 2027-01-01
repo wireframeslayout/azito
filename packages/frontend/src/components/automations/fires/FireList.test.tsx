@@ -31,6 +31,7 @@ vi.mock('../trial/TrialDialog', () => ({
 
 /** The hub's fires, newest first; a read gives the page asked for. */
 let fires: AutomationFireView[] = [];
+let worktreesLeft = 0;
 const calls = () => vi.mocked(callApiWithStatus).mock.calls as unknown as [string, { params: { fireId?: string }; query?: { limit: string; before?: string } }][];
 const reads = () => calls().filter(([route]) => route === 'GET /api/automations/:id/fires').map(([, input]) => input.query!);
 
@@ -41,10 +42,10 @@ beforeEach(async () => {
     const { limit, before } = input.query;
     const older = fires.filter((fire) => before === undefined || fire.id < Number(before));
     const page = older.slice(0, Number(limit));
-    return Promise.resolve({ status: 200, body: { fires: page, nextBefore: older.length > page.length ? page[page.length - 1].id : null } });
+    return Promise.resolve({ status: 200, body: { fires: page, nextBefore: older.length > page.length ? page[page.length - 1].id : null, worktreesLeft } });
   }) as never);
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); worktreesLeft = 0; });
 
 async function mount(target = automation()) {
   const view = render(<FireList automation={target} isVisible open={vi.fn()} />);
@@ -71,6 +72,42 @@ describe('the fires of an automation', () => {
     }
     expect(row(1)).toHaveTextContent('The subthread was deleted');
     expect(row(1).querySelector('button')).toBeNull();
+  });
+
+  it('says what became of the folder of a run that ended done, and how many folders are left', async () => {
+    fires = [
+      aFire(3, { worktree: { state: 'removed' } }),
+      aFire(2, { worktree: { state: 'kept', code: 'partly_removed', detail: '/p/.worktrees/g2-9' } }),
+      aFire(1, { outcome: 'stopped' }),
+    ];
+    worktreesLeft = 2;
+    await mount();
+    expect(row(3)).toHaveTextContent('The working folder was cleared away (no changes)');
+    expect(row(2)).toHaveTextContent('It is only partly removed. Look at what is left and delete it (/p/.worktrees/g2-9).');
+    expect(row(1)).not.toHaveTextContent('folder');
+    expect(screen.getByText(/Working folders left: 2/)).toBeInTheDocument();
+  });
+
+  it('says nothing of folders when none is left', async () => {
+    fires = [aFire(1)];
+    await mount();
+    expect(screen.queryByText(/Working folders left/)).toBeNull();
+  });
+
+  it('adds no line to a row or above the rows while one is pressed', async () => {
+    vi.useFakeTimers();
+    fires = [aFire(2), aFire(1)];
+    await mount();
+    fireEvent.pointerDown(row(1).querySelector('button')!, { pointerType: 'touch' });
+    fires = [aFire(2, { worktree: { state: 'removed' } }), aFire(1)];
+    worktreesLeft = 1;
+    await notice();
+    expect(row(2)).not.toHaveTextContent('cleared away');
+    expect(screen.queryByText(/Working folders left/)).toBeNull();
+    fireEvent.pointerUp(window);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(row(2)).toHaveTextContent('cleared away');
+    expect(screen.getByText(/Working folders left: 1/)).toBeInTheDocument();
   });
 
   it('reads one page of a thousand, and more when asked', async () => {
