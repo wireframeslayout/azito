@@ -188,6 +188,20 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(rewrite).not.toHaveBeenCalled();
   });
 
+  it('holds nothing someone outside asked, only the number of the issue', async () => {
+    target.task.external = { title: 'Filter the list', description: 'by date' };
+    const checked = checker({
+      taskRepo: {
+        findByRun: () => ({ worktreePath: work, worktreeBranch: 'topic', projectId: 1 }),
+        findThreadTask: () => ({ source: 'github', sourceRef: 'https://github.com/o/r/issues/8' }),
+      } as unknown as PushCheckDeps['taskRepo'],
+    });
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    expect(create).toHaveBeenCalledWith(
+      repository, { head: 'topic', base: 'main', title: 'Filter the list', body: 'Issue #8\n\n----\n\nAZITO Task #7' }, expect.anything(),
+    );
+  });
+
   it('that cannot be opened into a branch that is gone names the branch', async () => {
     const there = git(work, 'rev-parse', 'HEAD').trim();
     target.branches.target = 'release';

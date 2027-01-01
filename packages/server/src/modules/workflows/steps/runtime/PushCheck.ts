@@ -3,15 +3,16 @@ import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
 import { runGit } from '../../../git/runGit';
-import type { IProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
+import type { IProjectRepository, ProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
 import type { RunRef } from '../../../runs/Run';
 import type { IServerRepository } from '../../../servers/Server';
 import type { IServerTransport } from '../../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../../../tasks/Task';
-import { findOrCreatePullRequest, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
+import { findOrCreatePullRequest, outsidePullRequestContent, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
 import { isPushed, readBranchHeads, type BranchHeads } from '../../../tasks/execution/PushVerifier';
 import { isAsTheHubWroteIt } from '../../batch/batchPullRequest';
+import { issueNumberIn } from '../../../threads/issueSubthread';
 import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
@@ -206,10 +207,7 @@ export class PushCheck {
     if (!repository || !isRepositoryOfStart(asked, repository)) throw new Unverifiable('repository_changed');
     // The PR of a run with a batch lists its sub-threads; the hub writes it, or hands it to the agent that has to.
     const batch = snapshot.batch
-      ? readBatchPullRequest(
-        this.deps.db, run, snapshot, this.deps.taskRepo, repository,
-        this.deps.projectRepo.findById(this.deps.taskRepo.findByRun(run)!.projectId!)!.repositories,
-      )
+      ? readBatchPullRequest(this.deps.db, run, snapshot, this.deps.taskRepo, repository, this.repositoriesOf(run))
       : null;
     const find = (signal: AbortSignal) => findOwnPullRequest(this.deps.gitProvider, repository, branch.name, { signal });
     const head = (signal: AbortSignal) => this.deps.gitProvider.getBranchHeadSha(repository, branch.name, { signal });
@@ -236,7 +234,7 @@ export class PushCheck {
     const params = {
       head: branch.name,
       base: target.branches.target === '' ? undefined : target.branches.target,
-      ...(batch ?? pullRequestContent(run.taskId, target.task)),
+      ...(batch ?? this.contentOf(run, target, repository)),
     };
     const { pr, created } = await findOrCreatePullRequest(
       () => this.read(calledOff, find),
@@ -247,6 +245,17 @@ export class PushCheck {
     if (!created && batch) await this.rewrite(repository, pr, batch.body, calledOff);
     // One that was just made goes where it was asked to.
     return created ? this.verified(pr) : this.withPullRequest(pr, target.branches.target, () => this.read(calledOff, defaultBranch));
+  }
+
+  private repositoriesOf(run: RunRef): ProjectRepository[] {
+    return this.deps.projectRepo.findById(this.deps.taskRepo.findByRun(run)!.projectId!)!.repositories;
+  }
+
+  /** The title and body of the PR of a run without a batch. */
+  private contentOf(run: RunRef, { task }: RunTarget, repository: ProjectRepositoryWithToken): { title: string; body: string } {
+    if (!task.external) return pullRequestContent(run.taskId, task);
+    const from = this.deps.taskRepo.findThreadTask(run.taskId)!;
+    return outsidePullRequestContent(run.taskId, task.title, issueNumberIn(from, repository, this.repositoriesOf(run)));
   }
 
   /** What the service says the branch is at, read again a while as long as it is not yet what was just pushed. */
