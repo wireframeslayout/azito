@@ -760,6 +760,39 @@ chmod +x "$destination/node"
     expect(fs.existsSync(relativeWrapper)).toBe(true);
     expect(bash(`"${relativeWrapper}" version`).stdout.trim()).toBe('v9.9.9');
   });
+
+  it('rewrites a wrapper for the same prefix and an unmarked legacy wrapper only when ~/.azito is absent', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'same-prefix-home');
+    const prefix = path.join(dir, 'same-prefix');
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    const escapedPrefix = bash(`printf '%q' '${prefix}'`).stdout.trim();
+    fs.writeFileSync(globalCli, `#!/bin/bash\n# AZITO install prefix: ${escapedPrefix}\necho stale-wrapper\n`, { mode: 0o755 });
+    const same = runFullInstaller(home, prefix);
+    expect(same.status).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).not.toContain('stale-wrapper');
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('AZITO_PREFIX=');
+
+    const legacyHome = path.join(dir, 'legacy-home');
+    const legacyCli = path.join(legacyHome, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(legacyCli), { recursive: true });
+    fs.writeFileSync(legacyCli, '#!/bin/bash\n# v0.14 and later carry their own commands\necho stale-legacy\n', { mode: 0o755 });
+    const legacy = runFullInstaller(legacyHome, path.join(dir, 'legacy-prefix'));
+    expect(legacy.status).toBe(0);
+    expect(fs.readFileSync(legacyCli, 'utf-8')).toContain('# AZITO install prefix:');
+
+    const keptHome = path.join(dir, 'legacy-kept-home');
+    const keptCli = path.join(keptHome, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.join(keptHome, '.azito', 'hub', 'current'), { recursive: true });
+    fs.mkdirSync(path.dirname(keptCli), { recursive: true });
+    const legacyText = '#!/bin/bash\n# v0.14 and later carry their own commands\necho old-default\n';
+    fs.writeFileSync(keptCli, legacyText, { mode: 0o755 });
+    const kept = runFullInstaller(keptHome, path.join(dir, 'kept-prefix'));
+    expect(kept.status).toBe(0);
+    expect(fs.readFileSync(keptCli, 'utf-8')).toBe(legacyText);
+    expect(fs.existsSync(path.join(dir, 'kept-prefix', 'bin', 'azito'))).toBe(true);
+  });
 });
 
 // No PowerShell runs here: what install.ps1 says is read from its text, and it runs as a whole on Windows CI.

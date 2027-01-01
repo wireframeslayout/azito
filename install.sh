@@ -643,7 +643,7 @@ if [ -x "$CLI_PATH" ]; then
     CLI_PATH="${PREFIX}/bin/azito"
   fi
 fi
-if [ ! -x "$CLI_PATH" ] || { grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "$CLI_PATH"; }; then
+if [ "$CLI_PATH" != "${BIN_DIR}/azito" ] || [ ! -x "$CLI_PATH" ] || { grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null && grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; } || { grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "$CLI_PATH"; }; then
 mkdir -p "$(dirname "$CLI_PATH")"
 cat > "$CLI_PATH" <<WRAPPER
 #!/bin/bash
