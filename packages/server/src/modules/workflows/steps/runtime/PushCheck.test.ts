@@ -188,6 +188,16 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(rewrite).not.toHaveBeenCalled();
   });
 
+  it('that cannot be opened into a branch that is gone names the branch', async () => {
+    const there = git(work, 'rev-parse', 'HEAD').trim();
+    target.branches.target = 'release';
+    headThere.mockImplementation(async (_repo, branch) => (branch === 'release' ? null : there));
+    create.mockRejectedValue(refused(422));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_base_missing: release' });
+    headThere.mockImplementation(async () => there);
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_create_invalid: 422' });
+  });
+
   it('of a fork is not counted (a closed one is not asked for)', async () => {
     find.mockResolvedValue(pr({ fromFork: true, htmlUrl: 'https://example.invalid/fork' }));
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });

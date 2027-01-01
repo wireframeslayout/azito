@@ -26,3 +26,10 @@ it('takes a reason of an item apart, down to what there is to do about it', () =
   expect(readBatchReason('resume_changed: worktree_gone: /p')).toMatchObject({ main: 'resume_changed' });
   expect(readBatchReason('never_heard_of: x')).toEqual({ words: [], quoted: 'never_heard_of: x', main: null });
 });
+
+it('puts the branch a pull request could not be opened into into the sentence', () => {
+  expect(readReason('push_unverifiable: pr_base_missing: release/1.0')).toEqual({
+    words: ['push_unverifiable', 'pr_base_missing'], quoted: '', numbers: { pr_base_missing: 'release/1.0' },
+  });
+  for (const locale of [ja, en]) expect(locale.workflow.reason.pr_base_missing).toContain('{{n}}');
+});

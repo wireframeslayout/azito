@@ -308,6 +308,11 @@ export class PushCheck {
       const opened = await this.read(calledOff, find).catch(() => null);
       if (opened) return opened;
       if (isPassing(err)) throw new Unverifiable('pr_unreachable');
+      // A branch to open it into that is gone is named: a person can bring it back, or open the PR by hand.
+      const base = params.base!;
+      const gone = await this.read(calledOff, (signal) => this.deps.gitProvider.getBranchHeadSha(repository, base, { signal }))
+        .then((head) => head === null, () => false);
+      if (gone) throw new Unverifiable(`pr_base_missing: ${base}`);
       const { status } = err as GitProviderHttpError;
       throw new Unverifiable(`${status === 422 ? 'pr_create_invalid' : 'pr_create_refused'}: ${status}`);
     }
