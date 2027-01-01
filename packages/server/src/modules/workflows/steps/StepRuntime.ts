@@ -4,7 +4,6 @@ import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
 import type { RunTarget, SnapshotBatch, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
 import type { PushLack, PushVerdict } from './pushVerdict';
-import type { PushAsked } from './runtime/PushCheck';
 import type { StepRow } from './StepRow';
 
 /** What one partner of an earlier step returned. */
@@ -165,6 +164,14 @@ export interface StepRuntime {
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.
    */
   resume(stepRowId: number, restored: RestoredStep): Promise<void>;
+}
+
+/** What the row of the step says of it. */
+export interface PushAsked {
+  /** The agent has been told once what was missing. */
+  told: boolean;
+  /** Where the worktree was when the step began; null when that is not known. */
+  since: string | null;
 }
 
 /** What became of the worktree during read-only steps. */

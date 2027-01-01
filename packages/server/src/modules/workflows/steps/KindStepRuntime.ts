@@ -3,16 +3,12 @@ import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowStepKind } from '../stepKindRules';
 import type { PushLack, PushVerdict } from './pushVerdict';
-import type { PushAsked } from './runtime/PushCheck';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { kindNameOf } from './stepKinds';
 import type { ParentHeadTrail } from '../batch/parentHeadTrail';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
-import {
-  isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow,
-  type StepRuntime, type StepStart, type TreeReport,
-} from './StepRuntime';
+import { isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow, type StepRuntime, type StepStart, type TreeReport, type PushAsked } from './StepRuntime';
 
 type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'releaseAfterStep' | 'resume' | 'decideRecovery' | 'isBusy'>;
 

@@ -13,7 +13,8 @@ import type { ProjectRepositoryWithToken } from '../../../projects/Project';
 import { LocalTransport } from '../../../servers/transport/LocalTransport';
 import { batchPullRequestContent } from '../../batch/batchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
-import { PushCheck, type PushAsked, type PushCheckDeps } from './PushCheck';
+import { PushCheck, type PushCheckDeps } from './PushCheck';
+import type { PushAsked } from '../StepRuntime';
 
 const TOKEN = 'ghp_DoNotShowThisToken';
 const URL = 'https://example.invalid/o/r/pull/1';

@@ -11,7 +11,6 @@ import { applyDecision, type SendBack } from './applyDecision';
 import { approval, canRecheck, pushes, type ConfirmDecision } from './approval';
 import { PushChecks } from './PushChecks';
 import { decidePush, type PushDecision, type PushFound, type PushLack } from './pushVerdict';
-import type { PushAsked } from './runtime/PushCheck';
 import { setRunPullRequest } from './recordPullRequest';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
@@ -23,7 +22,7 @@ import { writesFiles } from './stepKinds';
 import type { StepRow } from './StepRow';
 import { confirmRev, previousSummaries, questionRev } from './waitingRev';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
-import { isBatchStart, REQUEST_QUESTION_PREFIX, type PartnerStart, type StepEnd, type StepRuntime, type TreeReport } from './StepRuntime';
+import { isBatchStart, REQUEST_QUESTION_PREFIX, type PartnerStart, type StepEnd, type StepRuntime, type TreeReport, type PushAsked } from './StepRuntime';
 
 /** The question that was answered, and what the person had read with it (`questionRev`) when that is known. */
 export interface ShownQuestion {

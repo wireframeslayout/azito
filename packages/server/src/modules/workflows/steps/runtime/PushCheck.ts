@@ -1,3 +1,4 @@
+import type { PushAsked } from '../StepRuntime';
 import type { PrOtherBase } from '@azito/shared';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
@@ -44,13 +45,6 @@ const GIT_OPTIONS = { timeoutMs: 15_000, env: { GIT_TERMINAL_PROMPT: '0' }, maxO
 /** How many new files the agent is told by name. */
 const TOLD_FILES = 50;
 
-/** What the row of the step says of it. */
-export interface PushAsked {
-  /** The agent has been told once what was missing. */
-  told: boolean;
-  /** Where the worktree was when the step began; null when that is not known. */
-  since: string | null;
-}
 
 interface PushedBranch {
   name: string;

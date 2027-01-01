@@ -1,9 +1,8 @@
-import type { PushAsked } from '../runtime/PushCheck';
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart, TreeReport } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart, TreeReport, PushAsked } from '../StepRuntime';
 
 /** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
 export class FakeStepRuntime implements StepRuntime {
