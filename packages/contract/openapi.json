@@ -51876,13 +51876,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -52437,13 +52441,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -52726,13 +52734,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -53971,13 +53983,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -54260,13 +54276,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -54821,13 +54841,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -55110,13 +55134,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -55879,6 +55907,9 @@
                               },
                               "stoppedByPerson": {
                                 "type": "boolean"
+                              },
+                              "nothingMerged": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -55889,7 +55920,8 @@
                               "number",
                               "status",
                               "endReason",
-                              "stoppedByPerson"
+                              "stoppedByPerson",
+                              "nothingMerged"
                             ]
                           },
                           {
@@ -62862,6 +62894,9 @@
                     "stoppedByPerson": {
                       "type": "boolean"
                     },
+                    "nothingMerged": {
+                      "type": "boolean"
+                    },
                     "active": {
                       "type": "boolean"
                     },
@@ -63267,6 +63302,7 @@
                     "number",
                     "status",
                     "stoppedByPerson",
+                    "nothingMerged",
                     "active",
                     "stopping",
                     "unstopped",
@@ -115477,13 +115513,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -115766,13 +115806,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -117741,13 +117785,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -118030,13 +118078,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -118975,13 +119027,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -119264,13 +119320,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {

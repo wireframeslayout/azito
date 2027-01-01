@@ -293,6 +293,7 @@ A step that carries out several sub-threads in order and merges them into one br
 What it takes for granted:
 
 - The merges are made with git on the hub's machine, and only the hub's own server is worked on
+- A step with `writes = true` normally needs a `confirm = true` step before it. After a `threads` step it may write without one: the workflow the sub-threads are carried out with follows the same rule, so what was to be confirmed before writing was confirmed there
 - No PR is made per sub-thread (their runs always have `skipPr`). There is one PR, at the parent's own push step
 - The sub-threads' commits and the merges need a git identity, of the repository or of the hub (else `merge_check: identity_missing`)
 

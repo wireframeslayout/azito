@@ -1842,7 +1842,8 @@
         "owned_by_batch": "Another batch is carrying out a sub-thread.",
         "item_run_active": "A sub-thread has a run of its own at work.",
         "batch_interrupted": "The batch was interrupted.",
-        "waiting_to_stop": "Waiting for sub-threads to stop:"
+        "waiting_to_stop": "Waiting for sub-threads to stop:",
+        "nothing_merged": "Nothing was taken in."
       },
       "next": {
         "insufficient_resources": "It starts by itself once there is room. Stop other work to hurry it.",
@@ -1894,7 +1895,8 @@
         "item_run_active": "Start again once that run has ended.",
         "batch_interrupted": "Go on from where it stopped.",
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
-        "start_refused_retrying": "It is tried again automatically."
+        "start_refused_retrying": "It is tried again automatically.",
+        "nothing_merged": "To try some of them again, use “Go on from here”."
       },
       "openResumed": "Open the run that went on",
       "asksBatch": "The batch asks about it",

@@ -1842,7 +1842,8 @@
         "owned_by_batch": "ほかのまとめが、サブスレッドを進めています。",
         "item_run_active": "サブスレッドで別の実行が動いています。",
         "batch_interrupted": "まとめが途中で止まりました。",
-        "waiting_to_stop": "サブスレッドが止まるのを待っています:"
+        "waiting_to_stop": "サブスレッドが止まるのを待っています:",
+        "nothing_merged": "取り込んだものがありません。"
       },
       "next": {
         "insufficient_resources": "空くと自動で始まります。急ぐときは、ほかの作業を止めてください。",
@@ -1894,7 +1895,8 @@
         "item_run_active": "その実行が終わってから始め直してください。",
         "batch_interrupted": "続きから始めてください。",
         "waiting_to_stop": "止まるまで待ってください。サブスレッドを開いて確かめられます。",
-        "start_refused_retrying": "自動でもう一度試します。"
+        "start_refused_retrying": "自動でもう一度試します。",
+        "nothing_merged": "やり直すものがあれば「続きから始める」で進められます。"
       },
       "openResumed": "続きの実行を開く",
       "asksBatch": "まとめの確認を待っています",

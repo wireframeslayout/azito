@@ -431,10 +431,10 @@ describe('WorkflowLoader', () => {
     ]);
   });
 
-  it('loads the builtin dev-standard workflow from the repository harness folder', () => {
+  it('loads the builtin workflows from the repository harness folder', () => {
     const list = new WorkflowLoader({ builtin: path.join(resolveRoot(), 'harness', 'workflows'), global: path.join(tmp, 'none') }).list();
     expect(list.problems).toEqual([]);
-    expect(list.workflows.map((w) => [w.workflow.name, w.layer])).toEqual([['dev-standard', 'builtin'], ['merge-fix', 'builtin']]);
+    expect(list.workflows.map((w) => [w.workflow.name, w.layer]).sort()).toEqual([['batch-standard', 'builtin'], ['dev-standard', 'builtin'], ['merge-fix', 'builtin']]);
   });
 
   describe('a workflow with a threads step', () => {

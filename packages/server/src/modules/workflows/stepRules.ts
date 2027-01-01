@@ -148,10 +148,16 @@ function resolveStepDependencies(
   return { idIndex, after: deps, ancestors, unknownAfter, unknownAncestry };
 }
 
+/**
+ * Whether a step lets what follows it write: a person confirms it, or it is a `threads` step, whose sub-threads were each
+ * carried out by a workflow that is held to these rules itself.
+ */
+const approvesWrites = (step: StepRuleInput): boolean => step.confirm || step.runsThreads === true;
+
 function hasConfirmAncestor(i: number, steps: readonly StepRuleInput[], deps: StepDependencies): boolean {
   for (const id of deps.ancestors[i]) {
     const idx = deps.idIndex.get(id);
-    if (idx !== undefined && idx < i && steps[idx].confirm) return true;
+    if (idx !== undefined && idx < i && approvesWrites(steps[idx])) return true;
   }
   return false;
 }
@@ -294,7 +300,7 @@ function checkStepAlongRoutes(
     }
   }
   if (step.writes && !step.runsThreads && hasConfirmAncestor(i, steps, deps)) {
-    const confirms = [...deps.ancestors[i]].filter((id) => steps[deps.idIndex.get(id)!].confirm);
+    const confirms = [...deps.ancestors[i]].filter((id) => approvesWrites(steps[deps.idIndex.get(id)!]));
     const unconfirmed = running.find((route) => !confirms.some((id) => route.running.has(id)));
     if (unconfirmed) {
       addIssue({

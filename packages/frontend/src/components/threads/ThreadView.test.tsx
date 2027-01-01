@@ -319,7 +319,7 @@ it('shows only the failure when nothing was read', async () => {
 });
 
 it('shows the form in a thread with no conversation, and opens its run in the current screen', async () => {
-  answer.body = thread({ conversationList: [], run: { id: 1, status: 'review', engine: 'legacy', stoppedByPerson: false } });
+  answer.body = thread({ conversationList: [], run: { id: 1, status: 'review', engine: 'legacy', stoppedByPerson: false, nothingMerged: false } });
   await mount();
   expect(screen.getByText('new conversation form')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Open in the current screen' }));

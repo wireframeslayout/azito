@@ -43,3 +43,9 @@ it('leads to the run that already went on, instead of going on again', () => {
   screen.getByRole('button', { name: 'Open the run that went on' }).click();
   expect(selectRun).toHaveBeenCalledWith(3);
 });
+
+it('says of a run that took nothing in why it went no further, and offers to go on from it', () => {
+  mount(run({ nothingMerged: true }));
+  expect(screen.getByText(/nothing to take in/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Go on from here' })).toBeInTheDocument();
+});
