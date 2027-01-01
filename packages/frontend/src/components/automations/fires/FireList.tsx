@@ -71,15 +71,17 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
    */
   const frozen = useRef(new Map<number, boolean>());
   const [, setShownAgain] = useState(0);
+  /** What the person started from here is shown as it comes, held or not. */
+  const own = useRef(new Set<number>());
   const fires = list?.fires ?? [];
   if (!still || frozen.current.size === 0) frozen.current = new Map(fires.map((fire) => [fire.id, isFoldable(fire)]));
   else {
     const oldest = Math.min(...frozen.current.keys());
     for (const fire of fires) if (fire.id < oldest) frozen.current.set(fire.id, isFoldable(fire));
   }
-  const shown = fires.filter((fire) => frozen.current.has(fire.id));
+  const shown = fires.filter((fire) => frozen.current.has(fire.id) || own.current.has(fire.id));
   const waitingBelow = fires.length - shown.length;
-  const rows = fireRows(shown, openGroups, list?.nextBefore != null, groupKeys.current, (fire) => frozen.current.get(fire.id)!);
+  const rows = fireRows(shown, openGroups, list?.nextBefore != null, groupKeys.current, (fire) => frozen.current.get(fire.id) ?? isFoldable(fire));
   const showNew = () => {
     frozen.current.clear();
     setShownAgain((count) => count + 1);
@@ -232,8 +234,7 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
           automation={automation}
           rerun={rerun}
           onClose={(started) => {
-            // What the person started here is shown, held or not.
-            if (started) frozen.current.set(started.id, isFoldable(started));
+            if (started) own.current.add(started.id);
             setRerun(null);
             refresh();
             keepFocus(rerun.id);

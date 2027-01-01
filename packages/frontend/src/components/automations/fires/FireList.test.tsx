@@ -220,10 +220,15 @@ describe('the fires of an automation', () => {
     fires = [aFire(1, { state: 'failed', issue: { number: 8, title: 'x', author: null } })];
     await mount(automation({ target: { kind: 'issues', repositoryId: 2, labels: [], allowedAuthors: [] } }));
     const again = screen.getByRole('button', { name: 'Run again' });
-    act(() => again.focus());
     await click(again);
+    const done = screen.getByRole('button', { name: 'again of 1' });
+    // The dialog has the keyboard, and the list is let go; it is held again once the dialog is closed, before the new
+    // fire has been read.
+    await click(done);
+    act(() => screen.getByRole('button', { name: 'Run again' }).focus());
     fires = [aFire(9), ...fires];
-    await click(screen.getByRole('button', { name: 'again of 1' }));
+    vi.useFakeTimers();
+    await notice();
     expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('data-fire'))).toEqual(['9', '1']);
     expect(screen.queryByRole('button', { name: 'There are new runs' })).toBeNull();
   });
