@@ -6,6 +6,10 @@ import path from 'path';
 import { expect, vi } from 'vitest';
 import type { WorkflowRunPreview, WorkflowRunStart } from '@azito/contract';
 import { createStepExecution, type BatchExecutionDeps, type StepExecution } from '../createStepExecution';
+import { testHubGitSupport } from '../../modules/git/testHubGitSupport';
+import { DEFAULT_BATCH_TIMING } from '../../modules/workflows/batch/BatchCoordinator';
+import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../../modules/workflows/batch/BatchMerge';
+import { SqliteRunItemRepository } from '../../modules/workflows/batch/SqliteRunItemRepository';
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { GitDiffService } from '../../modules/git/GitDiffService';
@@ -135,13 +139,10 @@ export function whenRunChanges(work: (run: RunRef) => void): void { runChanged =
 let duringTrustCheck: () => void = () => undefined;
 export function whileTrustIsAsked(work: () => void): void { duringTrustCheck = work; }
 
-/** What a test that carries batches out puts in place of what the hub does not have yet. */
+/** What a test of the batches puts in place of the hub's merge and intervals. */
 export type TestBatch = Pick<BatchExecutionDeps, 'merge' | 'timing'>;
 
-/**
- * The hub's parts over the harness, as `wiring.ts` puts them together. With `batch`, also the coordinator of the batches,
- * which the hub does not have yet.
- */
+/** The hub's parts over the harness, as `wiring.ts` puts them together. */
 export function attach(batch?: TestBatch): void {
   const { db } = harness;
   const tasks = new SqliteTaskRepository(db, null as never);
@@ -155,9 +156,21 @@ export function attach(batch?: TestBatch): void {
     profiles.create({ name: 'std', label: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: [] });
   }
   gate = new ThreadGate(threads, new KeyedMutex());
+  const carried: TestBatch = batch ?? {
+    merge: new BatchMerge({
+      db,
+      serverRepo: harness.serverRepo,
+      transportFactory: harness.transportFactory,
+      hooksArgs: testHubGitSupport(fixture.root).hooksPathArgs(),
+      hubGitIdentity: null,
+      timeoutMs: DEFAULT_MERGE_TIMEOUT_MS,
+      warn: () => undefined,
+    }),
+    timing: DEFAULT_BATCH_TIMING,
+  };
   execution = createStepExecution({
     folders: { assertStays: () => {} },
-    ...(batch && { batch: { ...batch, gate, starter: () => starter } }),
+    batch: { ...carried, gate, starter: () => starter },
     db,
     sessions: harness.sessions,
     taskRepo: tasks,
@@ -181,6 +194,7 @@ export function attach(batch?: TestBatch): void {
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
     folders: { assertStays: () => {} },
+    items: new SqliteRunItemRepository(db),
     threads,
     tasks,
     runs,

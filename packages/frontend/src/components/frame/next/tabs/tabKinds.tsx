@@ -15,6 +15,7 @@ import ReferencesTab from '../../../threads/references/ReferencesTab';
 import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
+import AutomationTab from '../../../automations/form/AutomationTab';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
@@ -234,6 +235,16 @@ function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']
   );
 }
 
+const automationId = (data: TabData['automation']): string => `automation:${data.automationId ?? 'new'}`;
+
+function AutomationBody(props: TabBodyProps<TabData['automation']>) {
+  return (
+    <ReadScopeGate>
+      <AutomationTab {...props} />
+    </ReadScopeGate>
+  );
+}
+
 function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProps<TabData['new-thread']>) {
   return (
     <ReadScopeGate>
@@ -251,6 +262,10 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
           if (had) focusWhenUsable(() => document.getElementById(panelDomId('', threadTabId(thread))));
         }}
         onCancel={close}
+        onAutomation={(projectId) => {
+          replace('automation', { projectId });
+          focusWhenUsable(() => document.getElementById(panelDomId('', automationId({ projectId }))));
+        }}
       />
     </ReadScopeGate>
   );
@@ -519,6 +534,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
     icon: () => ({ name: 'plus' }),
     Body: NewThreadBody,
+    // What was written is kept as a draft.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
+  },
+  automation: {
+    parse: shape<TabData['automation']>({ automationId: optional(count), projectId: optional(count), workflow: optional(text) }),
+    idOf: automationId,
+    watchedId: automationId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (data, _savedTitle, { t }) => t(data.automationId === undefined ? 'automations:tab.new' : 'automations:tab.edit'),
+    icon: () => ({ name: 'workflow' }),
+    Body: AutomationBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
     closable: true,

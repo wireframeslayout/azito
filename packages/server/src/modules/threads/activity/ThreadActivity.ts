@@ -5,7 +5,7 @@ import { SqliteThreadActivityRepository, type ActivityCursor, type SessionPropos
 const EVENT_KINDS = new Set<ThreadActivityEvent['kind']>([
   'conversation_started', 'conversation_archived', 'turn_ended', 'question_answered', 'run_started', 'run_ended',
   'step_ended', 'action_created', 'action_answered', 'action_done', 'action_withdrawn', 'reference_added',
-  'note_updated', 'wiki_proposed', 'wiki_applied', 'subthread_created', 'thread_archived',
+  'note_updated', 'wiki_proposed', 'wiki_applied', 'subthread_created', 'thread_archived', 'batch_item',
 ]);
 
 export class ThreadActivityError extends Error {

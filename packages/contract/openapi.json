@@ -499,6 +499,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -591,6 +594,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -642,6 +648,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -835,6 +844,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -1246,6 +1258,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -1338,6 +1353,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -1389,6 +1407,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -2060,6 +2081,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -2152,6 +2176,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -2203,6 +2230,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -3680,6 +3710,43 @@
                           "windowName",
                           "reason",
                           "detail"
+                        ]
+                      }
+                    },
+                    "windows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "threadId": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "serverName": {
+                            "type": "string"
+                          },
+                          "windowName": {
+                            "type": "string"
+                          },
+                          "windowId": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "threadId",
+                          "serverName",
+                          "windowName",
+                          "windowId"
                         ]
                       }
                     }
@@ -9292,6 +9359,40 @@
                         "reason",
                         "code",
                         "detail"
+                      ]
+                    },
+                    "window": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "serverName": {
+                          "type": "string"
+                        },
+                        "windowName": {
+                          "type": "string"
+                        },
+                        "windowId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "threadId",
+                        "serverName",
+                        "windowName",
+                        "windowId"
                       ]
                     },
                     "fires": {
@@ -16295,6 +16396,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -16387,6 +16491,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -16438,6 +16545,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -16760,6 +16870,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -16852,6 +16965,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -16903,6 +17019,225 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "code",
+                          "message"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations/repository-check": {
+      "get": {
+        "summary": "Whether a repository of a project is public, which an automation that names no label cannot read. Null: it cannot be read.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          },
+          {
+            "name": "repositoryId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]*$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "public": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "public"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "fields": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -52606,6 +52941,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "conversationId": {
                       "anyOf": [
                         {
@@ -52637,6 +52975,7 @@
                     "parent",
                     "subthreads",
                     "conversationList",
+                    "hasAutomation",
                     "conversationId"
                   ]
                 }
@@ -53923,6 +54262,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -53942,7 +54284,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -54557,6 +54900,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -54576,7 +54922,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -55187,6 +55534,53 @@
                               "lane",
                               "state",
                               "summary"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "const": "batch_item"
+                              },
+                              "runId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "threadId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "merged",
+                                  "skipped",
+                                  "conflict"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "at",
+                              "kind",
+                              "runId",
+                              "threadId",
+                              "title",
+                              "outcome"
                             ]
                           },
                           {
@@ -61946,6 +62340,132 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "threadId": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "waiting",
+                                    "running",
+                                    "merging",
+                                    "confirm",
+                                    "done",
+                                    "skipped",
+                                    "carried"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "after": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  }
+                                },
+                                "attempt": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "number": {
+                                          "type": "number"
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "work",
+                                            "fix"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "number",
+                                        "kind"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "run": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "number"
+                                        },
+                                        "number": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "number"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "mergedCommit": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "waitingItem": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "source": {
+                                          "type": "string",
+                                          "const": "run_item"
+                                        },
+                                        "id": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "id"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "threadId",
+                                "title",
+                                "state",
+                                "reason",
+                                "after",
+                                "attempt",
+                                "run",
+                                "mergedCommit",
+                                "waitingItem"
+                              ]
+                            }
                           },
                           "partners": {
                             "type": "array",
@@ -79695,6 +80215,11 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "running": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -79714,7 +80239,8 @@
                     "rev",
                     "nextRunAt",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "running"
                   ]
                 }
               }
@@ -79794,6 +80320,9 @@
                                     "type": "string"
                                   },
                                   "message": {
+                                    "type": "string"
+                                  },
+                                  "value": {
                                     "type": "string"
                                   }
                                 },
@@ -79887,6 +80416,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -79939,6 +80471,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -79990,6 +80525,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -80426,6 +80964,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -80518,6 +81059,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -80569,6 +81113,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -82621,6 +83168,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -82713,6 +83263,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -82765,6 +83318,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -82816,6 +83372,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -84713,6 +85272,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -84805,6 +85367,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -84856,6 +85421,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -85191,6 +85759,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -85283,6 +85854,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -85334,6 +85908,9 @@
                             "type": "string"
                           },
                           "message": {
+                            "type": "string"
+                          },
+                          "value": {
                             "type": "string"
                           }
                         },
@@ -86964,6 +87541,9 @@
                                   },
                                   "message": {
                                     "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -87056,6 +87636,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -87108,6 +87691,9 @@
                           },
                           "message": {
                             "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -87120,6 +87706,259 @@
                   },
                   "required": [
                     "error"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error from a layer above the route (401, 403, 500, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "statusCode": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/automations/next-runs": {
+      "post": {
+        "summary": "The next three times a schedule would come, as the hub reckons them in its time zone.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "schedule"
+                  },
+                  "days": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "daily"
+                      },
+                      {
+                        "type": "string",
+                        "const": "weekdays"
+                      },
+                      {
+                        "minItems": 1,
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        }
+                      }
+                    ]
+                  },
+                  "times": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                    }
+                  },
+                  "timeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "days",
+                  "times",
+                  "timeZone"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "times": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "times"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string",
+                              "const": "Invalid request"
+                            },
+                            "code": {
+                              "type": "string",
+                              "const": "invalid_request"
+                            },
+                            "issues": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "code"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error",
+                            "code",
+                            "issues"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "operation": {
+                              "type": "string"
+                            },
+                            "statusCode": {
+                              "type": "number"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "fields": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "code",
+                                  "message"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "const": "Invalid request"
+                        },
+                        "code": {
+                          "type": "string",
+                          "const": "invalid_request"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "code"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "issues"
+                      ]
+                    }
                   ]
                 }
               }
@@ -112940,6 +113779,9 @@
                         ]
                       }
                     },
+                    "hasAutomation": {
+                      "type": "boolean"
+                    },
                     "keptWorktrees": {
                       "type": "array",
                       "items": {
@@ -113009,7 +113851,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -114988,6 +115831,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -115007,7 +115853,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -115694,6 +116541,9 @@
                           "updatedAt"
                         ]
                       }
+                    },
+                    "hasAutomation": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -115713,7 +116563,8 @@
                     "run",
                     "parent",
                     "subthreads",
-                    "conversationList"
+                    "conversationList",
+                    "hasAutomation"
                   ]
                 }
               }
@@ -116044,6 +116895,14 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           }
+                        },
+                        "previous": {
+                          "type": "string",
+                          "enum": [
+                            "continue",
+                            "carry",
+                            "redo"
+                          ]
                         }
                       },
                       "required": [
@@ -116797,6 +117656,93 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "resume": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "verdict": {
+                                            "type": "string",
+                                            "enum": [
+                                              "carry",
+                                              "merge",
+                                              "continue",
+                                              "new",
+                                              "choose"
+                                            ]
+                                          },
+                                          "changed": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "fingerprint",
+                                                "ran_since",
+                                                "committed_since",
+                                                "merge_missing"
+                                              ]
+                                            }
+                                          },
+                                          "worktree": {
+                                            "anyOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "branch": {
+                                                    "type": "string"
+                                                  },
+                                                  "baseBranch": {
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  },
+                                                  "commits": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  "otherBase": {
+                                                    "type": "boolean"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "branch",
+                                                  "baseBranch",
+                                                  "commits",
+                                                  "otherBase"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "laterCommits": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "verdict",
+                                          "changed",
+                                          "worktree",
+                                          "laterCommits"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -116804,7 +117750,52 @@
                                   "title",
                                   "request",
                                   "after",
-                                  "external"
+                                  "external",
+                                  "resume"
+                                ]
+                              }
+                            },
+                            "previous": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "threadId": {
+                                    "type": "number"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "waiting",
+                                      "running",
+                                      "merging",
+                                      "confirm",
+                                      "done",
+                                      "skipped"
+                                    ]
+                                  },
+                                  "request": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "after": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "threadId",
+                                  "title",
+                                  "state",
+                                  "request",
+                                  "after"
                                 ]
                               }
                             },
@@ -117184,6 +118175,7 @@
                           "required": [
                             "maxParallel",
                             "items",
+                            "previous",
                             "workflow",
                             "fix"
                           ]
@@ -117643,6 +118635,14 @@
                             "exclusiveMinimum": 0,
                             "maximum": 9007199254740991
                           }
+                        },
+                        "previous": {
+                          "type": "string",
+                          "enum": [
+                            "continue",
+                            "carry",
+                            "redo"
+                          ]
                         }
                       },
                       "required": [
@@ -118091,6 +119091,93 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "resume": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "verdict": {
+                                        "type": "string",
+                                        "enum": [
+                                          "carry",
+                                          "merge",
+                                          "continue",
+                                          "new",
+                                          "choose"
+                                        ]
+                                      },
+                                      "changed": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string",
+                                          "enum": [
+                                            "fingerprint",
+                                            "ran_since",
+                                            "committed_since",
+                                            "merge_missing"
+                                          ]
+                                        }
+                                      },
+                                      "worktree": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "branch": {
+                                                "type": "string"
+                                              },
+                                              "baseBranch": {
+                                                "type": [
+                                                  "string",
+                                                  "null"
+                                                ]
+                                              },
+                                              "commits": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "otherBase": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "required": [
+                                              "branch",
+                                              "baseBranch",
+                                              "commits",
+                                              "otherBase"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "laterCommits": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "verdict",
+                                      "changed",
+                                      "worktree",
+                                      "laterCommits"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -118098,7 +119185,52 @@
                               "title",
                               "request",
                               "after",
-                              "external"
+                              "external",
+                              "resume"
+                            ]
+                          }
+                        },
+                        "previous": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "threadId": {
+                                "type": "number"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "waiting",
+                                  "running",
+                                  "merging",
+                                  "confirm",
+                                  "done",
+                                  "skipped"
+                                ]
+                              },
+                              "request": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "after": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "threadId",
+                              "title",
+                              "state",
+                              "request",
+                              "after"
                             ]
                           }
                         },
@@ -118478,6 +119610,7 @@
                       "required": [
                         "maxParallel",
                         "items",
+                        "previous",
                         "workflow",
                         "fix"
                       ]
@@ -121153,6 +122286,40 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "window": {
+                      "type": "object",
+                      "properties": {
+                        "threadId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "serverName": {
+                          "type": "string"
+                        },
+                        "windowName": {
+                          "type": "string"
+                        },
+                        "windowId": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "threadId",
+                        "serverName",
+                        "windowName",
+                        "windowId"
+                      ]
                     }
                   },
                   "required": [

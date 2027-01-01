@@ -22,7 +22,7 @@ export function selectedAuthor(
   return authors.find((author) => isOf(author, service) && author.userId === userId) ?? null;
 }
 
-const problem = (code: string, message: string): FieldProblem => ({ field: 'target.allowedAuthors', code, message });
+const problem = (code: string, value: string, message: string): FieldProblem => ({ field: 'target.allowedAuthors', code, value, message });
 
 /**
  * A name is looked up once, when the author is chosen. One already chosen is kept only if the automation holds that very
@@ -41,15 +41,15 @@ export async function resolveAuthors(
         ? kept.find((author) => isOf(author, service) && author.userId === entry.userId && author.kind === entry.kind)
         : undefined;
       if (held) authors.set(held.userId, held);
-      else problems.push(problem('author_not_chosen', `Choose "${entry.login}" again, by name: it is not of this repository's service`));
+      else problems.push(problem('author_not_chosen', entry.login, `Choose "${entry.login}" again, by name: it is not of this repository's service`));
       continue;
     }
     try {
       const found = await reader.getUserByLogin(repository, entry.login, { signal: AbortSignal.timeout(READ_REQUEST_MS) });
       if (found) authors.set(found.id, { ...service, userId: found.id, kind: found.kind, login: found.login });
-      else problems.push(problem('author_not_found', `There is no user "${entry.login}" who can be chosen`));
+      else problems.push(problem('author_not_found', entry.login, `There is no user "${entry.login}" who can be chosen`));
     } catch (err) {
-      problems.push(problem('author_unreadable', `"${entry.login}" cannot be looked up (${readFailure(err)}): try again`));
+      problems.push(problem('author_unreadable', entry.login, `"${entry.login}" cannot be looked up (${readFailure(err)}): try again`));
     }
   }
   return { authors: [...authors.values()].sort((a, b) => a.userId - b.userId), problems };

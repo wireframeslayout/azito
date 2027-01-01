@@ -72,7 +72,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); resetOutbox(); resetNewThreadDraft(); });
 
 function show(props: Partial<Parameters<typeof NewThread>[0]> = {}) {
-  const all = { isVisible: true, onPlaceTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), ...props };
+  const all = { isVisible: true, onPlaceTaken: vi.fn(), onMade: vi.fn(), onCancel: vi.fn(), onAutomation: vi.fn(), ...props };
   const view = render(<MemoryRouter><NewThread {...all} /></MemoryRouter>);
   return { ...view, ...all, again: (next: Partial<typeof all>) => view.rerender(<MemoryRouter><NewThread {...all} {...next} /></MemoryRouter>) };
 }

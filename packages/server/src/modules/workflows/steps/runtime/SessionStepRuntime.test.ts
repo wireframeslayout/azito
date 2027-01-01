@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStepExecution, type StepExecution } from '../../../../app/createStepExecution';
+import { DEFAULT_BATCH_TIMING } from '../../../workflows/batch/BatchCoordinator';
 import { uiTokenEnv } from '../../../../shared/auth/uiTokenEnv';
 import { HeldAnswerService } from '../../../held-answers/HeldAnswerService';
 import { runStepSource } from '../../../held-answers/sources/runStepSource';
@@ -61,6 +62,8 @@ afterEach(async () => {
 function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): void {
   execution = createStepExecution({
     folders: { assertStays: () => {} },
+    // No workflow here has a `threads` step.
+    batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db: harness.db,
     sessions: harness.sessions,
     taskRepo: new SqliteTaskRepository(harness.db, null as never),

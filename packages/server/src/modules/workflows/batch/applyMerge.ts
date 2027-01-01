@@ -18,6 +18,9 @@ export function applyMerge(
   if (result.type === 'merged') {
     items.setMerged(attempt.id, result.commit);
     state.setKnownHead(rowId, result.commit);
+    // Only the batch's own merge: a note says the commit is one that was found, which a person may have made.
+    const into = result.note === undefined ? items.latestAttempt(item.id)!.mergeInto : null;
+    if (into !== null) items.advanceSeenHead(rowId, into, result.commit);
     items.setState(item.id, 'done', result.note ?? null);
   } else if (result.type === 'check') {
     items.setSeenHead(item.id, result.head ?? null);

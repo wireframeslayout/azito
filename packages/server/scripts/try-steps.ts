@@ -19,6 +19,7 @@ import Fastify from 'fastify';
 import { PERMISSION_MODES, type PermissionMode } from '@azito/contract';
 import { registerAuthHook } from '../src/app/authHook';
 import { createStepExecution, DEFAULT_STEP_TIMING } from '../src/app/createStepExecution';
+import { DEFAULT_BATCH_TIMING } from '../src/modules/workflows/batch/BatchCoordinator';
 import { GitDiffService } from '../src/modules/git/GitDiffService';
 import { AuditLogService } from '../src/shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../src/shared/audit/AuditLogRepository';
@@ -264,6 +265,8 @@ async function main(): Promise<void> {
   const gaps = measureOwnTurns(hub.sessions, rows);
   const execution = createStepExecution({
     folders: { assertStays: () => {} },
+    // No workflow here has a `threads` step.
+    batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db,
     sessions: hub.sessions,
     taskRepo: new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db)),

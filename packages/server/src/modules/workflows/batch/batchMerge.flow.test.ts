@@ -13,6 +13,8 @@ import {
 import { execution, fixture, git, harness, newThread, starter, WORKFLOW } from '../../../app/testing/workflowStartHarness';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
 import { GitMerge } from '../../git/GitMerge';
+import { SqliteThreadActivityRepository } from '../../threads/activity/SqliteThreadActivityRepository';
+import { ThreadActivity } from '../../threads/activity/ThreadActivity';
 import type { RunRef } from '../../runs/Run';
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
@@ -126,6 +128,10 @@ describe('a batch whose merges are made by git', { timeout: 180_000 }, () => {
 
     expect(read(parentDir(run), 'shared.txt').trim()).toBe('a and b');
     expect(parentRow(run).summary).toContain('3 merged, 0 skipped');
+    const activity = new ThreadActivity(new SqliteThreadActivityRepository(harness.db), () => []);
+    const outcomes = activity.list(run.taskId, { limit: 200 }).events.flatMap((event) => (event.kind === 'batch_item' ? [event.outcome] : []));
+    expect(outcomes.filter((outcome) => outcome === 'conflict')).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome === 'merged')).toHaveLength(itemsOf(run).length);
   });
 
   it('asks a person at the second conflict, and takes it in once they have resolved it another way', async () => {

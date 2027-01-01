@@ -1,4 +1,4 @@
-import type { AnnotatedDiffLine } from './lineDiff';
+import type { AnnotatedDiffLine } from '@azito/shared';
 import type { Conflict, OperationKind, ProposalStatus, Provenance, SecretFinding, WikiPageKind, WikiScope } from './wikiTypes';
 
 export interface PageSummary {
