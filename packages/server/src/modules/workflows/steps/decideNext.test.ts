@@ -182,6 +182,17 @@ describe('decideNext', () => {
     expect(decideNext(steps, done(null))).toMatchObject([{ type: 'start', stepId: 'review' }]);
   });
 
+  it('does not go on behind a batch that took nothing in, though another step it waits for is done', () => {
+    const batch: SnapshotStep = { id: 'items', kind: 'threads', label: 'items', workflow: 'flow', writes: true, after: ['plan'], confirm: false, profiles: [] };
+    const steps = [step('plan'), batch, step('review', ['plan', 'items']), step('push', ['review']), step('note', ['plan'])];
+    const rows = [row([], { stepId: 'plan', attempt: 1, lane: 0, state: 'done', reason: null, causedBy: null })];
+    rows.push(row(rows, { stepId: 'items', attempt: 1, lane: 0, state: 'done', reason: 'nothing_merged', causedBy: null }));
+
+    // What does not wait for the batch goes on as it would.
+    expect(decideNext(steps, rows)).toMatchObject([{ type: 'start', stepId: 'note' }]);
+    expect([...stepProgress(steps, rows).values()].map(({ status }) => status)).toEqual(['complete', 'complete', 'skipped', 'skipped', 'ready']);
+  });
+
   it('starts the first steps only, then what follows them', () => {
     const steps = [step('a'), step('b', ['a'])];
     expect(decideNext(steps, [])).toEqual([{ type: 'start', stepId: 'a', attempt: 1, profiles: ['p1'], causes: [] }]);
