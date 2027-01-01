@@ -116,7 +116,8 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
       await dialog(page).getByRole('button', { name: '始める', exact: true }).click();
       await expect(dialog(page)).toBeHidden();
 
-      await statesUntil(parent, (_run, states) => states === 'waiting,done,running');
+      // `running` is said from before the sub-thread's run is made: stopped only once its work is with `claude`.
+      await statesUntil(parent, (_run, states) => states === 'waiting,done,running' && hub.heard('phase:impl', release(String(width))));
       await post(`/threads/${parent}/workflow-runs/${await latestRun(parent)}/stop`, {});
       fs.writeFileSync(release(String(width)), '');
 

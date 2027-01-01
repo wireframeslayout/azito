@@ -83,7 +83,9 @@ test('is stopped, and goes on from where it was', async () => {
   ];
   const first = await start(parent, items, 'new');
   const answered: string[] = [];
-  await until(parent, first, (run) => run.steps[0].items?.map((item) => item.state).join() === 'done,running', answered);
+  // `running` is said from before the sub-thread's run is made: stopped only once its work is with `claude`.
+  await until(parent, first, (run) => run.steps[0].items?.map((item) => item.state).join() === 'done,running'
+    && hub.heard('phase:impl', release), answered);
   await post(`/threads/${parent}/workflow-runs/${first}/stop`, {});
   expect(await statesOf(parent, first)).toEqual(['done', 'running']);
 
