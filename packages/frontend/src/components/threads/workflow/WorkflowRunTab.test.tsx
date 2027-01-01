@@ -18,7 +18,7 @@ vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.
 vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: mocks.requestOpen }) }));
 vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 
-const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
+const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
   runId: 9, number: 2, status: 'running', stoppedByPerson: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
@@ -127,4 +127,22 @@ it('does not open another conversation when a step grows between the press and t
   fireEvent.pointerDown(screen.getByRole('button', { name: /Conversation W-1/ }), { pointerId: 2, isPrimary: true });
   await act(async () => { fireEvent.click(second); });
   expect(open).not.toHaveBeenCalled();
+});
+
+it('says that a push is being checked only while the step runs, and what was left unchecked after it', async () => {
+  detail = progress([step('push', { partners: [partner(1, { pushCheck: 'checking' })] })]);
+  await mount();
+  expect(screen.getByText('Checking the push')).toHaveAttribute('aria-live', 'polite');
+  for (const [more, said] of [
+    [{ state: 'done', pushCheck: 'pr_not_checked' }, 'The pull request was not checked'],
+    [{ state: 'done', pushCheck: 'accepted_unchecked' }, 'Counted as done without a check'],
+    [{ state: 'cancelled', pushCheck: 'checking' }, null],
+  ] as const) {
+    detail = progress([step('push', { partners: [partner(1, more)] })]);
+    await act(async () => { for (const notify of mocks.notify) notify(612); });
+    await wait(1_000);
+    await wait();
+    expect(screen.queryByText('Checking the push')).toBeNull();
+    if (said) expect(screen.getByText(said)).toBeInTheDocument();
+  }
 });

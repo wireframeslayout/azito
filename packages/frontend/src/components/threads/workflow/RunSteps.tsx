@@ -71,7 +71,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
       </div>
       {summary !== null && !summarized && <QuoteCard label={t('workflow.run.summary')} content={summary} />}
       {/* Always there while the step runs, so that what appears in it is read out. */}
-      <p className="workflow-meta workflow-push" role="status">
+      <p className="workflow-meta workflow-push" aria-live="polite">
         {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
       </p>
       {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`, { n: why.numbers?.[word] })).join(' ')}</p>}
