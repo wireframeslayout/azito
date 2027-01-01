@@ -166,7 +166,7 @@ export default function OverviewSection({
   const measurement = resourceEntry?.measurement ?? null;
 
   const isAgent = server.type === 'agent';
-  const browserState = browserSupportState(server);
+  const browserState = browserSupportState(server, installStatus);
   const hostOs = describeHostProfile(server.hostProfile);
   const tmuxBlockReason = hostFeatureBlockReason(server.hostProfile, 'tmux', t);
   const isChecking = !status || status.status === 'checking';

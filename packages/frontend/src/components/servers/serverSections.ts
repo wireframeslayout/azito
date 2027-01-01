@@ -64,11 +64,15 @@ export interface InstallStatusResponse {
 
 export type BrowserSupportState = 'supported' | 'unsupported' | 'unknown';
 
-/** Browser sessions execute on the hub or an agent; Chromium setup status is a separate concern. */
-export function browserSupportState(server: { type: string }): BrowserSupportState {
-  if (server.type === 'local' || server.type === 'agent') return 'supported';
+/** Mirrors the browser launch boundary: a usable host and an installed Chromium runtime are both required. */
+export function browserSupportState(server: { type: string }, installStatus?: InstallStatusResponse | null): BrowserSupportState {
   if (server.type === 'ssh') return 'unsupported';
-  return 'unknown';
+  if (server.type !== 'local' && server.type !== 'agent') return 'unknown';
+  const chromium = installStatus?.chromium;
+  if (!chromium) return 'unknown';
+  if (chromium.installed) return 'supported';
+  if (chromium.detail) return 'unknown';
+  return 'unsupported';
 }
 
 const MISAO_DETAIL_KEYS: Record<string, string> = {

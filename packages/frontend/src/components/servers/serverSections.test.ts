@@ -5,8 +5,10 @@ import { browserSupportState, closedSetupRows, describeMisaoItem, getSetupSummar
 const base = { node: { installed: true }, aztHarness: { installed: true } };
 
 describe('browserSupportState', () => {
-  it('uses the browser host capability, not whether Setup can install Chromium', () => {
-    expect(browserSupportState({ type: 'agent' })).toBe('supported');
+  it('reports browser support only after the host confirms its Chromium runtime', () => {
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true }, node: { installed: true }, aztHarness: { installed: true } })).toBe('supported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unsupported');
+    expect(browserSupportState({ type: 'local' })).toBe('unknown');
   });
 
   it('does not claim support when the host type is unknown', () => {
