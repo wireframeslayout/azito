@@ -162,7 +162,11 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
   // A text that changed has not been read, also should it change back.
   if (external !== null && readExternal !== null && readExternal !== external) setReadExternal(null);
-  const unreadItems = batchPreview?.batch.items.filter((item) => item.external && batch.read.get(item.threadId) !== outsideKey(item)) ?? [];
+  const chosenItems = new Set(batch.selection.items.map((item) => item.threadId));
+  // The preview may be of a choice made before: only what is chosen now has a card to be taken to.
+  const unreadItems = batchPreview?.batch.items.filter((item) => (
+    chosenItems.has(item.threadId) && item.external && batch.read.get(item.threadId) !== outsideKey(item)
+  )) ?? [];
   const unreadOwn = external !== null && readExternal !== external;
   const unread = unreadOwn || unreadItems.length > 0;
   const toUnread = () => (unreadOwn ? externalHead.current : externalHeads.current.get(unreadItems[0].threadId))!.focus();
@@ -266,7 +270,6 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   };
 
   const stepIds = new Set(preview?.steps.map((step) => step.id));
-  const chosenItems = new Set(batch.selection.items.map((item) => item.threadId));
   // A sub-thread's own reasons are said on its card; a step of a workflow that is run for each is not in the list below.
   const general = preview?.problems.filter((problem) => (problem.threadId === undefined
     ? (problem.stepId === null || !stepIds.has(problem.stepId)) && !TO_BE_CHOSEN.has(problem.code)

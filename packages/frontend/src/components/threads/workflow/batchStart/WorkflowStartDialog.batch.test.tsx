@@ -267,6 +267,18 @@ describe('text written by someone outside', () => {
   });
 });
 
+describe('the way to the next text to be read', () => {
+  it('leads to one that is chosen, before the hub was asked again', async () => {
+    external = { 1: 'from outside one', 2: 'from outside two' };
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    fireEvent.click(chooser(1));
+    await press(screen.getByRole('button', { name: 'Go to that text' }));
+    expect(card(2)).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
 describe('what would run changes while it is looked at', () => {
   it('marks only the sub-thread that changed', async () => {
     external = { 1: 'before' };
