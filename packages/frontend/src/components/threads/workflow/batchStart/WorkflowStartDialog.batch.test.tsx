@@ -34,6 +34,7 @@ const step = (id: string, more: object = {}) => ({
 
 let candidates: BatchCandidate[];
 let external: Record<number, string>;
+let ownText: WorkflowRunPreview['externalText'];
 let resume: Record<number, Resume>;
 /** For what the hub makes of a sub-thread by what is sent for it. */
 let resumeOf: ((request: string) => Resume) | null;
@@ -65,7 +66,7 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
     steps: [step('items', { kind: 'threads', workflow: 'each', skill: null, profiles: [] })],
     target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: false, continues: null, repository: null },
     previousWorktree,
-    externalText: null,
+    externalText: ownText,
     notices: [],
     problems: found,
     batch: {
@@ -87,6 +88,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   candidates = [candidate(1), candidate(2), candidate(3, { unavailable: { code: 'item_run_active' } })];
   external = {};
+  ownText = null;
   resume = {};
   resumeOf = null;
   previous = [];
@@ -276,6 +278,20 @@ describe('the way to the next text to be read', () => {
     fireEvent.click(chooser(1));
     await press(screen.getByRole('button', { name: 'Go to that text' }));
     expect(card(2)).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+describe('the thread\'s own outside text', () => {
+  it('is marked as read while texts of sub-threads are still to be read', async () => {
+    ownText = { title: 'Parent', description: 'from outside' };
+    external = { 1: 'from outside one' };
+    await mount();
+    await writeRequest();
+    await choose(1);
+    const own = screen.getAllByRole('checkbox', { name: /I have read/ }).find((box) => !card(1).contains(box))!;
+    fireEvent.click(own);
+    expect(own).toBeChecked();
+    expect(submit()).toBeDisabled();
   });
 });
 

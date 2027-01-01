@@ -439,7 +439,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
-                checked={!unread}
+                checked={!unreadOwn}
                 onChange={(checked) => setReadExternal(checked ? external : null)}
                 headRef={externalHead}
               />
