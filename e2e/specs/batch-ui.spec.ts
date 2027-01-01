@@ -73,6 +73,10 @@ test.describe('at 1440px', () => {
     await expect(sub.getByRole('menuitem', { name: /しまう（まとめが進めています）|アーカイブ.*（まとめが進めています）/ })).toBeDisabled();
     await sub.keyboard.press('Escape');
     await shot(sub, '1440-held-sub');
+    // To the parent, with the batch's run in front.
+    await sub.getByRole('button', { name: 'まとめを開く' }).click();
+    await expect(sub.locator('.batch-item')).toHaveCount(3);
+    await shot(sub, '1440-opened-batch');
 
     fs.writeFileSync(release, '');
     await until(parent, runId, (run) => run.status === 'review');

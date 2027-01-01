@@ -20156,6 +20156,9 @@
                         "subject": {
                           "type": "string"
                         },
+                        "reason": {
+                          "type": "string"
+                        },
                         "titleKey": {
                           "type": "string",
                           "enum": [
@@ -51784,6 +51787,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -51800,6 +51808,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -52278,6 +52287,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -52294,6 +52308,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -52501,6 +52516,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -52517,6 +52537,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -53672,6 +53693,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -53688,6 +53714,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -53895,6 +53922,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -53911,6 +53943,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -54382,6 +54415,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -54398,6 +54436,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -54605,6 +54644,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -54621,6 +54665,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -62067,6 +62112,12 @@
                         "null"
                       ]
                     },
+                    "prUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "startedAt": {
                       "type": "string"
                     },
@@ -62416,6 +62467,7 @@
                     "request",
                     "worktreePath",
                     "branch",
+                    "prUrl",
                     "startedAt",
                     "endedAt",
                     "steps"
@@ -67359,6 +67411,9 @@
                           "subject": {
                             "type": "string"
                           },
+                          "reason": {
+                            "type": "string"
+                          },
                           "titleKey": {
                             "type": "string",
                             "enum": [
@@ -67807,6 +67862,9 @@
                               "type": "string"
                             },
                             "subject": {
+                              "type": "string"
+                            },
+                            "reason": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -68299,6 +68357,9 @@
                             "subject": {
                               "type": "string"
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -68694,6 +68755,9 @@
                               "type": "string"
                             },
                             "subject": {
+                              "type": "string"
+                            },
+                            "reason": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -69169,6 +69233,9 @@
                             "subject": {
                               "type": "string"
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -69472,6 +69539,9 @@
                               "type": "string"
                             },
                             "subject": {
+                              "type": "string"
+                            },
+                            "reason": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -69974,6 +70044,9 @@
                             "subject": {
                               "type": "string"
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -70330,6 +70403,9 @@
                             "subject": {
                               "type": "string"
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "titleKey": {
                               "type": "string",
                               "enum": [
@@ -70531,6 +70607,9 @@
                             "attempt": {
                               "type": "number"
                             },
+                            "fixUsed": {
+                              "type": "boolean"
+                            },
                             "dependents": {
                               "type": "array",
                               "items": {
@@ -70644,13 +70723,36 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "heldBranch": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "branch": {
+                                          "type": "string"
+                                        },
+                                        "repository": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "branch",
+                                        "repository"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
                                 "continues",
                                 "path",
                                 "uncommittedFiles",
-                                "takenPath"
+                                "takenPath",
+                                "heldBranch"
                               ]
                             }
                           },
@@ -70659,6 +70761,7 @@
                             "parentThreadId",
                             "threadId",
                             "attempt",
+                            "fixUsed",
                             "dependents",
                             "merge",
                             "retry"
@@ -70699,6 +70802,9 @@
                               "type": "string"
                             },
                             "subject": {
+                              "type": "string"
+                            },
+                            "reason": {
                               "type": "string"
                             },
                             "titleKey": {
@@ -113386,6 +113492,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -113402,6 +113513,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -113609,6 +113721,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -113625,6 +113742,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -115510,6 +115628,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -115526,6 +115649,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -115733,6 +115857,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -115749,6 +115878,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]
@@ -116292,6 +116422,11 @@
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
                             },
+                            "runId": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
                             "held": {
                               "type": "boolean"
                             },
@@ -116308,6 +116443,7 @@
                           },
                           "required": [
                             "parentThreadId",
+                            "runId",
                             "held",
                             "state"
                           ]
@@ -116515,6 +116651,11 @@
                                     "exclusiveMinimum": 0,
                                     "maximum": 9007199254740991
                                   },
+                                  "runId": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
                                   "held": {
                                     "type": "boolean"
                                   },
@@ -116531,6 +116672,7 @@
                                 },
                                 "required": [
                                   "parentThreadId",
+                                  "runId",
                                   "held",
                                   "state"
                                 ]

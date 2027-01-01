@@ -241,6 +241,7 @@ export class WorkflowRunStarter {
       request: snapshot?.target.task.description ?? null,
       worktreePath: summary.worktreePath,
       branch: summary.worktreeBranch,
+      prUrl: summary.prUrl,
       startedAt: summary.startedAt,
       endedAt: summary.endedAt,
       steps: snapshot ? this.stepsProgress(runProgressView(snapshot.steps, rows, this.deps.store.questions(run), active), rows, snapshot, { active, stopping }) : [],

@@ -658,7 +658,11 @@
     "batch": {
       "notice": "The batch “{{title}}” is carrying this out",
       "open": "Open the batch",
-      "blocked": "{{action}} (held by a batch)"
+      "blocked": "{{action}} (held by a batch)",
+      "after": "Available once the batch “{{title}}” ends",
+      "blockedAfter": "{{action}} (once the batch ends)",
+      "now": "Now: {{step}}",
+      "answer": "Answer"
     }
   },
   "actions": {
@@ -708,7 +712,7 @@
       "apply": "Apply",
       "reject": "Reject",
       "done": "Done",
-      "retry": "Try again",
+      "retry": "Have the AI redo it",
       "skip": "Skip and go on",
       "skipDependents": "Skip what waits for it too",
       "skipUnlink": "Start what waits for it anyway",
@@ -898,7 +902,7 @@
       "item": {
         "reason": "Reason",
         "dependents": "Sub-threads that wait for this one",
-        "retry": "Folder of a new attempt",
+        "retry": "Folder when the AI redoes it",
         "takenFolder": "A folder is left at {{path}}: a new attempt cannot start while it is there",
         "newWorktree": "A new worktree",
         "uncommitted_one": "Goes on in the worktree of the last attempt, with {{count}} file not committed",
@@ -909,8 +913,8 @@
         "subFolder": "Sub-thread folder (branch {{branch}})",
         "headMoved": "The parent's head moved from {{known}} to {{seen}}. Merging again accepts this head",
         "effect": {
-          "remerge": "Merges the sub-thread’s branch as it is now, without running the AI. A conflict may bring you back here.",
-          "remergeHead": "Accepts the parent branch’s current head and merges the sub-thread’s branch. The AI does not run.",
+          "remerge": "Merges the sub-thread’s branch again. {{conflict}}",
+          "remergeHead": "Accepts the parent branch’s current head and merges the sub-thread’s branch. {{conflict}}",
           "retryNew": "Runs the sub-thread again in a new worktree.",
           "retryContinue": "Runs the sub-thread again, going on in the last worktree.",
           "skip": "Goes on without merging this sub-thread. Its worktree and branch stay.",
@@ -918,10 +922,13 @@
           "skip_dependents_other": "Goes on without this one and the {{count}} that wait for it.",
           "skip_unlink_one": "Skips this one and starts the {{count}} that waited for it anyway.",
           "skip_unlink_other": "Skips this one and starts the {{count}} that waited for it anyway.",
-          "stop": "Stops the whole batch, with the sub-threads at work. What was merged stays."
+          "stop": "Stops the whole batch, with the sub-threads at work. What was merged stays.",
+          "conflictFix": "On a conflict, the fix workflow starts, once (you check its plan).",
+          "conflictAsk": "On a conflict, you are asked again."
         },
         "parentFolderOnly": "Parent folder",
-        "subFolderOnly": "Sub-thread folder"
+        "subFolderOnly": "Sub-thread folder",
+        "heldBranch": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename the branch with this command in this folder."
       },
       "issue": {
         "text": "What the agent is given (all of it)",
@@ -984,7 +991,13 @@
         "question": "Question",
         "choices": "Choices",
         "partners": "Partner results",
-        "previous": "Summaries of the steps before"
+        "previous": "Summaries of the steps before",
+        "reason": "Reason",
+        "attempt": "Attempt",
+        "dependents": "Waiting sub-threads",
+        "retry": "Folder of a new attempt",
+        "merge": "Where it is merged",
+        "fixUsed": "Whether the fix was used"
       },
       "earlier": "What you wrote before (not sent; you can copy it)",
       "showSource": "Show the source",
@@ -1778,16 +1791,16 @@
       },
       "next": {
         "insufficient_resources": "It starts by itself once there is room. Stop other work to hurry it.",
-        "start_refused": "Fix what the original text says, then choose “Try again”.",
+        "start_refused": "Fix what the original text says, then choose “Have the AI redo it”.",
         "git_still_running": "Wait for Git in the parent folder to end.",
         "processes_unlisted": "Make ps (PowerShell on Windows) work on the hub machine.",
-        "child_failed": "Open the sub-thread to see why, then choose “Try again” or “Skip and go on”.",
-        "child_stopped": "Choose “Try again” to go on, or “Skip and go on” if it is not needed.",
-        "child_lost": "Look at the sub-thread’s folder, then choose “Try again”.",
+        "child_failed": "Open the sub-thread to see why, then choose “Have the AI redo it” or “Skip and go on”.",
+        "child_stopped": "Choose “Have the AI redo it” to go on, or “Skip and go on” if it is not needed.",
+        "child_lost": "Look at the sub-thread’s folder, then choose “Have the AI redo it”.",
         "merge_conflict": "Merge the sub-thread’s branch and commit in the parent folder, then choose “Merge again”.",
         "merge_check": "Fix the cause, then choose “Merge again”.",
-        "resume_changed": "Look at the sub-thread’s folder; if it is right, choose “Try again”.",
-        "dependency_gone": "Choose “Try again” to go on without it.",
+        "resume_changed": "Look at the sub-thread’s folder; if it is right, choose “Have the AI redo it”.",
+        "dependency_gone": "Choose “Have the AI redo it” to go on without it.",
         "skipped_with": "Nothing to do.",
         "no_changes": "Nothing to do.",
         "by_hand": "Nothing to do.",
@@ -1799,13 +1812,13 @@
         "merge_leftovers": "Clear them from the parent folder, then choose “Merge again”.",
         "server_unsupported": "Choose “Skip and go on”, then merge it by hand later.",
         "worktree_missing": "Restore the parent folder, then choose “Merge again”.",
-        "sub_worktree_missing": "Restore it, or choose “Try again” to do it over.",
+        "sub_worktree_missing": "Restore the folder, or choose “Have the AI redo it”. The registration of a removed folder is tidied up for you.",
         "branch_changed": "Put the parent folder back on its branch, then choose “Merge again”.",
         "sub_branch_changed": "Put it back on its branch, then choose “Merge again”.",
         "operation_in_progress": "Finish or abort it in the parent folder, then choose “Merge again”.",
         "sub_operation_in_progress": "Finish or abort it there, then choose “Merge again”.",
         "parent_uncommitted": "Commit them in the parent folder, then choose “Merge again”.",
-        "sub_not_done": "Check the run, then choose “Try again”.",
+        "sub_not_done": "Check the run, then choose “Have the AI redo it”.",
         "sub_uncommitted": "Commit them in the sub-thread’s folder, then choose “Merge again”.",
         "sub_changed": "Look at the sub-thread’s folder; if it is right, choose “Merge again”.",
         "fix_without_merge": "Merge the parent branch and commit in the sub-thread’s folder, then choose “Merge again”.",
@@ -1813,11 +1826,11 @@
         "merge_failed": "Check the parent folder, then choose “Merge again”.",
         "merge_refused": "Check the parent folder, then choose “Merge again”.",
         "merge_timeout": "Clear what it left in the parent folder, then choose “Merge again”.",
-        "merge_left_in_progress": "Finish or abort it in the parent folder, then choose “Merge again”.",
+        "merge_left_in_progress": "Finish the merge and commit in the parent folder, then choose “Merge again” (it may not be possible to abort it).",
         "abort_failed": "Restore the parent folder, then choose “Merge again”.",
         "carried_missing": "Check the parent branch; to put it back, choose “Merge again”.",
         "carried_unreadable": "Check the parent folder, then choose “Merge again”.",
-        "worktree_gone": "Choose “Try again” to start in a new folder.",
+        "worktree_gone": "Choose “Have the AI redo it” to start in a new folder. The registration of a removed folder is tidied up for you.",
         "head_changed": "Check the history in the sub-thread’s folder.",
         "uncommitted_changed": "Check the changes in the sub-thread’s folder.",
         "worktree_unreadable": "Check the sub-thread’s folder.",
@@ -1825,8 +1838,10 @@
         "owned_by_batch": "Start again once that batch has ended.",
         "item_run_active": "Start again once that run has ended.",
         "batch_interrupted": "Go on from where it stopped.",
-        "waiting_to_stop": "Wait until they stop. Open the sub-thread to check."
-      }
+        "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
+        "start_refused_retrying": "It is tried again automatically."
+      },
+      "openResumed": "Open the run that went on"
     }
   }
 }

@@ -44,6 +44,8 @@ const runItemDetailSchema = z.object({
   threadId: z.number(),
   /** 0 where no run was asked for yet. */
   attempt: z.number(),
+  /** The one run that resolves a conflict has been made: merging again starts none. */
+  fixUsed: z.boolean(),
   /** The sub-threads that wait for this one, directly or through others: what `skip_dependents` skips too. */
   dependents: z.array(z.object({ threadId: z.number(), title: z.string() })),
   /** There when the sub-thread stopped at its merge. */
@@ -64,6 +66,8 @@ const runItemDetailSchema = z.object({
     uncommittedFiles: z.number().nullable(),
     /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */
     takenPath: z.string().nullable(),
+    /** A branch of an earlier attempt that holds work: a new worktree is refused until it is renamed, in `repository`. */
+    heldBranch: z.object({ branch: z.string(), repository: z.string() }).nullable(),
   }),
 });
 

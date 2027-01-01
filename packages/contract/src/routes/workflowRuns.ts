@@ -237,6 +237,8 @@ export const workflowRunProgressSchema = z.object({
   request: z.string().nullable(),
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
+  /** The pull request the hub found of the run's work branch after its push step; null where none is known. */
+  prUrl: z.string().nullable(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   steps: z.array(stepProgressSchema),

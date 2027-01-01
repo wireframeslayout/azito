@@ -57,7 +57,10 @@ export function buildGroups(items: WaitingItem[], held: Record<string, Held>, th
   };
   for (const item of items) {
     if (item.kind !== kind || !inThread(item, threadId)) continue;
-    add(groupOf(item), { key: itemKey(item), item, title: itemTitle(item), context: item.thread?.parent ? item.thread.title : null, gone: false });
+    const title = itemTitle(item);
+    // A sub-thread that is asked about is named by its own title: it is not said twice.
+    const context = item.thread?.parent && item.thread.title !== title ? item.thread.title : null;
+    add(groupOf(item), { key: itemKey(item), item, title, context, gone: false });
   }
   for (const group of groups.values()) {
     if (group.kind !== 'wiki' || group.name !== null) continue;

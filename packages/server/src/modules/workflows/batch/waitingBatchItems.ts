@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
+import { fixUsed } from './applyMerge';
 import { dependentsOf } from './decideBatch';
 import { runPlace } from './mergePlaces';
 import { SqliteRunItemRepository, type RunAttempt, type RunItem } from './SqliteRunItemRepository';
@@ -15,6 +16,8 @@ export interface WaitingBatchItem {
   projectId: number;
   threadTitle: string;
   attempt: RunAttempt | null;
+  /** A conflict of a merge would be put to the person: the item's one fix has been made. */
+  fixUsed: boolean;
   /** The unsettled sub-threads that wait for this one, directly or through others. */
   dependents: Array<{ threadId: number; title: string }>;
   createdAt: string;
@@ -84,6 +87,7 @@ export class WaitingBatchItems {
       projectId: parent.projectId,
       threadTitle: titles.get(item.threadId)!,
       attempt,
+      fixUsed: fixUsed(this.items, itemId),
       dependents: dependents.map((each) => ({ threadId: each.threadId, title: titles.get(each.threadId)! })),
       createdAt: attempt?.endedAt ?? item.createdAt,
     };

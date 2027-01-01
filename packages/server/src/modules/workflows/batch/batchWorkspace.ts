@@ -1,9 +1,11 @@
+import { hostPathFor } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { IServerRepository } from '../../servers/Server';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { RunTarget } from '../snapshot/RunSnapshotContent';
+import { heldBranch } from '../start/checkWorkspace';
 import type { StepWorkspace } from '../steps/runtime/StepWorkspace';
 
 /** What the coordinator reads and prepares on the parent's server. */
@@ -18,6 +20,10 @@ export interface BatchWorkspace {
   /** The folder a new worktree of the thread would take, when something is there already; else null. */
   takenPlace(target: RunTarget, threadId: number): Promise<string | null>;
   uncommittedFiles(serverName: string, path: string): Promise<number>;
+  /** Takes the registration of the thread's worktree off git's list where its folder is gone; branches are not touched. */
+  forgetGoneWorktree(target: RunTarget, threadId: number): Promise<void>;
+  /** The branch of an earlier run of the thread that a new worktree's run would be refused for, and where it is. */
+  heldBranch(target: RunTarget, threadId: number, baseBranch: string): Promise<{ branch: string; repository: string } | null>;
 }
 
 export function createBatchWorkspace(
@@ -48,6 +54,12 @@ export function createBatchWorkspace(
     // The full name: the short one of a branch that shares its name with a tag is `heads/<name>`.
     return result.stdout.trim().replace(/^refs\/heads\//, '');
   };
+  const placeOf = async (target: RunTarget, threadId: number) => {
+    const transport = transportOf(target.server.name!);
+    const dir = target.task.workingDirectory || target.server.workingDirectory!;
+    const worktrees = worktreeServiceFactory.create(transport);
+    return { transport, dir, worktrees, path: await worktrees.plannedPath(dir, threadId) };
+  };
   return {
     async head(run, target) {
       const { server, path, branch } = await workspace.ensureWorktree(run, target);
@@ -68,10 +80,22 @@ export function createBatchWorkspace(
     },
     folderExists: async (serverName, path) => await transportOf(serverName).files().stat(path) !== null,
     async takenPlace(target, threadId) {
-      const transport = transportOf(target.server.name!);
-      const path = await worktreeServiceFactory.create(transport)
-        .plannedPath(target.task.workingDirectory || target.server.workingDirectory!, threadId);
+      const { transport, path } = await placeOf(target, threadId);
       return await transport.files().stat(path) === null ? null : path;
+    },
+    async forgetGoneWorktree(target, threadId) {
+      const { transport, dir, worktrees, path } = await placeOf(target, threadId);
+      if (await transport.files().stat(path) !== null) return;
+      const api = hostPathFor(transport.files().platform);
+      // One a person has locked is theirs to keep: the start then says the place is taken.
+      if (!(await worktrees.list(dir)).some((entry) => !entry.locked && api.samePath(entry.path, path))) return;
+      const removed = await runGit(transport, dir, ['worktree', 'remove', path]);
+      if (removed.exitCode !== 0) throw new Error(`git worktree remove failed: ${combinedOutput(removed)}`);
+    },
+    async heldBranch(target, threadId, baseBranch) {
+      const { transport, dir } = await placeOf(target, threadId);
+      const branch = await heldBranch(transport, dir, threadId, baseBranch);
+      return branch === null ? null : { branch, repository: dir };
     },
     uncommittedFiles,
   };

@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  childRow, childRuns, finish, item, itemOf, parentIs, parentRow, setUpBatch, startBatch, started, stateIs, stubborn, sub,
+  childRow, childRuns, finish, item, itemOf, merge, parentIs, parentRow, setUpBatch, startBatch, started, stateIs, stubborn, sub,
   tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import { execution, fixture, harness, newThread, starter } from '../../../app/testing/workflowStartHarness';
@@ -41,8 +41,8 @@ describe('the progress of a batch', { timeout: 120_000 }, () => {
       state: 'running', current: { label: 'look', status: 'running' }, waitingItem: null, unstopped: false, archived: false,
     });
     expect(shownOf(run, c)).toMatchObject({ state: 'waiting', current: null, after: [a] });
-    expect(batchOf(a)).toEqual({ parentThreadId: parent, held: true, state: 'running' });
-    expect(batchOf(c)).toEqual({ parentThreadId: parent, held: true, state: 'waiting' });
+    expect(batchOf(a)).toEqual({ parentThreadId: parent, runId: run.runId, held: true, state: 'running' });
+    expect(batchOf(c)).toEqual({ parentThreadId: parent, runId: run.runId, held: true, state: 'waiting' });
     expect(batchOf(parent)).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe('the progress of a batch', { timeout: 120_000 }, () => {
     await starter.stop(b, childRuns(b)[0].id);
     await stateIs(run, b, 'confirm');
     expect(shownOf(run, b).waitingItem).toEqual({ source: 'run_item', id: String(itemOf(run, b).id) });
-    expect(batchOf(b)).toEqual({ parentThreadId: parent, held: true, state: 'confirm' });
+    expect(batchOf(b)).toEqual({ parentThreadId: parent, runId: run.runId, held: true, state: 'confirm' });
   });
 
   it('marks what is not known to have stopped, and nothing once all has', async () => {
@@ -76,6 +76,16 @@ describe('the progress of a batch', { timeout: 120_000 }, () => {
     expect(shownOf(run, a).waitingItem).toBeNull();
   });
 
+  it('shows no commit for one that had nothing to take in, also once carried over', async () => {
+    const { parent, a } = threeOf();
+    merge.results = [{ type: 'merged', commit: 'abc', note: 'no_changes' }];
+    const run = await startBatch(parent, [item(a)]);
+    await started(a);
+    await finish(a);
+    await parentIs(run, 'done');
+    expect(shownOf(run, a)).toMatchObject({ state: 'done', reason: 'no_changes', mergedCommit: null });
+  });
+
   it('keeps what became of a sub-thread until it has a run of its own, and lists an archived or deleted one', async () => {
     const { parent, a, b } = threeOf();
     const run = await startBatch(parent, [item(a), item(b)]);
@@ -84,7 +94,7 @@ describe('the progress of a batch', { timeout: 120_000 }, () => {
     await finish(a);
     await finish(b);
     await parentIs(run, 'done');
-    expect(batchOf(a)).toEqual({ parentThreadId: parent, held: false, state: 'done' });
+    expect(batchOf(a)).toEqual({ parentThreadId: parent, runId: run.runId, held: false, state: 'done' });
     expect(childRuns(a)).toHaveLength(1);
 
     harness.db.prepare("INSERT INTO runs (task_id, number, status, engine, started_at) VALUES (?, 2, 'open', 'legacy', datetime('now'))").run(a);

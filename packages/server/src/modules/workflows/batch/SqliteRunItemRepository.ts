@@ -72,6 +72,11 @@ const toAttempt = ({ conflictFiles, remergeAsked, ...attempt }: AttemptRow): Run
   ...attempt, conflictFiles: conflictFiles === null ? [] : JSON.parse(conflictFiles) as string[], remergeAsked: remergeAsked === 1,
 });
 
+/** The id of the newest item a thread has been in, as a subquery; `threadId` is an SQL expression. */
+export function latestItemIdSql(threadId: string): string {
+  return `(SELECT MAX(i.id) FROM run_items i WHERE i.thread_id = ${threadId})`;
+}
+
 export class SqliteRunItemRepository {
   constructor(private readonly db: SqliteDatabase) {}
 

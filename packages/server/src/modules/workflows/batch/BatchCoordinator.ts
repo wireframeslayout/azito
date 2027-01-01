@@ -16,7 +16,9 @@ import { ChildStops } from './childStops';
 import { itemFingerprint } from './childSnapshot';
 import { batchSummary, isSettledItem, startableItems } from './decideBatch';
 import { ItemLauncher } from './ItemLauncher';
+import { runPlace } from './mergePlaces';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
+import type { RunTarget } from '../snapshot/RunSnapshotContent';
 import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
 
 export interface BatchTiming {
@@ -33,6 +35,8 @@ export interface RetryPlace {
   uncommittedFiles: number | null;
   /** A folder that is not this item's, where the new worktree would be: a new attempt is refused while it is there. */
   takenPath: string | null;
+  /** A branch of an earlier attempt that holds work, which a new worktree's run would be refused for, and its repository. */
+  heldBranch: { branch: string; repository: string } | null;
 }
 
 export const DEFAULT_BATCH_TIMING: BatchTiming = { retryMs: 60_000, stopAnswerMs: 30_000 };
@@ -173,16 +177,30 @@ export class BatchCoordinator {
   async retryPlace(item: RunItem): Promise<RetryPlace> {
     const previous = await this.launcher.previousPlace(item);
     if (!previous) {
-      const { snapshot } = this.state.parent(item.runStepId)!;
+      const { snapshot, run } = this.state.parent(item.runStepId)!;
       const takenPath = snapshot ? await this.deps.workspace.takenPlace(snapshot.target, item.threadId) : null;
-      return { continues: false, path: null, uncommittedFiles: null, takenPath };
+      return {
+        continues: false, path: null, uncommittedFiles: null, takenPath,
+        heldBranch: snapshot ? await this.heldBranchOf(item, run.runId, snapshot.target) : null,
+      };
     }
     try {
       const uncommittedFiles = await this.deps.workspace.uncommittedFiles(previous.serverName, previous.path);
-      return { continues: true, path: previous.path, uncommittedFiles, takenPath: null };
+      return { continues: true, path: previous.path, uncommittedFiles, takenPath: null, heldBranch: null };
     } catch (err) {
       this.deps.warn(`[batch] the worktree of item ${item.id} could not be read: ${messageOf(err)}`);
-      return { continues: true, path: previous.path, uncommittedFiles: null, takenPath: null };
+      return { continues: true, path: previous.path, uncommittedFiles: null, takenPath: null, heldBranch: null };
+    }
+  }
+
+  private async heldBranchOf(item: RunItem, parentRunId: number, target: RunTarget): Promise<RetryPlace['heldBranch']> {
+    const { branch } = runPlace(this.deps.db, parentRunId);
+    if (branch === null) return null;
+    try {
+      return await this.deps.workspace.heldBranch(target, item.threadId, branch);
+    } catch (err) {
+      this.deps.warn(`[batch] the branches of item ${item.id} could not be read: ${redactGitUrlCredentials(messageOf(err))}`);
+      return null;
     }
   }
 

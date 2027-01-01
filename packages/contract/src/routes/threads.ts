@@ -38,6 +38,8 @@ export const threadSchema = z.object({
    */
   batch: z.object({
     parentThreadId: z.number().int().positive(),
+    /** The parent's run the batch is a step of. */
+    runId: z.number().int().positive(),
     held: z.boolean(),
     state: z.enum(['waiting', 'running', 'confirm', 'done', 'skipped']),
   }).nullable(),

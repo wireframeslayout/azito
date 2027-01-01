@@ -10,6 +10,7 @@ import { useOpenActions } from '../frame/next/useOpenActions';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { MenuButton } from '../ui';
 import { Icon } from '../ui/Icon';
+import { blockedKey } from './batchBlocked';
 import SubthreadDialog from './SubthreadDialog';
 import { threadErrorText } from './threadErrors';
 import type { ThreadDetail } from './threadTypes';
@@ -63,7 +64,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
 
   const changes: ContextMenuItem[] = readOnly || archived ? [] : [
     {
-      label: held ? t('thread.batch.blocked', { action: t('workflow.start.title') }) : t('workflow.start.title'),
+      label: held ? t(blockedKey(thread.batch!.state), { action: t('workflow.start.title') }) : t('workflow.start.title'),
       disabled: held,
       onClick: () => setStartingRun(true),
     },

@@ -5,6 +5,7 @@ import ContextMenu, { useContextMenu, type ContextMenuItem } from '../ContextMen
 import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
 import { ActionSheet } from '../ui/ActionSheet';
 import { Icon } from '../ui/Icon';
+import { blockedKey } from './batchBlocked';
 import type { PlusItem, PlusPickerProps } from './plusItems';
 import type { ThreadDetail } from './threadTypes';
 
@@ -43,7 +44,7 @@ export default function PlusMenu({ items, thread, open, canOpen, isNarrow, onPre
   const rows = (at: OpenPlace): ContextMenuItem[] => items.map((item) => {
     const held = item.startsRun === true && thread.batch?.held === true;
     return {
-      label: held ? t('thread.batch.blocked', { action: t(item.labelKey) }) : t(item.labelKey),
+      label: held ? t(blockedKey(thread.batch!.state), { action: t(item.labelKey) }) : t(item.labelKey),
       icon: <Icon name={item.icon} size={16} />,
       disabled: held,
       onClick: () => {

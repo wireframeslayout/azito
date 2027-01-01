@@ -1,7 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { BatchState } from './BatchState';
 import type { MergeResult } from './MergePort';
-import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
+import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunItemRepository';
+
+/** An item is given one run to resolve a conflict, ever: whether it has been made. */
+export function fixUsed(items: Pick<SqliteRunItemRepository, 'attempts'>, itemId: number): boolean {
+  return items.attempts(itemId).some((each) => each.kind === 'fix' && each.childRunId !== null);
+}
 
 /**
  * Writes what became of an item's merge. Called inside the transaction of `state.write`. A conflict is given one run to
@@ -27,8 +32,7 @@ export function applyMerge(
     items.setState(item.id, 'confirm', `merge_check: ${result.reason}`);
   } else {
     items.setConflictFiles(attempt.id, result.files);
-    const fixed = items.attempts(item.id).some((each) => each.kind === 'fix' && each.childRunId !== null);
-    if (fixed || !state.wanted(rowId)) return items.setState(item.id, 'confirm', 'merge_conflict');
+    if (fixUsed(items, item.id) || !state.wanted(rowId)) return items.setState(item.id, 'confirm', 'merge_conflict');
     items.insertAttempt(item.id, { kind: 'fix', startRequestId: randomUUID(), baseCommit: null });
     items.setState(item.id, 'running', null);
   }

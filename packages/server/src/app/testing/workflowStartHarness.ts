@@ -10,6 +10,7 @@ import { testHubGitSupport } from '../../modules/git/testHubGitSupport';
 import { DEFAULT_BATCH_TIMING } from '../../modules/workflows/batch/BatchCoordinator';
 import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../../modules/workflows/batch/BatchMerge';
 import { SqliteRunItemRepository } from '../../modules/workflows/batch/SqliteRunItemRepository';
+import type { GitProviderService } from '../../modules/git/providers/GitProviderService';
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { GitDiffService } from '../../modules/git/GitDiffService';
@@ -116,6 +117,7 @@ export async function setUp(): Promise<void> {
   announcingFails = false;
   duringResourceCheck = () => undefined;
   runChanged = () => undefined;
+  findPullRequest = async () => null;
   duringTrustCheck = () => undefined;
   executing = new Set();
   attach();
@@ -129,6 +131,12 @@ export async function tearDown(): Promise<void> {
 }
 
 /** Run while a start is measuring the machine's resources. */
+/** What the git provider of the hub answers when asked for a branch's pull request. */
+export let findPullRequest: GitProviderService['findPullRequestByBranch'] = async () => null;
+export function setFindPullRequest(next: GitProviderService['findPullRequestByBranch']): void {
+  findPullRequest = next;
+}
+
 export let duringResourceCheck: () => void | Promise<void> = () => undefined;
 export function whileResourcesAreMeasured(work: () => void): void { duringResourceCheck = work; }
 
@@ -171,6 +179,10 @@ export function attach(batch?: TestBatch): void {
   execution = createStepExecution({
     batch: { ...carried, gate, starter: () => starter },
     db,
+    pullRequests: {
+      projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
+      gitProvider: { findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch) },
+    },
     sessions: harness.sessions,
     taskRepo: tasks,
     serverRepo: harness.serverRepo,

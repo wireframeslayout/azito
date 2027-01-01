@@ -1305,6 +1305,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
+    pullRequests: { projectRepo: repos.projectRepo, gitProvider: infra.gitProvider },
     batch: {
       merge: new BatchMerge({
         db,

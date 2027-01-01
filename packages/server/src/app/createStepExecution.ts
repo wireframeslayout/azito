@@ -12,6 +12,7 @@ import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/
 import { StepEndWatcher } from '../modules/workflows/steps/runtime/StepEndWatcher';
 import { StepSender } from '../modules/workflows/steps/runtime/StepSender';
 import { StepWorkspace, type StepWorkspaceDeps } from '../modules/workflows/steps/runtime/StepWorkspace';
+import { recordPullRequest, type PullRequestDeps } from '../modules/workflows/steps/recordPullRequest';
 import { recoverRuns } from '../modules/workflows/steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { StepRunner } from '../modules/workflows/steps/StepRunner';
@@ -64,6 +65,8 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   /** Told when what waits for a person may be different, and of a run's status when it moved. */
   changed: (run: RunRef, moved: TaskStatus | null) => void;
   batch: BatchExecutionDeps;
+  /** Where the pull request of a run that has pushed is looked up. */
+  pullRequests: PullRequestDeps;
 }
 
 export interface StepExecution {
@@ -136,6 +139,12 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
   const runner: StepRunner = new StepRunner(db, runtime, (run, moved) => {
     deps.changed(run, moved);
     coordinator.runChanged(run);
+    if (moved === 'review' || moved === 'failed') {
+      // Nothing waits for it: the provider may be slow, and the run is over whatever it answers.
+      recordPullRequest(db, run, deps.pullRequests)
+        .then((written) => { if (written) deps.changed(run, null); })
+        .catch((err: unknown) => warn(`[steps] the pull request of run ${run.runId} could not be looked up: ${err instanceof Error ? err.message : String(err)}`));
+    }
   });
   const waiting = new WaitingBatchItems(db);
   const store = new SqliteStepsRunStore(db);

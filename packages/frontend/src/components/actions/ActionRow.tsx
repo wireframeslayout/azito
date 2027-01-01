@@ -1,6 +1,8 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../hooks/usePressGuard';
+import i18n from '../../i18n';
+import { readBatchReason } from '../threads/workflow/reasonText';
 import { Button, ChoiceButtons, VisibleText } from '../ui';
 import type { ActionStore } from './actionStore';
 import { choiceLabel } from './actionTypes';
@@ -25,6 +27,12 @@ interface ActionRowProps {
   cursor: RowCursor;
   /** The heading of the row's group, to name the row with. */
   groupNameId: string;
+}
+
+/** Why a sub-thread of a batch waits, in one sentence; what this version does not know is shown as written. */
+function shortReason(reason: string): string {
+  const { main, quoted } = readBatchReason(reason);
+  return main === null ? quoted : i18n.t(`workspace:workflow.batch.reason.${main}`);
 }
 
 /** Keeps the keyboard in the row when what had the focus was replaced. */
@@ -157,6 +165,7 @@ function ActionRow({ row, mode, store, answers, onOpen, cursor, groupNameId }: A
             {row.context && <span className="action-row-context"><VisibleText text={row.context} oneLine /></span>}
             <VisibleText text={title} oneLine />
             {item?.subject !== undefined && <> <span className="action-row-subject"><VisibleText text={item.subject} oneLine /></span></>}
+            {item?.reason !== undefined && <> <span className="action-row-subject"><VisibleText text={shortReason(item.reason)} oneLine /></span></>}
           </span>
         </button>
         {!gone && messages.map((text) => <p key={text} className="action-row-message" title={text}><VisibleText text={text} oneLine /></p>)}

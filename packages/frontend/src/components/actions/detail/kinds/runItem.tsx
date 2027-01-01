@@ -72,6 +72,13 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
             ? t('actions.detail.item.uncommittedUnknown')
             : t('actions.detail.item.uncommitted', { count: retry.uncommittedFiles }))}
         </p>
+        {retry.heldBranch !== null && (
+          <>
+            <p className="action-meta-line"><VisibleText text={t('actions.detail.item.heldBranch', { branch: retry.heldBranch.branch })} /></p>
+            <CopyableCommand command={retry.heldBranch.repository} />
+            <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.branch}-old`} />
+          </>
+        )}
       </section>
     </>
   );
@@ -81,7 +88,11 @@ function Answer({ detail, item, draft, setDraft, holds, press, disabled, missing
   const { t } = useTranslation('workspace');
   /** What choosing it does, read before it is pressed. */
   const effectOf = (id: string): string => {
-    if (id === 'remerge') return t(detail.merge?.seenHead != null ? 'actions.detail.item.effect.remergeHead' : 'actions.detail.item.effect.remerge');
+    if (id === 'remerge') {
+      // A conflict starts the fix only while the item's one fix has not been made.
+      const conflict = t(detail.fixUsed ? 'actions.detail.item.effect.conflictAsk' : 'actions.detail.item.effect.conflictFix');
+      return t(detail.merge?.seenHead != null ? 'actions.detail.item.effect.remergeHead' : 'actions.detail.item.effect.remerge', { conflict });
+    }
     if (id === 'retry') return t(detail.retry.continues ? 'actions.detail.item.effect.retryContinue' : 'actions.detail.item.effect.retryNew');
     return t(`actions.detail.item.effect.${id}`, { count: detail.dependents.length });
   };
@@ -105,11 +116,13 @@ export const runItemKind = defineKind<Detail, ItemDraft>({
   parts: (_detail, item) => ({ decision: contentKey(item.rev) }),
   used: () => ['decision'],
   missing: (_detail, draft) => (draft ? null : 'choose'),
-  contentOf: ({ reason, attempt, dependents, retry, merge }) => ({
+  contentOf: ({ reason, attempt, fixUsed, dependents, retry, merge }) => ({
     reason,
     merge: JSON.stringify(merge),
     attempt: String(attempt),
+    fixUsed: String(fixUsed),
     dependents: JSON.stringify(dependents),
-    retry: JSON.stringify(retry),
+    // How many files are not committed is shown, and changes as the person does what they were told to: it does not undo a choice.
+    retry: JSON.stringify({ ...retry, uncommittedFiles: null }),
   }),
 });

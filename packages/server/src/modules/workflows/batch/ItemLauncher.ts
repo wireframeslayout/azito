@@ -98,7 +98,11 @@ export class ItemLauncher {
     }
     let baseCommit: string | null;
     try {
-      baseCommit = await this.previousPlace(item) ? null : (await workspace.head(parent.run, parent.snapshot!.target)).commit;
+      if (await this.previousPlace(item)) baseCommit = null;
+      else {
+        await workspace.forgetGoneWorktree(parent.snapshot!.target, item.threadId);
+        baseCommit = (await workspace.head(parent.run, parent.snapshot!.target)).commit;
+      }
     } catch (err) {
       await this.refused(rowId, item.id, null, err);
       return;

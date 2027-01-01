@@ -90,6 +90,8 @@ export const itemSchema = z.object({
   title: z.string(),
   /** The command or path a permission request is about, as written; cut with `…` when long. For the list alone. */
   subject: z.string().optional(),
+  /** Why a sub-thread of a batch waits, as the hub wrote it. For the list alone. */
+  reason: z.string().optional(),
   titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),

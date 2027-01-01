@@ -28,6 +28,7 @@ import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
+import { useShownRun } from './useShownRun';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -40,6 +41,9 @@ interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
+  /** A run asked to be brought forward. */
+  runId?: number;
+  onRunShown?: () => void;
   isVisible: boolean;
   /** `undefined`: the thread has none to show, and the tab keeps none. */
   onSelectSession: (sessionId: number | undefined) => void;
@@ -82,7 +86,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, runId, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -115,6 +119,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     innerTabs: tabs.items.length,
     canAdd,
   });
+  useShownRun({ thread: data, tabs, sessionId, runId, onRunShown });
   // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
   const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
   useEffect(() => {
@@ -236,7 +241,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
-      {data.batch?.held && data.parent && <BatchOwnerNotice parent={data.parent} />}
+      {data.batch?.held && data.parent && (
+        <BatchOwnerNotice threadId={threadId} parent={data.parent} batch={data.batch} isVisible={isVisible} />
+      )}
       <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
       {error && (
         <div className="thread-notice">

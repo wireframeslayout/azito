@@ -264,6 +264,7 @@ async function main(): Promise<void> {
     asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId FROM run_steps ORDER BY id`).all() as StepRecord[];
   const gaps = measureOwnTurns(hub.sessions, rows);
   const execution = createStepExecution({
+    pullRequests: { projectRepo: { findRepositoryById: () => null }, gitProvider: { findPullRequestByBranch: async () => null } },
     // No workflow here has a `threads` step.
     batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db,

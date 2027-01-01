@@ -54,12 +54,26 @@ function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { h
           </FormSelect>
         </div>
       )}
-      <Run key={selected} host={host} runId={selected} isVisible={isVisible} />
+      <Run key={selected} host={host} runId={selected} runs={runs} isVisible={isVisible} onSelectRun={onSelectRun} />
     </>
   );
 }
 
-function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; isVisible: boolean }) {
+/** The first run after this one that worked in its worktree. */
+function resumedBy(runs: readonly WorkflowRunSummary[], runId: number, worktreePath: string | null): number | null {
+  const own = runs.find((run) => run.id === runId);
+  if (!own || worktreePath === null) return null;
+  // The newest first.
+  return runs.filter((run) => run.number > own.number && run.worktreePath === worktreePath).at(-1)?.id ?? null;
+}
+
+interface RunProps extends Pick<WorkflowRunTabProps, 'isVisible' | 'onSelectRun'> {
+  host: ActivityHost;
+  runId: number;
+  runs: readonly WorkflowRunSummary[];
+}
+
+function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
   const { t } = useTranslation('workspace');
   const readOnly = useIsReadOnly();
   const store = useActionStore();
@@ -104,7 +118,9 @@ function Run({ host, runId, isVisible }: { host: ActivityHost; runId: number; is
         </div>
       )}
       {data.request !== null && <QuoteCard label={t('workflow.start.request')} content={data.request} />}
-      {!atWork && items.length > 0 && <BatchRunEnd host={host} run={data} isVisible={isVisible} />}
+      {!atWork && items.length > 0 && (
+        <BatchRunEnd host={host} run={data} resumedBy={resumedBy(runs, runId, data.worktreePath)} onSelectRun={onSelectRun} />
+      )}
       <RunSteps
         steps={data.steps}
         active={data.active}

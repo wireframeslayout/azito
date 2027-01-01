@@ -259,6 +259,7 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
+- When a run is over (`review` or `failed`), and a `verify = "push"` step of it is done and `skipPr` is not set, the hub asks the repository the run was started with for the open pull request whose head is the work branch, and records it in `runs.pr_url` (`prUrl` of the progress, and the thread's references). Where none can be told nothing is recorded, and the run's outcome is unchanged. It is not a check of the step's success
 - Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step stops), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with). With `skipPr` the two about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
 - A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
@@ -287,8 +288,9 @@ Rules:
 
 - The `threads` step of the run's tab has the counts (need you, running, waiting, done, skipped) and a row per sub-thread, ordered in that sense, with more than 5 finished ones folded. A row opens the sub-thread; "Answer" on a row that asks opens the action's detail
 - The screen words each reason and what to do about it by code (`packages/shared/src/batchReasons.ts`); a reason it does not know is shown as written
-- The confirmation to stop says how many sub-threads are stopped with the run. A run that is over says how many were merged and skipped, and links the pull request a conversation of that run added to the thread's references. One that did not finish has "Go on from here"
-- A sub-thread a batch holds is headed by a link to the parent, and can neither start a workflow nor be archived. Its mark in the list follows the batch (`batch` of `GET /api/threads`)
+- The confirmation to stop says how many sub-threads are stopped with the run. A run that is over says how many were merged and skipped, and links the pull request recorded on the run where there is one. One that did not finish has "Go on from here", or "Open the run that went on" where a later run works in its worktree
+- Opening a thread with a run at work brings the run's tab forward, unless a conversation was asked for; `openThread` takes a `runId` to name the run to show
+- A sub-thread a batch holds is headed by a link to the parent, its current step and the answer it waits for, and can neither start a workflow nor be archived. Its mark in the list follows the batch (`batch` of `GET /api/threads`)
 
 ##### Going on from the batch before
 

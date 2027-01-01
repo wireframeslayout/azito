@@ -14,7 +14,7 @@ import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunIt
 type ItemProgress = NonNullable<WorkflowRunProgress['steps'][number]['items']>[number];
 
 export interface BatchProgressDeps {
-  items: Pick<SqliteRunItemRepository, 'list' | 'origin' | 'latestAttempt' | 'attempts'>;
+  items: Pick<SqliteRunItemRepository, 'list' | 'get' | 'origin' | 'latestAttempt' | 'attempts'>;
   runs: Pick<SqliteRunRepository, 'list' | 'findByStartRequest'>;
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   threads: Pick<SqliteThreadRepository, 'find'>;
@@ -59,6 +59,8 @@ function progressOf(item: RunItem, at: ChildAt, standing: BatchStanding, deps: B
   const attempt = items.latestAttempt(carried ? items.origin(item.id) : item.id);
   const { threadId } = item;
   const run = attempt?.childRunId ? runs.list(threadId).find((each) => each.id === attempt.childRunId) : undefined;
+  // An item that had nothing to take in was recorded at the parent's head of that moment, which is another's commit.
+  const broughtNothing = (carried ? items.get(items.origin(item.id))! : item).reason === 'no_changes';
   const asked = item.state === 'confirm' && item.endedAt === null && standing.active;
   // What runs while the batch does is not said to be left over.
   const overdue = !standing.active || standing.stopping || isSettledItem(item);
@@ -71,7 +73,7 @@ function progressOf(item: RunItem, at: ChildAt, standing: BatchStanding, deps: B
     after: item.after,
     attempt: attempt && !carried ? { number: attempt.number, kind: attempt.kind } : null,
     run: run ? { id: run.id, number: run.number } : null,
-    mergedCommit: attempt?.mergedCommit ?? null,
+    mergedCommit: broughtNothing ? null : attempt?.mergedCommit ?? null,
     current: at.current,
     unstopped: item.endedAt === null && overdue && !isItemStopped(item, deps),
     waitingItem: asked ? { source: 'run_item', id: String(item.id) } : at.waitingItem,

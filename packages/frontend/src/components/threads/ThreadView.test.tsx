@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
+vi.mock('../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: vi.fn() }) }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 // More than one hook of the view listens: a notice goes to each.
@@ -415,11 +416,19 @@ it('leaves the row of two tabs of the screen where the thread has no other row',
 
 it('says a batch holds the thread and refuses to start or archive it, until a notice says it has let go', async () => {
   const parent = { id: 5, title: 'Whole' };
-  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, held: true, state: 'running' } }) };
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: true, state: 'running' } }) };
+  let item: object = { threadId: 612, current: { label: 'plan', status: 'confirm' }, waitingItem: { source: 'run_step', id: '9' } };
+  vi.mocked(callApiWithStatus).mockImplementation(((route: string) => Promise.resolve(
+    route === 'GET /api/threads/:id/workflow-runs/:runId' ? { status: 200, body: { steps: [{ items: [item] }] } } : answer
+  )) as never);
   await mount(1);
+  // Where the batch is with it, and the answer it waits for.
+  expect(screen.getByText('Now: plan')).toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'Answer' }));
+  expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 5 });
   expect(screen.getByText('The batch “Whole” is carrying this out')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Open the batch' }));
-  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', focus: true });
+  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', runId: 2, focus: true });
 
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   for (const name of [/Start a workflow \(held by a batch\)/, /Archive \(held by a batch\)/]) {
@@ -427,9 +436,16 @@ it('says a batch holds the thread and refuses to start or archive it, until a no
   }
   await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); });
 
-  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, held: false, state: 'done' } }) };
-  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_000); });
-  expect(screen.queryByText('The batch “Whole” is carrying this out')).toBeNull();
+  // Done with it and not over yet: it only has to end.
+  item = { threadId: 612, current: null, waitingItem: null };
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: true, state: 'done' } }) };
+  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
+  expect(screen.getByText('Available once the batch “Whole” ends')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
+
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: false, state: 'done' } }) };
+  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
+  expect(screen.queryByText('Available once the batch “Whole” ends')).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.getByRole('menuitem', { name: 'Start a workflow' })).toBeEnabled();
 });

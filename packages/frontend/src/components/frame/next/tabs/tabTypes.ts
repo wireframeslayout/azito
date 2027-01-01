@@ -37,7 +37,8 @@ export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
   chat: { projectId: number; sessionId?: number };
   /** A thread, with the conversation last looked at in it. */
-  thread: { threadId: number; sessionId?: number };
+  /** `runId`: a run asked to be brought forward; taken off once it has been. */
+  thread: { threadId: number; sessionId?: number; runId?: number };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   /**

@@ -68,7 +68,7 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
       {item.unstopped && (
         <p className="batch-item-warning"><Icon name="warning" size={14} /> {t('workflow.batch.unstopped')}</p>
       )}
-      {reason !== null && <BatchReason reason={reason} withNext={!isSettled(item) && active} />}
+      {reason !== null && <BatchReason reason={reason} withNext={!isSettled(item) && active} retrying={status !== 'confirm'} />}
       {mergedCommit !== null && (
         <div className="batch-item-commit">
           <span className="workflow-meta">{t('workflow.batch.commit')}</span>
