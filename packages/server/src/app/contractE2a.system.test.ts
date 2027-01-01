@@ -23,6 +23,7 @@ const progress: UpdateProgressResponse = {
     steps: [{ step: 'download', status: 'ok', message: '' }],
   },
   log: ['line'],
+  logPath: '/data/update.log',
 };
 const versions: VersionEntry[] = [{ version: 'v1.1.0', publishedAt: 'p', prerelease: false, relation: 'newer' }];
 const misaoStatus: MisaoServiceStatus = {
