@@ -1,5 +1,6 @@
 import { EMPTY_SELECTION, type BatchSelection } from './batchModel';
 
+const KEY_PREFIX = 'azito.workflow.batch.';
 const keyOf = (threadId: number) => `azito.workflow.batch.${threadId}`;
 
 /** What was chosen for a batch of the thread and not yet started. */
@@ -20,4 +21,13 @@ export function saveBatchDraft(threadId: number, selection: BatchSelection): voi
   } catch {
     // The choice stays on the screen when the browser keeps nothing.
   }
+}
+
+/** The threads whose batch holds a request the person wrote and has not sent. */
+export function unsentBatchDraftCount(): number {
+  return Object.keys(localStorage).filter((key) => {
+    if (!key.startsWith(KEY_PREFIX)) return false;
+    const { items, left } = loadBatchDraft(Number(key.slice(KEY_PREFIX.length)));
+    return [...items, ...left].some((item) => item.request !== null);
+  }).length;
 }

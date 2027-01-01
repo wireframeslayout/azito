@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyStorageScope } from '../../../../lib/conversationStorage';
+import { applyStorageScope, countUnsentWork } from '../../../../lib/conversationStorage';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
   change, EMPTY_SELECTION, leaveOut, requestOf, select, takePrevious, wouldCycle,
@@ -77,6 +77,13 @@ describe('the draft', () => {
     expect(loadBatchDraft(7)).toEqual(selection);
     saveBatchDraft(7, EMPTY_SELECTION);
     expect(localStorage.length).toBe(0);
+  });
+
+  it('is counted as unsent work where a request was written', () => {
+    saveBatchDraft(7, chosen([1]));
+    expect(countUnsentWork().drafts).toBe(0);
+    saveBatchDraft(8, leaveOut(change(chosen([1]), 1, { request: 'written' }), 1).selection);
+    expect(countUnsentWork().drafts).toBe(1);
   });
 
   it('is deleted when the key becomes a read-only one', () => {

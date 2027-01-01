@@ -7,6 +7,7 @@ import { AUTOMATION_DRAFT_PREFIX } from '../components/automations/form/draft';
 import { COLLAPSED_KEY } from '../components/threads/activity/collapsedStorage';
 import { THREAD_TABS_INDEX_KEY, THREAD_TABS_PREFIX } from '../components/threads/threadTabsStorage';
 import { forgetIssueTarget } from '../components/threads/newThreadDraft';
+import { unsentBatchDraftCount } from '../components/threads/workflow/batchStart/batchDraft';
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
@@ -211,4 +212,4 @@ export interface UnsentWork {
   queued: number;
 }
 
-export const countUnsentWork = (): UnsentWork => ({ drafts: unsentDraftCount(), queued: unsentOutboxCount() });
+export const countUnsentWork = (): UnsentWork => ({ drafts: unsentDraftCount() + unsentBatchDraftCount(), queued: unsentOutboxCount() });
