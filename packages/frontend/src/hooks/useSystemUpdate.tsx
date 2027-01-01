@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import { callApi } from '../api/contractClient';
+import { callApi, callApiWithStatus } from '../api/contractClient';
 import { setHubUpdating } from '../api/hubVersion';
 
 export type SystemUpdateStatus = 'up-to-date' | 'checking' | 'update-available' | 'check-failed'
@@ -222,8 +222,8 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, [fetchStatus]);
 
   const startUpdate = useCallback(async (): Promise<UpdateStartResult> => {
-    const res = await callApi('POST /api/system/update');
-    if (res.started) {
+    const res = await callApiWithStatus('POST /api/system/update');
+    if (res.status === 202) {
       setOverlayDismissed(false);
       const result = await fetchProgress();
       if (result.state) {
@@ -234,7 +234,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error, code: res.code, activeWork: res.activeWork };
+    return res.status === 409
+      ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
+      : { started: false, error: res.body.error };
   }, [fetchProgress, pollProgress]);
 
   const fetchVersions = useCallback(async () => {
@@ -260,8 +262,8 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, [fetchStatus, fetchVersions]);
 
   const startUpdateToVersion = useCallback(async (version: string): Promise<UpdateStartResult> => {
-    const res = await callApi('POST /api/system/update', { body: { version } });
-    if (res.started) {
+    const res = await callApiWithStatus('POST /api/system/update', { body: { version } });
+    if (res.status === 202) {
       setOverlayDismissed(false);
       const result = await fetchProgress();
       if (result.state) {
@@ -272,7 +274,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error, code: res.code, activeWork: res.activeWork };
+    return res.status === 409
+      ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
+      : { started: false, error: res.body.error };
   }, [fetchProgress, pollProgress]);
 
   const dismissOverlay = useCallback(() => setOverlayDismissed(true), []);

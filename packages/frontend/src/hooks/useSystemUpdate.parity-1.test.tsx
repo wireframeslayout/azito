@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SystemUpdateProvider, useSystemUpdate } from './useSystemUpdate';
 
-const mocks = vi.hoisted(() => ({ api: vi.fn() }));
-vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn() }));
+vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus }));
 
 const reload = vi.fn();
 let state: Record<string, unknown> | null;
@@ -30,6 +30,10 @@ beforeEach(() => {
     if (path === '/system/update/progress') return { state, log: [] };
     if (path === '/health') return { version };
     return { status: 'up-to-date', channel: 'stable' };
+  });
+  mocks.apiWithStatus.mockImplementation(async (path: string, options?: unknown) => {
+    const body = await mocks.api(path, options);
+    return { status: (body as { started?: boolean }).started ? 202 : 409, body };
   });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
