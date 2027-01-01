@@ -34,6 +34,8 @@ import { normalizeRemoteUrl, repositoryIdentityChanged } from '@azito/shared';
 import { urlHasEmbeddedCredentials } from '../git/urlHasEmbeddedCredentials';
 import { sanitizeDiscoveredRemoteUrl } from '../../shared/sanitizeDiscoveredRemoteUrl';
 import { visibleTo } from './visibleTo';
+import { createWithFreeSlug, isNameTaken, isSlugTaken } from './projectSlug';
+import type { ProjectClosing, ProjectClosingOptions } from './ProjectClosing';
 import type { Window } from '../windows/Window';
 import { resolveCanonicalRepositoryIdentity } from '../git/resolveCanonicalRepositoryIdentity';
 import { LocalCloneTargetNotEmptyError, type LocalRepoCloneService } from '../git/LocalRepoCloneService';
@@ -54,10 +56,10 @@ import { requireOperator } from '../../shared/auth/requireOperator';
 
 export interface ProjectsRouteOptions {
   /**
-   * Takes no more starts in the project and stops the workflow runs of its threads; resolves with what is not known to
-   * have stopped, and the call that takes starts again.
+   * Takes no more starts in the project and stops what runs of its threads; resolves with why it is not to be deleted, or
+   * what deleting it leaves behind, and the call that takes starts again.
    */
-  closeProject(projectId: number): Promise<{ left: string[]; reopen: () => void }>;
+  closeProject(projectId: number, options: ProjectClosingOptions): Promise<ProjectClosing>;
   projectRepo: IProjectRepository;
   projectServerRepo: IProjectServerRepository;
   taskRepo: ITaskRepository;
@@ -137,6 +139,9 @@ function projectFieldsRefusal({ default_branch, icon, color }: { default_branch?
   return reason ? `Invalid default_branch: ${reason}` : null;
 }
 
+const nameTaken = (name: string) => ({ error: `Another project is named ${name}`, code: 'name_taken' });
+const slugTaken = (slug: string) => ({ error: `Another project uses the slug ${slug}`, code: 'slug_taken' });
+
 const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, opts, done) => {
   const { movableToChat, projectRepo, projectServerRepo, taskRepo, gitProvider, tmux, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, closeProject } = opts;
   const serverIsolationLock: ServerIsolationLock = { serverIsolationMutex, serverRepo };
@@ -159,15 +164,18 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       color?: string | null;
     };
     if (!name) return reply.status(400).send({ error: 'Name required' });
-    const finalSlug = slug?.trim() || name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'project';
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(finalSlug))
+    const given = slug?.trim();
+    if (given && !/^[a-z0-9][a-z0-9-]*$/.test(given))
       return reply.status(400).send({ error: 'Slug must contain only lowercase letters, numbers, and hyphens' });
     const invalid = projectFieldsRefusal({ default_branch, icon, color });
     if (invalid) return reply.status(400).send({ error: invalid });
+    const create = (taken: string): number => projectRepo.create(name, taken, description, sidekick_prompt, { defaultBranch: default_branch, icon, color });
     try {
-      const id = projectRepo.create(name, finalSlug, description, sidekick_prompt, { defaultBranch: default_branch, icon, color });
+      const id = given ? create(given) : createWithFreeSlug(name, create);
       return { ok: true as const, id };
     } catch (err: unknown) {
+      if (isSlugTaken(err)) return reply.status(409).send(slugTaken(given!));
+      if (isNameTaken(err)) return reply.status(409).send(nameTaken(name));
       return reply.status(500).send({ error: (err as Error).message });
     }
   });
@@ -223,6 +231,8 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
         });
         return { ok: true as const };
       } catch (err: unknown) {
+        if (isSlugTaken(err)) return reply.status(409).send(slugTaken(slug!.trim()));
+        if (isNameTaken(err)) return reply.status(409).send(nameTaken(name!));
         return reply.status(500).send({ error: (err as Error).message });
       }
     },
@@ -235,13 +245,14 @@ const projectsRoutes: FastifyPluginCallback<ProjectsRouteOptions> = (fastify, op
       if (!projectRepo.findById(id))
         return reply.status(404).send({ error: 'Project not found' });
       // Its threads go with it: a workflow conversation left working would have nothing to show it by.
-      const { left, reopen } = await closeProject(id);
+      const { evenIfUnreachable } = (request.body ?? {}) as { evenIfUnreachable?: unknown };
+      const closing = await closeProject(id, { evenIfUnreachable: evenIfUnreachable === true });
       try {
-        if (left.length > 0) return reply.status(409).send({ error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' });
+        if (closing.refused) return reply.status(409).send(closing.refused);
         projectRepo.delete(id);
-        return { ok: true as const };
+        return { ok: true as const, ...(closing.leftBehind ? { leftBehind: closing.leftBehind } : {}) };
       } finally {
-        reopen();
+        closing.reopen();
       }
     },
   );

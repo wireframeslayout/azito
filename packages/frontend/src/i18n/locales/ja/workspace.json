@@ -1618,7 +1618,9 @@
       "index_unreadable": "git の索引を読めないため、残しました: {{detail}}",
       "server_missing": "サーバー {{detail}} が登録されていないため、場所を確かめられません。",
       "unconfirmed": "このタスクの作業ツリーだと確かめられないため、残しました。",
-      "check_failed": "確かめている途中で失敗したため、残しました: {{detail}}"
+      "check_failed": "確かめている途中で失敗したため、残しました: {{detail}}",
+      "in_use_elsewhere": "ほかで使っているので残しました（{{detail}}）。",
+      "own_window_open": "このタスクの窓「{{detail}}」が開いています。閉じてから消してください。"
     },
     "problem": {
       "thread_archived": "スレッドがしまわれています。元に戻してから始めてください。",

@@ -18,6 +18,7 @@ import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { ThreadError } from '../threads/Thread';
 import type { FollowUpOptions } from './execution/ExecuteTaskUseCase';
 import { noAutomation } from '../../app/testing/noAutomation';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 // GET /api/tasks/:id/execution-approval (Issue #51) — the browser-facing
 // read API for what the untrusted-input execution gate blocked and what a
@@ -225,6 +226,7 @@ function makeOpts(existingTask: Task | null): WithTaskKeyedRepo<TasksRouteOption
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],

@@ -21,6 +21,7 @@ import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRep
 import { ThreadConversations } from '../../threads/ThreadConversations';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
 import workflowRunRoutes from '../start/workflowRunRoutes';
+import { FolderGuard } from '../../tasks/FolderGuard';
 
 beforeEach(() => setUpBatch(2));
 afterEach(async () => {
@@ -47,12 +48,13 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     windowRepo: windows,
     logRepo: new SqliteExecutionLogRepository(harness.db),
     taskTempFiles: new TaskTempFiles(path.join(fixture.root, 'temp'), process.platform === 'win32' ? 'win32' : 'linux'),
-    executeTaskUseCase: { stopByTaskId: () => false },
+    executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
     threadArchiveService: { hasOpenConversations: () => false },
     threadGate: gate,
     deleteThread: noAutomation,
     threadConversations: new ThreadConversations(harness.db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
+    folders: new FolderGuard(harness.db, async () => true),
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method, url: `/api/tasks/${taskId}`, ...(payload && { payload }) });
   await app.close();

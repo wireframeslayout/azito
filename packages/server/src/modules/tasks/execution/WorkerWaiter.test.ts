@@ -65,6 +65,16 @@ describe('WorkerWaiter.startPaneStream stream events', () => {
 });
 
 describe('WorkerWaiter.waitForWorker cleanup', () => {
+  it('ends at once for a run stopped before the wait began, leaving no timer behind', async () => {
+    const { waiter, stream } = setup('');
+    const abort = new AbortController();
+    abort.abort();
+
+    await expect(waiter.waitForWorker(server, handle, runOf(1), 2, abort.signal, stream as unknown as IPaneStream))
+      .resolves.toMatchObject({ classification: { status: 'stopped' } });
+    expect(stream.stop).toHaveBeenCalled();
+  });
+
   it.each([
     ['stops the pipe of a file-backed stream', '/tmp/azito-pipe-1.log', 1],
     ['does not stop a pipe that was never started (no output file)', '', 0],

@@ -111,7 +111,7 @@ export async function setUp(): Promise<void> {
   writeSkill('plan-skill', `hold:${flag('plan')} {{task.description}}`);
   writeSkill('impl-skill', `hold:${flag('implement')}`);
   writeSkill('review-skill', `hold:${flag('review')}`);
-  harness = await startHarness(fixture, {});
+  harness = await startHarness(fixture, { assertProjectOpen: (projectId) => gate.assertProjectOpen(projectId) });
   await harness.sessions.service.trust(1, 'local', fixture.project);
   announced = [];
   announcingFails = false;
@@ -187,6 +187,7 @@ export function attach(batch?: TestBatch): void {
     timing: DEFAULT_BATCH_TIMING,
   };
   execution = createStepExecution({
+    folders: { assertStays: () => {} },
     batch: { ...carried, gate, starter: () => starter },
     db,
     pullRequests: {
@@ -220,6 +221,7 @@ export function attach(batch?: TestBatch): void {
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
     gitProvider: { hasCredential: () => hubHasKey },
+    folders: { assertStays: () => {} },
     items: new SqliteRunItemRepository(db),
     threads,
     tasks,

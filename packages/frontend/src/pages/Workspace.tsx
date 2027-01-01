@@ -79,6 +79,8 @@ import { taskWindowEntries } from '../lib/windowTask';
 import { buildWindowIndex } from '../lib/windowDisplay';
 import { findTaskByTarget as findTaskByTargetLib } from '../lib/findTaskByTarget';
 import { describeUnsupportedOs, isUnsupportedOsAnswer } from '../lib/hostFeature';
+import type { UnclosedWindowView } from '@azito/contract';
+import { showStartNotStopped } from '../lib/startNotStopped';
 export default function Workspace() {
   return (
     <GlobalFocusProvider>
@@ -793,9 +795,14 @@ function WorkspaceInner() {
 
   const stopTask = useCallback(async (unitId: number | null, taskId: number) => {
     if (!unitId) return;
-    await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } });
+    // A stop that takes long is waiting for a start under way, which is not cut off.
+    const slow = setTimeout(() => showToast(t('tasks:actions.waitingForStart')), 1000);
+    const res = await callApiAt('POST /api/units/:id/stop', `/units/${unitId}/stop`, { body: { taskId } }).finally(() => clearTimeout(slow));
+    const { window: unclosed } = res as { window?: UnclosedWindowView };
+    if (unclosed) showStartNotStopped(unclosed, t, showToast, openTerminalTarget);
+    else if (res.error) showToast(res.error);
     refreshWorkspace();
-  }, [refreshWorkspace]);
+  }, [refreshWorkspace, showToast, t, openTerminalTarget]);
 
   const handleAddWindowToProject = useCallback(async (projectId: number, serverName: string, tmuxTarget: string) => {
     await callApiAt('POST /api/projects/:id/windows', `/projects/${projectId}/windows`, { body: { server_name: serverName, tmux_target: tmuxTarget } });

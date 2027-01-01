@@ -36,6 +36,8 @@ import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'> & BatchCandidateDeps['threads'];
+  /** Folders being removed. */
+  folders: { assertStays(serverName: string, folder: string): void };
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   items: ResumeBatchDeps['items'] & BatchProgressDeps['items'];
   runs: SqliteRunRepository;
@@ -192,7 +194,11 @@ export class WorkflowRunStarter {
     this.deps.gate.assertProjectOpen(this.require(threadId).thread.projectId);
     // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
     assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
-    const { continues, branches } = snapshot.target;
+    const { continues, branches, server, task } = snapshot.target;
+    // A run is not begun in a folder that is being removed.
+    for (const folder of [task.workingDirectory || server.workingDirectory, continues?.path]) {
+      if (folder) this.deps.folders.assertStays(serverName, folder);
+    }
     const calledOff = beforeCreate?.();
     if (calledOff) refuse(calledOff);
     const run = this.deps.runs.startSteps(threadId, {

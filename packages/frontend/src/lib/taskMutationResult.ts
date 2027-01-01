@@ -1,4 +1,4 @@
-import type { KeptWorktreeView } from '@azito/contract';
+import type { KeptWorktreeView, UnclosedWindowView } from '@azito/contract';
 import { formatWindowId } from '@azito/shared';
 import { errorMessageOf } from './apiResult';
 
@@ -17,6 +17,8 @@ export type TaskMutationFailure =
   | { kind: 'worktree_kept'; worktree: KeptWorktreeView }
   /** The task's worktree is on a server that is not registered: the person may delete the task without it. */
   | { kind: 'worktree_unverifiable'; worktree: KeptWorktreeView }
+  /** The window of a stopped start was not seen to close: nothing was deleted. */
+  | { kind: 'start_not_stopped'; window: UnclosedWindowView }
   | { kind: 'error'; message: string };
 
 /** One line per conversation: its number, name and what it is doing. */
@@ -36,7 +38,10 @@ export function taskMutationFailure(status: number, body: unknown): TaskMutation
   if (typeof body === 'object' && body !== null && (body as { error?: unknown }).error === 'mux_driver_unavailable') {
     return { kind: 'mux_driver_unavailable' };
   }
-  const { code, conversations, worktree } = (body ?? {}) as { code?: unknown; conversations?: ActiveConversation[]; worktree?: KeptWorktreeView };
+  const { code, conversations, worktree, window } = (body ?? {}) as {
+    code?: unknown; conversations?: ActiveConversation[]; worktree?: KeptWorktreeView; window?: UnclosedWindowView;
+  };
+  if (code === 'start_not_stopped' && window) return { kind: 'start_not_stopped', window };
   if (code === 'conversations_active' && conversations) return { kind: 'conversations_active', conversations };
   if (code === 'worktree_has_changes' && worktree) return { kind: 'worktree_kept', worktree };
   if (code === 'worktree_unverifiable' && worktree) return { kind: 'worktree_unverifiable', worktree };

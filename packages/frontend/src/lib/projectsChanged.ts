@@ -7,3 +7,10 @@ export const PROJECTS_CHANGED_EVENT = 'azito:projects-changed';
 export function notifyProjectsChanged(): void {
   window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
 }
+
+/** A project is gone: what shows it is closed. The detail is its ID. */
+export const PROJECT_DELETED_EVENT = 'azito:project-deleted';
+
+export function notifyProjectDeleted(projectId: number): void {
+  window.dispatchEvent(new CustomEvent<number>(PROJECT_DELETED_EVENT, { detail: projectId }));
+}

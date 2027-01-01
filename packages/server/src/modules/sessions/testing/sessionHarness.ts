@@ -109,6 +109,9 @@ export interface HarnessOptions {
   lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
+  /** Rejects for a project that is being deleted. */
+  assertProjectOpen?: (projectId: number) => void;
+  folders?: SessionsDeps['folders'];
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -197,6 +200,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     appControlBlocksMisao: options.appControlBlocksMisao ?? (async () => false),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
+    assertProjectOpen: options.assertProjectOpen ?? (() => {}),
+    folders: options.folders ?? { assertStays: () => {} },
     threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     answerContinued: options.answerContinued ?? (() => {}),

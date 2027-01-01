@@ -138,7 +138,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), assertProjectOpen: () => {}, folders: { assertStays: () => {} }, threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {
@@ -265,6 +265,7 @@ async function main(): Promise<void> {
   const gaps = measureOwnTurns(hub.sessions, rows);
   const execution = createStepExecution({
     pullRequests: { projectRepo: { findRepositoryById: () => null }, gitProvider: { findPullRequestByBranch: async () => null, createPullRequest: async () => { throw new Error('unused'); }, getBranchHeadSha: async () => null, hasCredential: () => false } },
+    folders: { assertStays: () => {} },
     // No workflow here has a `threads` step.
     batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db,
