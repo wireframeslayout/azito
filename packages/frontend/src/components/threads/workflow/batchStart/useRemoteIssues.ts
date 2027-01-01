@@ -13,6 +13,9 @@ interface Read {
   error: string | null;
 }
 
+/** Pages of nothing but pull requests that are read on by themselves before the person is asked. */
+const EMPTY_PAGES = 10;
+
 /**
  * The open issues of a repository, a page at a time, or those found for `query`. An answer to what was asked before is
  * dropped, so that nothing is shown under another search.
@@ -47,10 +50,16 @@ export function useRemoteIssues(projectId: number, repoId: number | null, query:
   useEffect(() => load(1), [load]);
 
   const own = read.key === key;
+  // A page may hold pull requests only, which are no issues: with none to show yet, the next one is read.
+  const onlyOthers = own && !read.loading && !read.error && read.hasMore && read.issues.length === 0 && read.page < EMPTY_PAGES;
+  useEffect(() => {
+    if (onlyOthers) load(read.page + 1);
+  }, [onlyOthers, load, read.page]);
+
   return {
     issues: own ? read.issues : [],
     hasMore: own && read.hasMore,
-    loading: !own || read.loading,
+    loading: !own || read.loading || onlyOthers,
     error: own ? read.error : null,
     more: () => load(read.page + 1),
     retry: () => load(read.page + 1),

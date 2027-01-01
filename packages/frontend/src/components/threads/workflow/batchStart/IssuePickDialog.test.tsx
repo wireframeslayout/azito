@@ -109,3 +109,24 @@ it('shows nothing of an earlier search under a new one', async () => {
   expect(screen.getByText(/found for new/)).toBeInTheDocument();
   expect(screen.queryByText(/found for old/)).toBeNull();
 });
+
+it('reads on past a page of nothing but pull requests', async () => {
+  vi.mocked(callApiAt).mockImplementation((async (_route: string, path: string) => (path.includes('page=1&')
+    ? { issues: [{ ...issue(7), isPullRequest: true }], hasMore: true }
+    : { issues: [issue(8)], hasMore: false })) as never);
+  await mount();
+  await wait();
+  expect(screen.getByText('Issue 8')).toBeInTheDocument();
+  expect(screen.queryByText('No issues.')).toBeNull();
+});
+
+it('keeps what was chosen on the screen under a search that does not find it', async () => {
+  await mount();
+  tick(/Issue 1/);
+  vi.mocked(callApiAt).mockImplementation((async () => ({ issues: [issue(5)] })) as never);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search issues' }), { target: { value: 'five' } });
+  await wait(300);
+  await wait();
+  expect(screen.getByRole('list', { name: 'Chosen issues' })).toHaveTextContent('Issue 1');
+  expect(screen.getByRole('checkbox', { name: /Issue 1/ })).toBeChecked();
+});

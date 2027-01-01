@@ -59,6 +59,10 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
     [{ id: 'issues', rows: read.issues.map((issue) => ({ key: issue.htmlUrl, issue, gone: false })) }], still, `${repoId}:${query}`,
   );
 
+  // What was chosen is on the screen also while the list shows something else.
+  const listed = new Set(group.rows.map((row) => row.key));
+  const unlisted = [...chosen].filter(([url]) => !listed.has(url));
+
   const toggle = (issue: RemoteIssue, checked: boolean) => setChosen((held) => {
     const next = new Map(held);
     if (checked) next.set(issue.htmlUrl, issue);
@@ -82,6 +86,23 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
     } catch {
       return { kind: 'unanswered' };
     }
+  };
+
+  const resultOf = (url: string) => {
+    const result = results.get(url);
+    if (!result) return null;
+    return (
+      <>
+        <p className={result.kind === 'failed' || result.kind === 'unanswered' ? 'batch-problem' : 'workflow-meta'} role="status">
+          {result.kind === 'failed' ? <VisibleText text={result.reason} /> : t(`workflow.batchStart.issues.${result.kind}`)}
+        </p>
+        {result.kind === 'archived' && (
+          <Button size="sm" data-press={pressValue('open', url)} onClick={() => onOpenThread(result.threadId, chosen.get(url)!.title)}>
+            {t('workflow.batchStart.open')}
+          </Button>
+        )}
+      </>
+    );
   };
 
   // One after the other, so that what was made is known as far as it got.
@@ -131,6 +152,19 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
           </FormSelect>
         )}
         {repoId !== null && <FilterField label={t('workflow.batchStart.issues.search')} value={typed} onChange={setTyped} />}
+        {unlisted.length > 0 && (
+          <ul className="batch-issue-list" aria-label={t('workflow.batchStart.issues.chosen')}>
+            {unlisted.map(([url, issue]) => (
+              <li key={url} className="batch-issue">
+                <label>
+                  <input type="checkbox" checked disabled={adding} onChange={() => toggle(issue, false)} />
+                  <span className="batch-issue-title"><span className="workflow-meta">#{issue.number}</span> <VisibleText text={issue.title} /></span>
+                </label>
+                {resultOf(url)}
+              </li>
+            ))}
+          </ul>
+        )}
         {repoId !== null && (
           <ul className="batch-issue-list" {...{ [OWN_GUARD]: true }} {...hold}
             onPointerDownCapture={(event) => { hold.onPointerDownCapture(); guard.handlers.onPointerDownCapture(event); }}
@@ -138,7 +172,6 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
             onClickCapture={guard.handlers.onClickCapture}
           >
             {group.rows.map(({ key, issue, gone }) => {
-              const result = results.get(key);
               return (
                 <li key={key} className="batch-issue">
                   <label data-press={pressValue('issue', key)}>
@@ -148,16 +181,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
                       <span className="workflow-meta">#{issue.number}</span> <VisibleText text={issue.title} />
                     </span>
                   </label>
-                  {result && (
-                    <p className={result.kind === 'failed' || result.kind === 'unanswered' ? 'batch-problem' : 'workflow-meta'} role="status">
-                      {result.kind === 'failed' ? <VisibleText text={result.reason} /> : t(`workflow.batchStart.issues.${result.kind}`)}
-                    </p>
-                  )}
-                  {result?.kind === 'archived' && (
-                    <Button size="sm" data-press={pressValue('open', key)} onClick={() => onOpenThread(result.threadId, issue.title)}>
-                      {t('workflow.batchStart.open')}
-                    </Button>
-                  )}
+                  {resultOf(key)}
                 </li>
               );
             })}
@@ -169,7 +193,7 @@ export default function IssuePickDialog({ threadId, projectId, onAdded, onOpenTh
             {t('workflow.batchStart.issues.loadFailed')}
           </Notice>
         )}
-        {repoId !== null && !read.loading && !read.error && read.issues.length === 0 && (
+        {repoId !== null && !read.loading && !read.error && !read.hasMore && read.issues.length === 0 && (
           <p className="workflow-meta">{t('workflow.batchStart.issues.none')}</p>
         )}
         {read.hasMore && <Button size="sm" onClick={read.more}>{t('workflow.batchStart.issues.more')}</Button>}
