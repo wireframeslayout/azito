@@ -15,9 +15,13 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   refresh: vi.fn(),
   read: vi.fn(),
+  listeners: new Set<(id: number) => void>(),
 }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: mocks.read }));
-vi.mock('../../hooks/useNotificationChannel', () => ({ useNotificationChannel: () => {} }));
+// More than one hook of the list listens: a notice goes to each.
+vi.mock('../../hooks/useNotificationChannel', () => ({
+  useNotificationChannel: (handlers: { onThreadUpdated?: (id: number) => void }) => { if (handlers.onThreadUpdated) mocks.listeners.add(handlers.onThreadUpdated); },
+}));
 vi.mock('../../hooks/useThreads', () => ({ useThreads: () => mocks.list }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
 vi.mock('../../hooks/useWorkspaceTargets', () => ({ useWorkspaceTargets: () => mocks.targets }));
@@ -434,4 +438,35 @@ it('adds the run being looked at under its automation, where the list does not h
   await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
   expect(mocks.read).toHaveBeenCalledWith('GET /api/threads/:id', { params: { id: '7' } });
   expect(item('a finished run')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('reads the run being looked at no more than once a second however often it is told, and not while unseen', async () => {
+  vi.useFakeTimers();
+  mocks.list = listed([aThread(5, { title: 'nightly', automation: anAutomation() })]);
+  mocks.targets = { activeTabId: 'thread:7', watchedThreadId: 7 };
+  mocks.read.mockReset().mockResolvedValue({ status: 200, body: aThread(7, { parentId: 5, title: 'a finished run' }) });
+  // Of the lists drawn by earlier tests too.
+  mocks.listeners.clear();
+  await mount();
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  const reads = () => mocks.read.mock.calls.length;
+  const passed = () => act(() => vi.advanceTimersByTimeAsync(1_000));
+  const tell = (times: number) => act(() => { for (let n = 0; n < times; n += 1) mocks.listeners.forEach((listener) => listener(7)); });
+  let before = reads();
+  await tell(5);
+  expect(reads()).toBe(before);
+  await passed();
+  expect(reads()).toBe(before + 1);
+
+  const shown = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  before = reads();
+  await tell(3);
+  await passed();
+  expect(reads()).toBe(before);
+  shown.mockReturnValue('visible');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(reads()).toBe(before + 1);
+  shown.mockRestore();
+  vi.useRealTimers();
 });

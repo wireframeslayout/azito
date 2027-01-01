@@ -74,7 +74,8 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
   /** What the person started from here is shown as it comes, held or not. */
   const own = useRef(new Set<number>());
   const fires = list?.fires ?? [];
-  if (!still || frozen.current.size === 0) frozen.current = new Map(fires.map((fire) => [fire.id, isFoldable(fire)]));
+  // Also where none of what was held is read any more (more came than a read again reaches): there is nothing to hold.
+  if (!still || !fires.some((fire) => frozen.current.has(fire.id))) frozen.current = new Map(fires.map((fire) => [fire.id, isFoldable(fire)]));
   else {
     const oldest = Math.min(...frozen.current.keys());
     for (const fire of fires) if (fire.id < oldest) frozen.current.set(fire.id, isFoldable(fire));
@@ -191,14 +192,14 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
             <VisibleText text={t('fires.stale')} />
           </Notice>
         )}
-      {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
+        {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
         <ul className="fire-rows">
           {rows.map((row) => (row.kind === 'fire' ? (
             <li key={row.key} data-fire={row.fire.id}>
               <FireRow
                 fire={row.fire}
                 grouped={row.grouped}
-                  operation={operationOf(row.fire, automation.target.kind)}
+                operation={operationOf(row.fire, automation.target.kind)}
                 rerunNumber={list.fires.find((fire) => fire.id === row.fire.rerunOf)?.number}
                 busy={busy.has(row.fire.id)}
                 onOpen={() => void openFire(row.fire)}

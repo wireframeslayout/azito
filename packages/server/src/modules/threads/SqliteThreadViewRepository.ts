@@ -151,13 +151,18 @@ const BATCH_JOIN = `LEFT JOIN run_items item ON item.id = ${latestItemIdSql('t.i
  * partner not seen to have stopped, a run made after the fire's own, a conversation that is not archived (one with
  * something scheduled too), or a terminal window. What is unread does not keep it.
  */
-const DONE_FIRE = `(t.id, COALESCE(${currentRunSql('t.id')}, 0)) IN (
-    SELECT f.child_thread_id, COALESCE(f.run_id, 0) FROM automation_fires f
-    WHERE f.child_thread_id IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
-  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = ${currentRunSql('t.id')} AND r.status NOT IN ('review', 'done', 'failed', 'archived'))
+// Each is looked up by itself: where a pair `(thread, run)` is looked for and not found, SQLite goes through every pair, so
+// every other thread costs as much as there are fires over.
+const OF_A_FIRE_OVER = (column: 'child_thread_id' | 'run_id'): string => `SELECT f.${column} FROM automation_fires f
+    WHERE f.${column} IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started')`;
+
+// The current run is looked up once: a thread without one holds nothing at work.
+const DONE_FIRE = `t.id IN (${OF_A_FIRE_OVER('child_thread_id')})
+  AND COALESCE((SELECT r.status IN ('review', 'done', 'failed', 'archived') AND r.id IN (${OF_A_FIRE_OVER('run_id')})
+    FROM runs r WHERE r.id = ${currentRunSql('t.id')}), 1)
   AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.thread_id = t.id AND a.state = 'open')
   AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.archived_at IS NULL AND (s.for_step = 0 OR s.schedules_left = 1))
-  AND NOT EXISTS (SELECT 1 FROM windows w WHERE w.task_id = t.id)
+  AND t.id NOT IN (SELECT w.task_id FROM windows w WHERE w.task_id IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_steps p ON p.run_id = r.id WHERE r.task_id = t.id AND p.stop_pending = 1)`;
 
 /**
