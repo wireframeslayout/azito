@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemotePullRequest } from '../../git/providers/types';
 import { childRow, setUpBatch, tearDownBatch } from '../../../app/testing/batchHarness';
 import {
-  begin, execution, fixture, git, harness, newThread, setCreatePullRequest, setFindPullRequest, starter,
+  begin, execution, fixture, git, harness, newThread, setCreatePullRequest, setFindPullRequest, setGetBranchHeadSha, starter,
 } from '../../../app/testing/workflowStartHarness';
 import { until } from '../../sessions/testing/sessionHarness';
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
@@ -95,6 +95,8 @@ describe('a push step that the hub checks', { timeout: 60_000 }, () => {
     git(fixture.project, 'remote', 'add', 'origin', origin);
     git(fixture.project, 'push', 'origin', 'HEAD:refs/heads/main');
     const opened: string[] = [];
+    // The registered repository answers with what `origin` has.
+    setGetBranchHeadSha(async (_repo, branch) => git(origin, 'rev-parse', `refs/heads/${branch}`).trim());
     setCreatePullRequest(async (_repo, { head }) => {
       opened.push(head);
       return pull(head);

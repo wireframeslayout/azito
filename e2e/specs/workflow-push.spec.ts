@@ -12,6 +12,7 @@ test.use({ serviceWorkers: 'block', actionTimeout: 15_000, viewport: { width: 39
 let hub: ChatHub;
 let github: http.Server;
 let githubUrl: string;
+let origin: string;
 /** The branches a pull request is open for. */
 const opened: string[] = [];
 let threadId: number;
@@ -31,6 +32,13 @@ test.beforeAll(async () => {
       if (req.method === 'POST' && url.pathname === '/open') opened.push(body);
       const head = url.searchParams.get('head')?.replace(/^o:/, '');
       res.setHeader('Content-Type', 'application/json');
+      // The registered repository has what `origin` has.
+      const branch = /^\/api\/v3\/repos\/o\/r\/branches\/(.+)$/.exec(url.pathname)?.[1];
+      if (branch) {
+        const sha = execFileSync('git', ['-C', origin, 'rev-parse', `refs/heads/${decodeURIComponent(branch)}`], { encoding: 'utf8' }).trim();
+        res.end(JSON.stringify({ commit: { sha } }));
+        return;
+      }
       res.end(JSON.stringify(url.pathname === '/api/v3/repos/o/r/pulls' && head && opened.includes(head) ? [pullOf(head)] : []));
     });
   });
@@ -39,7 +47,7 @@ test.beforeAll(async () => {
 
   hub = await startChatHub();
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', ...args]);
-  const origin = path.join(hub.harness.rootDir, 'origin.git');
+  origin = path.join(hub.harness.rootDir, 'origin.git');
   git(hub.harness.rootDir, 'init', '--bare', '-b', 'main', origin);
   git(hub.projectDir, 'init', '-b', 'main');
   git(hub.projectDir, 'commit', '--allow-empty', '-m', 'first');

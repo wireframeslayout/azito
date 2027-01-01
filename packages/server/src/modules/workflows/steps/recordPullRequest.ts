@@ -1,6 +1,8 @@
+import { repositoryIdentityChanged, type RepositoryIdentity } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { GitProviderService } from '../../git/providers/GitProviderService';
-import type { RemotePullRequest } from '../../git/providers/types';
+import type { RemotePullRequest, RequestOptions } from '../../git/providers/types';
+import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
@@ -13,11 +15,21 @@ export interface PullRequestDeps {
   gitProvider: Pick<GitProviderService, 'findPullRequestByBranch'>;
 }
 
+/** Whether the registered repository still points where it did when the run was started: remote, service, owner and name. */
+export function isRepositoryOfStart(asked: RepositoryIdentity, now: ProjectRepositoryWithToken): boolean {
+  return !repositoryIdentityChanged(asked, now);
+}
+
+/** What of a provider's answer may be kept as the URL of a pull request: a web address, without a user or a key. Else null. */
+export function pullRequestUrl(said: unknown): string | null {
+  return typeof said === 'string' && /^https?:\/\//i.test(said) && URL.canParse(said) ? redactGitUrlCredentials(said) : null;
+}
+
 /** The open pull request of a branch of the repository itself: one of a fork's branch of the same name is not it. */
 export async function findOwnPullRequest(
-  gitProvider: PullRequestDeps['gitProvider'], repository: ProjectRepositoryWithToken, branch: string,
+  gitProvider: PullRequestDeps['gitProvider'], repository: ProjectRepositoryWithToken, branch: string, opts?: RequestOptions,
 ): Promise<RemotePullRequest | null> {
-  const found = await gitProvider.findPullRequestByBranch(repository, branch);
+  const found = await gitProvider.findPullRequestByBranch(repository, branch, opts);
   return found && found.headBranch === branch && found.fromFork === false ? found : null;
 }
 
@@ -45,9 +57,10 @@ export async function recordPullRequest(db: SqliteDatabase, run: RunRef, deps: P
   const { branch } = db.prepare('SELECT worktree_branch AS branch FROM runs WHERE id = ?').get(run.runId) as { branch: string | null };
   const repository = deps.projectRepo.findRepositoryById(asked.id);
   // One that has since been pointed elsewhere is not the one the branch was pushed to.
-  if (!branch || !repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) return false;
+  if (!branch || !repository || !isRepositoryOfStart(asked, repository)) return false;
   const found = await findOwnPullRequest(deps.gitProvider, repository, branch);
-  if (!found) return false;
-  setRunPullRequest(db, run, found.htmlUrl);
+  const url = found && pullRequestUrl(found.htmlUrl);
+  if (!url) return false;
+  setRunPullRequest(db, run, url);
   return true;
 }

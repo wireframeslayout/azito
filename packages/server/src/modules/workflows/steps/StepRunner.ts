@@ -248,8 +248,8 @@ export class StepRunner {
     const all = this.rows.list(run.runId);
     const own = all.filter((row) => row.stepId === target.stepId);
     const attempt = own.filter((row) => row.attempt === target.attempt);
-    // Written before: also for a run that has finished meanwhile.
-    if (answerId !== null && attempt.some((row) => row.decisionAnswerId === answerId && row.state !== 'confirm')) return [];
+    // Written before: also for a run that has finished meanwhile, or a push that was looked at again and waits once more.
+    if (answerId !== null && attempt.some((row) => row.decisionAnswerId === answerId)) return [];
     const outdated = new StepRequestOutdatedError('confirm_outdated', `Step "${target.stepId}" no longer waits for this confirmation`);
     if (!this.store.isActive(run)) throw outdated;
     const snapshot = this.store.snapshot(run);

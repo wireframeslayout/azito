@@ -20,13 +20,13 @@ export interface BranchHeads {
  * either cannot be read: that is not the same as a branch that is not there.
  */
 export async function readBranchHeads(
-  transport: IServerTransport, workingDir: string, ref: string, options: CommandSpecOptions,
+  transport: IServerTransport, workingDir: string, ref: string, options: CommandSpecOptions, signal?: AbortSignal,
 ): Promise<BranchHeads> {
   // `workingDir` comes from `assertPathContained`'s resolved output and `ref` from task/worktree metadata — neither is
   // restricted to a safe character set (Issue #27 review finding 2). No shell is involved: both reach git as whole
   // arguments (`workingDir` as the cwd), and `--` keeps a ref that starts with `-` from being an option.
-  const local = await runGit(transport, workingDir, ['rev-parse', 'HEAD'], options);
-  const remote = await runGit(transport, workingDir, ['ls-remote', '--heads', '--', 'origin', ref], options);
+  const local = await runGit(transport, workingDir, ['rev-parse', 'HEAD'], options, signal);
+  const remote = await runGit(transport, workingDir, ['ls-remote', '--heads', '--', 'origin', ref], options, signal);
   const localSha = local.stdout.trim();
   if (local.exitCode !== 0 || !localSha) throw new Error('HEAD cannot be read');
   if (remote.exitCode !== 0) throw new Error('origin cannot be read');
