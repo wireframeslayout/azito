@@ -126,7 +126,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     ...(text !== '' && { request: text }),
     ...(many && batch.body),
   };
-  const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body);
+  const { preview, current, error, refresh, replace } = useWorkflowPreview(thread.id, body, batch.rewritten);
   useEffect(() => {
     if (skipPrChoice !== null || !preview || !workspace) return;
     const value = workspace === 'continue' ? preview.previousWorktree?.skipPr ?? preview.target.taskSkipPr : preview.target.taskSkipPr;
@@ -175,6 +175,13 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     else externalHeads.current.delete(id);
   };
   const startable = current && !!preview?.fingerprint && !unread && !changed && !textChanged;
+  // A change of outside texts alone has been looked at once they are read.
+  const changeRead = current && change?.onlyTexts === true && change.items.size > 0 && [...change.items].every((id) => (
+    batchPreview?.batch.items.some((item) => item.threadId === id && isToBeRead(item) && batch.read.get(id) === outsideKey(item))
+  ));
+  useEffect(() => {
+    if (changeRead) seen();
+  }, [changeRead, seen]);
 
   const openRun = (runId: number) => {
     const focus = shown.current;
@@ -287,8 +294,8 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     openThread({ threadId: id, title, focus: true });
   };
   /** What keeps a batch from being started and has to be put right where it is said. */
-  const toFix = !many || !current ? 0 : batch.unseenTexts.size
-    + (preview?.problems.filter((problem) => problem.threadId !== undefined || !TO_BE_CHOSEN.has(problem.code)).length ?? 0);
+  const problemCount = preview?.problems.filter((problem) => problem.threadId !== undefined || !TO_BE_CHOSEN.has(problem.code)).length ?? 0;
+  const toFix = !many || !current ? 0 : batch.unseenTexts.size + problemCount;
   const toFirstFix = () => stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-problem], [data-marked]')?.focus();
   // A batch's own request goes to what comes after it, not to the sub-threads. The hub asks for one also where nothing does.
   const requestLabel = !many ? t('workflow.start.request')
@@ -364,21 +371,24 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           />
         </FormField>
         {many && <p className="workflow-meta">{t('workflow.batchStart.requestScope')}</p>}
-        <label className="workflow-skip-pr">
-          <input
-            type="checkbox"
-            checked={skipPr ?? false}
-            onChange={(event) => {
-              const value = event.target.checked;
-              setSkipPrChoice(value);
-              saveWorkflowSkipPrDraft(thread.id, value);
-            }}
-          />
-          <span>
-            <span className="workflow-skip-pr-label">{t('workflow.start.skipPr')}</span>
-            <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
-          </span>
-        </label>
+        {/* A batch makes a PR only by a step of its own workflow that pushes. */}
+        {(!many || batchPreview?.batch.pushes) && (
+          <label className="workflow-skip-pr">
+            <input
+              type="checkbox"
+              checked={skipPr ?? false}
+              onChange={(event) => {
+                const value = event.target.checked;
+                setSkipPrChoice(value);
+                saveWorkflowSkipPrDraft(thread.id, value);
+              }}
+            />
+            <span>
+              <span className="workflow-skip-pr-label">{t('workflow.start.skipPr')}</span>
+              <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
+            </span>
+          </label>
+        )}
         <div className="workflow-fields">
           {profiles.data && (
             <ProfileField id={ids.profile} list={profiles.data} value={profileName} onChange={setProfile}
@@ -475,7 +485,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         </p>
         {toFix > 0 && (
           <div className="workflow-to-fix">
-            <p className="batch-problem" role="status">{t('workflow.batchStart.toFix', { count: toFix })}</p>
+            <p className="batch-problem" role="status">{t(problemCount === 0 ? 'workflow.batchStart.toLook' : 'workflow.batchStart.toFix', { count: toFix })}</p>
             <Button size="sm" onClick={toFirstFix}>{t('workflow.batchStart.toFirstFix')}</Button>
           </div>
         )}

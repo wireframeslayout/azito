@@ -302,7 +302,7 @@ describe('what waits for what', () => {
     await settle();
     const order = screen.getByRole('list', { name: 'What waits for what' });
     expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
-      .toEqual(['Sub 1Waits for nothing', 'Sub 2After Sub 1']);
+      .toEqual(['Waits for nothingSub 1', 'Sub 2After Sub 1']);
     expect(screen.getByText(/2 at a time at most/)).toBeInTheDocument();
   });
 });
@@ -457,6 +457,82 @@ describe('a sub-thread whose text is changed elsewhere', () => {
     expect(document.activeElement).toBe(box);
     expect(screen.queryByRole('button', { name: 'I have seen it' })).toBeNull();
     expect(submit()).toBeEnabled();
+  });
+});
+
+describe('outside text that is changed elsewhere', () => {
+  const rewrite = async (id: number, text: string, noticeOf = id) => {
+    external = { ...external, [id]: text };
+    candidates = candidates.map((each) => (each.threadId === id ? { ...each, description: text } : each));
+    act(() => mocks.notify.forEach((notify) => notify(noticeOf)));
+    await wait(1_000);
+    await settle();
+  };
+  const read = () => fireEvent.click(within(card(1)).getByRole('checkbox', { name: /I have read/ }));
+
+  beforeEach(() => {
+    external = { 1: 'before' };
+    candidates = [candidate(1, { description: 'before' }), candidate(2)];
+  });
+
+  it('asks for one look: reading it all', async () => {
+    await mount();
+    await writeRequest();
+    await choose(1);
+    read();
+    await rewrite(1, 'after');
+    expect(submit()).toBeDisabled();
+    read();
+    await wait();
+    expect(screen.queryByRole('button', { name: 'I have seen it' })).toBeNull();
+    expect(submit()).toBeEnabled();
+  });
+
+  it('is read again also where the request was rewritten and the notice was of another sub-thread', async () => {
+    await mount();
+    await writeRequest();
+    await choose(1);
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Request and order' }));
+    fireEvent.change(within(card(1)).getByRole('textbox'), { target: { value: 'mine' } });
+    await settle();
+    read();
+    await rewrite(1, 'after', 2);
+    expect(within(card(1)).getByText('after')).toBeInTheDocument();
+    expect(within(card(1)).getByRole('checkbox', { name: /I have read/ })).not.toBeChecked();
+    expect(submit()).toBeDisabled();
+  });
+});
+
+describe('what is said about what does not happen or need not be chosen', () => {
+  it('says that a rewritten request of a carried one does not run', async () => {
+    previousWorktree = { path: '/w', branch: 'b', serverName: 'here', skipPr: false };
+    previous = [{ threadId: 1, title: 'Sub 1', state: 'done', request: 'did 1', after: [] }];
+    resume = { 1: { verdict: 'carry', changed: [], choices: ['redo'], worktree: null, laterCommits: null } };
+    await mount();
+    fireEvent.click(screen.getByRole('radio', { name: /continue/i }));
+    await settle();
+    expect(screen.queryByText(/will not run as it is/)).toBeNull();
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Request and order' }));
+    fireEvent.change(within(card(1)).getByRole('textbox'), { target: { value: 'something new' } });
+    expect(within(card(1)).getByText(/will not run as it is/)).toBeInTheDocument();
+  });
+
+  it('offers no choice about a PR where no step would make one', async () => {
+    pushes = false;
+    await mount();
+    await choose(1);
+    expect(screen.queryByRole('checkbox', { name: /Do not create a PR/ })).toBeNull();
+  });
+
+  it('asks to look, not to put right, where only a text changed', async () => {
+    await mount();
+    await writeRequest();
+    await choose(1);
+    candidates = candidates.map((each) => (each.threadId === 1 ? { ...each, description: 'else' } : each));
+    act(() => mocks.notify.forEach((notify) => notify(1)));
+    await wait(1_000);
+    await settle();
+    expect(screen.getByText('1 thing has to be looked at.')).toBeInTheDocument();
   });
 });
 

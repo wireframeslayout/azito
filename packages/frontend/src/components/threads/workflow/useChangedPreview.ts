@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 
 export type StepMark = 'changed' | 'added';
@@ -10,6 +10,8 @@ export interface PreviewChange {
   items: ReadonlySet<number>;
   /** The labels of the steps that are no longer there. */
   removed: string[];
+  /** Nothing but the titles and outside texts of sub-threads is different: reading those again is looking at all of it. */
+  onlyTexts: boolean;
 }
 
 /** What the person has put in of a batch, apart from what is worked out of it. */
@@ -39,6 +41,11 @@ function shownItem({ threadId, title, external, resume }: Item, typed: boolean):
 
 const requestsOf = (preview: WorkflowRunPreview): string => JSON.stringify(preview.batch?.items.map((item) => item.request));
 
+/** The preview as it would be shown without what its sub-threads say. */
+const withoutTexts = (preview: WorkflowRunPreview): WorkflowRunPreview => (preview.batch ? {
+  ...preview, batch: { ...preview.batch, items: preview.batch.items.map((item) => ({ ...item, title: '', external: null })) },
+} : preview);
+
 function compare(before: WorkflowRunPreview, now: WorkflowRunPreview): PreviewChange {
   const earlier = new Map(before.steps.map((step) => [step.id, JSON.stringify(step)]));
   const marks = new Map<string, StepMark>();
@@ -50,7 +57,12 @@ function compare(before: WorkflowRunPreview, now: WorkflowRunPreview): PreviewCh
   const kept = new Set(now.steps.map((step) => step.id));
   const were = new Set(before.batch?.items.map((item) => shownItem(item, false)));
   const items = new Set(now.batch?.items.filter((item) => !were.has(shownItem(item, false))).map((item) => item.threadId));
-  return { marks, items, removed: before.steps.filter((step) => !kept.has(step.id)).map((step) => step.label) };
+  return {
+    marks,
+    items,
+    removed: before.steps.filter((step) => !kept.has(step.id)).map((step) => step.label),
+    onlyTexts: shownOf(withoutTexts(before), false) === shownOf(withoutTexts(now), false),
+  };
 }
 
 export interface ChangedPreview {
@@ -92,9 +104,11 @@ export function useChangedPreview(
     }
   }
 
+  const seen = useCallback(() => setPending(null), []);
+
   return {
-    change: pending && (pending.before && preview ? compare(pending.before, preview) : { marks: new Map(), items: new Set(), removed: [] }),
+    change: pending && (pending.before && preview ? compare(pending.before, preview) : { marks: new Map(), items: new Set(), removed: [], onlyTexts: false }),
     refused: (shown) => setPending((earlier) => (earlier?.before ? earlier : { before: shown })),
-    seen: () => setPending(null),
+    seen,
   };
 }

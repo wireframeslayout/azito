@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BatchCandidate, WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 import { callApiWithStatus } from '../../../../api/contractClient';
 import { useLoaded } from '../../../../hooks/useLoaded';
@@ -50,6 +50,17 @@ export function useBatchTarget(threadId: number, active: boolean) {
   const [reused, setReused] = useState<ReadonlySet<number>>(new Set());
   /** By sub-thread, what was said to have been read, as it was. */
   const [read, setRead] = useState<ReadonlyMap<number, string>>(new Map());
+
+  /** Counts the times the description of a sub-thread was seen to have been changed: what was read of it is to be read again. */
+  const [rewritten, setRewritten] = useState(0);
+  const descriptions = useRef(new Map<number, string | null>());
+  useEffect(() => {
+    if (!candidates) return;
+    const held = descriptions.current;
+    const changed = candidates.some((item) => held.has(item.threadId) && held.get(item.threadId) !== item.description);
+    descriptions.current = new Map(candidates.map((item) => [item.threadId, item.description]));
+    if (changed) setRewritten((count) => count + 1);
+  }, [candidates]);
 
   useEffect(() => {
     if (!candidates) return;
@@ -114,11 +125,14 @@ export function useBatchTarget(threadId: number, active: boolean) {
   const unseenTexts = new Set(!candidates ? [] : selection.items
     .filter((item) => isTextUnseen(item, textsOf(item.threadId, previous, candidates))).map((item) => item.threadId));
 
+  const seeText = (id: number) => update((held) => change(held, id, { seen: textsOf(id, previous, candidates!) }));
+
   return {
     selection,
+    rewritten,
     previous,
     unseenTexts,
-    seeText: (id: number) => update((held) => change(held, id, { seen: textsOf(id, previous, candidates!) })),
+    seeText,
     candidates,
     error: loaded.error,
     retry: () => { refresh(); },
@@ -128,12 +142,16 @@ export function useBatchTarget(threadId: number, active: boolean) {
     notice,
     follow,
     read,
-    setRead: (view: BatchItemView, checked: boolean) => setRead((held) => {
-      const next = new Map(held);
-      if (checked) next.set(view.threadId, outsideKey(view)!);
-      else next.delete(view.threadId);
-      return next;
-    }),
+    setRead: (view: BatchItemView, checked: boolean) => {
+      setRead((held) => {
+        const next = new Map(held);
+        if (checked) next.set(view.threadId, outsideKey(view)!);
+        else next.delete(view.threadId);
+        return next;
+      });
+      // Having read all of it, where it is what would be sent now, is having seen its change.
+      if (checked && textOf(view.threadId).trim() === view.request) seeText(view.threadId);
+    },
     toggle: (id: number, chosen: boolean) => {
       if (chosen) {
         setNotice(null);

@@ -1785,7 +1785,10 @@
       "laterRequest": "Request for after the batch (given to the later steps)",
       "ownRequest": "Request for this batch (kept with the run)",
       "staysMerged": "What was brought in before stays on the branch.",
-      "reused": "Using the sub-thread that is already there."
+      "reused": "Using the sub-thread that is already there.",
+      "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
+      "toLook_one": "{{count}} thing has to be looked at.",
+      "toLook_other": "{{count}} things have to be looked at."
     }
   }
 }

@@ -25,8 +25,11 @@ export interface WorkflowPreview {
  */
 const withoutTyped = ({ request: _request, items: _items, ...rest }: WorkflowRunRequest): string => JSON.stringify(rest);
 
-/** `body` null: not enough is chosen to ask. */
-export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | null): WorkflowPreview {
+/**
+ * `body` null: not enough is chosen to ask. `rewritten` is raised when a text the hub reads by itself was changed: the
+ * same body then has another preview.
+ */
+export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | null, rewritten = 0): WorkflowPreview {
   /** The read under way, which what is asked next takes the place of. */
   const reading = useRef<{ key: string; controller: AbortController } | null>(null);
   const key = body ? JSON.stringify(body) : '';
@@ -55,6 +58,9 @@ export function useWorkflowPreview(threadId: number, body: WorkflowRunRequest | 
       { params: { id: String(threadId) }, body: JSON.parse(asked) as WorkflowRunRequest }, { signal: controller.signal });
   });
   const { data, dataSeq, refresh } = loaded;
+  useEffect(() => {
+    if (rewritten > 0) refresh();
+  }, [rewritten, refresh]);
 
   const [given, setGiven] = useState<{ key: string; seq: number; preview: WorkflowRunPreview } | null>(null);
   const replaced = given && given.key === asked && dataSeq <= given.seq ? given.preview : null;

@@ -102,6 +102,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
           const id = candidate.threadId;
           const item = items.find((each) => each.threadId === id);
           const view = views.find((each) => each.threadId === id);
+          const before = batch.previous.find((each) => each.threadId === id);
           return (
             <BatchItemCard
               key={key}
@@ -119,7 +120,8 @@ export default function BatchTargets(props: BatchTargetsProps) {
               headRef={headRef(id)}
               titleOf={titleOf}
               reused={batch.reused.has(id)}
-              wasDone={batch.previous.some((each) => each.threadId === id && each.state === 'done')}
+              wasDone={before?.state === 'done'}
+              writtenNotRun={view?.resume?.verdict === 'carry' && item?.request != null && item.request.trim() !== before?.request}
               onToggle={(chosen) => batch.toggle(id, chosen)}
               onRequest={(request) => batch.setRequest(id, request)}
               onAfter={(after) => batch.setAfter(id, after)}

@@ -26,6 +26,8 @@ interface BatchItemCardProps {
   /** Its request was changed elsewhere and has not been looked at. */
   textChanged: boolean;
   read: boolean;
+  /** Carried over, with a request written for it that will therefore not run. */
+  writtenNotRun: boolean;
   /** An issue that was added already had this sub-thread. */
   reused: boolean;
   /** The batch before had taken it in. */
@@ -43,7 +45,7 @@ interface BatchItemCardProps {
 
 /** One sub-thread as a choice for the batch, with what is to be done in it once it is chosen. */
 export default function BatchItemCard(props: BatchItemCardProps) {
-  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, reused, wasDone, headRef, titleOf } = props;
+  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, writtenNotRun, reused, wasDone, headRef, titleOf } = props;
   const { t } = useTranslation('workspace');
   const [open, setOpen] = useState<boolean | null>(null);
   const ids = { title: useId(), request: useId(), detail: useId() };
@@ -81,6 +83,7 @@ export default function BatchItemCard(props: BatchItemCardProps) {
         <BatchResume threadId={threadId} resume={view.resume} value={item.previous} wasDone={wasDone} onChange={props.onPrevious}
           onLeaveOut={() => props.onToggle(false)} />
       )}
+      {writtenNotRun && <p className="batch-problem" role="status">{t('workflow.batchStart.notRun')}</p>}
       {item && view && isToBeRead(view) && (
         <ExternalTextCheck text={view.external!} request={view.request} checked={read} onChange={props.onRead} headRef={headRef} />
       )}
@@ -97,7 +100,13 @@ export default function BatchItemCard(props: BatchItemCardProps) {
             <FormTextarea id={ids.request} rows={4} maxLength={REQUEST_MAX} value={request}
               onChange={(event) => props.onRequest(event.target.value)} />
             {textChanged && (
-              <Notice tone="warning" role="alert" action={<Button size="sm" data-press={press('seen')} onClick={props.onSeenText}>{t('workflow.start.seen')}</Button>}>
+              <Notice
+                tone="warning"
+                role="alert"
+                // Of outside text, reading all of it above says this too.
+                action={view && isToBeRead(view) ? undefined
+                  : <Button size="sm" data-press={press('seen')} onClick={props.onSeenText}>{t('workflow.start.seen')}</Button>}
+              >
                 {t('workflow.batchStart.textChanged')}
               </Notice>
             )}
