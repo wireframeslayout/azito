@@ -2,7 +2,7 @@
 import { GitProviderHttpError, type RemoteIssue } from '../../git/providers/types';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import { AutomationError, type Automation } from '../Automation';
-import type { FireInput } from '../AutomationFire';
+import { fireView, type FireInput } from '../AutomationFire';
 import type { SqliteAutomationFireRepository } from '../SqliteAutomationFireRepository';
 import { hasAllLabels, issueInput, issueKey, repositoryName, serviceOf, type IssuesTarget } from './issueInput';
 import { READ_REQUEST_MS, readFailure, type IssueReader } from './readOpenIssues';
@@ -10,7 +10,7 @@ import { READ_REQUEST_MS, readFailure, type IssueReader } from './readOpenIssues
 export interface TrialIssueDeps {
   reader: Pick<IssueReader, 'getIssue'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
-  fires: Pick<SqliteAutomationFireRepository, 'find' | 'hasOpenForIssue'>;
+  fires: Pick<SqliteAutomationFireRepository, 'find' | 'openForIssue'>;
 }
 
 /** Which issue: by its number, or as the one an ended fire was of. */
@@ -25,7 +25,9 @@ export interface TrialIssue {
 
 const ENDED: readonly string[] = ['ended', 'skipped', 'failed', 'cancelled'];
 
-const refused = (code: string, message: string, status = 409): AutomationError => new AutomationError(status, code, message);
+const refused = (code: string, message: string, status = 409, details?: Record<string, unknown>): AutomationError => (
+  new AutomationError(status, code, message, details)
+);
 
 /** The number of the issue of an ended fire, read from the repository it was of. */
 function numberToRunAgain(
@@ -69,7 +71,8 @@ export async function readTrialIssue(
   const number = 'issue' in subject ? subject.issue : numberToRunAgain(subject.rerunOf, id, repository, deps);
   const sourceKey = issueKey(repository.id, number);
   const assertFree = (): void => {
-    if (deps.fires.hasOpenForIssue(id, sourceKey)) throw refused('issue_has_open_fire', `A fire of issue #${number} has not ended`);
+    const open = deps.fires.openForIssue(id, sourceKey);
+    if (open) throw refused('issue_has_open_fire', `A fire of issue #${number} has not ended`, 409, { fire: fireView(open) });
   };
   assertFree();
   const issue = await readIssue(repository, number, deps);

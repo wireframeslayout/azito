@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import { pressValue, usePressGuard } from '../../hooks/usePressGuard';
-import { paths } from '../../paths';
 import type { OpenTab } from '../frame/next/tabs/tabTypes';
 import { Button, Chip, Notice, VisibleText } from '../ui';
 import { nextRunTimes } from './automationText';
 import './automations.css';
-import { focusScreenTab } from './focusTab';
 import { refusalText } from './refusalText';
 import AutomationReviewDialog from './review/AutomationReviewDialog';
 import type { Destination } from './review/destinationOf';
+import TrialDialog from './trial/TrialDialog';
+import { useGoToFix } from './useGoToFix';
 import RunningChoiceDialog from './RunningChoiceDialog';
 import { useAutomationSwitch } from './useAutomationSwitch';
 import type { ThreadAutomation } from './useThreadAutomation';
-
-/** What of a project's screen each place to put something right is. */
-const PROJECT_SECTIONS = { servers: 'settings', repositories: 'repositories', skills: 'skills' } as const;
 
 function NextRun({ iso, timeZone }: { iso: string; timeZone: string }) {
   const { t, i18n } = useTranslation('automations');
@@ -30,9 +26,16 @@ function NextRun({ iso, timeZone }: { iso: string; timeZone: string }) {
 }
 
 /** Under a thread's header: whether its automation is on, when it runs next, and what can be done with it. */
-export default function AutomationBar({ state, open, onDeleted }: { state: ThreadAutomation; open: OpenTab; onDeleted: () => void }) {
+export default function AutomationBar({ state, open, onDeleted, onShowFires }: {
+  state: ThreadAutomation;
+  open: OpenTab;
+  onDeleted: () => void;
+  /** Absent where the list of fires is on screen already. */
+  onShowFires?: () => void;
+}) {
   const { t } = useTranslation('automations');
-  const navigate = useNavigate();
+  const goToFix = useGoToFix(open);
+  const [trying, setTrying] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const bar = useRef<HTMLElement>(null);
   const controls = useAutomationSwitch(state, onDeleted);
@@ -54,15 +57,10 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
       : null;
   }
 
-  const edit = () => {
-    open('automation', { automationId: automation.id });
-    focusScreenTab(`automation:${automation.id}`);
-  };
   const go = (destination: Destination) => {
     setReviewing(false);
-    if (destination === 'form') edit();
-    else if (destination === 'profiles') navigate(paths.settings('execution-profiles'));
-    else open('project', { projectId: automation.projectId, section: PROJECT_SECTIONS[destination] });
+    setTrying(false);
+    goToFix(automation, destination);
   };
   const paused = automation.pausedReason;
   const off = controls.sending ? 'turningOff' : controls.unsure ? 'unsure' : null;
@@ -82,7 +80,9 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
             ? <Button size="sm" data-main data-press={pressValue('automation', 'off')} disabled={controls.sending} onClick={() => void controls.turnOff(automation.id)}>{t('bar.turnOff')}</Button>
             : <Button size="sm" variant="primary" data-main data-press={pressValue('automation', 'on')} onClick={() => setReviewing(true)}>{t('bar.turnOn')}</Button>}
           {enabled && <Button size="sm" data-press={pressValue('automation', 'look')} onClick={() => setReviewing(true)}>{t('bar.look')}</Button>}
-          <Button size="sm" data-press={pressValue('automation', 'edit')} onClick={edit}>{t('bar.edit')}</Button>
+          <Button size="sm" data-press={pressValue('automation', 'edit')} onClick={() => go('form')}>{t('bar.edit')}</Button>
+          <Button size="sm" data-press={pressValue('automation', 'try')} onClick={() => setTrying(true)}>{t('bar.try')}</Button>
+          {onShowFires && <Button size="sm" data-press={pressValue('automation', 'fires')} onClick={onShowFires}>{t('bar.fires')}</Button>}
           <Button size="sm" variant="ghost" data-press={pressValue('automation', 'delete')} disabled={controls.deleting} onClick={() => void controls.askDelete(automation)}>{t('bar.delete')}</Button>
         </div>
       </div>
@@ -104,6 +104,7 @@ export default function AutomationBar({ state, open, onDeleted }: { state: Threa
           onGo={go}
         />
       )}
+      {trying && <TrialDialog automation={automation} onClose={() => { setTrying(false); state.reload(); }} onGo={go} />}
       {controls.running && (
         <RunningChoiceDialog
           purpose={controls.running.purpose}

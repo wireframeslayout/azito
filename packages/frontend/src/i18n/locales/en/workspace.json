@@ -457,6 +457,17 @@
           "working": "Working",
           "fresh": "New reply",
           "halted": "Stopped"
+        },
+        "automations": "Automations",
+        "automation": {
+          "label": "Automation",
+          "on": "On",
+          "off": "Off",
+          "paused": "Turned off after a problem",
+          "waiting": "{{count}} to approve",
+          "failed": "Last run failed",
+          "stopped": "Last run stopped",
+          "next": "Next {{time}}"
         }
       },
       "addEnvironment": "Add environment",

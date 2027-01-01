@@ -103,6 +103,8 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
       archived: query.archived === 'true',
       limit: query.limit === undefined ? 200 : Number(query.limit),
       offset: query.offset === undefined ? 0 : Number(query.offset),
+      // Only a screen that needs every thread asks for those of fires that are over; the archive lists all it holds.
+      withoutDoneFires: query.doneFires !== 'include' && query.archived !== 'true',
     });
   }), options);
 

@@ -156,7 +156,7 @@ async function finish(runId: number): Promise<void> {
 describe('a fire of an automation', { timeout: 180_000 }, () => {
   it('runs what was shown once in a new subthread, however often it is asked, and ends with its run', async () => {
     const preview = await shown();
-    expect(preview).toMatchObject({ number: 1, problems: [], fingerprint: expect.any(String) });
+    expect(preview).toMatchObject({ number: 1, problems: [], fingerprint: expect.any(String), automation: { id: automationId, target: { kind: 'fixed' } } });
     const body = { fingerprint: preview.fingerprint!, requestId: randomUUID() };
     const [first, second] = await Promise.all([send(body), send(body)]);
     const fire = first.json().fire as AutomationFireView;
@@ -165,6 +165,9 @@ describe('a fire of an automation', { timeout: 180_000 }, () => {
     expect(threads.find(fire.childThreadId!)).toMatchObject({ title: 'Nightly #1', parentId, projectId: 1 });
     expect(runCount(fire.childThreadId!)).toBe(1);
     expect((await send({ ...body, request: 'Something else' })).json()).toMatchObject({ code: 'id_reused' });
+    // What was agreed to on another state is not done.
+    const other = await app.inject({ method: 'POST', url: `/api/automations/${automationId}/fires/${fire.id}/cancel?state=waiting_approval` });
+    expect([other.statusCode, other.json().code, other.json().fire.id]).toEqual([409, 'fire_changed', fire.id]);
     expect((await app.inject({ method: 'POST', url: `/api/automations/${automationId}/fires/${fire.id + 1}/cancel` })).json())
       .toMatchObject({ code: 'fire_not_found' });
 

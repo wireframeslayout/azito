@@ -8,7 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
-import LastRun from '../automations/LastRun';
+import FireList from '../automations/fires/FireList';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
@@ -39,6 +39,9 @@ interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
+  /** A run asked for with the tab: its tab inside the thread is brought to the front. */
+  showRun?: number;
+  onRunShown?: () => void;
   isVisible: boolean;
   /** `undefined`: the thread has none to show, and the tab keeps none. */
   onSelectSession: (sessionId: number | undefined) => void;
@@ -81,7 +84,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -95,6 +98,12 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
+  useEffect(() => {
+    if (showRun === undefined) return;
+    tabs.open('workflow', { threadId, runId: showRun });
+    onRunShown?.();
+    // Once for what was asked: the callbacks are made anew at every render.
+  }, [showRun]);
   const made = useConversationMade(isVisible);
   const narrow = useIsMobile();
   const screenTabs = useContext(TabCountContext);
@@ -188,7 +197,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           headerSlot={headerSlot}
         />
         {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
-          ? <LastRun automationId={automation.automation.id} threadId={threadId} isVisible={isVisible} />
+          ? <FireList automation={automation.automation} isVisible={chatVisible} open={tabs.open} />
           : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
@@ -235,7 +244,12 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
-      <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
+      <AutomationBar
+        state={automation}
+        open={open}
+        onDeleted={() => root.current?.focus()}
+        onShowFires={hasConversations ? () => tabs.open('automation-fires', { threadId }) : undefined}
+      />
       {error && (
         <div className="thread-notice">
           {gone

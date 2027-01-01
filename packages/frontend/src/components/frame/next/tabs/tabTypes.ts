@@ -37,7 +37,7 @@ export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
   chat: { projectId: number; sessionId?: number };
   /** A thread, with the conversation last looked at in it. */
-  thread: { threadId: number; sessionId?: number };
+  thread: { threadId: number; sessionId?: number; /** Asked for with the tab, and taken off once done. */ showRun?: number };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   /**
@@ -64,6 +64,8 @@ export interface TabData {
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** The fires of a thread's automation, inside its own tabs only. */
+  'automation-fires': { threadId: number };
   /** The conversations of a thread, inside its own tabs only. */
   conversations: { threadId: number };
   /** The form for another conversation of a thread, inside its own tabs only. */

@@ -83,8 +83,9 @@ export function ownSignals({ thread, chats }: ThreadNode, sources: MarkSources):
   const runWaits = run === 'waiting_input' || run === 'phase_review' || run === 'pending_approval'
     || windows.some((w) => w.status === 'blocked');
   return chats.map((chat) => chatSignals(chat, sources)).reduce(addSignals, {
-    stopped: run === 'failed' && !halted,
-    mine: thread.openActions.confirm + thread.openActions.todo + (runWaits ? 1 : 0),
+    // An automation the hub turned off by itself does nothing more until a person looks.
+    stopped: (run === 'failed' && !halted) || !!thread.automation?.pausedReason,
+    mine: thread.openActions.confirm + thread.openActions.todo + (runWaits ? 1 : 0) + (thread.automation?.waitingApproval ?? 0),
     working: run === 'running' || run === 'in_progress' || windows.some((w) => w.status === 'working'),
     fresh: sources.freshTasks.has(thread.id),
     halted,

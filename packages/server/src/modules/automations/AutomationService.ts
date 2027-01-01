@@ -237,11 +237,16 @@ export class AutomationService {
     return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null };
   }
 
-  async cancelFire(id: number, fireId: number, actor: Principal): Promise<AutomationFireView> {
+  /** `seen`: the state the person was shown; in another, what they agreed to is not what would be done. */
+  async cancelFire(id: number, fireId: number, actor: Principal, seen?: AutomationFireView['state']): Promise<AutomationFireView> {
     const fire = await this.deps.runner.locked(id, async () => {
       const automation = this.require(id);
-      if (this.deps.fires.find(fireId)?.automationId !== id) {
+      const now = this.deps.fires.find(fireId);
+      if (now?.automationId !== id) {
         throw new AutomationError(404, 'fire_not_found', `Automation ${id} has no fire ${fireId}`);
+      }
+      if (seen !== undefined && now.state !== seen) {
+        throw new AutomationError(409, 'fire_changed', `The fire is ${now.state} now, not ${seen}`, { fire: fireView(now) });
       }
       auditAutomation(this.deps.auditLog, actor, 'automation.fire_cancelled', automation);
       await this.deps.runner.callOff(fireId);

@@ -32,6 +32,18 @@ export const threadSchema = z.object({
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
   run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean() }).nullable(),
+  /** Of a thread that has an automation. */
+  automation: z.object({
+    enabled: z.boolean(),
+    /** Why the hub turned it off by itself; null when it did not. */
+    pausedReason: z.string().nullable(),
+    nextRunAt: z.string().nullable(),
+    /** The zone of its schedule; null for one no time starts. */
+    timeZone: z.string().nullable(),
+    waitingApproval: z.number().int().nonnegative(),
+    /** How the fire that ended last came out, where it did not come out well. */
+    lastFailure: z.enum(['failed', 'stopped']).nullable(),
+  }).nullable(),
 });
 
 const conversationListItemSchema = z.object({
@@ -50,6 +62,8 @@ export const threadDetailSchema = threadSchema.extend({
   conversationList: z.array(conversationListItemSchema),
   /** Whether the thread has an automation: a screen asks about it only then. */
   hasAutomation: z.boolean(),
+  /** The subthreads of automation fires that are over, which `subthreads` leaves out. */
+  doneFireSubthreads: z.number().int().nonnegative(),
 });
 
 const threadErrorSchema = apiErrorSchema.extend({ code: z.string() });
@@ -74,11 +88,13 @@ const threadReferenceErrorSchema = apiErrorSchema.extend({ code: z.enum(['refere
 
 export const threadRouteContract = {
   'GET /api/threads': {
-    summary: 'Threads ordered by recent activity. `none` selects threads without a project or parent.',
+    summary: 'Threads ordered by recent activity. `none` selects threads without a project or parent. The subthreads of automation '
+      + 'fires that are over and hold nothing for a person are left out unless `doneFires` is `include`.',
     query: z.object({
       projectId: filterId.optional(),
       parentId: filterId.optional(),
       archived: z.enum(['true', 'false']).optional(),
+      doneFires: z.literal('include').optional(),
       limit: z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number(value) <= 500).optional(),
       offset: z.string().regex(/^(0|[1-9][0-9]*)$/).refine((value) => Number.isSafeInteger(Number(value))).optional(),
     }),
