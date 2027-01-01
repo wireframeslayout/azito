@@ -118,6 +118,7 @@ export default function BatchTargets(props: BatchTargetsProps) {
               read={view !== undefined && batch.read.get(id) === outsideKey(view)}
               headRef={headRef(id)}
               titleOf={titleOf}
+              wasDone={batch.previous.some((each) => each.threadId === id && each.state === 'done')}
               onToggle={(chosen) => batch.toggle(id, chosen)}
               onRequest={(request) => batch.setRequest(id, request)}
               onAfter={(after) => batch.setAfter(id, after)}

@@ -80,7 +80,14 @@ export function carryOver({ before, worktree, choice }: CarryFacts): CarryDecisi
   return decided('carry', changed);
 }
 
-/** What a person can say of the sub-thread: the choices `carryOver` does not refuse. */
+/**
+ * What there is to say of the sub-thread: the choices `carryOver` does not refuse and that make something else of it than
+ * saying nothing does.
+ */
 export function choicesOf(facts: Omit<CarryFacts, 'choice'>): PreviousChoice[] {
-  return PREVIOUS_CHOICES.filter((choice) => carryOver({ ...facts, choice }).refused === null);
+  const unsaid = carryOver({ ...facts, choice: undefined });
+  return PREVIOUS_CHOICES.filter((choice) => {
+    const said = carryOver({ ...facts, choice });
+    return said.refused === null && (unsaid.refused !== null || said.verdict !== unsaid.verdict);
+  });
 }

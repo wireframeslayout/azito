@@ -1710,7 +1710,8 @@
         "merge": "取り込みだけ",
         "continue": "続きから",
         "new": "新しく",
-        "choose": "選んでください"
+        "choose": "選んでください",
+        "redoOnTop": "前の作業の上でやり直す"
       },
       "changed": {
         "fingerprint": "依頼の中身が前と違います。",
@@ -1770,7 +1771,8 @@
       },
       "footSeparator": "・",
       "laterRequest": "まとめた後の依頼文（後のステップに渡ります）",
-      "ownRequest": "このまとめの依頼文（実行の記録に残ります）"
+      "ownRequest": "このまとめの依頼文（実行の記録に残ります）",
+      "staysMerged": "前に取り込んだ内容は枝に残ります。"
     }
   }
 }

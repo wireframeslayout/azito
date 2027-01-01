@@ -499,6 +499,17 @@ describe('going on from the batch before', () => {
     expect(asked.at(-1)!.items).toEqual([{ threadId: 1, request: 'did 1', after: [] }, { threadId: 2, request: 'did 2', after: [] }]);
   });
 
+  it('names doing a finished one again as on top of its work, and says what stays when it is removed', async () => {
+    resume = { 1: carried({ verdict: 'continue', choices: ['redo'] }), 2: carried({ verdict: 'continue', choices: [] }) };
+    await mount();
+    await goOn();
+    expect(within(card(1)).getByText('Do again on the earlier work')).toBeInTheDocument();
+    expect(within(card(2)).queryByRole('button', { name: 'Go on' })).toBeNull();
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Remove' }));
+    await settle();
+    expect(within(card(1)).getByText('What was brought in before stays on the branch.')).toBeInTheDocument();
+  });
+
   it.each([['merge', 'Only bring in'], ['new', 'Start anew']] as const)('says %s in words', async (verdict, words) => {
     resume = { 1: carried({ verdict, choices: ['redo'] }) };
     await mount();

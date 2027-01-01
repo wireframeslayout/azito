@@ -40,13 +40,14 @@ describe('carryOver', () => {
   });
 
   it.each<[string, CarryFacts, string[]]>([
-    ['in and unchanged', facts({}), ['carry', 'redo']],
+    ['in and unchanged', facts({}), ['redo']],
     ['in, run since', facts({ ranSince: true }), ['carry', 'redo']],
     ['taken off the parent', facts({ mergedIn: false }), ['redo']],
-    ['not done', facts({ done: false, mergedIn: false }), ['continue']],
+    ['taken off the parent, changed', facts({ mergedIn: false, sameFingerprint: false }), []],
+    ['not done', facts({ done: false, mergedIn: false }), []],
     ['not in the batch before, with a worktree', facts(null), ['continue']],
     ['not in the batch before, with nothing', facts(null, undefined, false), []],
-  ])('offers what it does not refuse: %s', (_name, given, choices) => {
+  ])('offers what changes something: %s', (_name, given, choices) => {
     expect(choicesOf(given)).toEqual(choices);
   });
 });

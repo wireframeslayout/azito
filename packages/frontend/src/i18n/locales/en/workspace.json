@@ -1713,7 +1713,8 @@
         "merge": "Only bring in",
         "continue": "Go on",
         "new": "Start anew",
-        "choose": "Choose"
+        "choose": "Choose",
+        "redoOnTop": "Do again on the earlier work"
       },
       "changed": {
         "fingerprint": "What is asked has changed.",
@@ -1781,7 +1782,8 @@
       },
       "footSeparator": " · ",
       "laterRequest": "Request for after the batch (given to the later steps)",
-      "ownRequest": "Request for this batch (kept with the run)"
+      "ownRequest": "Request for this batch (kept with the run)",
+      "staysMerged": "What was brought in before stays on the branch."
     }
   }
 }

@@ -26,6 +26,8 @@ interface BatchItemCardProps {
   /** Its request was changed elsewhere and has not been looked at. */
   textChanged: boolean;
   read: boolean;
+  /** The batch before had taken it in. */
+  wasDone: boolean;
   headRef: Ref<HTMLParagraphElement>;
   titleOf: (threadId: number) => string;
   onToggle: (chosen: boolean) => void;
@@ -39,7 +41,7 @@ interface BatchItemCardProps {
 
 /** One sub-thread as a choice for the batch, with what is to be done in it once it is chosen. */
 export default function BatchItemCard(props: BatchItemCardProps) {
-  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, headRef, titleOf } = props;
+  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, wasDone, headRef, titleOf } = props;
   const { t } = useTranslation('workspace');
   const [open, setOpen] = useState<boolean | null>(null);
   const ids = { title: useId(), request: useId(), detail: useId() };
@@ -67,11 +69,12 @@ export default function BatchItemCard(props: BatchItemCardProps) {
       </div>
       {/* The preview says the same of a chosen one. */}
       {reason && !problems.some((problem) => problem.code === unavailable!.code) && <p className="workflow-meta">{reason}</p>}
+      {!item && wasDone && <p className="workflow-meta">{t('workflow.batchStart.staysMerged')}</p>}
       {problems.map((problem, index) => (
         <p key={index} className="batch-problem"><ProblemText problem={problem} /></p>
       ))}
       {item && view?.resume && (
-        <BatchResume threadId={threadId} resume={view.resume} value={item.previous} onChange={props.onPrevious}
+        <BatchResume threadId={threadId} resume={view.resume} value={item.previous} wasDone={wasDone} onChange={props.onPrevious}
           onLeaveOut={() => props.onToggle(false)} />
       )}
       {item && view && isToBeRead(view) && (
