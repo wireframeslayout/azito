@@ -126,19 +126,3 @@ export function firstSeen({ seen }: DraftItem, now: Text): Text | undefined {
   if (!seen) return now;
   return seen.previous === null && now.previous !== null ? { ...seen, previous: now.previous } : undefined;
 }
-
-/** The order they can go in: those of one group may go at the same time, after the groups before. */
-export function orderOf(items: readonly DraftItem[]): number[][] {
-  const depth = new Map<number, number>();
-  const depthOf = (id: number): number => {
-    const known = depth.get(id);
-    if (known !== undefined) return known;
-    depth.set(id, 0);
-    const found = 1 + Math.max(-1, ...(itemOf(items, id)?.after ?? []).map(depthOf));
-    depth.set(id, found);
-    return found;
-  };
-  const groups: number[][] = [];
-  for (const { threadId } of items) (groups[depthOf(threadId)] ??= []).push(threadId);
-  return groups.filter(Boolean);
-}

@@ -1,20 +1,33 @@
 import { useTranslation } from 'react-i18next';
 import { VisibleText } from '../../../ui';
-import { orderOf, type DraftItem } from './batchModel';
+import type { DraftItem } from './batchModel';
 
-/** The order the chosen ones go in, as far as what they wait for says. */
-export default function BatchOrder({ items, titleOf }: { items: readonly DraftItem[]; titleOf: (threadId: number) => string }) {
+interface BatchOrderProps {
+  items: readonly DraftItem[];
+  maxParallel: number;
+  titleOf: (threadId: number) => string;
+}
+
+/**
+ * Which waits for which, and how many go at once. Not a sequence: the hub starts the next one whose turn has come whenever
+ * there is room, so when each starts depends on how long the others take.
+ */
+export default function BatchOrder({ items, maxParallel, titleOf }: BatchOrderProps) {
   const { t } = useTranslation('workspace');
   return (
-    <ol className="batch-order" aria-label={t('workflow.batchStart.order')}>
-      {orderOf(items).map((group, index) => (
-        <li key={index}>
-          <span className="batch-order-number" aria-hidden="true">{index + 1}</span>
-          <ul aria-label={group.length > 1 ? t('workflow.level.beside') : undefined}>
-            {group.map((id) => <li key={id}><VisibleText text={titleOf(id)} /></li>)}
-          </ul>
-        </li>
-      ))}
-    </ol>
+    <div className="batch-order">
+      <p className="workflow-meta">{t('workflow.batchStart.atOnce', { count: maxParallel })}</p>
+      <ul aria-label={t('workflow.batchStart.order')}>
+        {items.map((item) => (
+          <li key={item.threadId}>
+            <span className="batch-order-title"><VisibleText text={titleOf(item.threadId)} /></span>
+            <span className="workflow-meta">
+              <VisibleText text={item.after.length === 0 ? t('workflow.batchStart.noWait')
+                : t('workflow.batchStart.afterThese', { names: item.after.map(titleOf).join(', ') })} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

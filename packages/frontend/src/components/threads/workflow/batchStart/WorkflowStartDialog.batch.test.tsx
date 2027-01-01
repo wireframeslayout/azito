@@ -233,6 +233,20 @@ describe('choosing the sub-threads', () => {
   });
 });
 
+describe('what waits for what', () => {
+  it('is said for each with how many go at once, not as groups that go together', async () => {
+    await mount();
+    await choose(1, 2);
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Request and order' }));
+    fireEvent.click(within(card(2)).getByRole('checkbox', { name: 'Sub 1' }));
+    await settle();
+    const order = screen.getByRole('list', { name: 'What waits for what' });
+    expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
+      .toEqual(['Sub 1Waits for nothing', 'Sub 2After Sub 1']);
+    expect(screen.getByText(/2 at a time at most/)).toBeInTheDocument();
+  });
+});
+
 describe('text written by someone outside', () => {
   it('has to be read for each, as the hub keeps it and as it is sent', async () => {
     external = { 1: 'from outside one', 2: 'from outside two' };

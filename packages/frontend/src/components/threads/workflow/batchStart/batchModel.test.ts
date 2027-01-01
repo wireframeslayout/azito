@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyStorageScope } from '../../../../lib/conversationStorage';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
-  change, EMPTY_SELECTION, leaveOut, orderOf, requestOf, select, takePrevious, wouldCycle,
+  change, EMPTY_SELECTION, leaveOut, requestOf, select, takePrevious, wouldCycle,
   type BatchSelection, type PreviousItem,
 } from './batchModel';
 
@@ -22,10 +22,6 @@ describe('what waits for what', () => {
     expect(wouldCycle(items, 1, 3)).toBe(true);
     expect(wouldCycle(items, 1, 1)).toBe(true);
     expect(wouldCycle(items, 3, 1)).toBe(false);
-  });
-
-  it('puts in one group those that may go at the same time', () => {
-    expect(orderOf(chosen([1, 3], [2], [3], [4, 1, 2]).items)).toEqual([[2, 3], [1], [4]]);
   });
 
   it('takes away the waiting for one that is left out, and says who waited', () => {

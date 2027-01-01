@@ -31,11 +31,10 @@
 .batch-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--space-2) var(--space-3); margin: 0; }
 .batch-facts dt { color: var(--text-dim); font-size: var(--font-sm); }
 .batch-facts dd { margin: 0; overflow-wrap: anywhere; }
-.batch-order { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.batch-order > li { display: flex; align-items: flex-start; gap: var(--space-2); }
-.batch-order-number { flex: 0 0 auto; min-width: var(--space-4); color: var(--text-dim); font-size: var(--font-sm); font-variant-numeric: tabular-nums; }
-.batch-order ul { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.batch-order ul li { padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--bg); font-size: var(--font-sm); overflow-wrap: anywhere; }
+.batch-order { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.batch-order ul { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.batch-order li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--bg); }
+.batch-order-title { font-size: var(--font-sm); overflow-wrap: anywhere; }
 .batch-steps > summary { min-height: var(--control-size); display: list-item; align-content: center; cursor: pointer; font-size: var(--font-sm); color: var(--text-dim); }
 .batch-issue { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--bg); }
 .batch-issue p { margin: 0; }

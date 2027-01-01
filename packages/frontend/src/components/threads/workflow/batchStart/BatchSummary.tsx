@@ -38,7 +38,7 @@ export default function BatchSummary({ preview, items, titleOf }: BatchSummaryPr
       </dl>
       <p className="workflow-meta">{t(target.skipPr ? 'workflow.batchStart.summary.noPr' : 'workflow.batchStart.summary.onePr')}</p>
       <p className="workflow-meta">{t('workflow.batchStart.summary.conflict')}</p>
-      <BatchOrder items={items} titleOf={titleOf} />
+      <BatchOrder items={items} maxParallel={batch.maxParallel} titleOf={titleOf} />
       {([['each', batch.workflow], ['fix', batch.fix]] as const).map(([name, workflow]) => workflow && (
         <details key={name} className="batch-steps">
           <summary>

@@ -1701,7 +1701,7 @@
       "sent": "Request to be sent",
       "after": "Start after",
       "circle": "They would wait for each other",
-      "order": "Order",
+      "order": "What waits for what",
       "gone": "Removed, as they no longer exist: {{names}}",
       "unlinked": "Removed “{{name}}”, so {{others}} no longer wait for it.",
       "toChoose_one": "{{count}} sub-thread needs your choice.",
@@ -1766,7 +1766,11 @@
         "archived": "Its sub-thread is archived. Open it and restore it.",
         "unanswered": "No answer. Adding again makes no second one."
       },
-      "textChanged": "The text of this sub-thread was changed elsewhere. Check the request."
+      "textChanged": "The text of this sub-thread was changed elsewhere. Check the request.",
+      "atOnce_one": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
+      "atOnce_other": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
+      "noWait": "Waits for nothing",
+      "afterThese": "After {{names}}"
     }
   }
 }
