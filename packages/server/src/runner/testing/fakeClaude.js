@@ -23,6 +23,7 @@
 // never a wakeup. A fork (`--resume … --fork-session`) is given the source's jobs under the same IDs. A fired schedule is a turn of its own: `command_lifecycle` `started` with `wakeup_source` under an ID
 // of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   phase:plan|impl|resolve   the conversation of a workflow step, which reports with the hub's `step_report` tool:
+//                (an `impl` step asked to resolve a conflict of a batch does what `resolve` does)
 //                `ask-first` asks a question at the plan, `commit:<file>=<word>` is written and committed at `impl`,
 //                `resolve` merges the commit named in the message and takes its conflicts as resolved. `ship:<file>`
 //                commits that file and pushes, at the step whose message names push.sh; `open-pr:<url>` posts the
@@ -308,7 +309,9 @@ function workflowStep(message) {
   if (/\bphase:\w+/.test(text)) fs.writeFileSync(stepFile(), message);
   const asked = fs.readFileSync(stepFile(), 'utf8').split('\n## How to report this step')[0];
   const code = /`code` "([^"]+)"/.exec(how ?? message)?.[1] ?? /`code` "([^"]+)"/.exec(fs.readFileSync(stepFile(), 'utf8'))[1];
-  const phase = /\bphase:(\w+)/.exec(asked)[1];
+  // The builtin merge fix runs the skills every work runs with: what it asks for is what says to resolve.
+  const named = /\bphase:(\w+)/.exec(asked)[1];
+  const phase = named === 'impl' && asked.includes('Files that conflicted') ? 'resolve' : named;
   const finishStep = async () => {
     if (phase === 'plan' && /\bask-first\b/.test(asked) && !fs.existsSync(`${stepFile()}.asked`)) {
       fs.writeFileSync(`${stepFile()}.asked`, '');
