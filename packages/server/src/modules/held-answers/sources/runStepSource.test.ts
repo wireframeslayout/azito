@@ -260,6 +260,32 @@ describe('a confirmation in the list', () => {
     expect(runtime.starts.at(-1)).toMatchObject({ attempt: 2, comment: 'once more' });
   });
 
+  it.each([
+    ['a failure that was reported', failed, true],
+    ['a turn that ended with a reply and no report', { outcome: 'no_report' as const, reason: 'I think so', byAgent: true as const }, true],
+    ['a turn that ended with nothing', { outcome: 'no_report' as const, reason: null }, false],
+    ['a turn that broke', { outcome: 'error' as const, reason: 'interrupted' }, false],
+    ['what could not be stopped after a report', { outcome: 'error' as const, reason: 'leftovers_not_stopped: x; failed: broke', byAgent: true as const }, true],
+  ])('says whether the reason of %s may be an agent’s', async (_what, end, byAgent) => {
+    await begin([step('a', [])]);
+    await runner.onEnd(rowId('a'), end);
+    await vi.waitFor(() => expect(only()).toBeDefined());
+    expect(await source.detail(only().itemId)).toMatchObject({ reasonsByAgent: [byAgent] });
+  });
+
+  it('takes the hub’s words for the hub’s until a partner’s own are added to them', async () => {
+    await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    runtime.failStart = () => new Error('no worktree');
+    held(only(), approve);
+    await send();
+    await vi.waitFor(() => expect(rows()).toEqual(['a#1.0:done', 'b#1.0:confirm']));
+    expect(await source.detail(only().itemId)).toMatchObject({ reasonsByAgent: [false] });
+
+    await runner.onEnd(rowId('b'), failed);
+    expect(await source.detail(only().itemId)).toMatchObject({ reasonsByAgent: [true] });
+  });
+
   it('takes the choice of an evaluation, and needs none where the row has one', async () => {
     await begin([evaluate('a', ['x', 'y'], [], { confirm: true })]);
     await runner.onEnd(rowId('a'), { ...done, choice: 'nope' });

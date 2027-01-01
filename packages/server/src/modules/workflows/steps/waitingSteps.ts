@@ -49,6 +49,8 @@ export interface WaitingStepPartner {
 export interface WaitingStepDetail {
   /** Why it waits, first: a run that goes on past a failure says so before anything else. */
   reasons: string[];
+  /** Of each of `reasons`, whether it may hold what an agent wrote. */
+  reasonsByAgent: boolean[];
   workflow: string | null;
   stepId: string;
   stepLabel: string;
@@ -183,9 +185,12 @@ export class WaitingSteps {
     const snapshot = this.store.snapshots([entry.runId], this.unreadable).get(entry.runId) ?? null;
     const step = snapshot?.steps.find((s) => s.id === entry.stepId);
     const partners = rows.filter((row) => row.stepId === entry.stepId && row.attempt === entry.attempt);
-    const reasons = partners.flatMap((row) => (row.reason === null ? [] : [row.reason]));
+    const said = partners.filter((row) => row.reason !== null);
+    const reasons = said.map((row) => row.reason!);
+    const byAgent = said.map((row) => row.reasonByAgent !== 0);
     return {
       reasons: entry.type === 'held' ? ['snapshot_mismatch', ...reasons] : reasons,
+      reasonsByAgent: entry.type === 'held' ? [false, ...byAgent] : byAgent,
       workflow: snapshot?.workflow.label ?? null,
       stepId: entry.stepId,
       stepLabel: entry.label,

@@ -47,7 +47,7 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   const summary = 'summary' in end ? end.summary : undefined;
   if (!snapshot) return { state: 'confirm', reason: 'snapshot_mismatch', summary };
   if (end.outcome === 'failed') return { state: 'failed', reason: end.reason, summary };
-  if (end.outcome !== 'done') return { state: 'confirm', reason: `${end.outcome}: ${end.reason}` };
+  if (end.outcome !== 'done') return { state: 'confirm', reason: end.reason === null ? end.outcome : `${end.outcome}: ${end.reason}` };
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const state = step.confirm ? 'confirm' : 'done';
   // What the hub says of a batch it finished stays with the row: a partner's `done` carries no reason worth keeping.
@@ -57,6 +57,11 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };
   return { state, summary, choice: end.choice };
 }
+
+/** Whether the reason an end brings was written by an agent. The reason of a `done` that is kept is the hub's count of a batch. */
+const bringsAgentText = (end: StepEnd): boolean => (
+  end.outcome === 'failed' ? end.reason !== null : (end.outcome === 'no_report' || end.outcome === 'error') && end.byAgent === true
+);
 
 /** An end that is the partner's own result, not a report that none came. */
 function isResult(end: StepEnd): boolean {
@@ -594,9 +599,10 @@ export class StepRunner {
       this.publishStatus(run);
       return [];
     }
+    const byAgent = bringsAgentText(end) || (!isResult(end) && this.rows.reasonMayBeAgents(stepRowId));
     // Files changed by a step that was not to: a person decides before anything follows, a success or a failure alike.
     const state = changed === null ? change.state : 'confirm';
-    this.rows.update(stepRowId, { ...change, state, reason, ...(isResult(end) && { ended: true }) });
+    this.rows.update(stepRowId, { ...change, state, reason, reasonByAgent: byAgent ? 1 : 0, ...(isResult(end) && { ended: true }) });
     if (look) this.noteTree(run, stepRowId, changed);
     return this.advance(run);
   }
@@ -634,14 +640,14 @@ export class StepRunner {
     const row = this.rows.get(stepRowId);
     if (row?.state !== 'running') return [];
     if (decided.type === 'ask') {
-      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null });
+      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, reasonByAgent: 0, pushCheck: null });
       return this.advance(run);
     }
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
     this.rows.update(stepRowId, {
-      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase), reasonByAgent: 0 as const }),
     });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
@@ -660,7 +666,9 @@ export class StepRunner {
     const summary = 'summary' in end ? end.summary : undefined;
     // Kept off a row that can still be approved: an approval must not take an answer the person was not shown.
     const choice = row.state === 'cancelled' && end.outcome === 'done' ? end.choice ?? undefined : undefined;
-    this.rows.update(row.id, { reason, summary, choice, ...(isResult(end) && { ended: true }) });
+    // A partner's late `done` may bring words of its own.
+    const byAgent = this.rows.reasonMayBeAgents(row.id) || bringsAgentText(end) || (end.outcome === 'done' && end.reason !== null);
+    this.rows.update(row.id, { reason, reasonByAgent: byAgent ? 1 : 0, summary, choice, ...(isResult(end) && { ended: true }) });
   }
 
   private recordQuestion(run: RunRef, stepRowId: number, questionId: string, text: string): void {
@@ -726,7 +734,7 @@ export class StepRunner {
     try {
       // Before the cancel: what the partner reports when it is called off must not be all that is left to read.
       await this.turn(run, () => {
-        if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason });
+        if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason, reasonByAgent: 0 });
         return [];
       });
     } finally {
@@ -740,7 +748,7 @@ export class StepRunner {
         if (look === CALLED_OFF || this.rows.get(stepRowId)?.state !== 'running') return [];
         this.dropQuestion(run, stepRowId);
         const failed = cancelFailure === null ? null : `cancel_failed: ${cancelFailure}`;
-        this.rows.update(stepRowId, { state: 'confirm', reason: joined([look?.changed ?? null, reason, failed]), pushCheck: null });
+        this.rows.update(stepRowId, { state: 'confirm', reason: joined([look?.changed ?? null, reason, failed]), reasonByAgent: 0, pushCheck: null });
         if (look) this.noteTree(run, stepRowId, look.changed);
         return this.advance(run);
       };

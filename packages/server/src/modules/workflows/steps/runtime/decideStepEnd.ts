@@ -58,5 +58,6 @@ export function decideStepEnd({ look, report, askedAgain, quiet, scheduleExpired
   if (look.scheduled && !scheduleExpired) return { type: 'wait_schedule' };
   if (!quiet) return { type: 'wait_quiet' };
   if (!askedAgain) return { type: 'ask_again' };
-  return { type: 'end', end: { outcome: 'no_report', reason: look.lastResult?.reply || 'the agent ended its turn without a report' } };
+  const reply = look.lastResult?.reply || null;
+  return { type: 'end', end: { outcome: 'no_report', reason: reply, ...(reply !== null && { byAgent: true }) } };
 }

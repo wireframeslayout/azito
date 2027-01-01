@@ -635,6 +635,23 @@ describe('what stays', () => {
     expect(hub.posts.at(-1)?.answer).toEqual({ action });
   });
 
+  const AGENT_LABEL = 'Written by an agent. The hub has not checked it';
+
+  it.each([
+    ['the hub’s word alone', 'max_retries', false, 0],
+    ['what an agent said after the hub’s word', 'max_retries: broke', true, 1],
+    ['what the hub itself added', 'start_failed: no worktree', false, 0],
+    ['a reason kept before its writer was', 'start_failed: no worktree', undefined, 1],
+  ])('says whose a reason is: %s', async (_what, reason, byAgent, labelled) => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ partners: [], reasons: [reason], ...(byAgent !== undefined && { reasonsByAgent: [byAgent] }) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryAllByText(AGENT_LABEL)).toHaveLength(labelled);
+    // The hub's word is said in words, never as it is kept.
+    expect(detail()).not.toHaveTextContent(/max_retries|start_failed/);
+  });
+
   it('marks only the required step evaluation after approval, and the instruction after sending it back', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     width = 500;

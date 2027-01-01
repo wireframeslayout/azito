@@ -207,7 +207,8 @@ export class StepEndWatcher {
     // Not gone on as if it were over: something may still be at work in the worktree.
     this.forget(row.id);
     const reported = 'reason' in end && end.reason !== null ? `; ${end.outcome}: ${end.reason}` : `; ${end.outcome}`;
-    this.tell(row.id, { outcome: 'error', reason: `leftovers_not_stopped: ${failure}${reported}` });
+    const byAgent = 'reason' in end && end.reason !== null && (end.outcome === 'done' || end.outcome === 'failed' || end.byAgent === true);
+    this.tell(row.id, { outcome: 'error', reason: `leftovers_not_stopped: ${failure}${reported}`, ...(byAgent && { byAgent }) });
   }
 
   /** The message of what could not be stopped, or null. */

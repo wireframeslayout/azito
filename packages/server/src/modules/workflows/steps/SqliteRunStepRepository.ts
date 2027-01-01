@@ -32,6 +32,8 @@ export interface StepRowChange {
   deliveringAnswer?: string;
   pushCheck?: PushCheckState | null;
   pushTold?: 1;
+  /** Whether the reason holds what an agent wrote; kept as it is where not given. */
+  reasonByAgent?: 0 | 1;
   /** Marks now as the time the partner's result arrived. */
   ended?: true;
 }
@@ -40,6 +42,7 @@ const CHANGE_COLUMNS = [
   ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'], ['choice', 'choice'],
   ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
   ['decisionAnswerId', 'decision_answer_id'], ['pushCheck', 'push_check'], ['pushTold', 'push_told'],
+  ['reasonByAgent', 'reason_by_agent'],
 ] as const;
 
 /** A row with what a person who is asked about it is shown. */
@@ -48,6 +51,8 @@ export interface WaitingStepRow extends StepRow {
   sessionId: number | null;
   /** The W-number of the conversation. */
   sessionNumber: number | null;
+  /** 0: the hub's words alone. Null for a row written before this was kept. */
+  reasonByAgent: number | null;
 }
 
 /** `run_steps`. Writes are made inside the transaction of `writeStepsRun`. */
@@ -62,7 +67,7 @@ export class SqliteRunStepRepository {
   listWaiting(runIds: readonly number[]): WaitingStepRow[] {
     return (this.db.prepare(`
       SELECT ${COLUMNS.split(',').map((column) => `s.${column.trim()}`).join(', ')}, s.started_at AS startedAt,
-        s.session_id AS sessionId, c.number AS sessionNumber
+        s.session_id AS sessionId, c.number AS sessionNumber, s.reason_by_agent AS reasonByAgent
       FROM run_steps s LEFT JOIN sessions c ON c.id = s.session_id
       WHERE s.run_id IN (SELECT value FROM json_each(?)) ORDER BY s.id
     `).all(JSON.stringify(runIds)) as Stored<WaitingStepRow>[]).map(toRow);
@@ -85,8 +90,8 @@ export class SqliteRunStepRepository {
 
   insert(row: NewStepRow): number {
     const made = this.db.prepare(`
-      INSERT INTO run_steps (run_id, step_id, attempt, lane, state, profile, reason, comment, caused_by, started_at, ended_at)
-      VALUES (@runId, @stepId, @attempt, @lane, @state, @profile, @reason, @comment, @causedBy, datetime('now'),
+      INSERT INTO run_steps (run_id, step_id, attempt, lane, state, profile, reason, reason_by_agent, comment, caused_by, started_at, ended_at)
+      VALUES (@runId, @stepId, @attempt, @lane, @state, @profile, @reason, 0, @comment, @causedBy, datetime('now'),
         CASE WHEN @state = 'running' THEN NULL ELSE datetime('now') END)
     `).run(row);
     return Number(made.lastInsertRowid);
@@ -99,6 +104,11 @@ export class SqliteRunStepRepository {
     // Nothing is sent for a row that no longer runs.
     if (change.state !== undefined && change.state !== 'running') sets.push('command_text = NULL');
     this.db.prepare(`UPDATE run_steps SET ${sets.join(', ')} WHERE id = ?`).run(...changed.map(([field]) => change[field]), id);
+  }
+
+  /** Whether the reason of the row may hold what an agent wrote: not known is taken to be so. */
+  reasonMayBeAgents(id: number): boolean {
+    return this.db.prepare('SELECT 1 FROM run_steps WHERE id = ? AND reason IS NOT NULL AND reason_by_agent IS NOT 0').get(id) !== undefined;
   }
 
   /** The answer to `questionId` was handed over; one given to a later question stays on record. */

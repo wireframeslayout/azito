@@ -63425,6 +63425,12 @@
                         "null"
                       ]
                     },
+                    "defaultProfile": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "worktreePath": {
                       "type": [
                         "string",
@@ -63808,6 +63814,7 @@
                     "workflowName",
                     "workflowLabel",
                     "request",
+                    "defaultProfile",
                     "worktreePath",
                     "branch",
                     "prUrl",
@@ -71585,6 +71592,12 @@
                                 "type": "string"
                               }
                             },
+                            "reasonsByAgent": {
+                              "type": "array",
+                              "items": {
+                                "type": "boolean"
+                              }
+                            },
                             "workflow": {
                               "type": [
                                 "string",
@@ -71710,6 +71723,7 @@
                           },
                           "required": [
                             "reasons",
+                            "reasonsByAgent",
                             "workflow",
                             "stepId",
                             "stepLabel",
@@ -121764,6 +121778,9 @@
                             ]
                           }
                         },
+                        "pushes": {
+                          "type": "boolean"
+                        },
                         "notices": {
                           "type": "array",
                           "items": {
@@ -121798,6 +121815,7 @@
                         "previousWorktree",
                         "externalText",
                         "problems",
+                        "pushes",
                         "notices"
                       ]
                     },
@@ -123221,6 +123239,9 @@
                         ]
                       }
                     },
+                    "pushes": {
+                      "type": "boolean"
+                    },
                     "notices": {
                       "type": "array",
                       "items": {
@@ -123255,6 +123276,7 @@
                     "previousWorktree",
                     "externalText",
                     "problems",
+                    "pushes",
                     "notices"
                   ]
                 }

@@ -174,4 +174,5 @@ export type StepEnd =
   | { outcome: 'failed'; summary: string | null; reason: string | null }
   /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */
   | { outcome: 'question'; questionId: string; question: string }
-  | { outcome: 'no_report' | 'error'; reason: string };
+  /** `byAgent`: the reason holds what an agent wrote. A null reason: nothing is added to the word for the outcome. */
+  | { outcome: 'no_report' | 'error'; reason: string | null; byAgent?: true };

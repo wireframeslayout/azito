@@ -18,6 +18,8 @@ const itemOf = <S extends z.infer<typeof heldAnswerSourceSchema>>(source: S) => 
 
 const runStepDetailSchema = z.object({
   reasons: z.array(z.string()),
+  /** Of each of `reasons`, by its place, whether it may hold what an agent wrote. */
+  reasonsByAgent: z.array(z.boolean()),
   workflow: z.string().nullable(),
   stepId: z.string(),
   stepLabel: z.string(),
