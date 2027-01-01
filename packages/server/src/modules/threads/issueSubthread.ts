@@ -23,7 +23,7 @@ export interface IssueSubthread {
 }
 
 /** The host the repository's issues are on. */
-function hostOf({ url }: ProjectRepository): string | null {
+function hostOf({ url }: Pick<ProjectRepository, 'url'>): string | null {
   if (URL.canParse(url)) {
     const parsed = new URL(url);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.host;
@@ -38,9 +38,11 @@ interface Registered {
   path: string;
 }
 
-/** The project's repositories on services whose issues can be read. */
-function registeredOf(projectId: number, projects: IssueSubthreadDeps['projects']): Registered[] {
-  return projects.findById(projectId)!.repositories.flatMap((repo) => (repo.provider === 'other' ? [] : [{
+type RepositoryPlace = Pick<ProjectRepository, 'provider' | 'url' | 'owner' | 'repoName'>;
+
+/** The repositories among these on services whose issues can be read. */
+function registeredAmong(repositories: readonly RepositoryPlace[]): Registered[] {
+  return repositories.flatMap((repo) => (repo.provider === 'other' ? [] : [{
     provider: repo.provider,
     host: hostOf(repo)?.toLowerCase(),
     path: `${repo.owner}/${repo.repoName}`.replace(/\.git$/i, '').toLowerCase(),
@@ -66,6 +68,23 @@ function isFrom(
 }
 
 /**
+ * The number of the issue of `repository` a thread was made from, or null: also of an issue of another repository.
+ * `repositories` are the project's, which say whether a short form can be told to mean this one.
+ */
+export function issueNumberIn(
+  thread: { source: string; sourceRef: string | null }, repository: RepositoryPlace, repositories: readonly RepositoryPlace[],
+): number | null {
+  const [target] = registeredAmong([repository]);
+  const number = /(?:#|\/issues\/)(\d+)\/?$/.exec(thread.sourceRef ?? '')?.[1];
+  if (!target?.host || thread.source === 'local' || number === undefined) return null;
+  const at = issueAt(thread.sourceRef!);
+  if (at && (at.host.toLowerCase() !== target.host || at.repository.toLowerCase() !== target.path)) return null;
+  const issue = at ?? { host: target.host, key: `${target.path}#${number}` };
+  const from = { source: thread.source, sourceRef: thread.sourceRef! };
+  return isFrom(from, issue, target, registeredAmong(repositories)) ? Number(number) : null;
+}
+
+/**
  * The subthread of `parent` made from an issue: the one there is (also an archived one), or a new one, made with its
  * reference in one transaction under the parent's lock, so that asking again makes no second. A subthread that only
  * refers to the issue is about something else. The issue's text was written by someone outside: the new thread is
@@ -77,7 +96,7 @@ export async function addIssueSubthread(
   const { projectId } = parent;
   if (projectId === null) throw new ThreadError('project_required', 'An issue needs a thread of a project');
   const issue = issueAt(url);
-  const registered = registeredOf(projectId, deps.projects);
+  const registered = registeredAmong(deps.projects.findById(projectId)!.repositories);
   const repository = issue && registered.find((each) => (
     each.host === issue.host.toLowerCase() && each.path === issue.repository.toLowerCase()
   ));

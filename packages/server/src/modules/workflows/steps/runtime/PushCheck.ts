@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '../../../../shared/db/Database';
-import { GitProviderHttpError } from '../../../git/providers/types';
+import { GitProviderHttpError, type CreatePullRequestParams } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
 import { runGit } from '../../../git/runGit';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
@@ -10,7 +10,8 @@ import type { TransportFactory } from '../../../servers/transport/TransportFacto
 import type { ITaskRepository } from '../../../tasks/Task';
 import { findOrCreatePullRequest, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
 import { isPushed, readBranchHeads } from '../../../tasks/execution/PushVerifier';
-import type { RunTarget } from '../../snapshot/RunSnapshotContent';
+import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
+import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest } from '../recordPullRequest';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
@@ -19,11 +20,11 @@ import type { StepWorkspace } from './StepWorkspace';
 export interface PushCheckDeps {
   db: SqliteDatabase;
   store: Pick<SqliteStepsRunStore, 'snapshot'>;
-  taskRepo: Pick<ITaskRepository, 'findByRun'>;
+  taskRepo: Pick<ITaskRepository, 'findByRun' | 'findThreadTask'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   workspace: Pick<StepWorkspace, 'assertPlace'>;
-  projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
+  projectRepo: Pick<IProjectRepository, 'findRepositoryById' | 'findById'>;
   gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'hasCredential'>;
   warn(message: string): void;
   /** How long to wait before each further try of what may only have failed for a moment. */
@@ -94,7 +95,7 @@ export class PushCheck {
     if (!await this.pushed(transport, cwd!, branch!, calledOff)) lacks.push({ kind: 'not_pushed' });
     if (lacks.length > 0) return { type: 'missing', lacks };
     if (target.task.skipPr) return { type: 'verified', prUrl: null };
-    return this.pullRequest(run, target, branch!, calledOff);
+    return this.pullRequest(run, snapshot, branch!, calledOff);
   }
 
   /** The reasons of the place are words of the hub's; what follows them names paths and is left out. */
@@ -168,7 +169,8 @@ export class PushCheck {
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
   }
 
-  private async pullRequest(run: RunRef, target: RunTarget, branch: string, calledOff: AbortSignal): Promise<PushVerdict> {
+  private async pullRequest(run: RunRef, snapshot: WorkflowRunSnapshot, branch: string, calledOff: AbortSignal): Promise<PushVerdict> {
+    const { target } = snapshot;
     const asked = target.repository;
     if (!asked?.owner || !asked.repoName) return { type: 'pr_not_checked' };
     const repository = this.deps.projectRepo.findRepositoryById(asked.id);
@@ -176,24 +178,28 @@ export class PushCheck {
     if (!repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) {
       throw new Unverifiable('repository_changed');
     }
+    const batch = snapshot.batch
+      ? readBatchPullRequest(
+        this.deps.db, run, snapshot, this.deps.taskRepo, repository,
+        this.deps.projectRepo.findById(this.deps.taskRepo.findByRun(run)!.projectId!)!.repositories,
+      )
+      : null;
     const find = () => this.within(findOwnPullRequest(this.deps.gitProvider, repository, branch));
     if (!this.deps.gitProvider.hasCredential(repository)) {
       // A public repository answers without a key; whatever else comes of it says nothing.
       const seen = await find().catch(() => null);
-      return seen ? { type: 'verified', prUrl: seen.htmlUrl } : { type: 'keyless_no_pr' };
+      return seen ? { type: 'verified', prUrl: seen.htmlUrl } : { type: 'keyless_no_pr', ...(batch && { content: batch }) };
     }
-    return { type: 'verified', prUrl: await this.openPullRequest(run, target, repository, branch, find, calledOff) };
+    const content = batch ?? pullRequestContent(run.taskId, target.task);
+    return { type: 'verified', prUrl: await this.openPullRequest(repository, { head: branch, base: target.branches.target, ...content }, find, calledOff) };
   }
 
+  /** An empty `base` is the repository's default branch. */
   private async openPullRequest(
-    run: RunRef, target: RunTarget, repository: ProjectRepositoryWithToken, branch: string,
+    repository: ProjectRepositoryWithToken, asked: CreatePullRequestParams,
     find: () => ReturnType<typeof findOwnPullRequest>, calledOff: AbortSignal,
   ): Promise<string> {
-    const params = {
-      head: branch,
-      base: target.branches.target === '' ? undefined : target.branches.target,
-      ...pullRequestContent(run.taskId, target.task),
-    };
+    const params = { ...asked, base: asked.base === '' ? undefined : asked.base };
     // Which request failed; read through an object, as it is written inside the callbacks.
     const at = { step: 'lookup' };
     try {

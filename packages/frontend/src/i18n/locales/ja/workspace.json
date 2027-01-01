@@ -457,7 +457,8 @@
           "working": "動いています",
           "fresh": "新しい返事があります",
           "halted": "止めました",
-          "batchDone": "まとめは済み"
+          "batchDone": "まとめは済み",
+          "nothingMerged": "取り込みはありませんでした"
         },
         "automations": "オートメーション",
         "automation": {
@@ -1503,7 +1504,8 @@
       "stopped": "止めました",
       "ended": "終わりました（止めたか、失敗しました）",
       "stopping": "止めています",
-      "unstopped": "止まったことを確かめられていません"
+      "unstopped": "止まったことを確かめられていません",
+      "nothing_merged": "終わりました（取り込みはありません）"
     },
     "start": {
       "title": "ワークフローを始める",
@@ -1750,7 +1752,8 @@
       "pr_create_refused": "PR の作成を断られました（{{n}}）。鍵と権限を確かめてください。",
       "repository_changed": "登録されているリポジトリが、始めた時と変わっています。",
       "git_failed": "git を実行できませんでした。",
-      "check_failed": "確かめる途中で失敗しました。"
+      "check_failed": "確かめる途中で失敗しました。",
+      "nothing_merged": "すべてのサブスレッドをとばしたので、取り込んだものはありません。後ろのステップは動かしていません。"
     },
     "threads": "サブスレッド",
     "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める",
@@ -1898,7 +1901,8 @@
       "asksSub": "サブスレッドの中の確認・質問を待っています",
       "answer": "答える",
       "asking_one": "あなたの答えを待っています（{{count}} 件）",
-      "asking_other": "あなたの答えを待っています（{{count}} 件）"
+      "asking_other": "あなたの答えを待っています（{{count}} 件）",
+      "nothingMerged": "取り込むものがなかったので、後ろのステップ（レビューや PR 作成）には進みませんでした。"
     },
     "batchStart": {
       "title": "対象",

@@ -14,11 +14,13 @@ export interface ThreadSignals {
   fresh: boolean;
   /** A person stopped the thread's own run. Said of that row alone: there is nothing to attend to. */
   halted: boolean;
+  /** The thread's own run finished with its batch taking nothing in. Said of that row alone, as `halted`. */
+  empty: boolean;
   /** The batch of its parent is done with the thread: taken in or gone on without. Said of that row alone. */
   batchDone: boolean;
 }
 
-type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh' | 'halted' | 'batchDone';
+type ThreadMarkKind = 'stopped' | 'mine' | 'working' | 'fresh' | 'halted' | 'nothingMerged' | 'batchDone';
 
 /** The activity of windows and the endings not seen yet, looked up by what a thread has. */
 interface MarkSources {
@@ -68,12 +70,13 @@ export function chatSignals(chat: ChatSession, sources: MarkSources): ThreadSign
     working: isWorking(mark) || window?.status === 'working',
     fresh: sources.freshSessions.has(chat.id) || (windowId !== null && sources.freshWindows.has(windowId)),
     halted: false,
+    empty: false,
     batchDone: false,
   };
 }
 
 function addSignals(a: ThreadSignals, b: ThreadSignals): ThreadSignals {
-  return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh, halted: a.halted, batchDone: a.batchDone };
+  return { stopped: a.stopped || b.stopped, mine: a.mine + b.mine, working: a.working || b.working, fresh: a.fresh || b.fresh, halted: a.halted, empty: a.empty, batchDone: a.batchDone };
 }
 
 /** A thread with its conversations, without its subthreads. */
@@ -96,6 +99,7 @@ export function ownSignals({ thread, chats }: ThreadNode, sources: MarkSources):
     working: held === 'running' || run === 'running' || run === 'in_progress' || windows.some((w) => w.status === 'working'),
     fresh: sources.freshTasks.has(thread.id),
     halted: held === null && halted,
+    empty: held === null && (thread.run?.nothingMerged ?? false),
     batchDone: settled,
   });
 }
@@ -114,21 +118,22 @@ export function rowSignals(node: ThreadNode, sources: MarkSources, isDrawn: (thr
 export function undrawnWaiting(nodes: ThreadNode[], sources: MarkSources, isDrawn: (threadId: number) => boolean): ThreadSignals {
   const undrawn = nodes.filter((node) => !isDrawn(node.thread.id));
   const mine = undrawn.reduce((sum, node) => sum + rowSignals(node, sources, isDrawn).mine, 0);
-  return { stopped: false, mine, working: false, fresh: false, halted: false, batchDone: false };
+  return { stopped: false, mine, working: false, fresh: false, halted: false, empty: false, batchDone: false };
 }
 
 /** What waits and what is new in all the threads, said where none of them is drawn. */
 export function waitingInAll(nodes: ThreadNode[], sources: MarkSources): ThreadSignals {
   const all = nodes.map((node) => totalSignals(node, sources));
-  return { stopped: false, mine: all.reduce((sum, s) => sum + s.mine, 0), working: false, fresh: all.some((s) => s.fresh), halted: false, batchDone: false };
+  return { stopped: false, mine: all.reduce((sum, s) => sum + s.mine, 0), working: false, fresh: all.some((s) => s.fresh), halted: false, empty: false, batchDone: false };
 }
 
-export function pickMark({ stopped, mine, working, fresh, halted, batchDone }: ThreadSignals): ThreadMarkKind | null {
+export function pickMark({ stopped, mine, working, fresh, halted, empty, batchDone }: ThreadSignals): ThreadMarkKind | null {
   if (stopped) return 'stopped';
   if (mine > 0) return 'mine';
   if (working) return 'working';
   if (fresh) return 'fresh';
   if (halted) return 'halted';
+  if (empty) return 'nothingMerged';
   return batchDone ? 'batchDone' : null;
 }
 

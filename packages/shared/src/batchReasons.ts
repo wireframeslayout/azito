@@ -25,7 +25,12 @@ export const BATCH_SUB_CHANGES = [
 ] as const;
 
 /** Of the step's row. */
-export const BATCH_STEP_REASONS = ['item_gone', 'owned_by_batch', 'item_run_active', 'batch_interrupted', 'waiting_to_stop'] as const;
+export const BATCH_STEP_REASONS = [
+  'item_gone', 'owned_by_batch', 'item_run_active', 'batch_interrupted', 'waiting_to_stop', 'nothing_merged',
+] as const;
+
+/** Of a `threads` step that is done with every sub-thread skipped: what waits for it is not run. */
+export const NOTHING_MERGED = 'nothing_merged' satisfies (typeof BATCH_STEP_REASONS)[number];
 
 export const BATCH_REASON_CODES: readonly string[] = [...new Set<string>([
   ...BATCH_ITEM_REASONS, ...BATCH_MERGE_CHECKS, ...BATCH_SUB_CHANGES, ...BATCH_STEP_REASONS,

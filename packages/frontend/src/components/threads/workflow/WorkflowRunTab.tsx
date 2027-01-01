@@ -94,7 +94,7 @@ function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
   const asking = data.active && !stopping && counts.running === 0 ? counts.confirm : 0;
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
-  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : data.stoppedByPerson ? 'stopped' : 'ended';
+  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? (data.nothingMerged ? 'nothing_merged' : 'finished') : data.stoppedByPerson ? 'stopped' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
       <header className="workflow-run-head">

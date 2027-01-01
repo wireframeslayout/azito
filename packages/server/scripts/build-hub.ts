@@ -247,6 +247,9 @@ function assertStageContents(platform: Args['platform']): void {
     'NOTICE',
     'harness/chat-commands.json',
     'harness/workflows/dev-standard.toml',
+    'harness/workflows/batch-standard.toml',
+    'harness/workflows/merge-fix.toml',
+    'harness/sidekicks/batch-review-default/SKILL.md',
     // The Windows route of the harness install (setup.mjs, the Node hook and the modules setup.mjs imports).
     'harness/setup.mjs',
     'harness/hooks/azito-hook.mjs',

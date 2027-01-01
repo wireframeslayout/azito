@@ -120,7 +120,7 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
       icon: 'stop', title: t('threadActivity.run', { number: e.number }),
       kind: `${event(e.kind)}: ${e.stoppedByPerson
         ? t('workflow.outcome.stopped')
-        : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
+        : e.nothingMerged ? t('workflow.outcome.nothing_merged') : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
       target: run(),
     }),
     step_ended: (e) => ({

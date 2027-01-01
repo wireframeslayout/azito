@@ -96,6 +96,7 @@ export {
   BATCH_SUB_CHANGES,
   BATCH_STEP_REASONS,
   BATCH_REASON_CODES,
+  NOTHING_MERGED,
   type BatchMergeCheck,
   type BatchSubChange,
   type BatchStepReason,

@@ -1,0 +1,36 @@
+name = "batch-standard"
+label = "まとめて進める"
+description = "複数のサブスレッドを 1 件ずつ進めて 1 つの枝にまとめ、全体をレビューして PR を 1 つ作る"
+
+[input]
+kind = "request"
+label = "まとめの依頼"
+required = true
+example = "次の公開に入れるイシューをまとめて進める"
+
+[target]
+many = true
+
+[run]
+max_parallel = 3
+
+[[steps]]
+id = "items"
+label = "1 件ずつ進める"
+kind = "threads"
+workflow = "dev-standard"
+
+[[steps]]
+id = "review"
+label = "まとめのレビュー"
+skill = "batch-review-default"
+conversation = "new"
+writes = true
+confirm = true
+
+[[steps]]
+id = "push"
+label = "PR 作成"
+skill = "pushing-default"
+writes = true
+verify = "push"

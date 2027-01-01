@@ -1,4 +1,5 @@
 import type { RouteResponse } from '@azito/contract';
+import { NOTHING_MERGED } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
 import QuoteCard from '../QuoteCard';
@@ -21,11 +22,11 @@ const CHOICES = [['approve', 'approve'], ['reject', 'reject']] as const;
 /** Of a push the hub has not found done. */
 const PUSH_CHOICES = [['reject', 'redo'], ['recheck', 'recheck'], ['approve', 'accept'], ['stop', 'stop']] as const;
 
-/** What the hub found of a push is said in the screen's words; any other reason is quoted as it was written. */
+/** What the hub found of a push or of a batch is said in the screen's words; any other reason is quoted as it was written. */
 function Reason({ reason }: { reason: string }) {
   const { t } = useTranslation('workspace');
   const { words, quoted, numbers } = readReason(reason);
-  if (!words.some((word) => word.startsWith('push_'))) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
+  if (!words.some((word) => word.startsWith('push_') || word === NOTHING_MERGED)) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
   return (
     <>
       <p className="action-meta-line"><VisibleText text={words.map((word) => t(`workflow.reason.${word}`, { n: numbers?.[word] })).join(' ')} /></p>

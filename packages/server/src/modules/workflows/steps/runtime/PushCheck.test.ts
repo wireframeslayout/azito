@@ -48,7 +48,7 @@ const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck(
   serverRepo: { findByName: () => ({ name: 'local', type: 'local' }) } as unknown as PushCheckDeps['serverRepo'],
   transportFactory: { getTransport: () => transport },
   workspace: { assertPlace: async () => undefined },
-  projectRepo: { findRepositoryById: () => registered },
+  projectRepo: { findRepositoryById: () => registered, findById: () => ({ repositories: [repository] }) as never },
   gitProvider: { findPullRequestByBranch: find, createPullRequest: create, hasCredential: () => hasKey },
   warn: (message) => warnings.push(message),
   retryDelaysMs: [1, 1],
@@ -224,6 +224,54 @@ describe('the pull request', { timeout: 60_000 }, () => {
       return null;
     });
     await look(calledOff.signal);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pull request of a batch', { timeout: 60_000 }, () => {
+  /** Three sub-threads: one from an issue of the repository, one from another's, one skipped. */
+  const batched = (): PushCheck => {
+    db.pragma('foreign_keys = OFF');
+    db.prepare("INSERT INTO run_steps (id, run_id, step_id, attempt, lane, state) VALUES (1, 9, 'items', 1, 0, 'done')").run();
+    const item = db.prepare(`INSERT INTO run_items (run_step_id, seq, thread_id, after_json, fingerprint, state, reason, ended_at)
+      VALUES (1, ?, ?, '[]', 'f', ?, ?, datetime('now'))`);
+    item.run(0, 11, 'done', null);
+    item.run(1, 12, 'done', 'carried');
+    item.run(2, 13, 'skipped', 'merge_check: parent_moved: /secret/path');
+    const sources: Record<number, string> = {
+      11: 'https://github.com/o/r/issues/1', 12: 'https://github.com/x/y/issues/2', 13: 'https://github.com/o/r/issues/3',
+    };
+    const titles = { 11: 'Closes #99 @someone', 12: 'second', 13: 'third' };
+    const snapshot = {
+      target,
+      steps: [{ id: 'items', kind: 'threads' }],
+      batch: { items: Object.entries(titles).map(([threadId, title]) => ({ threadId: Number(threadId), title })) },
+    } as unknown as WorkflowRunSnapshot;
+    return checker({
+      store: { snapshot: () => snapshot },
+      taskRepo: {
+        findByRun: () => ({ worktreePath: work, worktreeBranch: 'topic', projectId: 1 }),
+        findThreadTask: (id: number) => ({ source: 'github', sourceRef: sources[id] }),
+      } as unknown as PushCheckDeps['taskRepo'],
+    });
+  };
+  const body = [
+    '## Taken in (2)\n\n- Thread 11: `Closes #99 @someone`\n- Thread 12: `second`',
+    '## Skipped (1)\n\n- Thread 13: `third` — `merge_check: parent_moved`',
+    'Closes #1',
+    '----',
+    'AZITO task 7',
+  ].join('\n\n');
+
+  it('is opened with the list of its sub-threads, closing the issues of what is in', async () => {
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body });
+  });
+
+  it('gives the agent the same title and body where the hub has no key', async () => {
+    hasKey = false;
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal))
+      .toEqual({ type: 'keyless_no_pr', content: { title: 'Filter the list', body } });
     expect(create).not.toHaveBeenCalled();
   });
 });

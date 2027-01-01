@@ -457,7 +457,8 @@
           "working": "Working",
           "fresh": "New reply",
           "halted": "Stopped",
-          "batchDone": "Batch finished it"
+          "batchDone": "Batch finished it",
+          "nothingMerged": "Nothing was taken in"
         },
         "automations": "Automations",
         "automation": {
@@ -1503,7 +1504,8 @@
       "stopped": "Stopped",
       "ended": "Ended (stopped or failed)",
       "stopping": "Stopping",
-      "unstopped": "Not known to have stopped"
+      "unstopped": "Not known to have stopped",
+      "nothing_merged": "Finished (nothing taken in)"
     },
     "start": {
       "title": "Start a workflow",
@@ -1750,7 +1752,8 @@
       "pr_create_refused": "Opening the pull request was refused ({{n}}). Check the key and its permissions.",
       "repository_changed": "The registered repository is not the one of the start.",
       "git_failed": "git could not be run.",
-      "check_failed": "The check itself failed."
+      "check_failed": "The check itself failed.",
+      "nothing_merged": "Every sub-thread was skipped, so nothing was taken in. The steps after this one are not run."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1898,7 +1901,8 @@
       "asksSub": "The sub-thread’s run asks something",
       "answer": "Answer",
       "asking_one": "Waiting for your answer ({{count}})",
-      "asking_other": "Waiting for your answers ({{count}})"
+      "asking_other": "Waiting for your answers ({{count}})",
+      "nothingMerged": "There was nothing to take in, so the steps that follow (such as the review and the pull request) were not run."
     },
     "batchStart": {
       "title": "Sub-threads",

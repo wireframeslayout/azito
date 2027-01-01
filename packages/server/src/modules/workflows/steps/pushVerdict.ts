@@ -2,8 +2,13 @@
 export type PushLack =
   | { kind: 'uncommitted'; files: number }
   | { kind: 'not_pushed' }
-  /** Only where the hub has no key to open one with. */
-  | { kind: 'no_pr' };
+  /** Only where the hub has no key to open one with. `content`: what the hub would have opened it with, to be used as it is. */
+  | { kind: 'no_pr'; content?: PullRequestText };
+
+export interface PullRequestText {
+  title: string;
+  body: string;
+}
 
 /** What the hub found when it looked whether a push step is done. */
 export type PushVerdict =
@@ -13,7 +18,7 @@ export type PushVerdict =
   | { type: 'pr_not_checked' }
   | { type: 'missing'; lacks: PushLack[] }
   /** Pushed, the hub has no key, and no PR could be seen without one. */
-  | { type: 'keyless_no_pr' }
+  | { type: 'keyless_no_pr'; content?: PullRequestText }
   | { type: 'no_changes' }
   /** `code` names why: words of the hub's, never what git or the provider said. */
   | { type: 'unverifiable'; code: string };
@@ -37,7 +42,8 @@ export function decidePush(verdict: PushVerdict, told: boolean): PushDecision {
     case 'pr_not_checked':
       return { type: 'pass', pushCheck: 'pr_not_checked', prUrl: null };
     case 'keyless_no_pr':
-      return told ? { type: 'pass', pushCheck: 'pr_not_checked', prUrl: null } : { type: 'tell', lacks: [{ kind: 'no_pr' }] };
+      return told ? { type: 'pass', pushCheck: 'pr_not_checked', prUrl: null }
+        : { type: 'tell', lacks: [{ kind: 'no_pr', content: verdict.content }] };
     case 'missing':
       return told
         ? { type: 'ask', reason: verdict.lacks.map((lack) => LACK_REASON[lack.kind](lack)).join('; ') }

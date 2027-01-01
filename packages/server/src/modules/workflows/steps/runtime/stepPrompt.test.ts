@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StepStart } from '../StepRuntime';
 import { SidekickPackageLoader } from '../../../sidekicks/SidekickPackageLoader';
-import { stepPrompt, unknownVariables } from './stepPrompt';
+import { pushMissingMessage, stepPrompt, unknownVariables } from './stepPrompt';
 
 const place = { branch: 'task/x', skillDir: '/data/run-skills/1/sk', node: 'node' };
 
 function start(more: Partial<StepStart> = {}): StepStart {
   return {
-    stepRowId: 1, runId: 1, taskId: 1, stepId: 'b', label: 'B', attempt: 1, lane: 0, lanes: 1, parallel: false,
+    stepRowId: 1, runId: 1, taskId: 1, stepId: 'b', label: 'B', attempt: 1, lane: 0, lanes: 1, parallel: false, ofBatch: false,
     skill: { name: 'sk', layer: 'builtin', body: 'Do {{task.title}} on {{task.branchName}} with {{sidekick.dir}}/x. {{module.rules}}', files: [] },
     modules: { rules: 'RULES' },
     profile: { name: 'p', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: ['--secret-flag'], id: 1, rev: 1 },
@@ -121,5 +121,32 @@ describe('stepPrompt: evaluate', () => {
   it('tells a later step which answer was given', () => {
     const previous = [{ stepId: 'size', lane: 0, lanes: 1, profile: 'p', summary: 'big', approvedDespite: null, choice: 'large' }];
     expect(stepPrompt(start({ previous }), place, 'c')).toContain('Step size [p] (chose "large"): big');
+  });
+});
+
+describe('stepPrompt: the push of a batch', () => {
+  const push = { name: 'sk', layer: 'builtin', body: '{{task.pushTaskDescription}}', files: [] };
+  const repository = { id: 4, provider: 'github', url: 'https://github.com/o/r', owner: 'o', repoName: 'r', tokenDigest: 'x' };
+  const pushing = (ofBatch: boolean, more: Partial<StepStart['target']> = {}) => {
+    const base = start().target;
+    return stepPrompt(start({ ofBatch, skill: push, writes: true, target: { ...base, repository, ...more } }), place, 'c');
+  };
+
+  it('leaves the pull request to the hub, and has none edited', () => {
+    expect(pushing(true)).toContain('Do NOT create a Pull Request (set AZITO_SKIP_PR=1)');
+    expect(pushing(true)).not.toContain('update its title and body');
+    expect(pushing(false)).toContain('Push the implementation and create a Pull Request.');
+  });
+
+  it('keeps it with the agent where the hub could not open one', () => {
+    expect(pushing(true, { repository: null })).toContain('Push the implementation and create a Pull Request.');
+  });
+
+  it('hands the agent that has to open it the title and body as data', () => {
+    const text = pushMissingMessage([{ kind: 'no_pr', content: { title: 'T', body: '## Taken in (1)\n\nCloses #1' } }], 'c');
+    expect(text).toContain('exactly the title and body below');
+    expect(text).toMatch(/BEGIN DATA \w+ -----\nT\n-----/);
+    expect(text).toMatch(/BEGIN DATA \w+ -----\n## Taken in \(1\)\n\nCloses #1\n-----/);
+    expect(pushMissingMessage([{ kind: 'no_pr' }], 'c')).not.toContain('BEGIN DATA');
   });
 });

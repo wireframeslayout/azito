@@ -40,6 +40,8 @@ export interface StepStart {
   lanes: number;
   /** Another step in the snapshot can run alongside this one against the same folder. */
   parallel: boolean;
+  /** The run has a batch of sub-threads. */
+  ofBatch: boolean;
   skill: SnapshotSkill & { name: string };
   modules: Record<string, string>;
   profile: SnapshotProfile & { name: string };

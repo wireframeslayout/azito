@@ -31,7 +31,7 @@ export const threadSchema = z.object({
   openSubthreads: z.number().int().nonnegative(),
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
-  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean() }).nullable(),
+  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean(), nothingMerged: z.boolean() }).nullable(),
   /**
    * A sub-thread as a batch of its parent has it. `held`: the batch has not let go of it. Once it has, this is there only
    * while the sub-thread's newest run is one a batch made. `confirm`: the batch asks a person about it.

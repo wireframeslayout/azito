@@ -2,6 +2,7 @@ import type { RunEngine } from '../runs/Run';
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { TaskStatus } from '@azito/contract';
 import { currentRunSql } from '../../shared/db/currentRun';
+import { runNothingMergedSql } from '../../shared/db/nothingMerged';
 import { runStoppedByPersonSql } from '../../shared/db/stoppedByPerson';
 import type { ActionKind } from '../actions/Action';
 import { latestItemIdSql } from '../workflows/batch/SqliteRunItemRepository';
@@ -19,7 +20,7 @@ export interface ThreadViewRow {
   lastActivityAt: string;
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
-  run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean } | null;
+  run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean; nothingMerged: boolean } | null;
   batch: { parentThreadId: number; runId: number; held: boolean; state: ThreadBatchState } | null;
   automation: {
     enabled: boolean;
@@ -71,6 +72,7 @@ interface ThreadDbRow {
   run_status: TaskStatus | null;
   run_engine: RunEngine | null;
   run_stopped_by_person: number;
+  run_nothing_merged: number;
   batch_parent_id: number | null;
   batch_run_id: number | null;
   batch_held: number;
@@ -122,7 +124,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     openActions: { confirm: row.open_confirms, todo: row.open_todos },
     batch: row.batch_parent_id === null || row.batch_run_id === null || row.batch_state === null ? null
       : { parentThreadId: row.batch_parent_id, runId: row.batch_run_id, held: row.batch_held === 1, state: row.batch_state },
-    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
+    run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1, nothingMerged: row.run_nothing_merged === 1 },
     automation: automationOf(row),
   };
 }
@@ -185,6 +187,7 @@ const THREAD_SELECT = `
     run.status AS run_status,
     run.engine AS run_engine,
     ${runStoppedByPersonSql('run')} AS run_stopped_by_person,
+    ${runNothingMergedSql('run')} AS run_nothing_merged,
     item_run.task_id AS batch_parent_id,
     item_run.id AS batch_run_id,
     item.ended_at IS NULL AS batch_held,

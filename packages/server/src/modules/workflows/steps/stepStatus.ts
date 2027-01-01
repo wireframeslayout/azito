@@ -1,3 +1,4 @@
+import { NOTHING_MERGED } from '@azito/shared';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { skipsStep } from '../workflowRoutes';
 import type { StepRow } from './StepRow';
@@ -71,7 +72,8 @@ export function stepProgress(steps: readonly SnapshotStep[], rows: readonly Step
     const after = Math.max(0, ...deps.map((dep) => dep.since));
     let status: StepStatus;
     if (deps.every(isSettled)) {
-      const ran = (id: string) => result.get(id)!.status === 'complete';
+      // A batch that took nothing in gives what waits for it nothing to go on.
+      const ran = (id: string) => result.get(id)!.status === 'complete' && !result.get(id)!.rows.some((row) => row.reason === NOTHING_MERGED);
       if (skipsStep(step, ran, (id) => result.get(id)!.rows[0].choice)) {
         result.set(step.id, { step, status: 'skipped', attempt, rows: [], since: after });
         continue;

@@ -49,6 +49,8 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   if (end.outcome !== 'done') return { state: 'confirm', reason: `${end.outcome}: ${end.reason}` };
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const state = step.confirm ? 'confirm' : 'done';
+  // What the hub says of a batch it finished stays with the row: a partner's `done` carries no reason worth keeping.
+  if (step.kind === 'threads') return { state, summary, reason: end.reason };
   if (step.kind !== 'evaluate') return { state, summary };
   // Without an answer every step that asks for one would be skipped: a person gives it.
   if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };

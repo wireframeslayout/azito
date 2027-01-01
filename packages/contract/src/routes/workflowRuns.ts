@@ -231,6 +231,8 @@ export const workflowRunProgressSchema = z.object({
   status: z.string(),
   /** It ended because a person stopped it. */
   stoppedByPerson: z.boolean(),
+  /** It finished with every sub-thread of its batch skipped: nothing after the batch was run. */
+  nothingMerged: z.boolean(),
   /** It may still move on. */
   active: z.boolean(),
   /** A stop is under way. */

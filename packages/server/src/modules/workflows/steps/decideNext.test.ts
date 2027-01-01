@@ -172,6 +172,16 @@ function asked(rows: StepRow[]): Record<string, number> {
 }
 
 describe('decideNext', () => {
+  it('runs nothing that waits for a batch that took nothing in, and finishes', () => {
+    const batch: SnapshotStep = { id: 'items', kind: 'threads', label: 'items', workflow: 'flow', writes: true, after: [], confirm: false, profiles: [] };
+    const steps = [batch, step('review', ['items'], { confirm: true }), step('push', ['review'])];
+    const done = (reason: string | null): StepRow[] => [row([], { stepId: 'items', attempt: 1, lane: 0, state: 'done', reason, causedBy: null })];
+
+    expect(decideNext(steps, done('nothing_merged'))).toEqual([{ type: 'finish' }]);
+    expect([...stepProgress(steps, done('nothing_merged')).values()].map(({ status }) => status)).toEqual(['complete', 'skipped', 'skipped']);
+    expect(decideNext(steps, done(null))).toMatchObject([{ type: 'start', stepId: 'review' }]);
+  });
+
   it('starts the first steps only, then what follows them', () => {
     const steps = [step('a'), step('b', ['a'])];
     expect(decideNext(steps, [])).toEqual([{ type: 'start', stepId: 'a', attempt: 1, profiles: ['p1'], causes: [] }]);

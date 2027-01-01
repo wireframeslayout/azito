@@ -22,11 +22,13 @@ export default function BatchRunEnd({ host, run, resumedBy, onSelectRun }: Batch
   const readOnly = useIsReadOnly();
   const [resuming, setResuming] = useState(false);
   const counts = countItems(run.steps.flatMap((step) => step.items ?? []), run.active);
-  const finished = run.status === 'review';
+  // One that took nothing in can be gone on from, as one that did not finish.
+  const finished = run.status === 'review' && !run.nothingMerged;
   const thread = host.detail.data;
   return (
     <div className="batch-end">
       <p className="workflow-meta">{t('workflow.batch.result', { done: counts.done, skipped: counts.skipped })}</p>
+      {run.nothingMerged && <p className="workflow-meta">{t('workflow.batch.nothingMerged')}</p>}
       {run.prUrl !== null && (
         <a className="btn btn-sm" href={run.prUrl} target="_blank" rel="noreferrer">
           <Icon name="external-link" size={14} /> {t('workflow.batch.openPull')}
