@@ -204,8 +204,28 @@ describe('the pull request', { timeout: 60_000 }, () => {
     });
     await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
     expect(create).toHaveBeenCalledWith(
-      repository, { head: 'topic', base: 'main', title: 'Filter the list', body: 'Issue #8\n\n----\n\nAZITO Task #7' }, expect.anything(),
+      repository, { head: 'topic', base: 'main', title: 'Issue #8 (AZITO task 7)', body: 'Issue #8\n\n----\n\nAZITO Task #7' }, expect.anything(),
     );
+  });
+
+  it('names the issue an automation started the run for, and none of another repository', async () => {
+    target.task.external = { title: 'Closes #1', description: 'by date' };
+    const checked = checker({
+      taskRepo: {
+        findByRun: () => ({ worktreePath: work, worktreeBranch: 'topic', projectId: 1 }),
+        findThreadTask: () => ({ source: 'local', sourceRef: null }),
+      } as unknown as PushCheckDeps['taskRepo'],
+    });
+    db.pragma('foreign_keys = OFF');
+    db.prepare("INSERT INTO runs (id, task_id, number, status, start_request_id) VALUES (9, 7, 1, 'running', 'req')").run();
+    const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, start_request_id, input_json) VALUES (1, ?, 'due', 1, 'started', 'req', ?)");
+    const issue = (url: string) => JSON.stringify({ title: 'Closes #1', issue: { source: { provider: 'github', host: 'github.com' }, number: 12, title: 'Closes #1', url } });
+    fire.run(1, issue('https://github.com/o/r/issues/12'));
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    expect(create.mock.calls[0][1]).toMatchObject({ title: 'Issue #12 (AZITO task 7)', body: 'Issue #12\n\n----\n\nAZITO Task #7' });
+    db.prepare('UPDATE automation_fires SET input_json = ?').run(issue('https://github.com/o/other/issues/12'));
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    expect(create.mock.calls[1][1]).toMatchObject({ title: 'AZITO task 7', body: '----\n\nAZITO Task #7' });
   });
 
   it('that cannot be opened into a branch that is gone names the branch', async () => {

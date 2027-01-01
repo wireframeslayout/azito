@@ -20,10 +20,16 @@ export function pullRequestContent(
   return { title, body: [descriptionExcerpt, '----', `AZITO Task #${taskId}`].filter(Boolean).join('\n\n') };
 }
 
-/** As `pullRequestContent`, for what someone outside asked: none of their words go into the body, only the issue's number. */
-export function outsidePullRequestContent(taskId: number, title: string, issueNumber: number | null): { title: string; body: string } {
-  const issue = issueNumber === null ? [] : [`Issue #${issueNumber}`];
-  return { title, body: [...issue, '----', `AZITO Task #${taskId}`].join('\n\n') };
+/**
+ * As `pullRequestContent`, for what someone outside asked: none of their words go into the title or the body, only the
+ * issue's number. A forge reads words that close an issue in both.
+ */
+export function outsidePullRequestContent(taskId: number, issueNumber: number | null): { title: string; body: string } {
+  const issue = issueNumber === null ? null : `Issue #${issueNumber}`;
+  return {
+    title: issue === null ? `AZITO task ${taskId}` : `${issue} (AZITO task ${taskId})`,
+    body: [...(issue === null ? [] : [issue]), '----', `AZITO Task #${taskId}`].join('\n\n'),
+  };
 }
 
 /** Looks before it makes one, so that asking again does not make a second. */

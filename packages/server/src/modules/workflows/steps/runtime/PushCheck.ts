@@ -254,8 +254,17 @@ export class PushCheck {
   /** The title and body of the PR of a run without a batch. */
   private contentOf(run: RunRef, { task }: RunTarget, repository: ProjectRepositoryWithToken): { title: string; body: string } {
     if (!task.external) return pullRequestContent(run.taskId, task);
-    const from = this.deps.taskRepo.findThreadTask(run.taskId)!;
-    return outsidePullRequestContent(run.taskId, task.title, issueNumberIn(from, repository, this.repositoriesOf(run)));
+    const from = this.fireIssueOf(run) ?? this.deps.taskRepo.findThreadTask(run.taskId)!;
+    return outsidePullRequestContent(run.taskId, issueNumberIn(from, repository, this.repositoriesOf(run)));
+  }
+
+  /** The issue the run was started for by an automation, which keeps it on the fire and not on the thread. */
+  private fireIssueOf(run: RunRef): { source: string; sourceRef: string } | null {
+    const fire = this.deps.db.prepare(`
+      SELECT f.input_json ->> '$.issue.url' AS url, f.input_json ->> '$.issue.source.provider' AS provider
+      FROM automation_fires f JOIN runs r ON r.start_request_id = f.start_request_id WHERE r.id = ?
+    `).get(run.runId) as { url: string | null; provider: string | null } | undefined;
+    return fire?.url && fire.provider ? { source: fire.provider, sourceRef: fire.url } : null;
   }
 
   /** What the service says the branch is at, read again a while as long as it is not yet what was just pushed. */
