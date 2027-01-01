@@ -1582,7 +1582,9 @@
       "prTarget": {
         "same": "PR の向き先: {{branch}}",
         "other": "PR の向き先: {{branch}}（元の枝 {{base}} とは違います）",
-        "defaultBranch": "PR の向き先: リポジトリの既定の枝"
+        "defaultBranch": "PR の向き先: リポジトリの既定の枝",
+        "previous": "前の PR を使います。向き先はその PR のままです。",
+        "ifOpen": "開いている PR があれば、その向き先のままです。"
       }
     },
     "run": {
@@ -1608,7 +1610,8 @@
       "summary": "結果の要約（エージェントの文）",
       "reason": "理由",
       "openItem": "確認の項目を開く",
-      "pressedChanged": "内容が変わりました。もう一度押してください。"
+      "pressedChanged": "内容が変わりました。もう一度押してください。",
+      "prOtherBase": "PR #{{number}} は {{base}} 向きです（確かめでは {{shown}}）。向き先は変えていません。"
     },
     "kept": {
       "title": "作業フォルダーを残しました",

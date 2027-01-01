@@ -1582,7 +1582,9 @@
       "prTarget": {
         "same": "Pull request into: {{branch}}",
         "other": "Pull request into: {{branch}} (not the base branch {{base}})",
-        "defaultBranch": "Pull request into: the default branch of the repository"
+        "defaultBranch": "Pull request into: the default branch of the repository",
+        "previous": "The earlier PR is used, and keeps its target.",
+        "ifOpen": "A PR that is already open is used, and keeps its target."
       }
     },
     "run": {
@@ -1608,7 +1610,8 @@
       "summary": "Summary (written by the agent)",
       "reason": "Reason",
       "openItem": "Open the confirmation",
-      "pressedChanged": "It changed. Press again."
+      "pressedChanged": "It changed. Press again.",
+      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed."
     },
     "kept": {
       "title": "Worktrees were kept",

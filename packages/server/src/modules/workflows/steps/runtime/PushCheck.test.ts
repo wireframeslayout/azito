@@ -44,7 +44,7 @@ const commit = (name: string): void => {
   git(work, 'commit', '-m', name);
 };
 const push = (): void => { git(work, 'push', 'origin', 'topic'); };
-const pr = (more: Partial<RemotePullRequest> = {}): RemotePullRequest => ({ headBranch: 'topic', fromFork: false, htmlUrl: URL, ...more } as RemotePullRequest);
+const pr = (more: Partial<RemotePullRequest> = {}): RemotePullRequest => ({ headBranch: 'topic', baseBranch: 'main', fromFork: false, htmlUrl: URL, ...more } as RemotePullRequest);
 const refused = (status: number): GitProviderHttpError => new GitProviderHttpError(`GitHub API ${status}: ${TOKEN}`, status, null);
 
 const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck({
@@ -171,6 +171,21 @@ describe('the pull request', { timeout: 60_000 }, () => {
     find.mockResolvedValue(pr());
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('that goes into another branch is used as it is, and the run is told where it goes', async () => {
+    find.mockResolvedValue(pr({ number: 3, baseBranch: 'old' }));
+    const otherBase = { number: 3, base: 'old', shown: 'main' };
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    // Where the run was shown the default branch, that is what it is compared with.
+    target.branches.target = '';
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    hasKey = false;
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    find.mockResolvedValue(pr({ number: 3 }));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).not.toHaveBeenCalled();
+    expect(rewrite).not.toHaveBeenCalled();
   });
 
   it('of a fork is not counted (a closed one is not asked for)', async () => {

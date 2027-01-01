@@ -72,7 +72,10 @@ export function batchView(
   };
 }
 
-export function targetView(target: RunTarget, uncommittedFiles: number | null, taskSkipPr = target.task.skipPr): WorkflowRunPreview['target'] {
+/** `hasPullRequest`: a PR of the branch a run goes on in is on record. */
+export function targetView(
+  target: RunTarget, uncommittedFiles: number | null, taskSkipPr = target.task.skipPr, hasPullRequest = false,
+): WorkflowRunPreview['target'] {
   const { repository, continues } = target;
   return {
     serverName: target.server.name,
@@ -82,7 +85,7 @@ export function targetView(target: RunTarget, uncommittedFiles: number | null, t
     workBranch: target.branches.work || null,
     taskSkipPr,
     skipPr: target.task.skipPr,
-    continues: continues && uncommittedFiles !== null ? { ...continues, uncommittedFiles } : null,
+    continues: continues && uncommittedFiles !== null ? { ...continues, uncommittedFiles, hasPullRequest } : null,
     repository: repository && {
       provider: repository.provider,
       url: sanitizeDiscoveredRemoteUrl(repository.url),

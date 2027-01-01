@@ -1,3 +1,4 @@
+import { prOtherBaseReason } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { TreeState } from '../../git/readTreeState';
 import type { TaskStatus } from '../../tasks/TaskStatus';
@@ -639,7 +640,9 @@ export class StepRunner {
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
-    this.rows.update(stepRowId, { state, pushCheck: decided.pushCheck });
+    this.rows.update(stepRowId, {
+      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+    });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
   }

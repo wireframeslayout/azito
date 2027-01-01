@@ -1,3 +1,4 @@
+import type { PrOtherBase } from '@azito/shared';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
@@ -224,7 +225,7 @@ export class PushCheck {
       });
       if (there === undefined) return { type: 'pr_not_checked' };
       if (there !== branch.head) throw elsewhere;
-      return this.withPullRequest(seen);
+      return this.withPullRequest(seen, target.branches.target, () => this.within(calledOff, defaultBranch));
     }
     const there = await this.settledHead(calledOff, () => this.read(calledOff, head), branch.head);
     if (there !== branch.head) {
@@ -244,7 +245,8 @@ export class PushCheck {
       params,
     );
     if (!created && batch) await this.rewrite(repository, pr, batch.body, calledOff);
-    return this.withPullRequest(pr);
+    // One that was just made goes where it was asked to.
+    return created ? this.verified(pr) : this.withPullRequest(pr, target.branches.target, () => this.read(calledOff, defaultBranch));
   }
 
   /** What the service says the branch is at, read again a while as long as it is not yet what was just pushed. */
@@ -272,10 +274,23 @@ export class PushCheck {
     }
   }
 
-  private withPullRequest(pr: RemotePullRequest): PushVerdict {
+  private verified(pr: RemotePullRequest, otherBase?: PrOtherBase): PushVerdict {
     const prUrl = pullRequestUrl(pr.htmlUrl);
     if (!prUrl) throw new Unverifiable('pr_url_missing');
-    return { type: 'verified', prUrl };
+    return { type: 'verified', prUrl, ...(otherBase && { otherBase }) };
+  }
+
+  /**
+   * A pull request that was there already is used as it is: its target is not changed and no second one is made. Where
+   * that is not the branch the run was shown (`target`; empty: the default branch), the run says so.
+   */
+  private async withPullRequest(pr: RemotePullRequest, target: string, defaultBranch: () => Promise<string>): Promise<PushVerdict> {
+    const shown = target !== '' ? target : await defaultBranch().catch(() => {
+      this.deps.warn(`[steps] the default branch could not be read: pull request ${pr.number}'s target was not compared`);
+      return '';
+    });
+    const other = shown !== '' && pr.baseBranch !== '' && pr.baseBranch !== shown;
+    return this.verified(pr, other ? { number: pr.number, base: pr.baseBranch, shown } : undefined);
   }
 
   /**

@@ -4,7 +4,7 @@ import type { WorkflowRunProgress } from '@azito/contract';
 import { useHeldStill } from '../../../hooks/useHeldStill';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { useToast } from '../../../hooks/useToast';
-import { formatWindowId } from '@azito/shared';
+import { formatWindowId, readPrOtherBase } from '@azito/shared';
 import QuoteCard from '../../actions/detail/QuoteCard';
 import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } from '../../ui';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -56,7 +56,8 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
 }) {
   const { t } = useTranslation('workspace');
   const { sessionId, sessionNumber, name, choice, summary, reason, state, pushCheck } = partner;
-  const why = reason === null ? null : readReason(reason);
+  // What is said of a PR that goes elsewhere is said at the head of the run.
+  const why = reason === null || readPrOtherBase(reason) ? null : readReason(reason);
   return (
     <li className="workflow-run-partner">
       <div className="workflow-run-partner-head">

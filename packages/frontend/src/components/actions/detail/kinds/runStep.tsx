@@ -1,5 +1,5 @@
 import type { RouteResponse } from '@azito/contract';
-import { NOTHING_MERGED } from '@azito/shared';
+import { NOTHING_MERGED, readPrOtherBase } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
 import QuoteCard from '../QuoteCard';
@@ -25,6 +25,8 @@ const PUSH_CHOICES = [['reject', 'redo'], ['recheck', 'recheck'], ['approve', 'a
 /** What the hub found of a push or of a batch is said in the screen's words; any other reason is quoted as it was written. */
 function Reason({ reason }: { reason: string }) {
   const { t } = useTranslation('workspace');
+  const other = readPrOtherBase(reason);
+  if (other) return <p className="action-meta-line"><VisibleText text={t('workflow.run.prOtherBase', { ...other })} /></p>;
   const { words, quoted, numbers } = readReason(reason);
   if (!words.some((word) => word.startsWith('push_') || word === NOTHING_MERGED)) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
   return (

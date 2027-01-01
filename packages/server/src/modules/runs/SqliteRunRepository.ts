@@ -147,6 +147,12 @@ export class SqliteRunRepository {
     return row ? { ...row, skipPr: row.skipPr === null ? null : row.skipPr === 1 } : null;
   }
 
+  /** Whether a run of the task has a PR of the branch on record. */
+  hasPullRequest(taskId: number, branch: string): boolean {
+    return this.db.prepare('SELECT 1 FROM runs WHERE task_id = ? AND worktree_branch = ? AND pr_url IS NOT NULL LIMIT 1')
+      .get(taskId, branch) !== undefined;
+  }
+
   /** The branch the run of `lastWorktree` started from. */
   lastWorktreeBase(taskId: number): string | null {
     const row = this.db.prepare(`SELECT base_branch AS base FROM runs WHERE id = ${lastWorktreeRunSql('?')}`)

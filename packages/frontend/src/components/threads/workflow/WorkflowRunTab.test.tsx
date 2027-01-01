@@ -21,7 +21,7 @@ vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.
 const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
-  runId: 9, number: 2, status: 'running', stoppedByPerson: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
+  runId: 9, number: 2, status: 'running', stoppedByPerson: false, nothingMerged: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
   worktreePath: '/p/.worktrees/g2-612', branch: 'task/g2-612', startedAt: '2026-12-31 00:00:00', endedAt: null, steps, ...more,
 });
 
@@ -145,4 +145,11 @@ it('says that a push is being checked only while the step runs, and what was lef
     expect(screen.queryByText('Checking the push')).toBeNull();
     if (said) expect(screen.getByText(said)).toBeInTheDocument();
   }
+});
+
+it('says at the head that the PR that was there goes into another branch than was shown, and quotes no code for it', async () => {
+  detail = progress([step('push', { status: 'done', partners: [partner(1, { state: 'done', reason: 'pr_other_base: 3 main release', pushCheck: 'verified' })] })], { status: 'review', active: false });
+  await mount();
+  expect(screen.getByText('PR #3 goes into main (the check showed release). Its target was not changed.')).toBeInTheDocument();
+  expect(screen.queryByText(/pr_other_base/)).toBeNull();
 });

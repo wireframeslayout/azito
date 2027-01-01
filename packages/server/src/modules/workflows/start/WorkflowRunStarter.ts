@@ -343,7 +343,10 @@ export class WorkflowRunStarter {
         workflow: described.workflow,
         steps: described.steps,
         ...(described.batch && { batch: resumedView(described.batch, resumed!) }),
-        target: targetView(target, described.uncommittedFiles, task.skipPr),
+        target: targetView(
+          target, described.uncommittedFiles, task.skipPr,
+          target.continues !== undefined && this.deps.runs.hasPullRequest(thread.id, target.continues.branch),
+        ),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,
