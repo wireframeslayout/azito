@@ -36,11 +36,16 @@ const stepText = z.string()
   .refine((text) => text.trim() !== '', 'must not be blank')
   .refine((text) => [...text].length <= STEP_TEXT_MAX, `${STEP_TEXT_MAX} characters at most`);
 
-/** A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is answered. */
+/**
+ * A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is
+ * answered. Of a push the hub has not found done, it can also be looked at again, or the run stopped.
+ */
 export const runStepAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('approve'), choice: z.string().min(1).optional() }),
   z.strictObject({ action: z.literal('reject'), comment: stepText }),
   z.strictObject({ action: z.literal('answer'), text: stepText }),
+  z.strictObject({ action: z.literal('recheck') }),
+  z.strictObject({ action: z.literal('stop') }),
 ]);
 /**
  * A sub-thread of a batch that waits: merged again (when it stopped there), asked again, or gone on without (with what waits for it skipped too, or started

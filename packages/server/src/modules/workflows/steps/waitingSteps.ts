@@ -1,6 +1,7 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { unreadableWarner, type Unreadable } from '../../../shared/readEach';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import { canRecheck } from './approval';
 import { laneName } from './laneName';
 import { SqliteRunStepRepository, type WaitingStepRow } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore, type StepQuestion, type WaitingRun } from './SqliteStepsRunStore';
@@ -53,6 +54,8 @@ export interface WaitingStepDetail {
   question: string | null;
   /** The answers of an evaluation; null for any other step. */
   choices: string[] | null;
+  /** What waits is a push the hub has not found done: it can be looked at again, or the run stopped. */
+  canRecheck: boolean;
   partners: WaitingStepPartner[];
   /** What the steps before returned. */
   previous: PreviousSummary[];
@@ -186,6 +189,7 @@ export class WaitingSteps {
       attempt: entry.attempt,
       question: entry.question?.text ?? null,
       choices: step?.kind === 'evaluate' ? step.choices : null,
+      canRecheck: entry.type === 'confirm' && step !== undefined && canRecheck(step, entry.rows),
       partners: partners.sort((a, b) => a.lane - b.lane).map((row) => partnerOf(step, row)),
       previous: snapshot && step ? previousSummaries(snapshot, step, rows) : [],
     };

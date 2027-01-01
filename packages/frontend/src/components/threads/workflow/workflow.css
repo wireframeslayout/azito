@@ -46,6 +46,7 @@
 .workflow-partner-name { font-size: var(--font-sm); font-weight: 600; overflow-wrap: anywhere; }
 .workflow-run-partners, .workflow-run-partner { width: 100%; }
 .workflow-run-partner { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.workflow-push:empty { position: absolute; }
 .workflow-run-partner-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .workflow-run-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .workflow-run-title { min-width: 0; }

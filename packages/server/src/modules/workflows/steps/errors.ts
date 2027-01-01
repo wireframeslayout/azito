@@ -3,7 +3,8 @@ export class StepRequestOutdatedError extends Error {
   constructor(
     readonly code: 'confirm_outdated' | 'answer_outdated' | 'answer_in_conversation' | 'snapshot_mismatch' | 'choice_required' | 'invalid_choice' | 'partner_still_running'
       // Of a batch's items (`batch/decideItem.ts`), and of sending a batch back once it has merged.
-      | 'not_found' | 'changed' | 'batch_cannot_redo' | 'merge_in_progress',
+      | 'not_found' | 'changed' | 'batch_cannot_redo' | 'merge_in_progress'
+      | 'nothing_to_recheck',
     message: string,
   ) {
     super(message);

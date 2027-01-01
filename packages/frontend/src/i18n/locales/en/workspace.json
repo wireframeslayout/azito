@@ -973,7 +973,11 @@
         "reject": "Send back",
         "evaluation": "Answer of the evaluation",
         "asAnswered": "As each partner answered",
-        "instruction": "What to do instead"
+        "instruction": "What to do instead",
+        "redo": "Have it done again",
+        "recheck": "I did it — check again",
+        "accept": "Count it as done",
+        "stop": "Stop the run"
       },
       "field": {
         "title": "Title",
@@ -1487,7 +1491,9 @@
       "push_no_remote": "This repository has no remote named origin. Pushing and opening the PR will stop at the step “{{step}}”.",
       "push_only_no_remote": "This repository has no remote named origin. Pushing will stop at the step “{{step}}”.",
       "pr_not_possible": "origin is a folder on this machine. The step “{{step}}” can push, but no PR can be opened.",
-      "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR."
+      "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR.",
+      "pr_by_hub": "The hub opens the pull request after the step “{{step}}” (an existing one is used).",
+      "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository."
     },
     "outcome": {
       "running": "Running",
@@ -1731,7 +1737,20 @@
       "item_gone": "A sub-thread was deleted.",
       "owned_by_batch": "Another batch is carrying out a sub-thread.",
       "item_run_active": "A sub-thread has a run of its own at work.",
-      "batch_interrupted": "The batch was interrupted."
+      "batch_interrupted": "The batch was interrupted.",
+      "push_uncommitted": "Files not committed: {{n}}.",
+      "push_not_pushed": "origin does not have the head of the work branch: it was not pushed.",
+      "push_no_pr": "There is no open pull request.",
+      "push_no_changes": "There is no change, so there is nothing to push.",
+      "push_unverifiable": "The push and the pull request could not be checked.",
+      "push_tell_failed": "The conversation could not be told what is missing.",
+      "origin_unreadable": "origin could not be read.",
+      "pr_unreachable": "The repository service could not be reached.",
+      "pr_lookup_refused": "The pull request lookup was refused ({{n}}). Check the key and its permissions.",
+      "pr_create_refused": "Opening the pull request was refused ({{n}}). Check the key and its permissions.",
+      "repository_changed": "The registered repository is not the one of the start.",
+      "git_failed": "git could not be run.",
+      "check_failed": "The check itself failed."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1985,6 +2004,11 @@
       "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
       "toLook_one": "{{count}} thing has to be looked at.",
       "toLook_other": "{{count}} things have to be looked at."
+    },
+    "push": {
+      "checking": "Checking the push",
+      "pr_not_checked": "The pull request was not checked",
+      "accepted_unchecked": "Counted as done without a check"
     }
   }
 }

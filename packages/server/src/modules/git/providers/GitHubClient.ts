@@ -57,6 +57,10 @@ export class GitHubClient implements IGitProviderClient {
     }
   }
 
+  hasCredential(ref: RepoRef): boolean {
+    return this.resolveToken(ref.token, this.getEndpoint(ref.url).host) !== null;
+  }
+
   private getCached<T>(key: string): T | null {
     const entry = this.cache.get(key);
     if (!entry) return null;

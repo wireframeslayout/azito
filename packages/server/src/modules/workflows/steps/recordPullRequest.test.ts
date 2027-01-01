@@ -4,7 +4,9 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemotePullRequest } from '../../git/providers/types';
 import { childRow, setUpBatch, tearDownBatch } from '../../../app/testing/batchHarness';
-import { begin, execution, fixture, harness, newThread, setFindPullRequest, starter } from '../../../app/testing/workflowStartHarness';
+import {
+  begin, execution, fixture, git, harness, newThread, setCreatePullRequest, setFindPullRequest, starter,
+} from '../../../app/testing/workflowStartHarness';
 import { until } from '../../sessions/testing/sessionHarness';
 import { SqliteProjectRepository } from '../../projects/SqliteProjectRepository';
 import { SqliteWindowRepository } from '../../windows/SqliteWindowRepository';
@@ -39,13 +41,18 @@ afterEach(async () => {
   await tearDownBatch();
 });
 
-/** A run of the workflow whose push step has reported that it is done; resolves once the run is over. */
+/**
+ * A run of the workflow whose push step has reported that it is done, in a project without an `origin`: a person lets it
+ * count as done. Resolves once the run is over.
+ */
 async function pushed(): Promise<{ threadId: number; runId: number }> {
   const threadId = newThread();
   const { id: runId } = await begin(threadId, { workflow: 'push' });
   // As a partner does, once the run's worktree is there.
   await until(() => starter.progress(threadId, runId).branch !== null, 'the worktree');
-  await execution.runner.onEnd(childRow(threadId).id, { outcome: 'done', summary: 'pushed', reason: null, choice: null });
+  const rowId = childRow(threadId).id;
+  await execution.runner.onEnd(rowId, { outcome: 'done', summary: 'pushed', reason: null, choice: null });
+  await execution.runner.confirm({ taskId: threadId, runId }, { stepId: 'push', attempt: 1, rowIds: [rowId] }, { type: 'approve' });
   await until(() => starter.progress(threadId, runId).status === 'review', 'the run to end');
   return { threadId, runId };
 }
@@ -78,5 +85,34 @@ describe('the pull request of a run that pushed', { timeout: 60_000 }, () => {
     const forked = await pushed();
     await until(() => looked === 2, 'both to be looked up');
     expect([prUrl(other), prUrl(forked)]).toEqual([null, null]);
+  });
+});
+
+describe('a push step that the hub checks', { timeout: 60_000 }, () => {
+  it('is done once the work is on `origin`, with the pull request the hub opened', async () => {
+    const origin = path.join(fixture.root, 'origin.git');
+    git(fixture.root, 'init', '--bare', '-b', 'main', 'origin.git');
+    git(fixture.project, 'remote', 'add', 'origin', origin);
+    git(fixture.project, 'push', 'origin', 'HEAD:refs/heads/main');
+    const opened: string[] = [];
+    setCreatePullRequest(async (_repo, { head }) => {
+      opened.push(head);
+      return pull(head);
+    });
+    const threadId = newThread();
+    const { id: runId } = await begin(threadId, { workflow: 'push' });
+    await until(() => starter.progress(threadId, runId).branch !== null, 'the worktree');
+    const { branch, worktreePath } = starter.progress(threadId, runId);
+    fs.writeFileSync(path.join(worktreePath!, 'made'), 'x');
+    git(worktreePath!, 'add', '-A');
+    git(worktreePath!, 'commit', '-m', 'made');
+    git(worktreePath!, 'push', 'origin', branch!);
+    await execution.runner.onEnd(childRow(threadId).id, { outcome: 'done', summary: 'pushed', reason: null, choice: null });
+    expect(starter.progress(threadId, runId)).toMatchObject({
+      status: 'review',
+      prUrl: 'https://github.com/o/r/pull/3',
+      steps: [{ status: 'done', partners: [{ pushCheck: 'verified' }] }],
+    });
+    expect(opened).toEqual([branch]);
   });
 });

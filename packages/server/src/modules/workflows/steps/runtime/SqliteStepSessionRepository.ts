@@ -100,6 +100,12 @@ export class SqliteStepSessionRepository {
       [commandId, text, askedAgain ? 1 : 0], id);
   }
 
+  /** As `nextCommand`, for what a push step lacks: written in one with the message, so that it is said once. */
+  tellMissing(run: RunRef, id: number, commandId: string, text: string): boolean {
+    return this.write(run, 'command_id = ?, command_text = ?, report = NULL, report_turn = NULL, push_check = NULL, push_told = 1',
+      [commandId, text], id);
+  }
+
   /** Drops the message once its conversation has it, whatever has become of the row. */
   clearRecordedText(run: RunRef, id: number): void {
     writeStepsRun(this.db, run, () => this.db.prepare(`UPDATE run_steps SET command_text = NULL
