@@ -260,6 +260,7 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
 - A `verify = "push"` step that reports done is not done until the hub has looked (see "Checking a push" below). When a run is over (`review` or `failed`), and such a step is done and `skipPr` is not set, the hub also asks for the open pull request whose head is the work branch and records it in `runs.pr_url` only where that branch is at the worktree's head (for a run a person let count as done)
+- **The branch the pull request goes into** (the snapshot's `branches.target`) is what the thread names (`target_branch`), else the base branch chosen, where `origin` has it. For a branch `origin` does not have, a tag or a commit it is empty, which is the repository's default branch. The same for ordinary workflows, batches and automations; Unit runs are unchanged
 - Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step waits for a person), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with), `pr_by_hub` / `pr_by_agent` (who opens the PR: the hub where it has a key to the registered repository). With `skipPr` the four about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
 - A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
@@ -294,7 +295,8 @@ A step that carries out several sub-threads in order and merges them into one br
 What it takes for granted:
 
 - The merges are made with git on the hub's machine, and only the hub's own server is worked on
-- A step with `writes = true` normally needs a `confirm = true` step before it. After a `threads` step it may write without one: the workflow the sub-threads are carried out with follows the same rule, so what was to be confirmed before writing was confirmed there
+- A step with `writes = true` needs a `confirm = true` step before it. A `threads` step counts as one only where the workflow the sub-threads are carried out with has a `confirm = true` step on **every route**; one that is missing, broken, or has it on some routes only does not count (checked when a definition is read and when a run's snapshot is read back)
+- Where every sub-thread was skipped and nothing was taken in, nothing behind the `threads` step runs, whatever else it waits for
 - No PR is made per sub-thread (their runs always have `skipPr`). There is one PR, at the parent's own push step
 - The sub-threads' commits and the merges need a git identity, of the repository or of the hub (else `merge_check: identity_missing`)
 
