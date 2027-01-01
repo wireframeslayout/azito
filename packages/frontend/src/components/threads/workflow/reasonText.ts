@@ -8,7 +8,7 @@ const WORDS: ReadonlySet<string> = new Set([
   'worktree_moved', 'worktree_not_taken', 'no_base_branch', 'no_working_directory', 'server_unsupported', 'new_conversation',
   'stop_timeout', 'also_caused_by', 'in_terminal', 'no_question', 'waiting_for_place',
   // The hub's check of a push step.
-  'push_uncommitted', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
+  'read_only_changed', 'push_uncommitted', 'push_untracked', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
   'origin_unreadable', 'pr_unreachable', 'pr_lookup_refused', 'pr_create_refused', 'pr_base_missing', 'repository_changed', 'git_failed', 'check_failed', 'pushed_elsewhere', 'pr_create_invalid', 'pr_url_missing',
   ...BATCH_STEP_REASONS,
 ]);
@@ -28,7 +28,7 @@ export interface Reason {
 }
 
 /** Words of the hub's that are followed by a number of their own, not by something quoted. */
-const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'pr_lookup_refused', 'pr_create_refused', 'pr_create_invalid']);
+const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'push_untracked', 'pr_lookup_refused', 'pr_create_refused', 'pr_create_invalid']);
 
 /** Words of the hub's that are followed by a branch name, which their sentence holds. */
 const NAMED: ReadonlySet<string> = new Set(['pr_base_missing']);

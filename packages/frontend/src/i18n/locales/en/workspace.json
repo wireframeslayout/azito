@@ -1768,7 +1768,9 @@
       "pushed_elsewhere": "What was pushed to is not the registered repository: this branch there does not have the commit checked out.",
       "pr_create_invalid": "The pull request was not accepted ({{n}}). Check the target branch and the registered repository.",
       "pr_url_missing": "The answer about the pull request had no URL.",
-      "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”."
+      "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”.",
+      "read_only_changed": "A step that was not to write changed the worktree. A change made by a person in the same worktree shows up here too.",
+      "push_untracked": "New files not committed: {{n}}."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1876,11 +1878,11 @@
         "no_changes": "Nothing to do.",
         "by_hand": "Nothing to do.",
         "carried": "Nothing to do.",
-        "would_overwrite": "Move or commit those files in the parent folder, then choose “Merge again”.",
+        "would_overwrite": "In the parent’s folder, move, delete or commit those files, then choose “Merge again”.",
         "identity_missing": "Set git config user.name and user.email in the parent folder, then choose “Merge again”.",
         "unsupported_branch_name": "Merge and commit in the parent folder, then choose “Merge again”.",
         "parent_moved": "Check the history in the parent folder; if it is right, choose “Merge again”.",
-        "merge_leftovers": "Clear them from the parent folder, then choose “Merge again”.",
+        "merge_leftovers": "In the parent’s folder, delete or commit the files that were left, then choose “Merge again”.",
         "server_unsupported": "Choose “Skip and go on”, then merge it by hand later.",
         "worktree_missing": "Restore the parent folder, then choose “Merge again”.",
         "sub_worktree_missing": "Restore the folder, or choose “Have the AI redo it”. The registration of a removed folder is tidied up for you.",
@@ -1888,9 +1890,9 @@
         "sub_branch_changed": "Put it back on its branch, then choose “Merge again”.",
         "operation_in_progress": "Finish or abort it in the parent folder, then choose “Merge again”.",
         "sub_operation_in_progress": "Finish or abort it there, then choose “Merge again”.",
-        "parent_uncommitted": "Commit them in the parent folder, then choose “Merge again”.",
+        "parent_uncommitted": "In the parent’s folder, commit those files or restore them, then choose “Merge again”.",
         "sub_not_done": "Check the run, then choose “Have the AI redo it”.",
-        "sub_uncommitted": "Commit them in the sub-thread’s folder, then choose “Merge again”.",
+        "sub_uncommitted": "In the sub-thread’s folder, add those files to .gitignore, delete them or commit them, then choose “Merge again”.",
         "sub_changed": "Look at the sub-thread’s folder; if it is right, choose “Merge again”.",
         "fix_without_merge": "Merge the parent branch and commit in the sub-thread’s folder, then choose “Merge again”.",
         "merge_unexpected": "Check the history in the parent folder, then choose “Merge again”.",
@@ -2032,6 +2034,21 @@
       "checking": "Checking the push",
       "pr_not_checked": "The pull request was not checked",
       "accepted_unchecked": "Counted as done without a check"
+    },
+    "files": {
+      "changed": "Changed files ({{n}})",
+      "changedNext": "For an untracked file, add it to .gitignore or delete it. To keep it, commit it.",
+      "tooMany": "There are too many to remember, so approving does not keep them from stopping the run again.",
+      "changedAgain": "Files you approved before changed again ({{n}})",
+      "added": "Changes added during this step (files: {{n}})",
+      "addedNote": "Files changed by commits made after this step began.",
+      "left": "Files left out ({{n}})",
+      "leftNote": "They are untracked and in no commit. The files are still there.",
+      "rest": "Show {{n}} more",
+      "more": "and {{n}} more",
+      "branch": "Branch: {{from}} → {{to}}",
+      "commit": "Commit: {{from}} → {{to}}",
+      "none": "none"
     }
   }
 }

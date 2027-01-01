@@ -67,7 +67,9 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   expect(screen.getByText('Waiting for a free place')).toBeInTheDocument();
   expect(screen.getByText('Done before')).toBeInTheDocument();
   expect(screen.getByText('The sub-thread has uncommitted changes.', { exact: false })).toBeInTheDocument();
-  expect(screen.getByText('Commit them in the sub-thread’s folder, then choose “Merge again”.')).toBeInTheDocument();
+  expect(screen.getByText('In the sub-thread’s folder, add those files to .gitignore, delete them or commit them, then choose “Merge again”.')).toBeInTheDocument();
+  // The names of the files in the way are read without opening anything.
+  expect(screen.getByText('a.txt').closest('details')).toBeNull();
   expect(screen.getByText('something_new: as written')).toBeInTheDocument();
   // Which of the two asks is said in words; the button is the same.
   expect(screen.getByText('The sub-thread’s run asks something')).toBeInTheDocument();

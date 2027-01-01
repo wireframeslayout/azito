@@ -114,7 +114,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 
 const step = (over: Record<string, unknown> = {}) => ({
   reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null, canRecheck: false,
-  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }],
+  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false, files: null }],
   previous: [], ...over,
 });
 
@@ -639,7 +639,7 @@ describe('what stays', () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     width = 500;
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
-    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }] }));
+    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false, files: null }] }));
     await mount();
     await open('Question 1');
     const hint = () => within(detail()).getByRole('button', { name: /Go to the answer/ });
