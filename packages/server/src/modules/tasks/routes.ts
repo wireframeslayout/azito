@@ -16,7 +16,9 @@ import type { RouteResponse, KeptWorktreeView } from '@azito/contract';
 import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
-import { TaskCleanupService } from './TaskCleanupService';
+import { TaskCleanupService, type KeptWorktree } from './TaskCleanupService';
+import { unclosedWindowText } from './execution/unclosedWindowText';
+import type { FolderGuard } from './FolderGuard';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
 import type { ThreadConversations } from '../threads/ThreadConversations';
@@ -132,6 +134,7 @@ export interface TasksRouteOptions {
   threadArchiveService: ThreadArchiveService;
   /** Stops the workflow runs of a task; resolves with what is not known to have stopped. */
   stopStepRuns(taskId: number): Promise<string[]>;
+  folders: Pick<FolderGuard, 'whileUnused' | 'holderOf'>;
   threadGate: ThreadGate;
   /**
    * Runs `remove` once the runs of the thread's automation, which goes with it, are out of the way as `running` says.
@@ -242,10 +245,10 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, threadGate, threadConversations, deleteThread } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, folders, threadGate, threadConversations, deleteThread } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
-  const taskCleanupService = new TaskCleanupService({ taskRepo, serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles });
+  const taskCleanupService = new TaskCleanupService({ taskRepo, serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles, folders });
 
   // ── GET /api/tasks ──
   registerRoute(fastify, 'GET /api/tasks', async (request) => {
@@ -723,18 +726,22 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
       const stillAtWork = (left: string[]) => ({ status: 409 as const, body: { error: `The workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running' } });
       const gone = { status: 404 as const, body: { error: 'Task not found' } };
       const kept409 = (body: object) => ({ status: 409 as const, body });
+      const worktreeView = ({ path, reason, code, detail, window }: KeptWorktree): KeptWorktreeView => ({ path, reason, code, detail, window });
+      const keptBody = (kept: KeptWorktree) => ({
+        error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
+        code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',
+        worktree: worktreeView(kept),
+      });
+      // Asked before anything is stopped or closed: a deletion refused for this leaves the task as it was.
+      const held = await taskCleanupService.worktreeHeldByOthers(task);
+      if (held) return reply.status(409).send(keptBody(held));
       // The refusal is a value, not the reply: a reply is awaited away to nothing, and the row would go after it.
+      let leftWorktree: KeptWorktree | null = null;
       const remove = async (current: Task): Promise<{ error: string; code: string; worktree?: KeptWorktreeView } | null> => {
         await taskCleanupService.closeWindow(current, request.log);
-        const { kept } = await taskCleanupService.cleanup(current, request.log);
-        if (kept && !(kept.unverifiable && forgetWorktree === 'true')) {
-          return {
-            error: `The task was not deleted: its worktree ${kept.path} is kept (${kept.reason})`,
-            code: kept.unverifiable ? 'worktree_unverifiable' : 'worktree_has_changes',
-            worktree: { path: kept.path, reason: kept.reason, code: kept.code, detail: kept.detail },
-          };
-        }
-        return null;
+        const { kept, left } = await taskCleanupService.cleanup(current, request.log);
+        leftWorktree = left;
+        return kept && !(kept.unverifiable && forgetWorktree === 'true') ? keptBody(kept) : null;
       };
       const forget = () => {
         // Asked with nothing awaited before the deletion: a batch may have taken the task since this began.
@@ -742,13 +749,20 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         taskRepo.delete(id);
         // Its conversations stay: each goes into a thread of its own.
         threadConversations.adoptLoose();
-        return { status: 200 as const, body: { ok: true as const } };
+        return { status: 200 as const, body: { ok: true as const, ...(leftWorktree ? { keptWorktree: worktreeView(leftWorktree) } : {}) } };
       };
       const deleteIt = async () => {
         // Before any lock: a start in progress holds the thread's until its worker is up, and is to be stopped now.
         executeTaskUseCase.stopByTaskId(id);
+        // What that start made is taken back by the start itself, which knows it.
+        const unstopped = await executeTaskUseCase.stopSettled(id);
+        if (unstopped !== null) {
+          return { status: 409 as const, body: { error: `The task was not deleted: ${unclosedWindowText(unstopped)}`, code: 'start_not_stopped', window: unstopped } };
+        }
         if (!taskRepo.stepsHold(id)) {
-          const refused = await remove(task);
+          const started = taskRepo.findById(id);
+          if (!started) return gone;
+          const refused = await remove(started);
           if (refused) return kept409(refused);
           // A workflow run started meanwhile has a partner that must not be left without its task.
           return taskRepo.stepsHold(id) ? stillAtWork(['it was started while the task was being deleted']) : forget();

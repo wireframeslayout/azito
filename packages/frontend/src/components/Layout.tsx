@@ -12,6 +12,7 @@ import { FileUploadProvider } from './files/upload/FileUploadProvider';
 import { ConfirmProvider } from '../hooks/useConfirm';
 import { HotkeyProvider } from '../hooks/useHotkeys';
 import { LeftBehindProvider } from '../hooks/useLeftBehind';
+import { ProjectDeletionProvider } from '../hooks/useProjectDeletion';
 import { TerminalThemeProvider } from '../hooks/useTerminalTheme';
 import { StatusBar } from './StatusBar';
 import { useServerResources, ServerResourcesProvider } from '../hooks/useServerResources';
@@ -46,6 +47,7 @@ export default function Layout() {
     <WorkspaceCatalogProvider>
     <WorkspaceTargetsProvider>
     <CrossProjectNavigationProvider>
+    <ProjectDeletionProvider>
       <AgentActivityProvider>
       <ChatSessionsProvider>
       <ConversationDirectoryProvider>
@@ -83,6 +85,7 @@ export default function Layout() {
       </ConversationDirectoryProvider>
       </ChatSessionsProvider>
       </AgentActivityProvider>
+    </ProjectDeletionProvider>
     </CrossProjectNavigationProvider>
     </WorkspaceTargetsProvider>
     </WorkspaceCatalogProvider>

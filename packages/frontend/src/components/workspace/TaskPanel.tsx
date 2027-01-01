@@ -7,13 +7,15 @@ import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/ope
 import type { KeptWorktreeView } from '@azito/contract';
 import Modal from '../Modal';
 import KeptWorktreeText from './KeptWorktreeText';
+import { copyText } from '../storage/storageFiles';
+import { showStartNotStopped } from '../../lib/startNotStopped';
 import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
 import { useServerPathApi } from '../../hooks/useServerPath';
 import { joinRelative } from '../../lib/serverPath';
 import { StatusDot } from '../StatusBadge';
-import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator } from '../ui';
+import { MiniTabBar, IconButton, Button, PanelHeader, Spinner, WindowActivityIndicator, Notice } from '../ui';
 import type { MiniTab } from '../ui';
 import { useAgentActivity } from '../../hooks/useAgentActivity';
 import TaskRefBadges from '../TaskRefBadges';
@@ -72,6 +74,9 @@ import { TerminalChatToggle } from '../ui/TerminalChatToggle';
 // the actual implementation lives in taskPaneLayout.ts, alongside the rest of the
 // task-scoped tab model, so it can be unit-tested independently of TaskPanel's render tree.
 export { resolveDisplayedTaskTerminal, selectTaskTerminal };
+
+/** After this long a deletion is said to be waiting. */
+const SLOW_DELETION_MS = 1000;
 
 interface TaskPanelProps {
   taskId: number;
@@ -649,7 +654,7 @@ export default function TaskPanel({
     return w ? { serverName: w.serverName, target: w.tmuxTarget, windowId: w.id } : win;
   }, [windows]);
 
-  const { setFocusedTarget } = useWorkspaceTargets();
+  const { setFocusedTarget, onOpenInTerminal } = useWorkspaceTargets();
 
   // Push the terminal currently displayed by this task panel's *focused* pane into
   // global focus, so the WindowsSidebar highlight follows in-task window switches
@@ -711,8 +716,9 @@ export default function TaskPanel({
   const reportTaskMutationFailure = useCallback((failure: TaskMutationFailure): void => {
     if (failure.kind === 'mux_driver_unavailable') showToast(t('tasks:actions.muxUnavailable'));
     else if (failure.kind === 'conversations_left') showToast(t('tasks:actions.conversationsLeft', { error: failure.message }));
+    else if (failure.kind === 'start_not_stopped') showStartNotStopped(failure.window, t, showToast, onOpenInTerminal);
     else if (failure.kind === 'error') showToast(t('tasks:actions.mutationFailed', { error: failure.message }));
-  }, [showToast, t]);
+  }, [showToast, t, onOpenInTerminal]);
 
   // Sends a delete / archive. 'done': the caller may carry on; 'failed': it was shown. Conversations still at work are the
   // caller's to ask about.
@@ -725,7 +731,15 @@ export default function TaskPanel({
         return 'failed';
       }
       const failure = taskMutationFailure(status, body);
-      if (!failure) return 'done';
+      if (!failure) {
+        const { keptWorktree: left } = body as { keptWorktree?: KeptWorktreeView };
+        if (!left && method === 'DELETE') showToast(t('tasks:actions.deleted'));
+        if (left) {
+          showToast(t('tasks:actions.worktreeLeft', { path: left.path, reason: t(`workspace:workflow.kept.${left.code}`, { detail: left.detail ?? '' }) }),
+            { action: { label: t('tasks:actions.copyPath'), onClick: () => void copyText(left.path) } });
+        }
+        return 'done';
+      }
       if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable' || failure.kind === 'worktree_kept') return failure;
       reportTaskMutationFailure(failure);
       return failure.kind === 'conversations_left' ? failure : 'failed';
@@ -739,8 +753,12 @@ export default function TaskPanel({
   /** Why the last delete left the task: its worktree, and whether it may be deleted all the same. */
   const [keptWorktree, setKeptWorktree] = useState<{ taskId: number; worktree: KeptWorktreeView; forgettable: boolean } | null>(null);
 
+  /** A deletion that takes long is waiting for a start under way, which is not cut off. */
+  const [waitingForStart, setWaitingForStart] = useState(false);
+
   const deleteTask = useCallback(async (path: string) => {
-    const result = await requestTaskMutation(path, 'DELETE');
+    const slow = setTimeout(() => setWaitingForStart(true), SLOW_DELETION_MS);
+    const result = await requestTaskMutation(path, 'DELETE').finally(() => { clearTimeout(slow); setWaitingForStart(false); });
     if (typeof result === 'object' && (result.kind === 'worktree_kept' || result.kind === 'worktree_unverifiable')) {
       setKeptWorktree({ taskId, worktree: result.worktree, forgettable: result.kind === 'worktree_unverifiable' });
       return;
@@ -2065,14 +2083,20 @@ export default function TaskPanel({
         </div>
       )}
 
+      {waitingForStart && <Notice tone="info" style={{ margin: 'var(--space-2)' }}>{t('tasks:actions.waitingForStart')}</Notice>}
+
       {keptWorktree?.taskId === taskId && (
         <Modal
           title={t('workspace:workflow.kept.notDeleted')}
           open
           onClose={() => setKeptWorktree(null)}
-          actions={keptWorktree.forgettable && (
+          actions={keptWorktree.forgettable ? (
             <Button variant="danger" onClick={() => { setKeptWorktree(null); void deleteTask(`/tasks/${taskId}?forgetWorktree=true`); }}>
               {t('workspace:workflow.kept.deleteAnyway')}
+            </Button>
+          ) : keptWorktree.worktree.window && onOpenInTerminal && (
+            <Button onClick={() => { setKeptWorktree(null); onOpenInTerminal({ ...keptWorktree.worktree.window!, target: '' }); }}>
+              {t('tasks:actions.openTerminal')}
             </Button>
           )}
         >

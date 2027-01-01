@@ -19,6 +19,7 @@ function depsFor(codexHome: string | null) {
     contentExtractor: { generateSlug: vi.fn(async () => 'slug') },
     transportFactory: { getTransport: () => transport, getFileOps: () => files },
     worktreeServiceFactory: { create: () => ({ create: async () => ({ path: worktree, branch: 'azito/task-1' }), remove: vi.fn() }) },
+    folders: { assertStays: () => {} },
     hubGitIdentity: null,
     localHomes: { claudeConfigDir: null, codexHome },
     appendLog,

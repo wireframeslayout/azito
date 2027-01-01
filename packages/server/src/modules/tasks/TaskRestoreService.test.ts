@@ -26,6 +26,7 @@ vi.mock('../git/providers/cliToken', async (importOriginal) => {
 import type { Task } from './Task';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { LocalFileOps, localFileOpsHost } from '../../shared/fs/LocalFileOps';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 const hostFiles = new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: tmpdir() }));
 
@@ -278,6 +279,7 @@ function makeDeps(overrides: Partial<WithTaskKeyedRepo<TaskRestoreDeps>> = {}): 
     // real/mocked repo via `overrides`.
     distributionStateRepo: null,
     hubGitIdentity: null,
+    folders: UNGUARDED_FOLDERS,
     threadGate: { withActive: async (_id: number, work: () => unknown) => work() } as unknown as TaskRestoreDeps['threadGate'],
     ...overrides,
   };

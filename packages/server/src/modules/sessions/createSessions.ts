@@ -104,6 +104,10 @@ export interface SessionsDeps {
   /** The CLI's session starts still being placed (`CliConversationHooks`); `settle` is false when one stays unplaced. */
   cliStarts: { settle(serverName: string): Promise<boolean> };
   threads: Pick<ThreadConversations, 'add' | 'archiveOne' | 'takeBack'>;
+  /** Rejects for a project that is being deleted: nothing is started or sent in it. */
+  assertProjectOpen(projectId: number): void;
+  /** Folders being removed: no conversation is begun or started in one. */
+  folders: { assertStays(serverName: string, folder: string): void };
   /** A thread's row changed with one of its conversations. */
   threadChanged(threadId: number): void;
   composeReferences: SessionServiceDeps['composeReferences'];
@@ -207,7 +211,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     claudeFolder,
   }));
   const runners = new SessionRunners({
-    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked,
+    host, sessions, turns, locations, resourceGuard: gate.object(deps.resourceGuard), storedOnMachine, requests, readerOf: harnessReader, tools: deps.tools, claudeEnv: deps.claudeEnv, maxChatsOf: deps.maxChatsOf, warn: deps.warn, blocked: deps.blocked, assertProjectOpen: deps.assertProjectOpen, folders: deps.folders,
     machineOf,
     underServerLock: gate.call((server, work) => deps.serverLock.withLock(server.name, async () => {
       if (stopped) throw new HubStoppingError();
@@ -280,7 +284,7 @@ export function createSessions(deps: SessionsDeps): Sessions {
     hasPendingQuestion: deps.hasPendingQuestion,
   });
   const putAway = new SessionPutAway({
-    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, changed,
+    sessions, turns, requests, runners, delivery, host, service, handoff, tools: deps.tools, serverRepo: deps.serverRepo, windows: deps.windows, changed,
   });
   const reconcile = (id: number): Promise<void> => pickUp(id).catch((err: unknown) => {
     deps.warn(`[sessions] conversation ${id} could not be picked up: ${err instanceof Error ? err.message : String(err)}`);

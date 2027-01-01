@@ -30,6 +30,7 @@ import { muxWindowTarget } from '../muxWindowTarget';
 import { serverSupportsMux } from '../../servers/muxKinds';
 import { createSessionBody, createSessionWindowBody, createMuxWindowBody, createWorkspaceBody, parseStrictBody } from './createBodies';
 import { registerRoute } from '../../../shared/http/registerRoute';
+import { FolderBeingRemovedError } from '../../../shared/folderBeingRemoved';
 
 /** Generic route failure -> 500; an unreachable agent is rethrown so the app error handler answers 503. */
 function replyRouteError(reply: FastifyReply, err: unknown): FastifyReply {
@@ -286,7 +287,7 @@ function legacyCreateReason(err: unknown): string {
 
 function replyCreateError(reply: FastifyReply, kind: MuxDriverKind, err: unknown, operation: string): FastifyReply {
   // An operation this host's OS does not support is answered by the error mapper (501 with the reason), not as a failed create.
-  if (err instanceof AgentUnreachableError || err instanceof HostProfileError) throw err;
+  if (err instanceof AgentUnreachableError || err instanceof HostProfileError || err instanceof FolderBeingRemovedError) throw err;
   const failure = createFailure(kind, err, operation);
   return reply.status(failure.status).send(failure.body);
 }

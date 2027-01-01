@@ -104,7 +104,15 @@ export class SqliteWindowRepository implements IWindowRepository {
     return (this.nowStmt.get() as { ts: string }).ts;
   }
 
+  private assertFolderStays: ((serverName: string, folder: string) => void) | null = null;
+
+  /** From then on no window is written down in a folder that is being removed. Set once, where the hub is put together. */
+  refuseFoldersBeingRemoved(assertStays: (serverName: string, folder: string) => void): void {
+    this.assertFolderStays = assertStays;
+  }
+
   add(input: Omit<Window, 'id' | 'createdAt' | 'labelSource' | 'messagingEnabled'>): number {
+    if (input.workingDirectory) this.assertFolderStays?.(input.serverName, input.workingDirectory);
     const window = { ...input, tmuxTarget: storedTarget(input.tmuxTarget, input.muxRef) };
     if (window.tmuxTarget && /\.\d+$/.test(window.tmuxTarget)) {
       throw new Error(`tmuxTarget must not contain pane suffix: ${window.tmuxTarget}`);
@@ -260,6 +268,10 @@ export class SqliteWindowRepository implements IWindowRepository {
   update(id: number, data: Partial<Pick<Window,
     'tmuxTarget' | 'muxRef' | 'label' | 'labelSource' | 'agentSessionId' | 'launchCommand' | 'paneLayout' | 'workerModel' | 'workingDirectory' | 'windowType' | 'workerType' | 'sleeping' | 'projectId'
   >>): void {
+    if (data.workingDirectory) {
+      const row = this.findByIdStmt.get(id) as WindowRow | undefined;
+      if (row) this.assertFolderStays?.(row.server_name, data.workingDirectory);
+    }
     this.db.transaction(() => {
     const fields: string[] = [];
     const values: unknown[] = [];

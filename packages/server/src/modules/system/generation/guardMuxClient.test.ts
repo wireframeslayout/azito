@@ -15,7 +15,7 @@ function client() {
     listAllPanes: record('listAllPanes'),
   };
   let reason: BlockedReason | null = 'upgrade_unconfirmed';
-  return { calls, raw, guarded: guardMuxClient(raw, () => reason), open: () => { reason = null; } };
+  return { calls, raw, guarded: guardMuxClient(raw, () => reason, () => {}), open: () => { reason = null; } };
 }
 
 describe('the mux clients while the gate is closed', () => {

@@ -25,6 +25,7 @@ vi.mock('./files/upload/FileUploadProvider', () => ({ FileUploadProvider: pass.t
 vi.mock('../hooks/useConfirm', () => ({ ConfirmProvider: pass.through, useConfirm: () => async () => true }));
 vi.mock('../hooks/useHotkeys', () => ({ HotkeyProvider: pass.through }));
 vi.mock('../hooks/useLeftBehind', () => ({ LeftBehindProvider: pass.through }));
+vi.mock('../hooks/useProjectDeletion', () => ({ ProjectDeletionProvider: pass.through }));
 vi.mock('../hooks/useTerminalTheme', () => ({ TerminalThemeProvider: pass.through }));
 vi.mock('./TerminalBackdrop', () => ({ default: pass.none }));
 vi.mock('./StatusBar', () => ({ StatusBar: pass.none }));

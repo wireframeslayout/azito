@@ -14,6 +14,7 @@ import { parseRunSnapshot } from '../snapshot/fingerprint';
 import type { RunRef } from '../../runs/Run';
 import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
 import { closeProjectForDeletion } from '../../../app/projectClosing';
+import { NOTHING_TO_CLEAR } from '../../../app/testing/nothingToClear';
 import { until } from '../../sessions/testing/sessionHarness';
 import { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
@@ -431,12 +432,12 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     await startBatch(parent, [item(a), item(b)]);
     await started(a);
     const closing = closeProjectForDeletion({
-      gate, runner: execution.runner, threads,
+      gate, runner: execution.runner, threads, ...NOTHING_TO_CLEAR,
       tasks: { stepsHold: (id) => new SqliteRunRepository(harness.db).stepsHold(id) },
-      executions: { stopByTaskId: () => false },
+      executions: { stopByTaskId: () => false, stopSettled: async () => null },
     });
 
-    expect((await closing(1)).left).toEqual([]);
+    expect(await closing(1, { evenIfUnreachable: false })).toMatchObject({ refused: null });
     expect(childRuns(a)[0].status).toBe('failed');
   });
 });

@@ -188,6 +188,8 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     // A Unit execution would make the worktree anew: refused, with nothing written or removed.
     const unit = Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
       threadGate: new ThreadGate(threads, new KeyedMutex()),
+      startingExecutions: new Map(),
+      unclosedWindows: new Map(),
       unitRepo: { findById: () => ({ id: 1 }) },
       taskRepo: new SqliteTaskRepository(harness.db, null as never),
       serverRepo: harness.serverRepo,
@@ -226,7 +228,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const closer = new TaskThreadRunCloser({
       taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
       taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => ({ kept: null }) },
-      executeTaskUseCase: { stopByTaskId: () => false },
+      executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
       windowRepo: new SqliteWindowRepository(harness.db),
       log: { warn: () => {} },
       stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),
