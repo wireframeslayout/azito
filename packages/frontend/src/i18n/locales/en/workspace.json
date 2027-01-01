@@ -1577,7 +1577,12 @@
       },
       "previewLabel": "What would run",
       "items": "Sub-threads",
-      "parallel": "At once"
+      "parallel": "At once",
+      "prTarget": {
+        "same": "Pull request into: {{branch}}",
+        "other": "Pull request into: {{branch}} (not the base branch {{base}})",
+        "defaultBranch": "Pull request into: the default branch of the repository"
+      }
     },
     "run": {
       "tab": "Workflow",
@@ -1976,7 +1981,8 @@
         "each_one": "Each: {{workflow}} ({{count}} step)",
         "each_other": "Each: {{workflow}} ({{count}} steps)",
         "fix_one": "On conflict: {{workflow}} ({{count}} step)",
-        "fix_other": "On conflict: {{workflow}} ({{count}} steps)"
+        "fix_other": "On conflict: {{workflow}} ({{count}} steps)",
+        "uncheckedPr": "The hub checks no PR. The agent may open one."
       },
       "issues": {
         "title": "Add from issues",
@@ -2005,7 +2011,8 @@
       "footParallel": "{{count}} at once",
       "foot": {
         "onePr": "one PR at the end",
-        "noPr": "no PR"
+        "noPr": "no PR",
+        "uncheckedPr": "PR not checked by the hub"
       },
       "footSeparator": " · ",
       "laterRequest": "Request for after the batch (given to the later steps)",

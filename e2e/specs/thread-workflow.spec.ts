@@ -37,7 +37,6 @@ async function openDialog(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
   await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).tap();
   await expect(dialog(page)).toBeVisible();
-  await dialog(page).getByRole('combobox', { name: 'ワークフロー' }).selectOption({ label: '開発の標準' });
 }
 
 test('starts a workflow, keeps a pressed row in place while the run changes, and stops it', async ({ page }) => {

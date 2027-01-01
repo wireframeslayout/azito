@@ -472,3 +472,18 @@ it.each([
   expect(screen.getByText(said, { exact: false })).toBeInTheDocument();
   expect(submit()).toBeEnabled();
 });
+
+it('begins with the only workflow of one thread, though one of several sub-threads is there too', async () => {
+  const entry = (name: string, more: object = {}) => ({ workflow: { name, label: name, standalone: true, ...more } });
+  const answer = vi.mocked(callApiWithStatus).getMockImplementation()!;
+  let listed = [entry('flow'), entry('batch', { target: { many: true } })];
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input: unknown) => (
+    route === 'GET /api/workflows' ? { status: 200, body: { workflows: listed, problems: [] } } : answer(route as never, input as never)
+  )) as never);
+  await mount();
+  expect(screen.getByRole('combobox', { name: 'Workflow' })).toHaveValue('flow');
+  cleanup();
+  listed = [entry('flow'), entry('other'), entry('batch', { target: { many: true } })];
+  await mount();
+  expect(screen.getByRole('combobox', { name: 'Workflow' })).toHaveValue('');
+});

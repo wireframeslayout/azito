@@ -365,7 +365,6 @@ test('opens the request a step waits with from the step, and goes back to the li
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
   await page.getByRole('menuitem', { name: 'ワークフローを始める' }).tap();
   const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
-  await dialog.getByRole('combobox', { name: 'ワークフロー' }).selectOption({ label: '開発の標準' });
   await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
   // The scripted `claude` asks to run the command named after `permit:`.
   await dialog.getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');

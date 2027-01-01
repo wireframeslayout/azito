@@ -108,6 +108,9 @@ function templateVars(step: StepStart, place: StepPlace): Record<string, Record<
       description: target.task.description,
       plan: step.previous.length > 0 ? PLAN_FROM_EARLIER_STEPS : NO_PLAN,
       ...pushPromptTexts({ skipPr: target.task.skipPr, targetBranch: target.branches.target, baseBranch: target.branches.base }, defaultBranch),
+      // A PR against the branch the work starts from: that branch is not to be made from itself where it is gone.
+      ...(target.branches.target !== '' && target.branches.target === target.branches.base
+        && { targetBranch: `- PR target branch: ${target.branches.target}` }),
       ...(hubOpensPr(step) && HUB_OPENS_PR),
       gitProvider: target.repository?.provider ?? 'github',
       branchName: place.branch,

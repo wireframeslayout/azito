@@ -1577,7 +1577,12 @@
       },
       "previewLabel": "動く内容",
       "items": "件数",
-      "parallel": "同時に進める数"
+      "parallel": "同時に進める数",
+      "prTarget": {
+        "same": "PR の向き先: {{branch}}",
+        "other": "PR の向き先: {{branch}}（元の枝 {{base}} とは違います）",
+        "defaultBranch": "PR の向き先: リポジトリの既定の枝"
+      }
     },
     "run": {
       "tab": "ワークフロー",
@@ -1976,7 +1981,8 @@
         "each_one": "1 件ずつ: {{workflow}}（{{count}} 段階）",
         "each_other": "1 件ずつ: {{workflow}}（{{count}} 段階）",
         "fix_one": "ぶつかったとき: {{workflow}}（{{count}} 段階）",
-        "fix_other": "ぶつかったとき: {{workflow}}（{{count}} 段階）"
+        "fix_other": "ぶつかったとき: {{workflow}}（{{count}} 段階）",
+        "uncheckedPr": "ハブは PR を確かめません。エージェントが作ることがあります。"
       },
       "issues": {
         "title": "イシューから加える",
@@ -2005,7 +2011,8 @@
       "footParallel": "同時に {{count}} 件",
       "foot": {
         "onePr": "最後に PR を 1 つ作ります",
-        "noPr": "PR は作りません"
+        "noPr": "PR は作りません",
+        "uncheckedPr": "PR はハブが確かめません"
       },
       "footSeparator": "・",
       "laterRequest": "まとめた後の依頼文（後のステップに渡ります）",
