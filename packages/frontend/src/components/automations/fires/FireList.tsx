@@ -178,17 +178,17 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
           stillHandlers.onPointerDownCapture();
         }}
       >
-        <h2 className="fire-list-title">{t('fires.label')}</h2>
+        <div className="fire-list-head">
+          <h2 className="fire-list-title">{t('fires.label')}</h2>
+          <div role="status">
+            {waitingBelow > 0 && <Button size="sm" data-press={pressValue('new', 'new')} onClick={showNew}>{t('fires.arrived')}</Button>}
+          </div>
+        </div>
         {error && (
           <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => refresh()}>{t('retry')}</Button>}>
             <VisibleText text={t('fires.stale')} />
           </Notice>
         )}
-        {waitingBelow > 0 && (
-        <div className="fire-new" role="status">
-          <Button size="sm" data-press={pressValue('new', 'new')} onClick={showNew}>{t('fires.arrived')}</Button>
-        </div>
-      )}
       {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
         <ul className="fire-rows">
           {rows.map((row) => (row.kind === 'fire' ? (
@@ -231,7 +231,13 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
         <TrialDialog
           automation={automation}
           rerun={rerun}
-          onClose={() => { setRerun(null); refresh(); keepFocus(rerun.id); }}
+          onClose={(started) => {
+            // What the person started here is shown, held or not.
+            if (started) frozen.current.set(started.id, isFoldable(started));
+            setRerun(null);
+            refresh();
+            keepFocus(rerun.id);
+          }}
           onGo={(destination) => { setRerun(null); goToFix(automation, destination); }}
         />
       )}

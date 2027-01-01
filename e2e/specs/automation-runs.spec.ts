@@ -145,12 +145,18 @@ async function wholeLife(page: Page, name: string, label: string): Promise<void>
   await approve(1, automation.id);
   await backToThread(page, automation.threadId);
   await expect(row(page, 1).getByText('済み')).toBeVisible({ timeout: 60_000 });
+  // A finished run's row leads to the run itself.
+  await row(page, 1).locator('button.fire-row-main').click();
+  await expect(page.locator('.workflow-tab')).toBeVisible();
+  await backToThread(page, automation.threadId);
 
   // Tried once, on an issue chosen from the list.
   await page.getByRole('button', { name: 'いま 1 回だけ試す' }).click();
-  await expect(dialog(page)).toContainText('外への操作は本当に行います');
   await dialog(page).getByRole('combobox').selectOption('2');
   await expect(dialog(page).getByText('What is asked in issue 2.')).toBeVisible();
+  // The workflow has no step that pushes.
+  await expect(dialog(page)).toContainText('コマンドやファイルの変更は本当に行います');
+  await expect(dialog(page).getByRole('textbox', { name: 'イシューの番号' })).toHaveValue('2');
   await expect(dialog(page).getByRole('button', { name: '試す' })).toBeDisabled();
   await dialog(page).getByRole('checkbox').check();
   await shot(page, `${label}-trial`);
@@ -212,11 +218,14 @@ test.describe('on a phone', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     const preview = await post<{ fingerprint: string }>(`/automations/${made.id}/trial/preview`, { issue: 5 });
     await post(`/automations/${made.id}/trial`, { issue: 5, fingerprint: preview.fingerprint, requestId: randomUUID() });
-    await expect(row(page, 5)).toBeVisible();
+    await expect(page.getByRole('button', { name: '新しい回があります' })).toBeVisible();
+    await expect(row(page, 5)).toHaveCount(0);
     expect((await pressed.boundingBox())!.y).toBe(box.y);
+    await shot(page, 'phone-arrived');
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(list(page)).toBeHidden();
     await expect(page.getByRole('heading', { name: /First broken link/ })).toBeVisible();
+    await expect(page.locator('.workflow-tab')).toBeVisible();
 
     await page.addInitScript((saved) => { localStorage.setItem('azito-terminal-theme', saved); },
       JSON.stringify({ version: 1, global: { palette: { background: '#ffffff', foreground: '#1a1a1a' }, background: { scope: 'app' } }, customThemes: {}, projectOverrides: {} }));

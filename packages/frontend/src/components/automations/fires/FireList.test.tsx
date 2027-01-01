@@ -23,7 +23,11 @@ vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ reque
 vi.mock('../../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.openThread }));
 vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 vi.mock('../useGoToFix', () => ({ useGoToFix: () => vi.fn() }));
-vi.mock('../trial/TrialDialog', () => ({ default: ({ rerun }: { rerun: AutomationFireView }) => <p>again of {rerun.number}</p> }));
+vi.mock('../trial/TrialDialog', () => ({
+  default: ({ rerun, onClose }: { rerun: AutomationFireView; onClose: (started: AutomationFireView) => void }) => (
+    <button type="button" onClick={() => onClose(aFire(9))}>again of {rerun.number}</button>
+  ),
+}));
 
 /** The hub's fires, newest first; a read gives the page asked for. */
 let fires: AutomationFireView[] = [];
@@ -210,6 +214,18 @@ describe('the fires of an automation', () => {
     await click(row(2).querySelector('button')!);
     expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 102, focus: true, showRun: 202 });
     expect(row(1).querySelector('button.fire-row-main')).toBeNull();
+  });
+
+  it('shows the run the person started from the list, though the keyboard holds it', async () => {
+    fires = [aFire(1, { state: 'failed', issue: { number: 8, title: 'x', author: null } })];
+    await mount(automation({ target: { kind: 'issues', repositoryId: 2, labels: [], allowedAuthors: [] } }));
+    const again = screen.getByRole('button', { name: 'Run again' });
+    act(() => again.focus());
+    await click(again);
+    fires = [aFire(9), ...fires];
+    await click(screen.getByRole('button', { name: 'again of 1' }));
+    expect(screen.getAllByRole('listitem').map((item) => item.getAttribute('data-fire'))).toEqual(['9', '1']);
+    expect(screen.queryByRole('button', { name: 'There are new runs' })).toBeNull();
   });
 
   it('runs an ended fire of an issue again through the trial', async () => {

@@ -27,7 +27,8 @@ interface TrialDialogProps {
   automation: AutomationView;
   /** An ended fire whose issue is run again. */
   rerun?: AutomationFireView;
-  onClose: () => void;
+  /** With the fire that was started here, where one was. */
+  onClose: (started?: AutomationFireView) => void;
   onGo: (destination: Destination) => void;
 }
 
@@ -61,8 +62,9 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
     : [];
   const pushes = view?.contents?.steps.some((step) => step.verify === 'push') ?? true;
 
+  const close = () => onClose(sending.kind === 'started' ? sending.fire : undefined);
   const goToFire = (fire: AutomationFireView) => {
-    onClose();
+    close();
     if (destinationOfFire(fire) === 'action') {
       store.requestOpen({ source: 'automation_fire', id: String(fire.id) }, threadId);
       openActions({ threadId });
@@ -96,13 +98,13 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
       <Modal
         title={t(rerun ? 'trial.rerunTitle' : 'trial.title', { name: automation.name, number: rerun?.number })}
         open
-        onClose={onClose}
+        onClose={close}
         maxWidth={720}
         busy={busy}
         hideCancel={started !== null}
         actions={started ? (
           <>
-            <Button onClick={onClose}>{t('trial.close')}</Button>
+            <Button onClick={close}>{t('trial.close')}</Button>
             {destinationOfFire(started) && <Button variant="primary" autoFocus onClick={() => goToFire(started)}>{t('trial.open')}</Button>}
           </>
         ) : (
