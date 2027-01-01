@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { TabSet } from '../frame/next/tabs/useNextTabs';
-import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
+import type { OpenPlace, OpenTab, TabData } from '../frame/next/tabs/tabTypes';
 import type { ThreadDetail } from './threadTypes';
 
 /** A run in one of these goes on, or waits for the person. */
@@ -8,35 +8,37 @@ const AT_WORK: ReadonlySet<string> = new Set(['open', 'running', 'in_progress', 
 
 interface ShownRunOptions {
   thread: ThreadDetail | null | undefined;
-  tabs: Pick<TabSet, 'activeId'> & { open: OpenTab<OpenPlace> };
+  tabs: Pick<TabSet, 'activeId' | 'items'> & { open: OpenTab<OpenPlace> };
   /** The conversation asked for, or remembered, as the thread is opened. */
   sessionId: number | undefined;
   /** The run asked for. */
-  runId: number | undefined;
+  showRun: number | undefined;
   onRunShown: (() => void) | undefined;
 }
 
 /**
- * Brings a thread's run forward: the one asked for, or, as the thread is opened, the one at work where it is the
- * conversations that would be in front and none in particular was asked for.
+ * Brings a thread's run forward, the one place that does: the run asked for, or, as the thread is opened, the one at work
+ * where it is the conversations that would be in front and none in particular was asked for. A run that already has its
+ * tab is left where the person put it: they chose what is in front since.
  */
-export function useShownRun({ thread, tabs, sessionId, runId, onRunShown }: ShownRunOptions): void {
+export function useShownRun({ thread, tabs, sessionId, showRun, onRunShown }: ShownRunOptions): void {
   const asked = useRef(sessionId);
   const opened = useRef(false);
   useEffect(() => {
     if (!thread) return;
     const first = !opened.current;
     opened.current = true;
-    if (runId !== undefined) {
-      tabs.open('workflow', { threadId: thread.id, runId });
+    if (showRun !== undefined) {
+      tabs.open('workflow', { threadId: thread.id, runId: showRun });
       onRunShown?.();
       return;
     }
     const { run } = thread;
     const inFront = tabs.activeId === null || tabs.activeId === `conversations:${thread.id}`;
-    if (first && asked.current === undefined && inFront && run?.engine === 'steps' && AT_WORK.has(run.status)) {
+    const hasTab = tabs.items.some(({ tab }) => tab.status === 'ok' && tab.kind === 'workflow' && (tab.data as TabData['workflow']).runId === run?.id);
+    if (first && asked.current === undefined && inFront && !hasTab && run?.engine === 'steps' && AT_WORK.has(run.status)) {
       tabs.open('workflow', { threadId: thread.id, runId: run.id });
     }
     // What is asked for, and the thread once it is read; not what is done with the tabs afterwards.
-  }, [thread?.id, runId]);
+  }, [thread?.id, showRun]);
 }

@@ -56,9 +56,11 @@ test.describe('at 1440px', () => {
     await openRun(page);
 
     await expect(rowOf(page, c)).toContainText(`#${a}, #${b} が終わってから`);
-    const answer = rowOf(page, a).getByRole('button', { name: 'サブスレッドの確認・質問に答える' });
+    const answer = rowOf(page, a).getByRole('button', { name: '答える', exact: true });
     await expect(answer).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.batch-counts [data-count="confirm"] .batch-count-value')).toHaveText('2', { timeout: 60_000 });
+    // Both that could move wait for the person: said at the head of the run.
+    await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('あなたの答えを待っています（2 件）');
     await shot(page, '1440-asking');
     await answer.click();
     await expect(page.getByRole('button', { name: '送る' }).first()).toBeVisible();
@@ -132,7 +134,7 @@ test.describe('on a phone', () => {
     const child = await hub.harness.api<Array<{ id: number; engine: string }>>(`/tasks/${a}/runs`);
     await hub.harness.api(`/threads/${a}/workflow-runs/${child.at(-1)!.id}/stop`, { method: 'POST', body: '{}' });
 
-    const answer = rowOf(page, a).getByRole('button', { name: 'まとめの確認に答える' });
+    const answer = rowOf(page, a).getByRole('button', { name: '答える', exact: true });
     await expect(answer).toBeVisible({ timeout: 60_000 });
     await expect(rowOf(page, a)).toContainText('サブスレッドの側で実行を止めました。');
     for (const element of [answer, rowOf(page, a).locator('.batch-item-open')]) {

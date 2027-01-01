@@ -21,7 +21,7 @@ export default function ExternalTextCheck({ text, checked, onChange, headRef }: 
       <Notice tone="warning">
         <p ref={headRef} id={headId} tabIndex={-1} className="workflow-external-label">{t('workflow.start.external')}</p>
         <div id={textId} className="workflow-external">
-          <p><VisibleText text={text.title} /></p>
+          {text.title !== '' && <p><VisibleText text={text.title} /></p>}
           <p><VisibleText text={text.description} /></p>
         </div>
       </Notice>

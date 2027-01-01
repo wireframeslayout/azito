@@ -1,5 +1,5 @@
 // What the automation screen's tests are given.
-import type { AutomationPreviewView, AutomationView } from '@azito/contract';
+import type { AutomationFireView, AutomationPreviewView, AutomationView } from '@azito/contract';
 
 export const automation = (more: Partial<AutomationView> = {}): AutomationView => ({
   id: 3, threadId: 7, projectId: 1, name: 'Nightly', workflow: 'fix', defaultProfile: 'std', serverName: null, baseBranch: null,
@@ -31,4 +31,10 @@ export const previewOf = (more: Partial<AutomationPreviewView> = {}): Automation
   approved: null,
   problems: [],
   ...more,
+});
+
+export const aFire = (id: number, more: Partial<AutomationFireView> = {}): AutomationFireView => ({
+  id, number: id, kind: 'due', trigger: 'schedule', state: 'ended', outcome: 'completed', reason: null, reasonDetail: null,
+  childThreadId: 100 + id, childThread: 'open', runId: 200 + id, cancelRequested: false, createdAt: '2027-01-01 00:00:00', endedAt: null,
+  issue: null, unattendedAuthor: null, rerunOf: null, ...more,
 });

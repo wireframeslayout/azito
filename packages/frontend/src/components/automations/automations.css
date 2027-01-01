@@ -55,7 +55,11 @@
   .automation-tab .icon-btn { min-width: var(--touch-target); }
 }
 @media (max-width: 420px) { .automation-summary > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
-.automation-last-run { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-5) var(--space-4); color: var(--text-dim); font-size: var(--font-md); }
-@media (max-width: 768px) { .automation-last-run .btn { min-height: var(--touch-target); } }
 .automation-request-head { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); font-size: var(--font-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .automation-problem > span { display: flex; flex-direction: column; min-width: 0; }
+.automation-issue-picker { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.automation-issue-picker label { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.automation-issue-picker select { width: 100%; }
+.automation-issue-number { display: flex; align-items: flex-end; gap: var(--space-2); }
+.automation-issue-number label { flex: 1; }
+@media (max-width: 768px) { .overlay-panel:has(.automation-review) :is(select, input:not([type="checkbox"]), summary, .workflow-option) { min-height: var(--touch-target); } }

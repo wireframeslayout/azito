@@ -8,7 +8,7 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
-import LastRun from '../automations/LastRun';
+import FireList from '../automations/fires/FireList';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
 import BatchOwnerNotice from './BatchOwnerNotice';
@@ -41,8 +41,8 @@ interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
-  /** A run asked to be brought forward. */
-  runId?: number;
+  /** A run asked for with the tab: its tab inside the thread is brought to the front. */
+  showRun?: number;
   onRunShown?: () => void;
   isVisible: boolean;
   /** `undefined`: the thread has none to show, and the tab keeps none. */
@@ -86,7 +86,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, runId, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -119,7 +119,7 @@ function Thread({ threadId, sessionId, runId, onRunShown, isVisible, onSelectSes
     innerTabs: tabs.items.length,
     canAdd,
   });
-  useShownRun({ thread: data, tabs, sessionId, runId, onRunShown });
+  useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown });
   // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
   const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
   useEffect(() => {
@@ -194,7 +194,7 @@ function Thread({ threadId, sessionId, runId, onRunShown, isVisible, onSelectSes
           headerSlot={headerSlot}
         />
         {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
-          ? <LastRun automationId={automation.automation.id} threadId={threadId} isVisible={isVisible} />
+          ? <FireList automation={automation.automation} isVisible={chatVisible} open={tabs.open} />
           : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
@@ -244,7 +244,12 @@ function Thread({ threadId, sessionId, runId, onRunShown, isVisible, onSelectSes
       {data.batch?.held && data.parent && (
         <BatchOwnerNotice threadId={threadId} parent={data.parent} batch={data.batch} isVisible={isVisible} />
       )}
-      <AutomationBar state={automation} open={open} onDeleted={() => root.current?.focus()} />
+      <AutomationBar
+        state={automation}
+        open={open}
+        onDeleted={() => root.current?.focus()}
+        onShowFires={hasConversations ? () => tabs.open('automation-fires', { threadId }) : undefined}
+      />
       {error && (
         <div className="thread-notice">
           {gone

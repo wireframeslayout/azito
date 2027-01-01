@@ -70,7 +70,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Secret plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null,
-  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, ...more,
+  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, doneFireSubthreads: 0, ...more,
 }) as ThreadDetail;
 
 let answer: { status: number; body: unknown };
@@ -428,7 +428,7 @@ it('says a batch holds the thread and refuses to start or archive it, until a no
   expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 5 });
   expect(screen.getByText('The batch “Whole” is carrying this out')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Open the batch' }));
-  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', runId: 2, focus: true });
+  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', showRun: 2, focus: true });
 
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   for (const name of [/Start a workflow \(held by a batch\)/, /Archive \(held by a batch\)/]) {
@@ -440,12 +440,12 @@ it('says a batch holds the thread and refuses to start or archive it, until a no
   item = { threadId: 612, current: null, waitingItem: null };
   answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: true, state: 'done' } }) };
   await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
-  expect(screen.getByText('Available once the batch “Whole” ends')).toBeInTheDocument();
+  expect(screen.getByText('Done in the batch “Whole”. Starting a workflow and archiving are available once the batch ends')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
 
   answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: false, state: 'done' } }) };
   await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
-  expect(screen.queryByText('Available once the batch “Whole” ends')).toBeNull();
+  expect(screen.queryByText(/available once the batch ends/)).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.getByRole('menuitem', { name: 'Start a workflow' })).toBeEnabled();
 });

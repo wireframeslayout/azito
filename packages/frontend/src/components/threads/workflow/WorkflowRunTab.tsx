@@ -8,7 +8,7 @@ import { useOpenActions } from '../../frame/next/useOpenActions';
 import { Button, CopyableCommand, EmptyState, FormSelect, LoadingState, Notice, VisibleText } from '../../ui';
 import { ThreadActivityContext, type ActivityHost } from '../activity/threadActivityContext';
 import BatchRunEnd from './batch/BatchRunEnd';
-import { countAtWork } from './batch/batchModel';
+import { countAtWork, countItems } from './batch/batchModel';
 import RunSteps from './RunSteps';
 import { useStopRun } from './useStopRun';
 import { useWorkflowRun, useWorkflowRuns, type WorkflowRunSummary } from './useWorkflowRun';
@@ -88,16 +88,21 @@ function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
   }
   const stopping = waiting || data.stopping;
   const projectId = host.detail.data?.projectId;
+  const items = data.steps.flatMap((step) => step.items ?? []);
+  // Every sub-thread that could move waits for the person.
+  const counts = countItems(items, data.active);
+  const asking = data.active && !stopping && counts.running === 0 ? counts.confirm : 0;
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
-  const items = data.steps.flatMap((step) => step.items ?? []);
   const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : data.stoppedByPerson ? 'stopped' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
       <header className="workflow-run-head">
         <div className="workflow-run-title">
           <h3><VisibleText text={data.workflowLabel ?? t('workflow.run.label', { number: data.number })} oneLine /></h3>
-          <p className="workflow-meta" role="status">{t(`workflow.outcome.${outcome}`, { defaultValue: data.status })}</p>
+          <p className="workflow-meta" role="status">
+            {asking > 0 ? t('workflow.batch.asking', { count: asking }) : t(`workflow.outcome.${outcome}`, { defaultValue: data.status })}
+          </p>
         </div>
         {!readOnly && atWork && (
           <Button size="sm" variant="danger" onClick={() => void stop(stopping, countAtWork(items))}>

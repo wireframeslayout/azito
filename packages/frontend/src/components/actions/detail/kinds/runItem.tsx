@@ -65,9 +65,8 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
       <section className="action-section">
         <h4>{t('actions.detail.item.retry')}</h4>
         <p className="action-meta-line">
-          {!retry.continues && (retry.takenPath === null
-            ? t('actions.detail.item.newWorktree')
-            : <VisibleText text={t('actions.detail.item.takenFolder', { path: retry.takenPath })} />)}
+          {!retry.continues && retry.takenPath !== null && <VisibleText text={t('actions.detail.item.takenFolder', { path: retry.takenPath })} />}
+          {!retry.continues && retry.takenPath === null && retry.heldBranch === null && t('actions.detail.item.newWorktree')}
           {retry.continues && (retry.uncommittedFiles === null
             ? t('actions.detail.item.uncommittedUnknown')
             : t('actions.detail.item.uncommitted', { count: retry.uncommittedFiles }))}
@@ -76,7 +75,7 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
           <>
             <p className="action-meta-line"><VisibleText text={t('actions.detail.item.heldBranch', { branch: retry.heldBranch.branch })} /></p>
             <CopyableCommand command={retry.heldBranch.repository} />
-            <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.branch}-old`} />
+            <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.renameTo}`} />
           </>
         )}
       </section>

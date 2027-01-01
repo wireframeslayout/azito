@@ -16,6 +16,10 @@ import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import AutomationTab from '../../../automations/form/AutomationTab';
+import FireList from '../../../automations/fires/FireList';
+import { useTranslation } from 'react-i18next';
+import { Button, EmptyState, LoadingState } from '../../../ui';
+import { useThreadAutomation } from '../../../automations/useThreadAutomation';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
@@ -83,8 +87,8 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
     <ThreadView
       threadId={data.threadId}
       sessionId={data.sessionId}
-      runId={data.runId}
-      onRunShown={() => setData({ threadId: data.threadId, sessionId: data.sessionId, runId: undefined })}
+      showRun={data.showRun}
+      onRunShown={() => setData({ threadId: data.threadId, sessionId: data.sessionId, showRun: undefined })}
       isVisible={isVisible}
       onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
       onTitle={setTitle}
@@ -143,6 +147,23 @@ function WorkflowBody({ data, isVisible, setData }: TabBodyProps<TabData['workfl
   );
 }
 
+function AutomationFires({ data, isVisible, open }: TabBodyProps<TabData['automation-fires']>) {
+  const { t } = useTranslation('automations');
+  const { automation, error, reload } = useThreadAutomation(data.threadId, true, isVisible);
+  if (automation) return <FireList automation={automation} isVisible={isVisible} open={open} />;
+  if (error) return <div role="alert"><EmptyState title={t('bar.loadFailed')} description={error.error} action={<Button size="sm" onClick={reload}>{t('retry')}</Button>} /></div>;
+  return automation === null ? <EmptyState title={t('code.automation_not_found')} /> : <LoadingState />;
+}
+
+function AutomationFiresBody(props: TabBodyProps<TabData['automation-fires']>) {
+  return (
+    <ReadScopeGate>
+      <AutomationFires {...props} />
+    </ReadScopeGate>
+  );
+}
+
+const firesId = (data: TabData['automation-fires']): string => `automation-fires:${data.threadId}`;
 const workflowId = (data: TabData['workflow']): string => `workflow:${data.threadId}`;
 const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
 const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
@@ -331,7 +352,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
-    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), runId: optional(count) }),
+    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     threadOf: (data) => data.threadId,
@@ -487,6 +508,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     title: (_data, _savedTitle, { t }) => t('workspace:threadActivity.title'),
     icon: () => ({ name: 'history' }),
     Body: ActivityBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
+  'automation-fires': {
+    parse: shape<TabData['automation-fires']>({ threadId: count }),
+    idOf: firesId,
+    watchedId: firesId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('automations:fires.label'),
+    icon: () => ({ name: 'history' }),
+    Body: AutomationFiresBody,
     closeConfirm: () => null,
     closable: true,
     level: 'thread',

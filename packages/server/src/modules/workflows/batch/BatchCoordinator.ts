@@ -10,7 +10,7 @@ import type { BatchStart } from '../steps/StepRuntime';
 import type { StepRunner } from '../steps/StepRunner';
 import { applyMerge } from './applyMerge';
 import { BatchState, type BatchParent } from './BatchState';
-import type { BatchWorkspace } from './batchWorkspace';
+import type { BatchWorkspace, HeldBranch } from './batchWorkspace';
 import { childOutcome } from './childOutcome';
 import { ChildStops } from './childStops';
 import { itemFingerprint } from './childSnapshot';
@@ -35,8 +35,8 @@ export interface RetryPlace {
   uncommittedFiles: number | null;
   /** A folder that is not this item's, where the new worktree would be: a new attempt is refused while it is there. */
   takenPath: string | null;
-  /** A branch of an earlier attempt that holds work, which a new worktree's run would be refused for, and its repository. */
-  heldBranch: { branch: string; repository: string } | null;
+  /** A branch of an earlier attempt that holds work, which a new worktree's run would be refused for. */
+  heldBranch: HeldBranch | null;
 }
 
 export const DEFAULT_BATCH_TIMING: BatchTiming = { retryMs: 60_000, stopAnswerMs: 30_000 };

@@ -69,9 +69,13 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   expect(screen.getByText('The sub-thread has uncommitted changes.', { exact: false })).toBeInTheDocument();
   expect(screen.getByText('Commit them in the sub-thread’s folder, then choose “Merge again”.')).toBeInTheDocument();
   expect(screen.getByText('something_new: as written')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Answer the sub-thread' }));
+  // Which of the two asks is said in words; the button is the same.
+  expect(screen.getByText('The sub-thread’s run asks something')).toBeInTheDocument();
+  expect(screen.getByText('The batch asks about it')).toBeInTheDocument();
+  const [sub_, batch] = screen.getAllByRole('button', { name: 'Answer' });
+  fireEvent.click(sub_);
   expect(mocks.openItem).toHaveBeenCalledWith({ source: 'run_step', id: '3' });
-  fireEvent.click(screen.getByRole('button', { name: 'Answer the batch' }));
+  fireEvent.click(batch);
   expect(mocks.openItem).toHaveBeenCalledWith({ source: 'run_item', id: '8' });
   fireEvent.click(screen.getByRole('button', { name: /#3/ }));
   expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 3, title: 'sub 3', focus: true });

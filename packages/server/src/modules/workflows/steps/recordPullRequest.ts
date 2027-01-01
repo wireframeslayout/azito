@@ -3,6 +3,7 @@ import type { GitProviderService } from '../../git/providers/GitProviderService'
 import type { IProjectRepository } from '../../projects/Project';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
+import { SqliteThreadReferenceRepository } from '../../threads/references/SqliteThreadReferenceRepository';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 
@@ -30,6 +31,10 @@ export async function recordPullRequest(db: SqliteDatabase, run: RunRef, deps: P
   if (!branch || !repository || repository.owner !== asked.owner || repository.repoName !== asked.repoName) return false;
   const found = await deps.gitProvider.findPullRequestByBranch(repository, branch);
   if (!found || found.headBranch !== branch || found.fromFork !== false) return false;
-  writeStepsRun(db, run, () => db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(found.htmlUrl, run.runId));
+  writeStepsRun(db, run, () => {
+    db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(found.htmlUrl, run.runId);
+    // The thread lists the pull requests of its runs.
+    new SqliteThreadReferenceRepository(db).syncAutomatic(run.taskId);
+  });
   return true;
 }

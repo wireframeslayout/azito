@@ -458,6 +458,17 @@
           "fresh": "New reply",
           "halted": "Stopped",
           "batchDone": "Batch finished it"
+        },
+        "automations": "Automations",
+        "automation": {
+          "label": "Automation",
+          "on": "On",
+          "off": "Off",
+          "paused": "Turned off after a problem",
+          "waiting": "{{count}} to approve",
+          "failed": "Last run failed",
+          "stopped": "Last run stopped",
+          "next": "Next {{time}}"
         }
       },
       "addEnvironment": "Add environment",
@@ -659,10 +670,11 @@
       "notice": "The batch “{{title}}” is carrying this out",
       "open": "Open the batch",
       "blocked": "{{action}} (held by a batch)",
-      "after": "Available once the batch “{{title}}” ends",
       "blockedAfter": "{{action}} (once the batch ends)",
       "now": "Now: {{step}}",
-      "answer": "Answer"
+      "answer": "Answer",
+      "afterDone": "Done in the batch “{{title}}”. Starting a workflow and archiving are available once the batch ends",
+      "afterSkipped": "Skipped in the batch “{{title}}”. Starting a workflow and archiving are available once the batch ends"
     }
   },
   "actions": {
@@ -1728,8 +1740,6 @@
       "slot": "Waiting for a free place",
       "unstopped": "Not known to have stopped",
       "commit": "Merged commit",
-      "answerBatch": "Answer the batch",
-      "answerSub": "Answer the sub-thread",
       "finished_one": "{{count}} finished",
       "finished_other": "{{count}} finished",
       "original": "Original text",
@@ -1841,7 +1851,12 @@
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
         "start_refused_retrying": "It is tried again automatically."
       },
-      "openResumed": "Open the run that went on"
+      "openResumed": "Open the run that went on",
+      "asksBatch": "The batch asks about it",
+      "asksSub": "The sub-thread’s run asks something",
+      "answer": "Answer",
+      "asking_one": "Waiting for your answer ({{count}})",
+      "asking_other": "Waiting for your answers ({{count}})"
     }
   }
 }

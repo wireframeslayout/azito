@@ -458,6 +458,17 @@
           "fresh": "新しい返事があります",
           "halted": "止めました",
           "batchDone": "まとめは済み"
+        },
+        "automations": "オートメーション",
+        "automation": {
+          "label": "オートメーション",
+          "on": "入っている",
+          "off": "切れている",
+          "paused": "問題があったので切れました",
+          "waiting": "承認待ち {{count}}",
+          "failed": "最後の回が失敗",
+          "stopped": "最後の回が停止",
+          "next": "次 {{time}}"
         }
       },
       "addEnvironment": "環境を追加",
@@ -659,10 +670,11 @@
       "notice": "まとめ「{{title}}」が進めています",
       "open": "まとめを開く",
       "blocked": "{{action}}（まとめが進めています）",
-      "after": "まとめ「{{title}}」が終わると使えます",
       "blockedAfter": "{{action}}（まとめが終わると使えます）",
       "now": "いま: {{step}}",
-      "answer": "答える"
+      "answer": "答える",
+      "afterDone": "まとめ「{{title}}」で済みました。ワークフローの開始とアーカイブは、まとめが終わると使えます",
+      "afterSkipped": "まとめ「{{title}}」でとばしました。ワークフローの開始とアーカイブは、まとめが終わると使えます"
     }
   },
   "actions": {
@@ -1728,8 +1740,6 @@
       "slot": "空き待ち",
       "unstopped": "止まったことを確かめられていません",
       "commit": "取り込んだコミット",
-      "answerBatch": "まとめの確認に答える",
-      "answerSub": "サブスレッドの確認・質問に答える",
       "finished_one": "済み {{count}} 件",
       "finished_other": "済み {{count}} 件",
       "original": "元の文",
@@ -1841,7 +1851,12 @@
         "waiting_to_stop": "止まるまで待ってください。サブスレッドを開いて確かめられます。",
         "start_refused_retrying": "自動でもう一度試します。"
       },
-      "openResumed": "続きの実行を開く"
+      "openResumed": "続きの実行を開く",
+      "asksBatch": "まとめの確認を待っています",
+      "asksSub": "サブスレッドの中の確認・質問を待っています",
+      "answer": "答える",
+      "asking_one": "あなたの答えを待っています（{{count}} 件）",
+      "asking_other": "あなたの答えを待っています（{{count}} 件）"
     }
   }
 }

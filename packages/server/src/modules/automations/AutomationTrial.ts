@@ -8,13 +8,14 @@ import { canonicalJson, hashRunSnapshot } from '../workflows/snapshot/fingerprin
 import type { WorkflowRunSnapshot } from '../workflows/snapshot/RunSnapshotContent';
 import { targetView } from '../workflows/start/previewView';
 import { problem } from '../workflows/start/problems';
-import { auditAutomation, AutomationError, automationNotFound, type Automation, type AutomationAudit } from './Automation';
+import { auditAutomation, AutomationError, automationNotFound, automationView, type Automation, type AutomationAudit } from './Automation';
+import { issueRepositoryOf } from './AutomationPreview';
 import { fireView, type AutomationFire, type FireInput, type FireIssue } from './AutomationFire';
 import type { AutomationFireRunner } from './AutomationFireRunner';
 import { describeAutomationRun, type DescribeAutomationRunDeps } from './describeAutomationRun';
 import type { IssueReader } from './issues/readOpenIssues';
 import { readTrialIssue, type TrialIssue } from './issues/trialIssue';
-import { previewContents } from './previewContents';
+import { previewContents, repositoryView } from './previewContents';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -128,6 +129,7 @@ export class AutomationTrial {
     const tried = await this.triedIssue(automation, subject);
     const { target } = automation;
     const request = tried?.input.request ?? subject.request?.trim() ?? (target.kind === 'fixed' ? target.request : null);
+    const issueRepository = issueRepositoryOf(automation, this.deps.projectRepo);
     const number = this.deps.fires.nextNumber(automation.id);
     const input: FireInput = tried?.input ?? {
       title: `${automation.name} #${number}`, request: request ?? '', author: null, fetchedAt: new Date(this.deps.now()).toISOString(),
@@ -144,11 +146,14 @@ export class AutomationTrial {
       startable,
       tried,
       preview: {
+        // The settings this was built from: what a person reads and what the fingerprint is of come in one answer.
+        automation: automationView(automation, new Date(this.deps.now())),
         number,
         fingerprint: startable && trialFingerprint(hashRunSnapshot(startable.snapshot), startable.input.issue),
         workflow: described.workflow,
         steps: described.steps,
         target: targetView(described.target, described.uncommittedFiles),
+        issueRepository: issueRepository && repositoryView(issueRepository),
         contents: described.snapshot && previewContents(described.snapshot, described.secretNames),
         problems,
         issue: tried && issueView(tried),

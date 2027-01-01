@@ -35,7 +35,7 @@ function within<T>(ms: number, work: Promise<T>, late: string): Promise<T> {
 function archiveTimeout(thread: ThreadDetail): number {
   const open = thread.conversationList.filter((c) => c.archivedAt === null).length
     + thread.subthreads.reduce((total, sub) => total + sub.conversations.open, 0);
-  return STOP_TIMEOUT_MS * (1 + thread.subthreads.length + open);
+  return STOP_TIMEOUT_MS * (1 + thread.subthreads.length + thread.doneFireSubthreads + open);
 }
 
 /** Anything of the thread or its subthreads that is still to be stopped. */
@@ -113,7 +113,7 @@ function summaryOf(t: Translate, thread: ThreadDetail, chats: readonly ChatSessi
     t('thread.confirmArchive.message'),
     '',
     t('thread.confirmArchive.actions', { confirm: sum((of) => of.openActions.confirm), todo: sum((of) => of.openActions.todo) }),
-    t('thread.confirmArchive.subthreads', { number: subthreads.length }),
+    t('thread.confirmArchive.subthreads', { number: subthreads.length + thread.doneFireSubthreads }),
     ...(workflows.length > 0 ? [`${t('thread.confirmArchive.workflows')}\n${workflows.join('\n')}`] : []),
     atWork.length === 0 ? t('thread.confirmArchive.idle') : `${t('thread.confirmArchive.atWork')}\n${atWork.join('\n')}`,
   ].join('\n');

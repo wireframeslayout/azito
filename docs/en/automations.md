@@ -10,6 +10,43 @@ An automation is a workflow, what it works on and what starts it. One time it ru
 - **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
 - A read-only device does not show any of this.
 
+### The list of runs
+
+Where an automation's thread has no conversation the list stands in the body; where it has one, the "Runs" button opens it in a tab. Newest first: number, time, what started it (schedule / issue / tried / run again), how it stands and why.
+
+- Press a row to open the subthread of that run with its workflow tab in front. A run waiting for approval opens the approval. A run for which no run was made cannot be pressed.
+- Skipped runs in a row are folded into one line with their common reason ("Various reasons" where they differ). One a person declined says "Declined" and is not folded.
+- While the list is pressed or the mouse is over it, no row is added and nothing is folded anew; press "There are new runs" to see what came.
+- 50 are read at first; "Load older runs" reads more.
+- A run with nothing started can be cancelled, one at work stopped, and an ended run of an issue run again (only for an automation over issues). Where the state changed while you were asked, nothing is done and you are asked again.
+- A run whose subthread was archived or deleted stays in the list and says so.
+
+### Try once now
+
+"Try once now" under the header runs it once, also while it is off. Check what would run, then press "Try". **A try is real**: with a push or pull request step it acts outside, and without one it still runs commands and changes files.
+
+- Over issues, choose a number from the list, or type it and press "View this number". Read the whole title and text and tick the box to go on.
+- Where something changed between reading and pressing, the differences are shown and you check again.
+- Where no answer came, press "Send again". It counts as the same request and does not run twice.
+- "Run again" uses the same screen. You check the whole text whoever wrote it.
+
+### The thread list
+
+Automation threads are grouped under "Automations". A row says whether it is on, off or turned off after a problem, how many wait for approval, whether the last run failed or was stopped, and the next time. The "last run" is the one that ended last of those the automation made by itself: tries and runs run again are not counted, and one a person stopped is not shown in red.
+
+#### Which subthreads of runs stay
+
+The subthreads of finished runs are not in the thread list (the list of runs leads to them). One stays where any of these holds:
+
+- the run waits for approval, waits to start or is at work
+- a confirmation or a question is unanswered
+- a run in it has not ended, or a partner is not seen to have stopped
+- another run was made after the run of that fire
+- a conversation in it is not archived (also one with something scheduled)
+- a terminal window is tied to it
+
+**Being unread does not keep one.** A failure or stop shows as "last run" on the automation's row. One that is not kept still stands under its automation while it is open.
+
 ## Approval of issues
 
 Other people can write the title and the body of an issue, so a fire starts only after a person has read all of it and approved.
@@ -61,3 +98,4 @@ Send `{ "issue": number }` or `{ "rerunOf": fireId }` to `POST /api/automations/
 - A tried fire is not counted as a failure and is not cancelled when the automation is turned off.
 - A tried issue is not marked as dealt with: the watch takes it later.
 - Ended fires (`ended` / `skipped` / `failed` / `cancelled`) can be run again. Whoever the author is, the whole text is read and approved, and a new fire and subthread are made. The earlier subthread stays. The issue is then dealt with; one that was not before is given back to the watch if the rerun ends with no run made. The service and host the issue was read from are part of the fingerprint.
+- The list API (`GET /api/threads`) leaves out the subthreads that none of the conditions above keeps; add `doneFires=include` to get all. `GET /api/threads/:id` leaves them out of `subthreads` too and counts them in `doneFireSubthreads`.

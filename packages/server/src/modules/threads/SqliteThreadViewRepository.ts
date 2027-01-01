@@ -21,6 +21,14 @@ export interface ThreadViewRow {
   openActions: { confirm: number; todo: number };
   run: { id: number; status: TaskStatus; engine: RunEngine; stoppedByPerson: boolean } | null;
   batch: { parentThreadId: number; runId: number; held: boolean; state: ThreadBatchState } | null;
+  automation: {
+    enabled: boolean;
+    pausedReason: string | null;
+    nextRunAt: string | null;
+    timeZone: string | null;
+    waitingApproval: number;
+    lastFailure: 'failed' | 'stopped' | null;
+  } | null;
 }
 
 export type ThreadBatchState = 'waiting' | 'running' | 'confirm' | 'done' | 'skipped';
@@ -41,6 +49,8 @@ export interface ThreadViewFilter {
   archived: boolean;
   limit: number;
   offset: number;
+  /** Leaves out the subthreads of fires that are over. */
+  withoutDoneFires?: boolean;
 }
 
 interface ThreadDbRow {
@@ -65,6 +75,13 @@ interface ThreadDbRow {
   batch_run_id: number | null;
   batch_held: number;
   batch_state: ThreadBatchState | null;
+  automation_id: number | null;
+  automation_enabled: number | null;
+  automation_paused_reason: string | null;
+  automation_next_at: string | null;
+  automation_time_zone: string | null;
+  automation_waiting: number;
+  automation_last_failure: 'failed' | 'stopped' | null;
 }
 
 interface ConversationDbRow {
@@ -75,6 +92,18 @@ interface ConversationDbRow {
   project_id: number;
   archived_at: string | null;
   updated_at: string;
+}
+
+function automationOf(row: ThreadDbRow): ThreadViewRow['automation'] {
+  if (row.automation_id === null) return null;
+  return {
+    enabled: row.automation_enabled === 1,
+    pausedReason: row.automation_paused_reason,
+    nextRunAt: row.automation_next_at,
+    timeZone: row.automation_time_zone,
+    waitingApproval: row.automation_waiting,
+    lastFailure: row.automation_last_failure,
+  };
 }
 
 function threadView(row: ThreadDbRow): ThreadViewRow {
@@ -94,6 +123,7 @@ function threadView(row: ThreadDbRow): ThreadViewRow {
     batch: row.batch_parent_id === null || row.batch_run_id === null || row.batch_state === null ? null
       : { parentThreadId: row.batch_parent_id, runId: row.batch_run_id, held: row.batch_held === 1, state: row.batch_state },
     run: row.run_id === null || row.run_status === null || row.run_engine === null ? null : { id: row.run_id, status: row.run_status, engine: row.run_engine, stoppedByPerson: row.run_stopped_by_person === 1 },
+    automation: automationOf(row),
   };
 }
 
@@ -112,6 +142,33 @@ const BATCH_JOIN = `LEFT JOIN run_items item ON item.id = ${latestItemIdSql('t.i
   LEFT JOIN run_steps item_step ON item_step.id = item.run_step_id
   LEFT JOIN runs item_run ON item_run.id = item_step.run_id`;
 
+/**
+ * The subthread `t` of a fire that is over and holds nothing for a person: the list of the automation's fires leads to it.
+ * An automation that runs often makes thousands, which every read of the threads would carry. This is the one place that
+ * says which of them are left out; a screen hides nothing of what it is given.
+ *
+ * It is left in while anything of it is a person's or at work: an unanswered action, a run that has not ended or has a
+ * partner not seen to have stopped, a run made after the fire's own, a conversation that is not archived (one with
+ * something scheduled too), or a terminal window. What is unread does not keep it.
+ */
+const DONE_FIRE = `(t.id, COALESCE(${currentRunSql('t.id')}, 0)) IN (
+    SELECT f.child_thread_id, COALESCE(f.run_id, 0) FROM automation_fires f
+    WHERE f.child_thread_id IS NOT NULL AND f.state NOT IN ('waiting_approval', 'reserved', 'started'))
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = ${currentRunSql('t.id')} AND r.status NOT IN ('review', 'done', 'failed', 'archived'))
+  AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.thread_id = t.id AND a.state = 'open')
+  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.archived_at IS NULL AND (s.for_step = 0 OR s.schedules_left = 1))
+  AND NOT EXISTS (SELECT 1 FROM windows w WHERE w.task_id = t.id)
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_steps p ON p.run_id = r.id WHERE r.task_id = t.id AND p.stop_pending = 1)`;
+
+/**
+ * How the fire that ended last of those the automation made by itself came out, where it did not come out well. One a
+ * person tried is not among them, and one a person stopped is nothing to attend to. Skipped and cancelled fires say
+ * nothing of how a run came out.
+ */
+const LAST_FAILURE = `(SELECT CASE WHEN f.state = 'failed' THEN 'failed' WHEN f.outcome = 'stopped' AND f.reason IS NOT 'stopped_by_user' THEN 'stopped' END
+    FROM automation_fires f WHERE f.automation_id = auto.id AND f.kind = 'due' AND f.state IN ('ended', 'failed')
+    ORDER BY f.ended_at DESC, f.id DESC LIMIT 1)`;
+
 const THREAD_SELECT = `
   SELECT t.id, t.title, t.project_id, t.parent_id, t.main_session_id, t.archived_at, t.archived_with_parent,
     t.created_at, t.updated_at,
@@ -128,8 +185,16 @@ const THREAD_SELECT = `
     item.ended_at IS NULL AS batch_held,
     CASE WHEN item.state = 'merging' THEN 'running'
       WHEN item.state = 'confirm' AND item_step.state != 'running' THEN 'waiting'
-      ELSE item.state END AS batch_state
+      ELSE item.state END AS batch_state,
+    auto.id AS automation_id,
+    auto.enabled AS automation_enabled,
+    auto.paused_reason AS automation_paused_reason,
+    CASE WHEN auto.enabled = 1 THEN auto.next_at END AS automation_next_at,
+    json_extract(auto.trigger_json, '$.timeZone') AS automation_time_zone,
+    (SELECT COUNT(*) FROM automation_fires f WHERE f.automation_id = auto.id AND f.state = 'waiting_approval') AS automation_waiting,
+    ${LAST_FAILURE} AS automation_last_failure
   FROM tasks t ${CURRENT_RUN_JOIN}
+  LEFT JOIN automations auto ON auto.thread_id = t.id
   ${BATCH_JOIN}`;
 
 export class SqliteThreadViewRepository {
@@ -152,10 +217,17 @@ export class SqliteThreadViewRepository {
     return row ? threadView(row) : null;
   }
 
+  /** The subthreads but those of fires that are over, which are only counted (`doneFireChildren`). */
   children(parentId: number): ThreadViewRow[] {
-    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? ORDER BY last_activity_at DESC, t.id DESC`)
+    const rows = this.db.prepare(`${THREAD_SELECT} WHERE t.parent_id = ? AND NOT (${DONE_FIRE}) ORDER BY last_activity_at DESC, t.id DESC`)
       .all(parentId) as ThreadDbRow[];
     return rows.map(threadView);
+  }
+
+  /** Those not archived. */
+  doneFireChildren(parentId: number): number {
+    return this.db.prepare(`SELECT COUNT(*) FROM tasks t WHERE t.parent_id = ? AND t.archived_at IS NULL AND ${DONE_FIRE}`)
+      .pluck().get(parentId) as number;
   }
 
   conversations(taskIds: number[]): ThreadConversationRow[] {
@@ -188,6 +260,7 @@ export class SqliteThreadViewRepository {
       if (filter.parentId !== null) params.push(filter.parentId);
     }
     conditions.push(filter.archived ? 't.archived_at IS NOT NULL' : 't.archived_at IS NULL');
+    if (filter.withoutDoneFires) conditions.push(`NOT (${DONE_FIRE})`);
     return { where: `WHERE ${conditions.join(' AND ')}`, params };
   }
 }

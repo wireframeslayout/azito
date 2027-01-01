@@ -76,10 +76,13 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
         </div>
       )}
       {waitingItem !== null && (
-        <Button size="sm" variant="primary" data-press={pressValue('batch-answer', String(threadId), waitingItem.source, waitingItem.id)}
-          onClick={() => onOpenItem(waitingItem)}>
-          {t(waitingItem.source === 'run_item' ? 'workflow.batch.answerBatch' : 'workflow.batch.answerSub')}
-        </Button>
+        <>
+          <p className="workflow-meta">{t(waitingItem.source === 'run_item' ? 'workflow.batch.asksBatch' : 'workflow.batch.asksSub')}</p>
+          <Button size="sm" variant="primary" data-press={pressValue('batch-answer', String(threadId), waitingItem.source, waitingItem.id)}
+            onClick={() => onOpenItem(waitingItem)}>
+            {t('workflow.batch.answer')}
+          </Button>
+        </>
       )}
     </li>
   );
