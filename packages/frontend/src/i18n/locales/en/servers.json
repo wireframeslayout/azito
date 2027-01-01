@@ -289,7 +289,9 @@
       "deleteEntryOnly": "Delete server entry only",
       "rowFailed": "The server entry could not be deleted: {{reason}}",
       "stepsLabel": "What was done on the host",
+      "manualCommands": "Manual commands (review before running)",
       "reasons": {
+        "hostResultDetail": "Host result: {{reason}}",
         "appControlBlocked": "Windows application control is blocking misao.",
         "unsupportedOs": "This operation is not supported on this host.",
         "daemonUnreachable": "The misao service could not be reached.",

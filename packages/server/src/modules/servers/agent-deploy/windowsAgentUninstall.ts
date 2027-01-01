@@ -88,13 +88,15 @@ function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; 
 
 const failed = (id: UninstallStepId, err: unknown): UninstallStep => {
   const detail = err instanceof Error ? err.message : String(err);
-  return { id, outcome: 'failed', detail, ...(detail in { app_control_blocked: true, unsupported_os: true, daemon_unreachable: true, protocol_incompatible: true } ? { detailCode: detail } : {}) };
+  const knownCode = detail in { app_control_blocked: true, unsupported_os: true, daemon_unreachable: true, protocol_incompatible: true } ? detail : undefined;
+  return { id, outcome: 'failed', detail, detailCode: knownCode ?? 'hostResultDetail', detailValues: { reason: detail } };
 };
-const skipped = (id: UninstallStepId, detail: string, detailCode?: string, detailValues?: Record<string, string | number>): UninstallStep => ({ id, outcome: 'skipped', detail, ...(detailCode ? { detailCode, detailValues } : {}) });
+const skipped = (id: UninstallStepId, detail: string, detailCode = 'hostResultDetail', detailValues: Record<string, string | number> = { reason: detail }): UninstallStep => ({ id, outcome: 'skipped', detail, detailCode, detailValues });
 
 async function step(id: UninstallStepId, action: () => Promise<ScriptOutcome>): Promise<UninstallStep> {
   try {
-    return { id, ...(await action()) };
+    const result = await action();
+    return { id, ...result, ...(result.detail && !result.detailCode ? { detailCode: 'hostResultDetail', detailValues: { reason: result.detail } } : {}) };
   } catch (err) {
     return failed(id, err);
   }
@@ -170,7 +172,8 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
       return identity !== undefined && await taskOwnedByHost(host, xml, facts.userId) && await isHostNode(host, identity.nodePath, facts.nodePath);
     }, `have the form the AZITO install writes for ${envFile}, with this host's node.exe`);
   } catch (err) {
-    removal = { step: { outcome: 'failed', detail: err instanceof Error ? err.message : String(err) }, foreign: false };
+    const detail = err instanceof Error ? err.message : String(err);
+    removal = { step: { outcome: 'failed', detail, detailCode: 'hostResultDetail', detailValues: { reason: detail } }, foreign: false };
   }
   steps.push({ id: 'task', ...removal.step });
 

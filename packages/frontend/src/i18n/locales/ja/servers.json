@@ -289,7 +289,9 @@
       "deleteEntryOnly": "サーバーの登録だけを削除",
       "rowFailed": "サーバーの登録を削除できませんでした: {{reason}}",
       "stepsLabel": "ホストで行ったこと",
+      "manualCommands": "手作業で実行するコマンド（内容を確認してください）",
       "reasons": {
+        "hostResultDetail": "ホストからの結果: {{reason}}",
         "appControlBlocked": "Windows のアプリ制御に misao の実行を止められています。",
         "unsupportedOs": "このホストではこの操作に対応していません。",
         "daemonUnreachable": "misao サービスに接続できませんでした。",

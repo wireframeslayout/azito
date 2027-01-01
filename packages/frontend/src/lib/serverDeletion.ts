@@ -104,7 +104,12 @@ export function leftBehindOf(steps: readonly UninstallStep[]): UninstallStep[] {
 
 /** The commands a step's text asks the person to run (one per line), to be shown where they can be copied. */
 export function commandsOf(steps: readonly UninstallStep[]): string[] {
-  const commands = steps.flatMap((s) => (s.detail ?? '').split('\n').map((l) => l.trim()).filter((l) => /^Remove-NetFirewallRule -Name '/.test(l)));
+  const commands = steps.flatMap((s) => (s.detail ?? '').split('\n').flatMap((line) => {
+    const l = line.trim();
+    if (/^Remove-NetFirewallRule -Name '/.test(l)) return [l];
+    const taskDelete = /(?:^|\s)(schtasks \/Delete\b.*)$/i.exec(l)?.[1];
+    return taskDelete ? [taskDelete] : [];
+  }));
   return [...new Set(commands)];
 }
 

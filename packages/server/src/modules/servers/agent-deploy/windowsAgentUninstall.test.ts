@@ -158,10 +158,17 @@ describe('uninstallWindowsAgent', () => {
     ]);
     expect(result.ok).toBe(false);
     expect(result.steps.filter((s) => s.id.endsWith('HarnessMcp'))).toEqual([
-      { id: 'claudeHarnessMcp', outcome: 'failed', detail: 'settings failed' },
+      { id: 'claudeHarnessMcp', outcome: 'failed', detail: 'settings failed', detailCode: 'hostResultDetail', detailValues: { reason: 'settings failed' } },
       { id: 'codexHarnessMcp', outcome: 'done' },
     ]);
     expect(result.steps.find((s) => s.id === 'folder')?.outcome).toBe('done');
+  });
+
+  it('gives every supplemental server detail a reason code, including failed, done and absent outcomes', async () => {
+    const host = new FakeUninstallHost({ AzitoAgent: { xml: AGENT_XML, running: true } });
+    host.answers['Looking for processes still running from the agent folder'] = 'HIDDEN|4242|mystery.exe';
+    const result = await run(host);
+    expect(result.steps.filter((step) => step.detail !== undefined).every((step) => step.detailCode !== undefined)).toBe(true);
   });
 
   it('keeps both MCP registrations when the agent task cannot be removed', async () => {

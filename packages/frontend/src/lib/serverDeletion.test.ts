@@ -316,6 +316,10 @@ describe('what the removal left on the host', () => {
     expect(commandsOf([MISAO])).toEqual([]);
   });
 
+  it('keeps the manual Task Scheduler deletion command available for copying', () => {
+    expect(commandsOf([{ id: 'task', outcome: 'failed', detail: 'delete it by hand: schtasks /Delete /TN AzitoAgent /F' }])).toEqual(['schtasks /Delete /TN AzitoAgent /F']);
+  });
+
   it('are handed to the screen when the row is deleted after a host removal that left something, and not when it left nothing or the host was not touched', async () => {
     const withRule = calls({ uninstallHost: vi.fn(async () => ({ ok: true, steps: [{ id: 'task', outcome: 'done' }, FIREWALL] })) });
     const a = screen(deletionReducer(IDLE_DELETION, { type: 'open' }));
