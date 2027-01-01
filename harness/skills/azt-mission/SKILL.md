@@ -44,6 +44,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer ${AZITO_UI_TO
 |---|---|
 | `200` | Step 2 へ |
 | `404` | ハブが古い（`batch-standard` が無い）。理由を言って **Unit のやり方へ** |
+| `409` | 利用者が写した `batch-standard` の定義が壊れている。画面のワークフローの定義で理由を見てもらい、終了する |
 | `401` / `403` | オペレーターの鍵が無い。伝えて終了する |
 | `000` | ハブに接続できない（`AZITO_URL` を確認）。伝えて終了する |
 
@@ -202,15 +203,15 @@ curl -s -X POST -H "Authorization: Bearer ${AZITO_UI_TOKEN}" -H "Content-Type: a
 
 ## Step 6: 進み具合を見て、止まったら知らせる
 
-**30 秒以上の間隔**で見る。1 回の Bash 呼び出しの中で繰り返すときは、次の形にする:
+**30 秒以上の間隔**で見る。1 回の Bash 呼び出し（timeout は 600000）の中で繰り返すときは、次の形にする:
 
 ```bash
 for i in $(seq 1 18); do
-  R=$(curl -sf -H "Authorization: Bearer ${AZITO_UI_TOKEN}" "${AZITO_URL:-http://localhost:3001}/api/threads/${PARENT_ID}/workflow-runs/${RUN_ID}") || { sleep 30; continue; }
+  sleep 30
+  R=$(curl -sf -H "Authorization: Bearer ${AZITO_UI_TOKEN}" "${AZITO_URL:-http://localhost:3001}/api/threads/${PARENT_ID}/workflow-runs/${RUN_ID}") || continue
   echo "$R" | jq -c '{status, active, nothingMerged, prUrl: (.prUrl != null),
     steps: [.steps[] | {id, status, items: [.items[]? | {thread: .threadId, state, now: .current.label, waiting: (.waitingItem != null)}]}]}'
   echo "$R" | jq -e '(.active | not) or ([.steps[] | .waitingItem, (.items[]?.waitingItem)] | any(. != null))' > /dev/null && break
-  sleep 30
 done
 ```
 

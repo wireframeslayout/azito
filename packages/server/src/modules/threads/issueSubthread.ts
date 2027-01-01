@@ -75,13 +75,15 @@ export function issueNumberIn(
   thread: { source: string; sourceRef: string | null }, repository: RepositoryPlace, repositories: readonly RepositoryPlace[],
 ): number | null {
   const [target] = registeredAmong([repository]);
-  const number = /(?:#|\/issues\/)(\d+)\/?$/.exec(thread.sourceRef ?? '')?.[1];
-  if (!target?.host || thread.source === 'local' || number === undefined) return null;
-  const at = issueAt(thread.sourceRef!);
+  const { source, sourceRef } = thread;
+  if (!target?.host || source === 'local' || sourceRef === null) return null;
+  // A URL may go on past the number (a comment's anchor): the number is the one the URL is read to name.
+  const at = issueAt(sourceRef);
   if (at && (at.host.toLowerCase() !== target.host || at.repository.toLowerCase() !== target.path)) return null;
+  const number = /#(\d+)$/.exec(at?.key ?? sourceRef)?.[1];
+  if (number === undefined) return null;
   const issue = at ?? { host: target.host, key: `${target.path}#${number}` };
-  const from = { source: thread.source, sourceRef: thread.sourceRef! };
-  return isFrom(from, issue, target, registeredAmong(repositories)) ? Number(number) : null;
+  return isFrom({ source, sourceRef }, issue, target, registeredAmong(repositories)) ? Number(number) : null;
 }
 
 /**

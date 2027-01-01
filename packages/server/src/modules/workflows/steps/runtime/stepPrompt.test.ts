@@ -127,9 +127,9 @@ describe('stepPrompt: evaluate', () => {
 describe('stepPrompt: the push of a batch', () => {
   const push = { name: 'sk', layer: 'builtin', body: '{{task.pushTaskDescription}}', files: [] };
   const repository = { id: 4, provider: 'github', url: 'https://github.com/o/r', owner: 'o', repoName: 'r', tokenDigest: 'x' };
-  const pushing = (ofBatch: boolean, more: Partial<StepStart['target']> = {}) => {
+  const pushing = (ofBatch: boolean, more: Partial<StepStart['target']> = {}, verify: StepStart['verify'] = 'push') => {
     const base = start().target;
-    return stepPrompt(start({ ofBatch, skill: push, writes: true, target: { ...base, repository, ...more } }), place, 'c');
+    return stepPrompt(start({ ofBatch, verify, skill: push, writes: true, target: { ...base, repository, ...more } }), place, 'c');
   };
 
   it('leaves the pull request to the hub, and has none edited', () => {
@@ -138,8 +138,10 @@ describe('stepPrompt: the push of a batch', () => {
     expect(pushing(false)).toContain('Push the implementation and create a Pull Request.');
   });
 
-  it('keeps it with the agent where the hub could not open one', () => {
+  it('keeps it with the agent where the hub would not open one', () => {
     expect(pushing(true, { repository: null })).toContain('Push the implementation and create a Pull Request.');
+    // Only the push of a `verify = "push"` step is looked at by the hub.
+    expect(pushing(true, {}, null)).toContain('Push the implementation and create a Pull Request.');
   });
 
   it('hands the agent that has to open it the title and body as data', () => {

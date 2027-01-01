@@ -84,10 +84,11 @@ const retryLine = (cause: RetryCause): string => `Step ${laneName(cause) ?? caus
 
 /**
  * The PR of a run with a batch is written by the hub, which lists the sub-threads: the agent, whose push script would
- * open one with words of its own, is told not to. Only where the hub can: a registered repository, and a PR wanted.
+ * open one with words of its own, is told not to. Only where the hub will: a step whose push it checks, a registered
+ * repository, and a PR wanted.
  */
-const hubOpensPr = ({ ofBatch, target }: StepStart): boolean => (
-  ofBatch && !target.task.skipPr && Boolean(target.repository?.owner && target.repository.repoName)
+const hubOpensPr = ({ ofBatch, verify, target }: StepStart): boolean => (
+  ofBatch && verify === 'push' && !target.task.skipPr && Boolean(target.repository?.owner && target.repository.repoName)
 );
 
 const HUB_OPENS_PR = {

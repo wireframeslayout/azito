@@ -76,7 +76,9 @@ See [how it works](./sessions.md#carrying-out-several-sub-threads).
 
 ## Changing it
 
-Copy “まとめて進める” on the workflow definitions screen; your copy is used (project, then global, then builtin).
+Open the definition (TOML) of “まとめて進める” on the workflow definitions screen, and put your changed copy in the hub's data
+folder as `workflows/batch-standard.toml` (for one project, `workflows/projects/<project id>/batch-standard.toml`). It is then
+used (project, then global, then builtin). The screen does not write definitions.
 
 ## Limits
 
