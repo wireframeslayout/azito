@@ -43,3 +43,18 @@ it('leads to the run that already went on, instead of going on again', () => {
   screen.getByRole('button', { name: 'Open the run that went on' }).click();
   expect(selectRun).toHaveBeenCalledWith(3);
 });
+
+it('says of a run that took nothing in why it went no further, and offers to go on from it', () => {
+  mount(run({ nothingMerged: true }));
+  expect(screen.getByText(/nothing to take in/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Go on from here' })).toBeInTheDocument();
+});
+
+it('offers to go on from a finished run that skipped a sub-thread, and none from one that took all in', () => {
+  const ran = (state: string) => run({ steps: [{ items: [{ state: 'done', threadId: 1, after: [] }, { state, threadId: 2, after: [] }], partners: [] }] } as never);
+  mount(ran('skipped'));
+  expect(screen.getByRole('button', { name: 'Go on from here' })).toBeInTheDocument();
+  cleanup();
+  mount(ran('done'));
+  expect(screen.queryByRole('button', { name: 'Go on from here' })).toBeNull();
+});

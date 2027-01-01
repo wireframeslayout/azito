@@ -96,7 +96,11 @@ export const targetViewSchema = z.object({
   taskSkipPr: z.boolean(),
   skipPr: z.boolean(),
   /** The worktree the run goes on in, with the number of files in it that are not committed. */
-  continues: z.object({ path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative() }).nullable(),
+  continues: z.object({
+    path: z.string(), branch: z.string(), uncommittedFiles: z.number().int().nonnegative(),
+    /** A run of the thread has recorded a PR of this branch: it is used again. */
+    hasPullRequest: z.boolean(),
+  }).nullable(),
   repository: z.object({
     provider: z.string(), url: z.string().nullable(), owner: z.string().nullable(), repoName: z.string().nullable(),
   }).nullable(),
@@ -231,6 +235,8 @@ export const workflowRunProgressSchema = z.object({
   status: z.string(),
   /** It ended because a person stopped it. */
   stoppedByPerson: z.boolean(),
+  /** It finished with every sub-thread of its batch skipped: nothing after the batch was run. */
+  nothingMerged: z.boolean(),
   /** It may still move on. */
   active: z.boolean(),
   /** A stop is under way. */

@@ -1,16 +1,20 @@
+import type { PrOtherBase } from '@azito/shared';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
 import { runGit } from '../../../git/runGit';
-import type { IProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
+import type { IProjectRepository, ProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
 import type { RunRef } from '../../../runs/Run';
 import type { IServerRepository } from '../../../servers/Server';
 import type { IServerTransport } from '../../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../../servers/transport/TransportFactory';
 import type { ITaskRepository } from '../../../tasks/Task';
-import { findOrCreatePullRequest, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
+import { findOrCreatePullRequest, outsidePullRequestContent, pullRequestContent } from '../../../tasks/execution/PullRequestCreator';
 import { isPushed, readBranchHeads, type BranchHeads } from '../../../tasks/execution/PushVerifier';
-import type { RunTarget } from '../../snapshot/RunSnapshotContent';
+import { isAsTheHubWroteIt } from '../../batch/batchPullRequest';
+import { issueNumberIn } from '../../../threads/issueSubthread';
+import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
+import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
@@ -19,12 +23,12 @@ import type { StepWorkspace } from './StepWorkspace';
 export interface PushCheckDeps {
   db: SqliteDatabase;
   store: Pick<SqliteStepsRunStore, 'snapshot'>;
-  taskRepo: Pick<ITaskRepository, 'findByRun'>;
+  taskRepo: Pick<ITaskRepository, 'findByRun' | 'findThreadTask'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   workspace: Pick<StepWorkspace, 'assertPlace'>;
-  projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
-  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'getBranchHeadSha' | 'getDefaultBranch' | 'hasCredential'>;
+  projectRepo: Pick<IProjectRepository, 'findRepositoryById' | 'findById'>;
+  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'updatePullRequestBody' | 'getBranchHeadSha' | 'getDefaultBranch' | 'hasCredential'>;
   warn(message: string): void;
   /** How long to wait before each further try of what may only have failed for a moment. */
   retryDelaysMs?: readonly number[];
@@ -102,7 +106,7 @@ export class PushCheck {
     if (!isPushed(heads)) lacks.push({ kind: 'not_pushed' });
     if (lacks.length > 0) return { type: 'missing', lacks };
     if (target.task.skipPr) return { type: 'verified', prUrl: null };
-    return this.pullRequest(run, target, { name: branch!, head: heads.localSha }, calledOff);
+    return this.pullRequest(run, snapshot, { name: branch!, head: heads.localSha }, calledOff);
   }
 
   /** The reasons of the place are words of the hub's; what follows them names paths and is left out. */
@@ -195,11 +199,16 @@ export class PushCheck {
    * The repository is asked itself whether the branch is where the work is: `origin` can be another one than the
    * registered, and a PR there would be of other work, however the remote's URL is written.
    */
-  private async pullRequest(run: RunRef, target: RunTarget, branch: PushedBranch, calledOff: AbortSignal): Promise<PushVerdict> {
+  private async pullRequest(run: RunRef, snapshot: WorkflowRunSnapshot, branch: PushedBranch, calledOff: AbortSignal): Promise<PushVerdict> {
+    const { target } = snapshot;
     const asked = target.repository;
     if (!asked?.owner || !asked.repoName) return { type: 'pr_not_checked' };
     const repository = this.deps.projectRepo.findRepositoryById(asked.id);
     if (!repository || !isRepositoryOfStart(asked, repository)) throw new Unverifiable('repository_changed');
+    // The PR of a run with a batch lists its sub-threads; the hub writes it, or hands it to the agent that has to.
+    const batch = snapshot.batch
+      ? readBatchPullRequest(this.deps.db, run, snapshot, this.deps.taskRepo, repository, this.repositoriesOf(run))
+      : null;
     const find = (signal: AbortSignal) => findOwnPullRequest(this.deps.gitProvider, repository, branch.name, { signal });
     const head = (signal: AbortSignal) => this.deps.gitProvider.getBranchHeadSha(repository, branch.name, { signal });
     const defaultBranch = (signal: AbortSignal) => this.deps.gitProvider.getDefaultBranch(repository, { signal });
@@ -207,14 +216,14 @@ export class PushCheck {
     if (!this.deps.gitProvider.hasCredential(repository)) {
       // A public repository answers without a key; whatever else comes of it says nothing.
       const seen = await this.within(calledOff, find).catch(() => null);
-      if (!seen) return { type: 'keyless_no_pr' };
+      if (!seen) return { type: 'keyless_no_pr', ...(batch && { content: batch }) };
       const there = await this.settledHead(calledOff, () => this.within(calledOff, head), branch.head).catch((err: unknown) => {
         if (calledOff.aborted) throw err;
         return undefined;
       });
       if (there === undefined) return { type: 'pr_not_checked' };
       if (there !== branch.head) throw elsewhere;
-      return this.withPullRequest(seen);
+      return this.withPullRequest(seen, target.branches.target, () => this.within(calledOff, defaultBranch));
     }
     const there = await this.settledHead(calledOff, () => this.read(calledOff, head), branch.head);
     if (there !== branch.head) {
@@ -225,15 +234,28 @@ export class PushCheck {
     const params = {
       head: branch.name,
       base: target.branches.target === '' ? undefined : target.branches.target,
-      ...pullRequestContent(run.taskId, target.task),
+      ...(batch ?? this.contentOf(run, target, repository)),
     };
-    const { pr } = await findOrCreatePullRequest(
+    const { pr, created } = await findOrCreatePullRequest(
       () => this.read(calledOff, find),
       // Read before, and by itself, so that only the reading is tried again: the creation is asked once.
       async (made) => this.open(repository, { ...made, base: made.base ?? await this.read(calledOff, defaultBranch) }, find, calledOff),
       params,
     );
-    return this.withPullRequest(pr);
+    if (!created && batch) await this.rewrite(repository, pr, batch.body, calledOff);
+    // Also one that was not there before: someone may have opened it while the hub was about to (`open`).
+    return this.withPullRequest(pr, target.branches.target, () => this.read(calledOff, defaultBranch));
+  }
+
+  private repositoriesOf(run: RunRef): ProjectRepository[] {
+    return this.deps.projectRepo.findById(this.deps.taskRepo.findByRun(run)!.projectId!)!.repositories;
+  }
+
+  /** The title and body of the PR of a run without a batch. */
+  private contentOf(run: RunRef, { task }: RunTarget, repository: ProjectRepositoryWithToken): { title: string; body: string } {
+    if (!task.external) return pullRequestContent(run.taskId, task);
+    const from = this.deps.taskRepo.findThreadTask(run.taskId)!;
+    return outsidePullRequestContent(run.taskId, task.title, issueNumberIn(from, repository, this.repositoriesOf(run)));
   }
 
   /** What the service says the branch is at, read again a while as long as it is not yet what was just pushed. */
@@ -247,10 +269,37 @@ export class PushCheck {
     }
   }
 
-  private withPullRequest(pr: RemotePullRequest): PushVerdict {
+  /**
+   * A run that went on from another lists what is in now on the PR the first one opened, where its body is still as the
+   * hub wrote it. The PR is there either way, so a failure is only told to the log.
+   */
+  private async rewrite(repository: ProjectRepositoryWithToken, pr: RemotePullRequest, body: string, calledOff: AbortSignal): Promise<void> {
+    if (pr.body === null || pr.body === body || !isAsTheHubWroteIt(pr.body)) return;
+    try {
+      await this.within(calledOff, (signal) => this.deps.gitProvider.updatePullRequestBody(repository, pr.number, body, { signal }));
+    } catch (err) {
+      const why = err instanceof GitProviderHttpError ? err.status : 'no answer';
+      this.deps.warn(`[steps] the body of pull request ${pr.number} was not brought up to date: ${why}`);
+    }
+  }
+
+  private verified(pr: RemotePullRequest, otherBase?: PrOtherBase): PushVerdict {
     const prUrl = pullRequestUrl(pr.htmlUrl);
     if (!prUrl) throw new Unverifiable('pr_url_missing');
-    return { type: 'verified', prUrl };
+    return { type: 'verified', prUrl, ...(otherBase && { otherBase }) };
+  }
+
+  /**
+   * A pull request that was there already is used as it is: its target is not changed and no second one is made. Where
+   * that is not the branch the run was shown (`target`; empty: the default branch), the run says so.
+   */
+  private async withPullRequest(pr: RemotePullRequest, target: string, defaultBranch: () => Promise<string>): Promise<PushVerdict> {
+    const shown = target !== '' ? target : await defaultBranch().catch(() => {
+      this.deps.warn(`[steps] the default branch could not be read: pull request ${pr.number}'s target was not compared`);
+      return '';
+    });
+    const other = shown !== '' && pr.baseBranch !== '' && pr.baseBranch !== shown;
+    return this.verified(pr, other ? { number: pr.number, base: pr.baseBranch, shown } : undefined);
   }
 
   /**
@@ -268,6 +317,11 @@ export class PushCheck {
       const opened = await this.read(calledOff, find).catch(() => null);
       if (opened) return opened;
       if (isPassing(err)) throw new Unverifiable('pr_unreachable');
+      // A branch to open it into that is gone is named: a person can bring it back, or open the PR by hand.
+      const base = params.base!;
+      const gone = await this.read(calledOff, (signal) => this.deps.gitProvider.getBranchHeadSha(repository, base, { signal }))
+        .then((head) => head === null, () => false);
+      if (gone) throw new Unverifiable(`pr_base_missing: ${base}`);
       const { status } = err as GitProviderHttpError;
       throw new Unverifiable(`${status === 422 ? 'pr_create_invalid' : 'pr_create_refused'}: ${status}`);
     }

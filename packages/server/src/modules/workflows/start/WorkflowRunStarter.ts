@@ -32,6 +32,7 @@ import type { GitProviderService } from '../../git/providers/GitProviderService'
 import { startBasis } from './startBasis';
 import { threadProblems } from './threadProblems';
 import { WithdrawnStarts } from './withdrawnStarts';
+import { isRunNothingMerged } from '../../../shared/db/nothingMerged';
 import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
@@ -246,6 +247,7 @@ export class WorkflowRunStarter {
       number: summary.number,
       status: summary.status,
       stoppedByPerson: isRunStoppedByPerson(summary.status, rows),
+      nothingMerged: isRunNothingMerged(summary.status, rows),
       active,
       stopping,
       unstopped: !stopping && this.deps.rows.stopPending(runId).length > 0,
@@ -341,7 +343,10 @@ export class WorkflowRunStarter {
         workflow: described.workflow,
         steps: described.steps,
         ...(described.batch && { batch: resumedView(described.batch, resumed!) }),
-        target: targetView(target, described.uncommittedFiles, task.skipPr),
+        target: targetView(
+          target, described.uncommittedFiles, task.skipPr,
+          target.continues !== undefined && this.deps.runs.hasPullRequest(thread.id, target.continues.branch),
+        ),
         previousWorktree: this.deps.runs.lastWorktree(thread.id),
         externalText: target.task.external ?? null,
         problems,

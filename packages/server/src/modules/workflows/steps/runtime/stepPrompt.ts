@@ -82,6 +82,22 @@ function previousLines(result: PreviousResult): string {
 
 const retryLine = (cause: RetryCause): string => `Step ${laneName(cause) ?? cause.stepId} failed: ${setIn(cause.reason ?? '(no reason)')}`;
 
+/**
+ * The PR of a run with a batch is written by the hub, which lists the sub-threads: the agent, whose push script would
+ * open one with words of its own, is told not to. Only where the hub will: a step whose push it checks, a registered
+ * repository, and a PR wanted.
+ */
+const hubOpensPr = ({ ofBatch, verify, target }: StepStart): boolean => (
+  ofBatch && verify === 'push' && !target.task.skipPr && Boolean(target.repository?.owner && target.repository.repoName)
+);
+
+const HUB_OPENS_PR = {
+  pushTaskDescription: 'Push the implementation. Do NOT create a Pull Request (set AZITO_SKIP_PR=1): the hub opens it after the '
+    + 'push. Do not edit or close a Pull Request either.',
+  pushRules: '',
+  pushOutput: 'Report the branch name that was pushed.',
+};
+
 function templateVars(step: StepStart, place: StepPlace): Record<string, Record<string, string>> {
   const { target } = step;
   const defaultBranch = target.branches.base ?? '';
@@ -92,6 +108,10 @@ function templateVars(step: StepStart, place: StepPlace): Record<string, Record<
       description: target.task.description,
       plan: step.previous.length > 0 ? PLAN_FROM_EARLIER_STEPS : NO_PLAN,
       ...pushPromptTexts({ skipPr: target.task.skipPr, targetBranch: target.branches.target, baseBranch: target.branches.base }, defaultBranch),
+      // A PR against the branch the work starts from: that branch is not to be made from itself where it is gone.
+      ...(target.branches.target !== '' && target.branches.target === target.branches.base
+        && { targetBranch: `- PR target branch: ${target.branches.target}` }),
+      ...(hubOpensPr(step) && HUB_OPENS_PR),
       gitProvider: target.repository?.provider ?? 'github',
       branchName: place.branch,
     },
@@ -126,6 +146,21 @@ export function stepPrompt(step: StepStart, place: StepPlace, code: string): str
   ].filter((part) => part !== null).join('\n\n');
 }
 
+/** The title and body the hub would have opened the PR with, where the agent has to open it. */
+function givenContent(lacks: readonly PushLack[]): string[] {
+  const content = lacks.flatMap((lack) => (lack.kind === 'no_pr' && lack.content ? [lack.content] : []))[0];
+  if (!content) return [];
+  return [
+    'Open it with exactly the title and body below, changing nothing: write the body to a file outside the worktree and pass that '
+      + 'file (`--body-file` of `gh`, `--description` of `glab`). Leave a pull request that is open already as it is.',
+    '',
+    dataBlock('Title of the pull request', [content.title], 'is to be copied as it is'),
+    '',
+    dataBlock('Body of the pull request', [content.body], 'is to be copied as it is'),
+    '',
+  ];
+}
+
 const LACK_TEXT: Record<PushLack['kind'], (lack: PushLack) => string> = {
   uncommitted: (lack) => `${(lack as { files: number }).files} file(s) in the worktree are not committed.`,
   not_pushed: () => 'The commit checked out is not the one `origin` has for the work branch: push it. If `origin` is ahead, '
@@ -141,6 +176,7 @@ export function pushMissingMessage(lacks: readonly PushLack[], code: string): st
     '',
     ...lacks.map((lack) => `- ${LACK_TEXT[lack.kind](lack)}`),
     '',
+    ...givenContent(lacks),
     `Finish it, then report the step with ${reportWith(code)}.`,
   ].join('\n');
 }

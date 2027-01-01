@@ -457,7 +457,8 @@
           "working": "動いています",
           "fresh": "新しい返事があります",
           "halted": "止めました",
-          "batchDone": "まとめは済み"
+          "batchDone": "まとめは済み",
+          "nothingMerged": "取り込みはありませんでした"
         },
         "automations": "オートメーション",
         "automation": {
@@ -1022,7 +1023,8 @@
       "unshown": "表示されない文があります。「元の文を見る」で読めます",
       "earlierFor": "「{{question}}」に書いた答え（前に書いた答え。送りません）",
       "earlierDropped": "古い控えは消えました（残るのは新しい 10 件です）",
-      "wideTable": "横に長い表があります。右に続きがあります（横に動かせます）"
+      "wideTable": "横に長い表があります。右に続きがあります（横に動かせます）",
+      "hubText": "AZITO がまとめた結果です"
     },
     "todo": {
       "done": "済みにする",
@@ -1503,7 +1505,8 @@
       "stopped": "止めました",
       "ended": "終わりました（止めたか、失敗しました）",
       "stopping": "止めています",
-      "unstopped": "止まったことを確かめられていません"
+      "unstopped": "止まったことを確かめられていません",
+      "nothing_merged": "終わりました（取り込みはありません）"
     },
     "start": {
       "title": "ワークフローを始める",
@@ -1575,7 +1578,14 @@
       },
       "previewLabel": "動く内容",
       "items": "件数",
-      "parallel": "同時に進める数"
+      "parallel": "同時に進める数",
+      "prTarget": {
+        "same": "PR の向き先: {{branch}}",
+        "other": "PR の向き先: {{branch}}（元の枝 {{base}} とは違います）",
+        "defaultBranch": "PR の向き先: リポジトリの既定の枝",
+        "previous": "前の PR を使います。向き先はその PR のままです。",
+        "ifOpen": "開いている PR があれば、その向き先のままです。"
+      }
     },
     "run": {
       "tab": "ワークフロー",
@@ -1600,7 +1610,8 @@
       "summary": "結果の要約（エージェントの文）",
       "reason": "理由",
       "openItem": "確認の項目を開く",
-      "pressedChanged": "内容が変わりました。もう一度押してください。"
+      "pressedChanged": "内容が変わりました。もう一度押してください。",
+      "prOtherBase": "PR #{{number}} は {{base}} 向きです（確かめでは {{shown}}）。向き先は変えていません。"
     },
     "kept": {
       "title": "作業フォルダーを残しました",
@@ -1753,9 +1764,11 @@
       "repository_changed": "登録されているリポジトリが、始めた時と変わっています。",
       "git_failed": "git を実行できませんでした。",
       "check_failed": "確かめる途中で失敗しました。",
+      "nothing_merged": "すべてのサブスレッドをとばしたので、取り込んだものはありません。後ろのステップは動かしていません。",
       "pushed_elsewhere": "push した先と、登録したリポジトリが違います（登録したリポジトリのこの枝に、いまの先頭がありません）。",
       "pr_create_invalid": "PR の作成を受け付けられませんでした（{{n}}）。取り込み先の枝と、登録したリポジトリを確かめてください。",
-      "pr_url_missing": "PR の返事に URL がありませんでした。"
+      "pr_url_missing": "PR の返事に URL がありませんでした。",
+      "pr_base_missing": "向き先の枝 {{n}} が登録したリポジトリに無いため、PR を作れませんでした。枝を戻すか、手で PR を作ってから「自分でやったので確かめ直す」を選んでください。"
     },
     "threads": "サブスレッド",
     "runsEach": "サブスレッドを 1 件ずつ「{{workflow}}」で進める",
@@ -1844,7 +1857,8 @@
         "owned_by_batch": "ほかのまとめが、サブスレッドを進めています。",
         "item_run_active": "サブスレッドで別の実行が動いています。",
         "batch_interrupted": "まとめが途中で止まりました。",
-        "waiting_to_stop": "サブスレッドが止まるのを待っています:"
+        "waiting_to_stop": "サブスレッドが止まるのを待っています:",
+        "nothing_merged": "取り込んだものがありません。"
       },
       "next": {
         "insufficient_resources": "空くと自動で始まります。急ぐときは、ほかの作業を止めてください。",
@@ -1896,19 +1910,16 @@
         "item_run_active": "その実行が終わってから始め直してください。",
         "batch_interrupted": "続きから始めてください。",
         "waiting_to_stop": "止まるまで待ってください。サブスレッドを開いて確かめられます。",
-        "start_refused_retrying": "自動でもう一度試します。"
+        "start_refused_retrying": "自動でもう一度試します。",
+        "nothing_merged": "やり直すものがあれば「続きから始める」で進められます。"
       },
       "openResumed": "続きの実行を開く",
       "asksBatch": "まとめの確認を待っています",
       "asksSub": "サブスレッドの中の確認・質問を待っています",
       "answer": "答える",
       "asking_one": "あなたの答えを待っています（{{count}} 件）",
-      "asking_other": "あなたの答えを待っています（{{count}} 件）"
-    },
-    "push": {
-      "checking": "push を確かめています",
-      "pr_not_checked": "PR は確かめていません",
-      "accepted_unchecked": "確かめずに済みにしました"
+      "asking_other": "あなたの答えを待っています（{{count}} 件）",
+      "nothingMerged": "取り込むものがなかったので、後ろのステップ（レビューや PR 作成）には進みませんでした。"
     },
     "batchStart": {
       "title": "対象",
@@ -1975,7 +1986,8 @@
         "each_one": "1 件ずつ: {{workflow}}（{{count}} 段階）",
         "each_other": "1 件ずつ: {{workflow}}（{{count}} 段階）",
         "fix_one": "ぶつかったとき: {{workflow}}（{{count}} 段階）",
-        "fix_other": "ぶつかったとき: {{workflow}}（{{count}} 段階）"
+        "fix_other": "ぶつかったとき: {{workflow}}（{{count}} 段階）",
+        "uncheckedPr": "ハブは PR を確かめません。エージェントが作ることがあります。"
       },
       "issues": {
         "title": "イシューから加える",
@@ -2004,7 +2016,8 @@
       "footParallel": "同時に {{count}} 件",
       "foot": {
         "onePr": "最後に PR を 1 つ作ります",
-        "noPr": "PR は作りません"
+        "noPr": "PR は作りません",
+        "uncheckedPr": "PR はハブが確かめません"
       },
       "footSeparator": "・",
       "laterRequest": "まとめた後の依頼文（後のステップに渡ります）",
@@ -2014,6 +2027,11 @@
       "notRun": "直した依頼文は、いまのままでは動きません。動かすには「やり直す」を選んでください。",
       "toLook_one": "確かめるものが {{count}} 件あります。",
       "toLook_other": "確かめるものが {{count}} 件あります。"
+    },
+    "push": {
+      "checking": "push を確かめています",
+      "pr_not_checked": "PR は確かめていません",
+      "accepted_unchecked": "確かめずに済みにしました"
     }
   }
 }

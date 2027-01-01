@@ -11,6 +11,8 @@ const hash = (value: unknown): string => createHash('sha256').update(JSON.string
 export interface PreviousSummary {
   name: string;
   summary: string | null;
+  /** The hub put the summary together itself (the count of a batch), with titles in it as they were written. */
+  byHub: boolean;
 }
 
 export function previousSummaries(snapshot: WorkflowRunSnapshot, step: SnapshotStep, rows: readonly StepRow[]): PreviousSummary[] {
@@ -20,6 +22,7 @@ export function previousSummaries(snapshot: WorkflowRunSnapshot, step: SnapshotS
     return earlier.rows.map((row) => ({
       name: laneName({ stepId: id, lane: row.lane, lanes: lanesOf(earlier.step), profile: row.profile }) ?? earlier.step.label,
       summary: row.summary,
+      byHub: earlier.step.kind === 'threads',
     }));
   });
 }

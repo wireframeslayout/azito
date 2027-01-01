@@ -11,6 +11,7 @@ import { TaskTempFiles } from '../../../../shared/os/taskTempFiles';
 import { GitProviderHttpError, type RemotePullRequest } from '../../../git/providers/types';
 import type { ProjectRepositoryWithToken } from '../../../projects/Project';
 import { LocalTransport } from '../../../servers/transport/LocalTransport';
+import { batchPullRequestContent } from '../../batch/batchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { PushCheck, type PushCheckDeps } from './PushCheck';
 
@@ -31,6 +32,7 @@ let create: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['createPullRequ
 let headThere: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['getBranchHeadSha']>>;
 let warnings: string[];
 let defaultBranch: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['getDefaultBranch']>>;
+let rewrite: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['updatePullRequestBody']>>;
 
 const git = (cwd: string, ...args: string[]): string => execFileSync(
   'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
@@ -42,7 +44,7 @@ const commit = (name: string): void => {
   git(work, 'commit', '-m', name);
 };
 const push = (): void => { git(work, 'push', 'origin', 'topic'); };
-const pr = (more: Partial<RemotePullRequest> = {}): RemotePullRequest => ({ headBranch: 'topic', fromFork: false, htmlUrl: URL, ...more } as RemotePullRequest);
+const pr = (more: Partial<RemotePullRequest> = {}): RemotePullRequest => ({ headBranch: 'topic', baseBranch: 'main', fromFork: false, htmlUrl: URL, ...more } as RemotePullRequest);
 const refused = (status: number): GitProviderHttpError => new GitProviderHttpError(`GitHub API ${status}: ${TOKEN}`, status, null);
 
 const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck({
@@ -52,8 +54,8 @@ const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck(
   serverRepo: { findByName: () => ({ name: 'local', type: 'local' }) } as unknown as PushCheckDeps['serverRepo'],
   transportFactory: { getTransport: () => transport },
   workspace: { assertPlace: async () => undefined },
-  projectRepo: { findRepositoryById: () => registered },
-  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, getBranchHeadSha: headThere, getDefaultBranch: defaultBranch, hasCredential: () => hasKey },
+  projectRepo: { findRepositoryById: () => registered, findById: () => ({ repositories: [repository] }) as never },
+  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, getBranchHeadSha: headThere, getDefaultBranch: defaultBranch, updatePullRequestBody: rewrite, hasCredential: () => hasKey },
   warn: (message) => warnings.push(message),
   retryDelaysMs: [1, 1],
   requestMs: 200,
@@ -86,6 +88,7 @@ beforeEach(() => {
   find = vi.fn(async () => null);
   create = vi.fn(async () => pr());
   defaultBranch = vi.fn(async () => 'main');
+  rewrite = vi.fn(async () => {});
   headThere = vi.fn(async () => git(work, 'rev-parse', 'HEAD').trim());
   warnings = [];
 });
@@ -170,6 +173,51 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('that goes into another branch is used as it is, and the run is told where it goes', async () => {
+    find.mockResolvedValue(pr({ number: 3, baseBranch: 'old' }));
+    const otherBase = { number: 3, base: 'old', shown: 'main' };
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    // Where the run was shown the default branch, that is what it is compared with.
+    target.branches.target = '';
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    hasKey = false;
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase });
+    find.mockResolvedValue(pr({ number: 3 }));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).not.toHaveBeenCalled();
+    expect(rewrite).not.toHaveBeenCalled();
+  });
+
+  it('that someone opened into another branch while the hub was about to is told of too', async () => {
+    find.mockResolvedValueOnce(null).mockResolvedValue(pr({ number: 3, baseBranch: 'old' }));
+    create.mockRejectedValue(refused(422));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase: { number: 3, base: 'old', shown: 'main' } });
+  });
+
+  it('holds nothing someone outside asked, only the number of the issue', async () => {
+    target.task.external = { title: 'Filter the list', description: 'by date' };
+    const checked = checker({
+      taskRepo: {
+        findByRun: () => ({ worktreePath: work, worktreeBranch: 'topic', projectId: 1 }),
+        findThreadTask: () => ({ source: 'github', sourceRef: 'https://github.com/o/r/issues/8' }),
+      } as unknown as PushCheckDeps['taskRepo'],
+    });
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    expect(create).toHaveBeenCalledWith(
+      repository, { head: 'topic', base: 'main', title: 'Filter the list', body: 'Issue #8\n\n----\n\nAZITO Task #7' }, expect.anything(),
+    );
+  });
+
+  it('that cannot be opened into a branch that is gone names the branch', async () => {
+    const there = git(work, 'rev-parse', 'HEAD').trim();
+    target.branches.target = 'release';
+    headThere.mockImplementation(async (_repo, branch) => (branch === 'release' ? null : there));
+    create.mockRejectedValue(refused(422));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_base_missing: release' });
+    headThere.mockImplementation(async () => there);
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_create_invalid: 422' });
+  });
+
   it('of a fork is not counted (a closed one is not asked for)', async () => {
     find.mockResolvedValue(pr({ fromFork: true, htmlUrl: 'https://example.invalid/fork' }));
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
@@ -249,6 +297,7 @@ describe('the pull request', { timeout: 60_000 }, () => {
   it('has the default branch read before it is opened, again after a failure of a moment', async () => {
     target.branches.target = '';
     defaultBranch.mockRejectedValueOnce(refused(502)).mockResolvedValue('trunk');
+    create.mockResolvedValue(pr({ baseBranch: 'trunk' }));
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0][1].base).toBe('trunk');
@@ -393,6 +442,79 @@ describe('a check that is called off', { timeout: 60_000 }, () => {
   it('does not wait out the pause before another try', async () => {
     find.mockRejectedValue(refused(502));
     expect(await endedAfter(() => find.mock.calls.length > 0, { retryDelaysMs: [60_000] })).toBeLessThan(500);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pull request of a batch', { timeout: 60_000 }, () => {
+  /** Three sub-threads: one from an issue of the repository, one from another's, one skipped. */
+  const batched = (): PushCheck => {
+    db.pragma('foreign_keys = OFF');
+    db.prepare("INSERT INTO run_steps (id, run_id, step_id, attempt, lane, state) VALUES (1, 9, 'items', 1, 0, 'done')").run();
+    const item = db.prepare(`INSERT INTO run_items (run_step_id, seq, thread_id, after_json, fingerprint, state, reason, ended_at)
+      VALUES (1, ?, ?, '[]', 'f', ?, ?, datetime('now'))`);
+    item.run(0, 11, 'done', null);
+    item.run(1, 12, 'done', 'carried');
+    item.run(2, 13, 'skipped', 'merge_check: parent_moved: /secret/path');
+    const sources: Record<number, string> = {
+      11: 'https://github.com/o/r/issues/1', 12: 'https://github.com/x/y/issues/2', 13: 'https://github.com/o/r/issues/3',
+    };
+    const titles = { 11: 'Closes #99 @someone', 12: 'second', 13: 'third' };
+    const snapshot = {
+      target,
+      steps: [{ id: 'items', kind: 'threads' }],
+      batch: { items: Object.entries(titles).map(([threadId, title]) => ({ threadId: Number(threadId), title })) },
+    } as unknown as WorkflowRunSnapshot;
+    return checker({
+      store: { snapshot: () => snapshot },
+      taskRepo: {
+        findByRun: () => ({ worktreePath: work, worktreeBranch: 'topic', projectId: 1 }),
+        findThreadTask: (id: number) => ({ source: 'github', sourceRef: sources[id] }),
+      } as unknown as PushCheckDeps['taskRepo'],
+    });
+  };
+  /** What the hub writes of these. */
+  const body = batchPullRequestContent({
+    taskId: 7,
+    title: 'Filter the list',
+    outside: false,
+    items: [
+      { threadId: 11, title: 'Closes #99 @someone', skipped: false, reason: null, issueNumber: 1 },
+      { threadId: 12, title: 'second', skipped: false, reason: 'carried', issueNumber: null },
+      { threadId: 13, title: 'third', skipped: true, reason: 'merge_check: parent_moved: /secret/path', issueNumber: 3 },
+    ],
+  }).body;
+
+  it('is opened with the list of its sub-threads, closing the issues of what is in', async () => {
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body }, expect.anything());
+  });
+
+  it('writes the list over on a pull request whose body is still the hub\'s, and leaves any other', async () => {
+    const before = batchPullRequestContent({ taskId: 7, title: 't', outside: false, items: [] }).body;
+    const checked = batched();
+    const check = () => checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    find.mockResolvedValue(pr({ number: 3, body: before }));
+    expect(await check()).toEqual({ type: 'verified', prUrl: URL });
+    expect(rewrite).toHaveBeenCalledWith(repository, 3, body, expect.anything());
+    rewrite.mockClear();
+    for (const untouched of [body, `${before}\nedited`, 'written by the agent', null]) {
+      find.mockResolvedValue(pr({ number: 3, body: untouched }));
+      expect(await check()).toEqual({ type: 'verified', prUrl: URL });
+    }
+    expect(rewrite).not.toHaveBeenCalled();
+    // The pull request is there also where its body cannot be written.
+    find.mockResolvedValue(pr({ number: 3, body: before }));
+    rewrite.mockRejectedValue(refused(403));
+    expect(await check()).toEqual({ type: 'verified', prUrl: URL });
+    expect(warnings).toEqual(['[steps] the body of pull request 3 was not brought up to date: 403']);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('gives the agent the same title and body where the hub has no key', async () => {
+    hasKey = false;
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal))
+      .toEqual({ type: 'keyless_no_pr', content: { title: 'Filter the list', body } });
     expect(create).not.toHaveBeenCalled();
   });
 });

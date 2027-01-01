@@ -1,3 +1,4 @@
+import { isItemStopped } from '../batch/childStops';
 import { mapWithConcurrency } from '../../../shared/utils/mapWithConcurrency';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -17,10 +18,10 @@ import { problem, type StartProblem } from './problems';
 const READ_AT_ONCE = 4;
 
 export interface ResumeBatchDeps extends WorkspaceDeps {
-  items: Pick<SqliteRunItemRepository, 'ofParent' | 'origin' | 'latestAttempt' | 'hasStopPending'>;
-  runs: Pick<SqliteRunRepository, 'latest' | 'lastWorktree' | 'lastWorktreeBase'>;
+  items: Pick<SqliteRunItemRepository, 'ofParent' | 'origin' | 'latestAttempt' | 'hasStopPending' | 'attempts'>;
+  runs: Pick<SqliteRunRepository, 'latest' | 'lastWorktree' | 'lastWorktreeBase' | 'findByStartRequest'>;
   runner: Pick<StepRunner, 'unstopped'>;
-  store: Pick<SqliteStepsRunStore, 'snapshot'>;
+  store: Pick<SqliteStepsRunStore, 'snapshot' | 'isActive'>;
   threads: Pick<SqliteThreadRepository, 'find'>;
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   serverRepo: IServerRepository;
@@ -75,7 +76,9 @@ const REFUSALS: Readonly<Record<ResumeRefusal, string>> = {
 function unsettled(all: readonly ParentItem[], deps: ResumeBatchDeps): StartProblem[] {
   const why = new Map<number, string>();
   for (const item of all) {
-    const left = item.endedAt === null ? item.reason ?? item.state : deps.items.hasStopPending(item.id) ? 'a run of it is not known to have stopped' : null;
+    // A mark can outlast what it was about: it is looked at again, and holds only where that cannot tell of a stop.
+    const marked = item.endedAt !== null && deps.items.hasStopPending(item.id) && !isItemStopped(item, deps);
+    const left = item.endedAt === null ? item.reason ?? item.state : marked ? 'a run of it is not known to have stopped' : null;
     if (left !== null) why.set(item.threadId, left);
   }
   for (const threadId of new Set(all.map((item) => item.threadId))) {

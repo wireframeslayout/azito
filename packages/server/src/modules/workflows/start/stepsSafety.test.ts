@@ -147,7 +147,7 @@ describe('1. a cleanup loses nothing of a workflow run', { timeout: 180_000 }, (
     git(fixture.project, 'config', '--unset', 'status.showUntrackedFiles');
     const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
     expect(preview.problems).toEqual([]);
-    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1 });
+    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1, hasPullRequest: false });
   });
 
   it('archiving removes a clean worktree and keeps the branch with its commits', async () => {

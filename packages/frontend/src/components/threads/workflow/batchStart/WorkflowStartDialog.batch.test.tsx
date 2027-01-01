@@ -138,6 +138,11 @@ async function mount(thread: Partial<ThreadDetail> = {}) {
     </HotkeyProvider>,
   );
   for (let i = 0; i < 5; i++) await wait();
+  // A workflow of several sub-threads is chosen by the person, also where it is the only one.
+  // Not there over a start that has had no answer.
+  const workflow = screen.queryByRole('combobox', { name: 'Workflow' });
+  if (workflow) fireEvent.change(workflow, { target: { value: 'batch' } });
+  for (let i = 0; i < 5; i++) await wait();
 }
 const submit = () => screen.getByRole('button', { name: 'Start' });
 const card = (id: number) => [...document.querySelectorAll<HTMLElement>('.batch-item')]
@@ -639,4 +644,19 @@ describe('going on from the batch before', () => {
     await goOn();
     expect(within(card(1)).getByText(words)).toBeInTheDocument();
   });
+});
+
+it('says a PR is not checked, not that none is made, where a step after the batch writes and none pushes', async () => {
+  pushes = false;
+  const answer = vi.mocked(callApiWithStatus).getMockImplementation()!;
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input?: { body?: WorkflowRunRequest }) => {
+    if (route !== 'POST /api/threads/:id/workflow-runs/preview') return answer(route as never, input as never);
+    const shown = preview(input!.body!);
+    return { status: 200, body: { ...shown, steps: [...shown.steps, step('after')] } };
+  }) as never);
+  await mount();
+  await writeRequest();
+  await choose(1);
+  expect(screen.getByText('The hub checks no PR. The agent may open one.')).toBeInTheDocument();
+  expect(screen.queryByText('No PR is created.')).toBeNull();
 });

@@ -32,10 +32,11 @@ const runStepDetailSchema = z.object({
     state: z.string(),
     reason: z.string().nullable(),
     summary: z.string().nullable(),
+    byHub: z.boolean(),
     choice: z.string().nullable(),
     sessionNumber: z.number().nullable(),
   })),
-  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
+  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable(), byHub: z.boolean() })),
 });
 
 const folderSchema = z.object({ path: z.string().nullable(), branch: z.string().nullable() });

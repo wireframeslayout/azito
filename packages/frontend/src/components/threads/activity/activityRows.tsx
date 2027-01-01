@@ -120,11 +120,12 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
       icon: 'stop', title: t('threadActivity.run', { number: e.number }),
       kind: `${event(e.kind)}: ${e.stoppedByPerson
         ? t('workflow.outcome.stopped')
-        : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
+        : e.nothingMerged ? t('workflow.outcome.nothing_merged') : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
       target: run(),
     }),
     step_ended: (e) => ({
-      icon: 'check', title: e.summary || e.stepId, target: run(),
+      // A summary can be many lines; the row says the first.
+      icon: 'check', title: e.summary?.split('\n')[0] || e.stepId, target: run(),
       kind: e.pushUnchecked ? `${event(e.kind)}: ${t('workflow.push.accepted_unchecked')}` : event(e.kind),
     }),
     action_created: (e) => aboutAction(event(e.kind), e),

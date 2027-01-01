@@ -52374,13 +52374,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -52935,13 +52939,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -53224,13 +53232,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -54469,13 +54481,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -54758,13 +54774,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -55319,13 +55339,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -55608,13 +55632,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -56377,6 +56405,9 @@
                               },
                               "stoppedByPerson": {
                                 "type": "boolean"
+                              },
+                              "nothingMerged": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -56387,7 +56418,8 @@
                               "number",
                               "status",
                               "endReason",
-                              "stoppedByPerson"
+                              "stoppedByPerson",
+                              "nothingMerged"
                             ]
                           },
                           {
@@ -63360,6 +63392,9 @@
                     "stoppedByPerson": {
                       "type": "boolean"
                     },
+                    "nothingMerged": {
+                      "type": "boolean"
+                    },
                     "active": {
                       "type": "boolean"
                     },
@@ -63765,6 +63800,7 @@
                     "number",
                     "status",
                     "stoppedByPerson",
+                    "nothingMerged",
                     "active",
                     "stopping",
                     "unstopped",
@@ -71618,6 +71654,9 @@
                                       "null"
                                     ]
                                   },
+                                  "byHub": {
+                                    "type": "boolean"
+                                  },
                                   "choice": {
                                     "type": [
                                       "string",
@@ -71637,6 +71676,7 @@
                                   "state",
                                   "reason",
                                   "summary",
+                                  "byHub",
                                   "choice",
                                   "sessionNumber"
                                 ]
@@ -71655,11 +71695,15 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "byHub": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "name",
-                                  "summary"
+                                  "summary",
+                                  "byHub"
                                 ]
                               }
                             }
@@ -82925,12 +82969,16 @@
                                       "type": "integer",
                                       "minimum": 0,
                                       "maximum": 9007199254740991
+                                    },
+                                    "hasPullRequest": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
                                     "path",
                                     "branch",
-                                    "uncommittedFiles"
+                                    "uncommittedFiles",
+                                    "hasPullRequest"
                                   ]
                                 },
                                 {
@@ -83673,12 +83721,16 @@
                                               "type": "integer",
                                               "minimum": 0,
                                               "maximum": 9007199254740991
+                                            },
+                                            "hasPullRequest": {
+                                              "type": "boolean"
                                             }
                                           },
                                           "required": [
                                             "path",
                                             "branch",
-                                            "uncommittedFiles"
+                                            "uncommittedFiles",
+                                            "hasPullRequest"
                                           ]
                                         },
                                         {
@@ -85451,12 +85503,16 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 9007199254740991
+                                },
+                                "hasPullRequest": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "uncommittedFiles"
+                                "uncommittedFiles",
+                                "hasPullRequest"
                               ]
                             },
                             {
@@ -86199,12 +86255,16 @@
                                           "type": "integer",
                                           "minimum": 0,
                                           "maximum": 9007199254740991
+                                        },
+                                        "hasPullRequest": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
                                         "path",
                                         "branch",
-                                        "uncommittedFiles"
+                                        "uncommittedFiles",
+                                        "hasPullRequest"
                                       ]
                                     },
                                     {
@@ -87947,12 +88007,16 @@
                                       "type": "integer",
                                       "minimum": 0,
                                       "maximum": 9007199254740991
+                                    },
+                                    "hasPullRequest": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
                                     "path",
                                     "branch",
-                                    "uncommittedFiles"
+                                    "uncommittedFiles",
+                                    "hasPullRequest"
                                   ]
                                 },
                                 {
@@ -89240,12 +89304,16 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 9007199254740991
+                                },
+                                "hasPullRequest": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "uncommittedFiles"
+                                "uncommittedFiles",
+                                "hasPullRequest"
                               ]
                             },
                             {
@@ -115975,13 +116043,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -116264,13 +116336,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -118258,13 +118334,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -118547,13 +118627,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -119492,13 +119576,17 @@
                             },
                             "stoppedByPerson": {
                               "type": "boolean"
+                            },
+                            "nothingMerged": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "status",
                             "engine",
-                            "stoppedByPerson"
+                            "stoppedByPerson",
+                            "nothingMerged"
                           ]
                         },
                         {
@@ -119781,13 +119869,17 @@
                                   },
                                   "stoppedByPerson": {
                                     "type": "boolean"
+                                  },
+                                  "nothingMerged": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
                                   "id",
                                   "status",
                                   "engine",
-                                  "stoppedByPerson"
+                                  "stoppedByPerson",
+                                  "nothingMerged"
                                 ]
                               },
                               {
@@ -120927,12 +121019,16 @@
                                       "type": "integer",
                                       "minimum": 0,
                                       "maximum": 9007199254740991
+                                    },
+                                    "hasPullRequest": {
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
                                     "path",
                                     "branch",
-                                    "uncommittedFiles"
+                                    "uncommittedFiles",
+                                    "hasPullRequest"
                                   ]
                                 },
                                 {
@@ -122380,12 +122476,16 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 9007199254740991
+                                },
+                                "hasPullRequest": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
                                 "path",
                                 "branch",
-                                "uncommittedFiles"
+                                "uncommittedFiles",
+                                "hasPullRequest"
                               ]
                             },
                             {

@@ -159,8 +159,10 @@ export class SqliteRunItemRepository {
     this.db.prepare('UPDATE run_items SET seen_head = ? WHERE id = ?').run(head, id);
   }
 
-  /** The step lets go of its sub-threads. */
+  /** The step lets go of its sub-threads: only once all their runs are seen to have stopped, so no mark of one stays. */
   endAll(runStepId: number): void {
+    this.db.prepare(`UPDATE run_item_attempts SET stop_pending = 0
+      WHERE item_id IN (SELECT id FROM run_items WHERE run_step_id = ?)`).run(runStepId);
     this.db.prepare("UPDATE run_items SET ended_at = datetime('now') WHERE run_step_id = ? AND ended_at IS NULL").run(runStepId);
   }
 

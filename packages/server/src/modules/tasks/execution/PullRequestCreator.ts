@@ -20,6 +20,12 @@ export function pullRequestContent(
   return { title, body: [descriptionExcerpt, '----', `AZITO Task #${taskId}`].filter(Boolean).join('\n\n') };
 }
 
+/** As `pullRequestContent`, for what someone outside asked: none of their words go into the body, only the issue's number. */
+export function outsidePullRequestContent(taskId: number, title: string, issueNumber: number | null): { title: string; body: string } {
+  const issue = issueNumber === null ? [] : [`Issue #${issueNumber}`];
+  return { title, body: [...issue, '----', `AZITO Task #${taskId}`].join('\n\n') };
+}
+
 /** Looks before it makes one, so that asking again does not make a second. */
 export async function findOrCreatePullRequest(
   find: () => Promise<RemotePullRequest | null>,

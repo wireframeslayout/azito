@@ -1,3 +1,4 @@
+import { readPrOtherBase } from '@azito/shared';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
@@ -92,9 +93,12 @@ function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
   // Every sub-thread that could move waits for the person.
   const counts = countItems(items, data.active);
   const asking = data.active && !stopping && counts.running === 0 ? counts.confirm : 0;
+  // A pull request that was there already and goes elsewhere than was shown: said at the head, while and after.
+  const otherBases = data.steps.flatMap((step) => step.partners)
+    .flatMap(({ reason }) => (reason === null ? [] : readPrOtherBase(reason) ?? []));
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
-  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? 'finished' : data.stoppedByPerson ? 'stopped' : 'ended';
+  const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? (data.nothingMerged ? 'nothing_merged' : 'finished') : data.stoppedByPerson ? 'stopped' : 'ended';
   return (
     <section className="workflow-run" aria-label={t('workflow.run.label', { number: data.number })}>
       <header className="workflow-run-head">
@@ -114,6 +118,9 @@ function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
       {failure && <Notice tone="warning" role="alert"><VisibleText text={failure} /></Notice>}
       {data.unstopped && !failure && <Notice tone="warning">{t('workflow.problem.steps_still_running')}</Notice>}
       {data.held && <Notice tone="warning">{t('workflow.run.held')}</Notice>}
+      {otherBases.map((other) => (
+        <Notice key={other.number} tone="warning"><VisibleText text={t('workflow.run.prOtherBase', { ...other })} /></Notice>
+      ))}
       {data.worktreePath !== null && (
         <div className="workflow-place">
           <p className="workflow-meta">

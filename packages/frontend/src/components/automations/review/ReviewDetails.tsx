@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { AutomationPreviewView } from '@azito/contract';
+import PrTarget from '../../threads/workflow/PrTarget';
 import StepPreviewList from '../../threads/workflow/StepPreviewList';
 import { VisibleText } from '../../ui';
 import { repositoryLabel } from './repositoryLabel';
@@ -19,6 +20,7 @@ export default function ReviewDetails({ view }: { view: AutomationPreviewView })
   ];
   return (
     <div className="automation-details">
+      {!target.skipPr && <PrTarget target={target} />}
       <details className="automation-fold">
         <summary>{t('review.steps', { count: view.steps.length })}</summary>
         <div className="automation-fold-body"><StepPreviewList steps={view.steps} problems={view.problems} modeName={(mode) => t(`review.mode.${mode}`)} /></div>

@@ -201,7 +201,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(fs.readFileSync(path.join(worktree, 'kept.txt'), 'utf8')).toBe('not committed');
 
     const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
-    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1 });
+    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1, hasPullRequest: false });
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue', workBranch: 'other' })))).toEqual(['branch_changed']);
     const second = await begin(threadId, { workspace: 'continue' });
     await handedOver(second.id, 'plan');

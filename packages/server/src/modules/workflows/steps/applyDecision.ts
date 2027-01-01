@@ -1,3 +1,4 @@
+import { readPrOtherBase } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import type { NewStepRow, SqliteRunStepRepository } from './SqliteRunStepRepository';
@@ -57,7 +58,8 @@ function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly Snapsho
       lanes: lanesOf(earlier),
       profile: row.profile,
       summary: row.summary,
-      approvedDespite: row.reason,
+      // A remark of the hub's on a push that went through is not a failure a person let pass.
+      approvedDespite: row.reason !== null && readPrOtherBase(row.reason) ? null : row.reason,
       choice: row.choice,
     }));
   });

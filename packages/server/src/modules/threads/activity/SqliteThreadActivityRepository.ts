@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { FINISHED_TURN_STATES } from '../../sessions/Session';
 import { toReference, type ReferenceRow } from '../references/SqliteThreadReferenceRepository';
 import { readEach, unreadableWarner } from '../../../shared/readEach';
+import { runNothingMergedSql } from '../../../shared/db/nothingMerged';
 import { runStoppedByPersonSql } from '../../../shared/db/stoppedByPerson';
 
 export interface ActivityCursor {
@@ -142,15 +143,16 @@ export class SqliteThreadActivityRepository {
   }
 
   private runs(threadId: number, limit: number, before: ActivityCursor | null): EventWithoutCursor[] {
-    type Row = { at: string; source_id: number; number: number; status: string; end_reason: string | null; stopped_by_person: number };
+    type Row = { at: string; source_id: number; number: number; status: string; end_reason: string | null; stopped_by_person: number; nothing_merged: number };
     const started = this.select<Row>('run_started', threadId, limit, before, `
       SELECT ${ISO('started_at')} AS at, started_at AS event_at, id AS source_id, number, status, end_reason
       FROM runs WHERE task_id = ? AND started_at IS NOT NULL`);
     const ended = this.select<Row>('run_ended', threadId, limit, before, `
-      SELECT ${ISO('ended_at')} AS at, ended_at AS event_at, id AS source_id, number, status, end_reason, ${runStoppedByPersonSql('runs')} AS stopped_by_person
+      SELECT ${ISO('ended_at')} AS at, ended_at AS event_at, id AS source_id, number, status, end_reason, ${runStoppedByPersonSql('runs')} AS stopped_by_person,
+        ${runNothingMergedSql('runs')} AS nothing_merged
       FROM runs WHERE task_id = ? AND ended_at IS NOT NULL`);
     return [...this.read(started, (row) => ({ id: eventId('run_started', row.source_id), at: row.at, kind: 'run_started' as const, runId: row.source_id, number: row.number, _sourceId: row.source_id })),
-      ...this.read(ended, (row) => ({ id: eventId('run_ended', row.source_id), at: row.at, kind: 'run_ended' as const, runId: row.source_id, number: row.number, status: row.status, endReason: row.end_reason, stoppedByPerson: row.stopped_by_person === 1, _sourceId: row.source_id }))];
+      ...this.read(ended, (row) => ({ id: eventId('run_ended', row.source_id), at: row.at, kind: 'run_ended' as const, runId: row.source_id, number: row.number, status: row.status, endReason: row.end_reason, stoppedByPerson: row.stopped_by_person === 1, nothingMerged: row.nothing_merged === 1, _sourceId: row.source_id }))];
   }
 
   private steps(threadId: number, limit: number, before: ActivityCursor | null): EventWithoutCursor[] {

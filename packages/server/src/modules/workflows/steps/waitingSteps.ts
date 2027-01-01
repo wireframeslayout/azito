@@ -39,6 +39,8 @@ export interface WaitingStepPartner {
   state: string;
   reason: string | null;
   summary: string | null;
+  /** The hub wrote the summary itself, not a partner. */
+  byHub: boolean;
   choice: string | null;
   sessionNumber: number | null;
 }
@@ -135,6 +137,7 @@ function partnerOf(step: SnapshotStep | undefined, row: WaitingStepRow): Waiting
     state: row.state,
     reason: row.reason,
     summary: row.summary,
+    byHub: step?.kind === 'threads',
     choice: row.choice,
     sessionNumber: row.sessionNumber,
   };

@@ -95,3 +95,16 @@ export async function baseBranchRef(transport: IServerTransport, dir: string, ba
   const commit = COMMIT_ID_LIKE.test(short) ? await commitOf(transport, dir, short) : null;
   return commit === null ? null : { where: 'commit', ref: commit };
 }
+
+/**
+ * The branch of `origin` that a base names, by its name there, or null (a tag, a commit, a branch `origin` does not have):
+ * only against such a branch can a PR be opened.
+ */
+export async function originBranchName(transport: IServerTransport, dir: string, base: string): Promise<string | null> {
+  // A folder that is no repository has no branches; that it is none is said by the check of the worktree.
+  if ((await runGit(transport, dir, ['rev-parse', '--git-dir'])).exitCode !== 0) return null;
+  const found = await baseBranchRef(transport, dir, base);
+  if (found === null || found.where === 'remote' || found.where === 'commit') return null;
+  const name = found.ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
+  return await has(transport, dir, `refs/remotes/origin/${name}`) ? name : null;
+}

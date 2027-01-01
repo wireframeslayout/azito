@@ -457,7 +457,8 @@
           "working": "Working",
           "fresh": "New reply",
           "halted": "Stopped",
-          "batchDone": "Batch finished it"
+          "batchDone": "Batch finished it",
+          "nothingMerged": "Nothing was taken in"
         },
         "automations": "Automations",
         "automation": {
@@ -1022,7 +1023,8 @@
       "unshown": "Some of the text is not shown. \"Show the source\" has it",
       "earlierFor": "What you wrote before for \"{{question}}\" (not sent)",
       "earlierDropped": "Older ones are gone (the newest 10 are kept)",
-      "wideTable": "The table goes on to the right (scroll it sideways)"
+      "wideTable": "The table goes on to the right (scroll it sideways)",
+      "hubText": "Put together by AZITO"
     },
     "todo": {
       "done": "Mark as done",
@@ -1503,7 +1505,8 @@
       "stopped": "Stopped",
       "ended": "Ended (stopped or failed)",
       "stopping": "Stopping",
-      "unstopped": "Not known to have stopped"
+      "unstopped": "Not known to have stopped",
+      "nothing_merged": "Finished (nothing taken in)"
     },
     "start": {
       "title": "Start a workflow",
@@ -1575,7 +1578,14 @@
       },
       "previewLabel": "What would run",
       "items": "Sub-threads",
-      "parallel": "At once"
+      "parallel": "At once",
+      "prTarget": {
+        "same": "Pull request into: {{branch}}",
+        "other": "Pull request into: {{branch}} (not the base branch {{base}})",
+        "defaultBranch": "Pull request into: the default branch of the repository",
+        "previous": "The earlier PR is used, and keeps its target.",
+        "ifOpen": "A PR that is already open is used, and keeps its target."
+      }
     },
     "run": {
       "tab": "Workflow",
@@ -1600,7 +1610,8 @@
       "summary": "Summary (written by the agent)",
       "reason": "Reason",
       "openItem": "Open the confirmation",
-      "pressedChanged": "It changed. Press again."
+      "pressedChanged": "It changed. Press again.",
+      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed."
     },
     "kept": {
       "title": "Worktrees were kept",
@@ -1753,9 +1764,11 @@
       "repository_changed": "The registered repository is not the one of the start.",
       "git_failed": "git could not be run.",
       "check_failed": "The check itself failed.",
+      "nothing_merged": "Every sub-thread was skipped, so nothing was taken in. The steps after this one are not run.",
       "pushed_elsewhere": "What was pushed to is not the registered repository: this branch there does not have the commit checked out.",
       "pr_create_invalid": "The pull request was not accepted ({{n}}). Check the target branch and the registered repository.",
-      "pr_url_missing": "The answer about the pull request had no URL."
+      "pr_url_missing": "The answer about the pull request had no URL.",
+      "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1844,7 +1857,8 @@
         "owned_by_batch": "Another batch is carrying out a sub-thread.",
         "item_run_active": "A sub-thread has a run of its own at work.",
         "batch_interrupted": "The batch was interrupted.",
-        "waiting_to_stop": "Waiting for sub-threads to stop:"
+        "waiting_to_stop": "Waiting for sub-threads to stop:",
+        "nothing_merged": "Nothing was taken in."
       },
       "next": {
         "insufficient_resources": "It starts by itself once there is room. Stop other work to hurry it.",
@@ -1896,19 +1910,16 @@
         "item_run_active": "Start again once that run has ended.",
         "batch_interrupted": "Go on from where it stopped.",
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
-        "start_refused_retrying": "It is tried again automatically."
+        "start_refused_retrying": "It is tried again automatically.",
+        "nothing_merged": "To try some of them again, use “Go on from here”."
       },
       "openResumed": "Open the run that went on",
       "asksBatch": "The batch asks about it",
       "asksSub": "The sub-thread’s run asks something",
       "answer": "Answer",
       "asking_one": "Waiting for your answer ({{count}})",
-      "asking_other": "Waiting for your answers ({{count}})"
-    },
-    "push": {
-      "checking": "Checking the push",
-      "pr_not_checked": "The pull request was not checked",
-      "accepted_unchecked": "Counted as done without a check"
+      "asking_other": "Waiting for your answers ({{count}})",
+      "nothingMerged": "There was nothing to take in, so the steps that follow (such as the review and the pull request) were not run."
     },
     "batchStart": {
       "title": "Sub-threads",
@@ -1975,7 +1986,8 @@
         "each_one": "Each: {{workflow}} ({{count}} step)",
         "each_other": "Each: {{workflow}} ({{count}} steps)",
         "fix_one": "On conflict: {{workflow}} ({{count}} step)",
-        "fix_other": "On conflict: {{workflow}} ({{count}} steps)"
+        "fix_other": "On conflict: {{workflow}} ({{count}} steps)",
+        "uncheckedPr": "The hub checks no PR. The agent may open one."
       },
       "issues": {
         "title": "Add from issues",
@@ -2004,7 +2016,8 @@
       "footParallel": "{{count}} at once",
       "foot": {
         "onePr": "one PR at the end",
-        "noPr": "no PR"
+        "noPr": "no PR",
+        "uncheckedPr": "PR not checked by the hub"
       },
       "footSeparator": " · ",
       "laterRequest": "Request for after the batch (given to the later steps)",
@@ -2014,6 +2027,11 @@
       "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
       "toLook_one": "{{count}} thing has to be looked at.",
       "toLook_other": "{{count}} things have to be looked at."
+    },
+    "push": {
+      "checking": "Checking the push",
+      "pr_not_checked": "The pull request was not checked",
+      "accepted_unchecked": "Counted as done without a check"
     }
   }
 }

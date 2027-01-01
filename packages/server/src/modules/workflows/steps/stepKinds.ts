@@ -34,6 +34,7 @@ function commonStart({ snapshot, step, taskId, row, comment, previous, retry }: 
     attempt: row.attempt,
     lane: row.lane,
     parallel: parallelStepIds(snapshot.steps).has(step.id),
+    ofBatch: snapshot.batch !== undefined,
     modules: snapshot.modules,
     profile: { name: profileName, ...snapshot.profiles[profileName] },
     target: snapshot.target,

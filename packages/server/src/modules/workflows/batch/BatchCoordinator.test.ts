@@ -644,7 +644,8 @@ describe('a sub-thread that has not been seen to stop', { timeout: 120_000 }, ()
     stubborn.clear();
     await parentIs(run, 'done');
     expect(owner(a)).toBeNull();
-    expect(parentRow(run).reason).toBeNull();
+    // Its only sub-thread was skipped: nothing is left waiting to stop, and the row says nothing was taken in.
+    expect(parentRow(run).reason).toBe('nothing_merged');
   });
 
   it('is asked again only once it has stopped', async () => {

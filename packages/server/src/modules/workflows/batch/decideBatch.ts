@@ -1,4 +1,5 @@
 // What a `threads` step does next, from its items alone. No side effects.
+import { NOTHING_MERGED, type BatchStepReason } from '@azito/shared';
 import type { RunItem } from './SqliteRunItemRepository';
 
 /** A person decided to go on without it, or it is in. */
@@ -29,11 +30,23 @@ export function dependentsOf(items: readonly RunItem[], threadId: number): RunIt
   return items.filter((item) => item.threadId !== threadId && reached.has(item.threadId));
 }
 
-/** What the step returns once every item is settled. */
-export function batchSummary(items: readonly RunItem[], titleOf: (threadId: number) => string): string {
+/**
+ * What the step returns once every item is settled, for the steps after it: which sub-threads are in (`fixed`: a run
+ * resolved a conflict of theirs) and which were skipped, and why. `reason` says when none is in.
+ */
+export function batchResult(
+  items: readonly RunItem[], titleOf: (threadId: number) => string, fixed: (item: RunItem) => boolean,
+): { summary: string; reason: BatchStepReason | null } {
   const merged = items.filter((item) => item.state === 'done').length;
   const notes: Record<string, string> = { no_changes: ' (no changes)', by_hand: ' (taken in by hand)', carried: ' (carried over)' };
-  const became = (item: RunItem): string => (item.state === 'done' ? `merged${item.reason === null ? '' : notes[item.reason]}` : 'skipped');
-  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId)}: ${became(item)}`);
-  return [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n');
+  const became = (item: RunItem): string => {
+    if (item.state !== 'done') return `skipped${item.reason === null ? '' : ` (${item.reason})`}`;
+    return `merged${item.reason === null ? '' : notes[item.reason]}${fixed(item) ? ' (a conflict was fixed)' : ''}`;
+  };
+  // One line each, whatever a title holds.
+  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId).replace(/\s+/g, ' ')}: ${became(item)}`);
+  return {
+    summary: [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n'),
+    reason: merged === 0 ? NOTHING_MERGED : null,
+  };
 }

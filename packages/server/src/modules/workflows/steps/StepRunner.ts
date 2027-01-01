@@ -1,3 +1,4 @@
+import { prOtherBaseReason } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { TreeState } from '../../git/readTreeState';
 import type { TaskStatus } from '../../tasks/TaskStatus';
@@ -49,6 +50,8 @@ function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | 
   if (end.outcome !== 'done') return { state: 'confirm', reason: `${end.outcome}: ${end.reason}` };
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const state = step.confirm ? 'confirm' : 'done';
+  // What the hub says of a batch it finished stays with the row: a partner's `done` carries no reason worth keeping.
+  if (step.kind === 'threads') return { state, summary, reason: end.reason };
   if (step.kind !== 'evaluate') return { state, summary };
   // Without an answer every step that asks for one would be skipped: a person gives it.
   if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };
@@ -637,7 +640,9 @@ export class StepRunner {
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
-    this.rows.update(stepRowId, { state, pushCheck: decided.pushCheck });
+    this.rows.update(stepRowId, {
+      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+    });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
   }

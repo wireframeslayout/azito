@@ -93,6 +93,11 @@ export class GitProviderService {
     return this.getClient(ref.provider).createPullRequest(ref, params, opts);
   }
 
+  async updatePullRequestBody(repo: ProjectRepository, number: number, body: string, opts?: RequestOptions): Promise<void> {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).updatePullRequestBody(ref, number, body, opts);
+  }
+
   async getBranchHeadSha(repo: ProjectRepository, branch: string, opts?: RequestOptions): Promise<string | null> {
     const ref = this.toRepoRef(repo);
     return this.getClient(ref.provider).getBranchHeadSha(ref, branch, opts);

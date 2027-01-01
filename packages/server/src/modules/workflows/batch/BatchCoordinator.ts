@@ -8,13 +8,13 @@ import type { WorkflowRunStarter } from '../start/WorkflowRunStarter';
 import { StepRequestOutdatedError } from '../steps/errors';
 import type { BatchStart } from '../steps/StepRuntime';
 import type { StepRunner } from '../steps/StepRunner';
-import { applyMerge } from './applyMerge';
+import { applyMerge, fixUsed } from './applyMerge';
 import { BatchState, type BatchParent } from './BatchState';
 import type { BatchWorkspace, HeldBranch } from './batchWorkspace';
 import { childOutcome } from './childOutcome';
 import { ChildStops } from './childStops';
 import { itemFingerprint } from './childSnapshot';
-import { batchSummary, isSettledItem, startableItems } from './decideBatch';
+import { batchResult, isSettledItem, startableItems } from './decideBatch';
 import { ItemLauncher } from './ItemLauncher';
 import { runPlace } from './mergePlaces';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
@@ -497,12 +497,13 @@ export class BatchCoordinator {
   private async finish(parent: BatchParent, items: RunItem[]): Promise<void> {
     const rowId = parent.row.id;
     // Let go of before the step ends, so that no ended step holds a sub-thread; a stop in between ends it on the next pass.
-    const summary = await this.state.write(rowId, () => {
+    const result = await this.state.write(rowId, () => {
       if (!this.state.wanted(rowId)) return null;
       this.state.items.endAll(rowId);
       const titles = new Map(parent.snapshot!.batch!.items.map((item) => [item.threadId, item.title]));
-      return batchSummary(items, (threadId) => titles.get(threadId)!);
+      // What a carried item was done with, a fix included, is with the item it was carried over from.
+      return batchResult(items, (threadId) => titles.get(threadId)!, (item) => fixUsed(this.state.items, this.state.items.origin(item.id)));
     });
-    if (summary) await this.deps.runner().onEnd(rowId, { outcome: 'done', summary, reason: null, choice: null });
+    if (result) await this.deps.runner().onEnd(rowId, { outcome: 'done', ...result, choice: null });
   }
 }

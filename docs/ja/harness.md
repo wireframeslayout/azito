@@ -33,7 +33,7 @@ azt-harness は次の要素で構成されます。
 | `/azt-sidekick <name...> [task_id]` | 任意 | 任意の Sidekick パッケージを1つ以上、名前指定で順に実行（`GET /api/sidekicks/:name?render=1`。名前省略時は一覧を提示） |
 | `/azt-summon` | - | 会話中の作業を Sidekick パッケージとしてユーザー層に作成・編集（新規: `POST /api/sidekicks`、既存の更新: `PUT /api/sidekicks/:name`）。ペルソナ名（robin/falcon 等）を推奨 |
 | `/azt-issue [description]` | (phase タグなし) | イシュー作成。実体は Sidekick `issue-default` にあり、本スキルはそれを取得して従う薄いラッパー |
-| `/azt-mission [--parallel] <taskId\|#issue>...` | - | 複数の azito タスク/GitHub Issue を1つの「ミッション」として直列（または並列）に自動実行。ミッション統合ブランチ作成→各タスクの実行監視（計画承認・質問回答・異常復旧）→各 PR のレビュー・マージ→最終のミッション→ベース PR 作成までを一括で行う |
+| `/azt-mission [--parallel] <taskId\|#issue>...` | - | 「まとめて進める」の入口。イシューをサブスレッドにし、確かめを見せて、了承を得てから `batch-standard` を始め、止まったら知らせる。使えないとき（古いハブ・別のマシン・別々のプロジェクト・親子でないタスク）は理由を言って Unit のやり方（統合ブランチ＋タスクごとの PR）で進める。[まとめて進める](./batch.md) |
 | `/azt-link <task_id> <issue_url>` | - | タスクに GitHub/GitLab イシューをリンク（`source` / `source_ref` を設定） |
 | `/azt-prepare <task_id>` | - | タスクの作業環境を準備。作業ディレクトリ・ブランチを確認し、worktree を作成して移動、作業スタンバイまで行う |
 | `/azt-message` | - | 別の会話（チャットや端末のエージェント）との連絡を、`azito-message.mjs` で一覧・送信・受信・返信する |

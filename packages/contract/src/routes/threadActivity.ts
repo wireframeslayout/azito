@@ -19,7 +19,7 @@ export const threadActivityEventSchema = z.discriminatedUnion('kind', [
   event('turn_ended', { sessionId: z.number().int().positive(), number: z.number().int().positive(), title: z.string().nullable(), state: z.enum(['completed', 'interrupted', 'broken', 'failed']), startedAt: z.iso.datetime().nullable() }),
   event('question_answered', { sessionId: z.number().int().positive(), number: z.number().int().positive(), title: z.string().nullable() }),
   event('run_started', { runId: z.number().int().positive(), number: z.number().int().positive() }),
-  event('run_ended', { runId: z.number().int().positive(), number: z.number().int().positive(), status: z.string(), endReason: z.string().nullable(), stoppedByPerson: z.boolean() }),
+  event('run_ended', { runId: z.number().int().positive(), number: z.number().int().positive(), status: z.string(), endReason: z.string().nullable(), stoppedByPerson: z.boolean(), nothingMerged: z.boolean() }),
   event('step_ended', { runId: z.number().int().positive(), stepId: z.string(), attempt: z.number().int().positive(), lane: z.number().int().nonnegative(), state: z.string(), summary: z.string().nullable(), pushUnchecked: z.boolean() }),
   event('batch_item', { runId: z.number().int().positive(), threadId: z.number().int().positive(), title: z.string(), outcome: z.enum(['merged', 'skipped', 'conflict']) }),
   event('action_created', { actionId: z.number().int().positive(), actionKind: z.enum(['confirm', 'todo']), title: z.string(), choice: z.string().nullable() }),

@@ -22,6 +22,7 @@ import BatchTargets from './batchStart/BatchTargets';
 import { isToBeRead, outsideKey, useBatchTarget } from './batchStart/useBatchTarget';
 import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
+import PrTarget from './PrTarget';
 import PushNotices from './PushNotices';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
@@ -39,8 +40,10 @@ import './workflow.css';
 const TO_BE_CHOSEN: ReadonlySet<string> = new Set(['request_required', 'workspace_required', 'items_required']);
 const REQUEST_MAX = 100_000;
 
-/** The one that was chosen, or the only one there is. */
-const chosenOf = (chosen: string, all: readonly string[]): string => (all.includes(chosen) ? chosen : all.length === 1 ? all[0] : '');
+/** The one that was chosen, or the only one of `only`: those it makes sense to begin with, of all there are. */
+const chosenOf = (chosen: string, all: readonly string[], only: readonly string[] = all): string => (
+  all.includes(chosen) ? chosen : only.length === 1 ? only[0] : ''
+);
 
 /** Whether all of the element is within the dialog and the window. */
 function isSeen(element: HTMLElement): boolean {
@@ -104,7 +107,10 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
 
   // What only other workflows run cannot be started by itself.
   const offered = workflows.data && { ...workflows.data, workflows: workflows.data.workflows.filter((entry) => entry.workflow.standalone) };
-  const workflowName = chosenOf(workflow, offered?.workflows.map((entry) => entry.workflow.name) ?? []);
+  // What a thread is started with is of one thread's work: a workflow of several sub-threads is there to be chosen.
+  const names = offered?.workflows.map((entry) => entry.workflow.name) ?? [];
+  const ofOne = offered?.workflows.filter((entry) => !entry.workflow.target?.many).map((entry) => entry.workflow.name) ?? [];
+  const workflowName = chosenOf(workflow, names, ofOne);
   const many = offered?.workflows.find((entry) => entry.workflow.name === workflowName)?.workflow.target?.many === true;
   // There is one level of sub-threads only.
   const nested = many && thread.parentId !== null;
@@ -464,6 +470,7 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
                 {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
               </p>
             )}
+            {!many && !preview.target.skipPr && <PrTarget target={preview.target} />}
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
