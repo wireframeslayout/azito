@@ -1765,7 +1765,8 @@
         "there": "Using the sub-thread this issue already has.",
         "archived": "Its sub-thread is archived. Open it and restore it.",
         "unanswered": "No answer. Adding again makes no second one."
-      }
+      },
+      "textChanged": "The text of this sub-thread was changed elsewhere. Check the request."
     }
   }
 }

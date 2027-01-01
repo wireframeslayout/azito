@@ -5,7 +5,7 @@ import { useLoaded } from '../../../../hooks/useLoaded';
 import { useThreadNotices } from '../useThreadNotices';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
-  change, EMPTY_SELECTION, leaveOut, REQUEST_MAX, requestOf, select, takePrevious,
+  change, EMPTY_SELECTION, firstSeen, isTextUnseen, leaveOut, REQUEST_MAX, requestOf, select, takePrevious, textsOf,
   type BatchSelection, type PreviousChoice, type PreviousItem,
 } from './batchModel';
 
@@ -60,6 +60,16 @@ export function useBatchTarget(threadId: number, active: boolean) {
     setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1) });
   }, [candidates, adding, selection, update]);
 
+  // What each request comes from is seen when it is first on the screen.
+  useEffect(() => {
+    if (!candidates) return;
+    const fresh = selection.items.flatMap((item) => {
+      const seen = firstSeen(item, textsOf(item.threadId, previous, candidates));
+      return seen ? [{ id: item.threadId, seen }] : [];
+    });
+    if (fresh.length > 0) update((held) => fresh.reduce((next, { id, seen }) => change(next, id, { seen }), held));
+  }, [candidates, previous, selection, update]);
+
   /** Takes what a preview of what is chosen says of the batch before. */
   const follow = useCallback((batch: BatchPreview) => {
     setPrevious((held) => (JSON.stringify(held) === JSON.stringify(batch.previous) ? held : batch.previous));
@@ -95,8 +105,15 @@ export function useBatchTarget(threadId: number, active: boolean) {
     ...(selection.maxParallel !== null && { maxParallel: selection.maxParallel }),
   };
 
+  /** The sub-threads whose request was changed elsewhere and has not been looked at. */
+  const unseenTexts = new Set(!candidates ? [] : selection.items
+    .filter((item) => isTextUnseen(item, textsOf(item.threadId, previous, candidates))).map((item) => item.threadId));
+
   return {
     selection,
+    previous,
+    unseenTexts,
+    seeText: (id: number) => update((held) => change(held, id, { seen: textsOf(id, previous, candidates!) })),
     candidates,
     error: loaded.error,
     retry: () => { refresh(); },

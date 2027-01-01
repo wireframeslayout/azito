@@ -23,7 +23,7 @@ interface BatchTargetsProps {
   preview: WorkflowRunPreview | null;
   current: boolean;
   /** The sub-threads that are not as they were last shown. */
-  marks: ReadonlySet<number> | undefined;
+  marks: ReadonlySet<number>;
   headRef: (threadId: number) => RefCallback<HTMLParagraphElement>;
   onOpenThread: (threadId: number, title: string) => void;
 }
@@ -112,7 +112,9 @@ export default function BatchTargets(props: BatchTargetsProps) {
               view={view}
               problems={item ? problemsOf(id) : []}
               request={batch.textOf(id)}
-              changed={marks?.has(id) ?? false}
+              changed={marks.has(id)}
+              textChanged={batch.unseenTexts.has(id)}
+              onSeenText={() => batch.seeText(id)}
               read={view !== undefined && batch.read.get(id) === outsideKey(view)}
               headRef={headRef(id)}
               titleOf={titleOf}

@@ -141,16 +141,23 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     if (readBatch) follow(readBatch);
   }, [readBatch, follow]);
 
-  const { change, refused, seen } = useChangedPreview(body, preview, current);
+  const { change, refused, seen } = useChangedPreview(body, preview, current, many ? {
+    // The requests of the batch before are where the unwritten ones come from.
+    chosen: JSON.stringify([batch.selection.items.map(({ threadId, after, previous }) => [threadId, after, previous]),
+      batch.selection.maxParallel, batch.previous]),
+    written: JSON.stringify(batch.selection.items.map((item) => item.request)),
+  } : undefined);
   const changed = change !== null;
+  const textChanged = many && batch.unseenTexts.size > 0;
   const listed = preview !== null;
   // The first sub-thread or step that is marked, or what says what happened where none is.
   const toChange = () => (stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-marked]')
     ?? changeNotice.current)?.focus();
-  // The person is taken to what has changed.
+  // The person is taken to what has changed, but not out of what they are writing.
   useEffect(() => {
-    if (changed && listed) toChange();
-  }, [changed, listed]);
+    const writing = many && document.activeElement?.matches('textarea');
+    if ((changed || textChanged) && listed && !writing) toChange();
+  }, [changed, textChanged, listed]);
 
   const external = preview?.externalText ? JSON.stringify(preview.externalText) : null;
   // A text that changed has not been read, also should it change back.
@@ -163,7 +170,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     if (element) externalHeads.current.set(id, element);
     else externalHeads.current.delete(id);
   };
-  const startable = current && !!preview?.fingerprint && !unread && !changed;
+  const startable = current && !!preview?.fingerprint && !unread && !changed && !textChanged;
 
   const openRun = (runId: number) => {
     const focus = shown.current;
@@ -235,7 +242,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   // The keyboard starts only a button that is seen; otherwise it is taken to what would run.
   const submitByKey = () => {
     if (current && unread) toUnread();
-    else if (current && changed) toChange();
+    else if (current && (changed || textChanged)) toChange();
     else if (!startable) return;
     else if (isSeen(submitButton.current!)) submit();
     else stepList.current?.focus();
@@ -389,7 +396,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         {nested && <Notice tone="info">{t('workflow.batchStart.nested')}</Notice>}
         {many && !nested && (
           <BatchTargets threadId={thread.id} projectId={projectId} batch={batch} preview={batchPreview} current={current}
-            marks={change?.items} headRef={headRef} onOpenThread={openSubthread} />
+            marks={new Set([...(change?.items ?? []), ...batch.unseenTexts])} headRef={headRef} onOpenThread={openSubthread} />
         )}
         {error && (
           <Notice tone="danger" role="alert" sub={error.error} action={<Button size="sm" onClick={refresh}>{t('workflow.retry')}</Button>}>

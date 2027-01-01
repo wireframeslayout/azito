@@ -2,7 +2,7 @@ import { useId, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BatchCandidate, WorkflowRunPreview } from '@azito/contract';
 import { pressValue } from '../../../../hooks/usePressGuard';
-import { Button, Chip, FormTextarea, VisibleText } from '../../../ui';
+import { Button, Chip, FormTextarea, Notice, VisibleText } from '../../../ui';
 import ExternalTextCheck from '../ExternalTextCheck';
 import { problemText } from '../problemText';
 import { ProblemText } from '../StepPreviewList';
@@ -23,6 +23,8 @@ interface BatchItemCardProps {
   problems: WorkflowRunPreview['problems'];
   request: string;
   changed: boolean;
+  /** Its request was changed elsewhere and has not been looked at. */
+  textChanged: boolean;
   read: boolean;
   headRef: Ref<HTMLParagraphElement>;
   titleOf: (threadId: number) => string;
@@ -31,18 +33,19 @@ interface BatchItemCardProps {
   onAfter: (after: number[]) => void;
   onPrevious: (choice: PreviousChoice | undefined) => void;
   onRead: (checked: boolean) => void;
+  onSeenText: () => void;
   onOpen: () => void;
 }
 
 /** One sub-thread as a choice for the batch, with what is to be done in it once it is chosen. */
 export default function BatchItemCard(props: BatchItemCardProps) {
-  const { candidate, gone, item, items, view, problems, request, changed, read, headRef, titleOf } = props;
+  const { candidate, gone, item, items, view, problems, request, changed, textChanged, read, headRef, titleOf } = props;
   const { t } = useTranslation('workspace');
   const [open, setOpen] = useState<boolean | null>(null);
   const ids = { title: useId(), request: useId(), detail: useId() };
   const { threadId, unavailable } = candidate;
   const press = (action: string) => pressValue(action, String(threadId));
-  const expanded = open ?? (problems.length > 0 || request.trim() === '');
+  const expanded = textChanged || (open ?? (problems.length > 0 || request.trim() === ''));
   const reason = unavailable && (problemText(t, unavailable.code) ?? unavailable.code);
   return (
     <li className="batch-item" data-chosen={item ? true : undefined} {...(changed && { 'data-marked': true, tabIndex: -1, 'aria-labelledby': ids.title })}>
@@ -79,6 +82,11 @@ export default function BatchItemCard(props: BatchItemCardProps) {
             <label htmlFor={ids.request} className="workflow-meta">{t('workflow.batchStart.request')}</label>
             <FormTextarea id={ids.request} rows={4} maxLength={REQUEST_MAX} value={request}
               onChange={(event) => props.onRequest(event.target.value)} />
+            {textChanged && (
+              <Notice tone="warning" role="alert" action={<Button size="sm" data-press={press('seen')} onClick={props.onSeenText}>{t('workflow.start.seen')}</Button>}>
+                {t('workflow.batchStart.textChanged')}
+              </Notice>
+            )}
             <BatchAfterPicker item={item} items={items} titleOf={titleOf} onChange={props.onAfter} />
           </div>
         </>

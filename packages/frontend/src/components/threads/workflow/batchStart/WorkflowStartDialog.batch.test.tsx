@@ -35,6 +35,8 @@ const step = (id: string, more: object = {}) => ({
 let candidates: BatchCandidate[];
 let external: Record<number, string>;
 let resume: Record<number, Resume>;
+/** For what the hub makes of a sub-thread by what is sent for it. */
+let resumeOf: ((request: string) => Resume) | null;
 let previous: NonNullable<WorkflowRunPreview['batch']>['previous'];
 let problems: WorkflowRunPreview['problems'];
 let previousWorktree: WorkflowRunPreview['previousWorktree'];
@@ -48,7 +50,7 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
   const items = (body.items ?? []).map(({ threadId, request, after }): Item => ({
     threadId, title: `Sub ${threadId}`, request, after,
     external: external[threadId] === undefined ? null : { title: `Sub ${threadId}`, description: external[threadId] },
-    resume: resume[threadId] ?? null,
+    resume: resumeOf ? resumeOf(request) : resume[threadId] ?? null,
   }));
   const found = [
     ...problems,
@@ -57,7 +59,8 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
     ...(body.request ? [] : [{ stepId: null, code: 'request_required', message: 'write it' }]),
   ];
   return {
-    fingerprint: found.length === 0 ? 'a'.repeat(64) : null,
+    // Another list of sub-threads is another fingerprint.
+    fingerprint: found.length === 0 ? JSON.stringify(body).length.toString(16).padStart(8, '0') + [...JSON.stringify(body)].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7).toString(16) : null,
     workflow: { name: 'batch', label: 'Batch', layer: 'global' },
     steps: [step('items', { kind: 'threads', workflow: 'each', skill: null, profiles: [] })],
     target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: false, continues: null, repository: null },
@@ -85,6 +88,7 @@ beforeEach(async () => {
   candidates = [candidate(1), candidate(2), candidate(3, { unavailable: { code: 'item_run_active' } })];
   external = {};
   resume = {};
+  resumeOf = null;
   previous = [];
   problems = [];
   previousWorktree = null;
@@ -263,6 +267,73 @@ describe('what would run changes while it is looked at', () => {
     expect(card(1)).toHaveAttribute('data-marked');
     expect(card(2)).not.toHaveAttribute('data-marked');
     expect(submit()).toBeDisabled();
+  });
+});
+
+describe('a sub-thread whose text is changed elsewhere', () => {
+  const rewrite = async (id: number, description: string) => {
+    candidates = candidates.map((each) => (each.threadId === id ? { ...each, description } : each));
+    act(() => mocks.notify.forEach((notify) => notify(id)));
+    await wait(1_000);
+    await settle();
+  };
+
+  it('is shown with the new text, and nothing starts until it was seen', async () => {
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    await rewrite(1, 'something else');
+    expect(card(1)).toHaveAttribute('data-marked');
+    expect(card(2)).not.toHaveAttribute('data-marked');
+    expect(within(card(1)).getByRole('textbox')).toHaveValue('something else');
+    expect(submit()).toBeDisabled();
+    await press(within(card(1)).getByRole('button', { name: 'I have seen it' }));
+    await settle();
+    expect(submit()).toBeEnabled();
+  });
+
+  it('is noticed while something is typed for another one', async () => {
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    candidates = candidates.map((each) => (each.threadId === 1 ? { ...each, description: 'something else' } : each));
+    act(() => mocks.notify.forEach((notify) => notify(1)));
+    fireEvent.click(within(card(2)).getByRole('button', { name: 'Request and order' }));
+    fireEvent.change(within(card(2)).getByRole('textbox'), { target: { value: 'typed' } });
+    await wait(1_000);
+    await settle();
+    expect(card(1)).toHaveAttribute('data-marked');
+    expect(submit()).toBeDisabled();
+  });
+
+  it('is noticed when the screen is opened again', async () => {
+    await mount();
+    await choose(1);
+    cleanup();
+    candidates = candidates.map((each) => (each.threadId === 1 ? { ...each, description: 'something else' } : each));
+    await mount();
+    await writeRequest();
+    expect(card(1)).toHaveAttribute('data-marked');
+    expect(submit()).toBeDisabled();
+  });
+
+  it('does not ask to look again for what the person types for a carried one', async () => {
+    previousWorktree = { path: '/w', branch: 'b', serverName: 'here', skipPr: false };
+    previous = [{ threadId: 1, title: 'Sub 1', state: 'done', request: 'did 1', after: [] }];
+    await mount();
+    await writeRequest();
+    // What the hub says of it follows from what is typed.
+    resumeOf = (request) => ({ verdict: 'carry', changed: request === 'did 1' ? [] : ['fingerprint'], choices: ['redo'], worktree: null, laterCommits: null });
+    fireEvent.click(screen.getByRole('radio', { name: /continue/i }));
+    await settle();
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'Request and order' }));
+    const box = within(card(1)).getByRole('textbox');
+    box.focus();
+    fireEvent.change(box, { target: { value: 'did 1, and more' } });
+    await settle();
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByRole('button', { name: 'I have seen it' })).toBeNull();
+    expect(submit()).toBeEnabled();
   });
 });
 

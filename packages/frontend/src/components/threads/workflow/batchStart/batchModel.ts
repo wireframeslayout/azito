@@ -12,6 +12,8 @@ export interface DraftItem {
   request: string | null;
   after: number[];
   previous?: PreviousChoice;
+  /** The texts the request came from, as the person last saw them; `previous` null while none of a batch before was. */
+  seen?: { description: string; previous: string | null };
 }
 
 export interface BatchSelection {
@@ -93,6 +95,32 @@ export function requestOf(
     ?? previous.find((each) => each.threadId === item.threadId)?.request
     ?? candidates.find((each) => each.threadId === item.threadId)?.description
     ?? '';
+}
+
+type Text = NonNullable<DraftItem['seen']>;
+
+/** The texts an unwritten request comes from, as they are now. */
+export function textsOf(threadId: number, previous: readonly PreviousItem[], candidates: readonly BatchCandidate[]): Text {
+  return {
+    description: candidates.find((each) => each.threadId === threadId)?.description ?? '',
+    previous: previous.find((each) => each.threadId === threadId)?.request ?? null,
+  };
+}
+
+/**
+ * Whether the request that would be sent is no longer the one that was seen, by a change made elsewhere: not by what the
+ * person wrote (theirs stands), and not by choosing to go on, which brings the request of the batch before.
+ */
+export function isTextUnseen({ request, seen }: DraftItem, now: Text): boolean {
+  if (request !== null || !seen) return false;
+  if (now.previous !== null) return seen.previous !== null && now.previous !== seen.previous;
+  return now.description !== seen.description;
+}
+
+/** What to keep as seen of an item that has not been looked at for it yet, or undefined where nothing is new. */
+export function firstSeen({ seen }: DraftItem, now: Text): Text | undefined {
+  if (!seen) return now;
+  return seen.previous === null && now.previous !== null ? { ...seen, previous: now.previous } : undefined;
 }
 
 /** The order they can go in: those of one group may go at the same time, after the groups before. */
