@@ -652,6 +652,17 @@ describe('a check of the worktree that was cut off', { timeout: 180_000 }, () =>
 });
 
 describe('a task whose worktree another project works in', { timeout: 180_000 }, () => {
+  it('is refused before anything of it is stopped', async () => {
+    const { threadId, run, worktree } = await working();
+    harness.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'B', 'b')").run();
+    harness.db.prepare("INSERT INTO project_servers (project_id, server_name, working_directory, tmux_session) VALUES (2, 'local', ?, 'b')").run(worktree);
+
+    expect(await deleteTask(threadId)).toMatchObject({ statusCode: 409, worktree: { code: 'in_use_elsewhere' } });
+
+    expect(rowOf(run.id, 'plan')!.state).toBe('running');
+    release('plan');
+  });
+
   it('is not deleted: the worktree is kept, and who uses it is said', async () => {
     const { threadId, worktree } = await stopped();
     harness.db.prepare("INSERT INTO projects (id, name, slug) VALUES (2, 'B', 'b')").run();

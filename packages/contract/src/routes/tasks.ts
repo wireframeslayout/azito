@@ -163,7 +163,9 @@ export const taskRouteContract = {
   },
   'DELETE /api/tasks/:id': {
     summary: 'Delete a task, its window and its worktree. 409 while a workflow run has not stopped, or its worktree holds what would be lost, or runs of its automation are at work and `running` does not say what becomes of them.',
-    params: id, response: okSchema,
+    params: id,
+    /** `keptWorktree`: a Unit's worktree that stays where it is although the task is gone. */
+    response: z.object({ ok: z.literal(true), keptWorktree: keptWorktreeSchema.optional() }),
     errors: {
       ...notFound,
       409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.string(), worktree: keptWorktreeSchema.optional(), fires: z.array(automationFireSchema).optional() }),

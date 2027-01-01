@@ -105,7 +105,7 @@ export interface TaskCleanupDeps {
   logRepo: IExecutionLogRepository;
   taskTempFiles: TaskTempFiles;
   /** What else works in a worktree about to be removed. */
-  folders: Pick<FolderGuard, 'whileUnused'>;
+  folders: Pick<FolderGuard, 'whileUnused' | 'holderOf'>;
 }
 
 export class TaskCleanupService {
@@ -200,7 +200,31 @@ export class TaskCleanupService {
     }
   }
 
-  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<{ kept: KeptWorktree | null }> {
+  /**
+   * Who else works in the task's worktree, asked before anything of the task is stopped; null when no one is seen there.
+   * What cannot be looked at now is judged again at the removal.
+   */
+  async worktreeHeldByOthers(task: Task): Promise<KeptWorktree | null> {
+    const { serverRepo, projectServerRepo, transportFactory, taskRepo, windowRepo, folders } = this.deps;
+    const made = taskRepo.stepsHold(task.id)?.worktree;
+    const worktreePath = made?.path ?? (task.worktreeBranch === null ? null : task.worktreePath);
+    const serverName = made?.serverName ?? resolveTaskServerName(task, projectServerRepo);
+    const server = serverName ? serverRepo.findByName(serverName) : null;
+    if (!worktreePath || !server) return null;
+    if (taskIdOfWorktreePath(platformOfProfile(transportFactory.hostProfileFor(server)), worktreePath) !== task.id) return null;
+    const closing = windowRepo.findByTask(task.id).find((w) => isPrimaryTaskWindow(w));
+    try {
+      const files = transportFactory.getTransport(server).files();
+      const held = await folders.holderOf(server.name, files, worktreePath, { taskId: task.id, closingWindowId: closing?.id });
+      return held && { path: worktreePath, ...held, unverifiable: false };
+    } catch (err) {
+      console.warn(`[task-cleanup] Who uses ${worktreePath} could not be looked at: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  }
+
+  /** `left`: a Unit's worktree that stays although the task goes, which the answer says. */
+  async cleanup(task: Task, log: { warn: (msg: string) => void }): Promise<{ kept: KeptWorktree | null; left: KeptWorktree | null }> {
     const { serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo } = this.deps;
 
     const resolvedServerName = resolveTaskServerName(task, projectServerRepo);
@@ -211,15 +235,18 @@ export class TaskCleanupService {
     let kept = made ? await this.removeStepsWorktree({ taskId: task.id }, made) : null;
     if (kept) log.warn(`[task-cleanup] Keeping the worktree ${kept.path} of task ${task.id}: ${kept.reason}`);
 
-    if (!server || !resolvedServerName) return { kept };
+    let left: KeptWorktree | null = null;
+    if (!server || !resolvedServerName) return { kept, left };
 
     if (!made && task.worktreePath) {
       const platform = platformOfProfile(transportFactory.hostProfileFor(server));
       if (taskIdOfWorktreePath(platform, task.worktreePath) !== task.id) {
         log.warn(`[task-cleanup] Skipping worktree removal: not the worktree path of task ${task.id} (<repo>/.worktrees/${taskResourceName(task.id)}): ${task.worktreePath}`);
+        left = await this.leftAt(server, task.worktreePath, keptFor('unconfirmed', 'it is not the worktree path of this task'));
       } else if (task.worktreeBranch === null) {
         // Written down before it was made: what is there may be someone else's.
         log.warn(`[task-cleanup] Skipping worktree removal: ${task.worktreePath} was never confirmed as made`);
+        left = await this.leftAt(server, task.worktreePath, keptFor('unconfirmed', 'it was never confirmed as this task\'s worktree'));
       } else {
         const project = projectRepo.findById(task.projectId);
         const projectServer = project
@@ -231,6 +258,7 @@ export class TaskCleanupService {
             const transport = transportFactory.getTransport(server);
             if (!(await mayRemoveWorktree(transport, platform, repoDir, task.worktreePath))) {
               log.warn(`[task-cleanup] Skipping worktree removal: ${task.worktreePath} is not under ${repoDir}/.worktrees`);
+              left = await this.leftAt(server, task.worktreePath, keptFor('unconfirmed', `it is not under ${repoDir}/.worktrees`));
             } else {
               const worktreePath = task.worktreePath;
               const held = await this.deps.folders.whileUnused(server.name, transport.files(), worktreePath, { taskId: task.id }, async () => {
@@ -243,7 +271,9 @@ export class TaskCleanupService {
               }
             }
           } catch (e) {
-            log.warn(`[task-cleanup] Failed to remove worktree ${task.worktreePath}: ${(e as Error).message}`);
+            const { message } = e as Error;
+            log.warn(`[task-cleanup] Failed to remove worktree ${task.worktreePath}: ${message}`);
+            left = await this.leftAt(server, task.worktreePath, keptFor('check_failed', message, message));
           }
         }
       }
@@ -254,7 +284,18 @@ export class TaskCleanupService {
     } else {
       await this.removeHostTempFiles(task, server, log);
     }
-    return { kept };
+    return { kept, left };
+  }
+
+  /** The worktree to report as left, unless there is certainly nothing there. */
+  private async leftAt(server: ServerConfig, worktreePath: string, why: KeptReason): Promise<KeptWorktree | null> {
+    const there = { path: worktreePath, ...why, unverifiable: false };
+    try {
+      return await this.deps.transportFactory.getTransport(server).files().stat(worktreePath) === null ? null : there;
+    } catch {
+      // Not seen to be gone: said.
+      return there;
+    }
   }
 
   /**

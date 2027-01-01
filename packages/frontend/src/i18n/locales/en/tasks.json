@@ -26,7 +26,9 @@
       "background": "background work",
       "scheduled": "something scheduled",
       "in_terminal": "open in a terminal (archiving ends Claude Code there)"
-    }
+    },
+    "worktreeLeft": "The work folder {{path}} is left where it is. {{reason}}",
+    "copyPath": "Copy path"
   },
   "planReview": {
     "required": "Plan review required",

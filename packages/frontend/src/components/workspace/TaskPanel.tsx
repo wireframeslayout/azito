@@ -7,6 +7,7 @@ import { isOperatorRequiredError, reportIfOperatorRequired } from '../../api/ope
 import type { KeptWorktreeView } from '@azito/contract';
 import Modal from '../Modal';
 import KeptWorktreeText from './KeptWorktreeText';
+import { copyText } from '../storage/storageFiles';
 import { conversationLines, taskMutationFailure, type TaskMutationFailure } from '../../lib/taskMutationResult';
 import { useNotificationChannel } from '../../hooks/useNotificationChannel';
 import { useWindowActions } from '../../hooks/useWindowActions';
@@ -725,7 +726,14 @@ export default function TaskPanel({
         return 'failed';
       }
       const failure = taskMutationFailure(status, body);
-      if (!failure) return 'done';
+      if (!failure) {
+        const { keptWorktree: left } = body as { keptWorktree?: KeptWorktreeView };
+        if (left) {
+          showToast(t('tasks:actions.worktreeLeft', { path: left.path, reason: t(`workspace:workflow.kept.${left.code}`, { detail: left.detail ?? '' }) }),
+            { action: { label: t('tasks:actions.copyPath'), onClick: () => void copyText(left.path) } });
+        }
+        return 'done';
+      }
       if (failure.kind === 'conversations_active' || failure.kind === 'worktree_unverifiable' || failure.kind === 'worktree_kept') return failure;
       reportTaskMutationFailure(failure);
       return failure.kind === 'conversations_left' ? failure : 'failed';

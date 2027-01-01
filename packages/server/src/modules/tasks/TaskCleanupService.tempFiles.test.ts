@@ -183,7 +183,7 @@ describe('TaskCleanupService temp files', () => {
       const warn = vi.fn();
       const offline = service('agent', logs, { platform: 'linux', unlink: vi.fn() });
       (offline as unknown as { deps: { transportFactory: { taskTempServer: () => Promise<never> } } }).deps.transportFactory.taskTempServer = async () => { throw new Error('agent unreachable'); };
-      await expect(offline.cleanup(task, { warn })).resolves.toEqual({ kept: null });
+      await expect(offline.cleanup(task, { warn })).resolves.toEqual({ kept: null, left: null });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toMatch(/agent unreachable/);
     });
@@ -193,7 +193,7 @@ describe('TaskCleanupService temp files', () => {
       const warn = vi.fn();
       const unlink = vi.fn();
       const realpath = vi.fn(async () => { throw new FileOpsError('FAILED', 'agent timed out'); });
-      await expect(service('agent', logs, { platform: 'linux', unlink, realpath }).cleanup(task, { warn })).resolves.toEqual({ kept: null });
+      await expect(service('agent', logs, { platform: 'linux', unlink, realpath }).cleanup(task, { warn })).resolves.toEqual({ kept: null, left: null });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(unlink).not.toHaveBeenCalled();
     });
