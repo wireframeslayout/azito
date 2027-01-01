@@ -234,7 +234,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error, code: res.code, activeWork: (res as typeof res & { activeWork?: UpdateWorkDetail[] }).activeWork };
+    return { started: false, error: res.error, code: res.code, activeWork: res.activeWork };
   }, [fetchProgress, pollProgress]);
 
   const fetchVersions = useCallback(async () => {
@@ -272,7 +272,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error, code: res.code, activeWork: (res as typeof res & { activeWork?: UpdateWorkDetail[] }).activeWork };
+    return { started: false, error: res.error, code: res.code, activeWork: res.activeWork };
   }, [fetchProgress, pollProgress]);
 
   const dismissOverlay = useCallback(() => setOverlayDismissed(true), []);
