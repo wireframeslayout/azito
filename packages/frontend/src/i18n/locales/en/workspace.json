@@ -1585,7 +1585,12 @@
         "defaultBranch": "Pull request into: the default branch of the repository",
         "previous": "The earlier PR is used, and keeps its target.",
         "ifOpen": "A PR that is already open is used, and keeps its target."
-      }
+      },
+      "filled": {
+        "previous": "This is the request of the run before.",
+        "draft": "This is the request you were writing, not that of the run before."
+      },
+      "profileGone": "The profile of the run before, “{{name}}”, is not there any more. Choose one."
     },
     "run": {
       "tab": "Workflow",

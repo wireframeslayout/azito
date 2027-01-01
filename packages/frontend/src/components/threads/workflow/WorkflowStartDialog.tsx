@@ -53,8 +53,11 @@ function isSeen(element: HTMLElement): boolean {
 }
 
 type WorkflowStartDialogProps = PlusPickerProps & {
-  /** What is chosen as it opens, for going on from a run. */
-  initial?: { workflow: string; workspace: WorkspaceMode };
+  /** What is chosen as it opens, for going on from a run. Of the request and the profile, what that run was started with. */
+  initial?: {
+    workflow: string; workspace: WorkspaceMode; request?: string; profile?: string;
+    items?: ReadonlyArray<{ threadId: number; after: number[] }>;
+  };
 };
 
 /** Starts a workflow run on a thread: what is shown here is what is run. */
@@ -79,11 +82,12 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
   const { workflows, profiles, rows, servers } = useStartChoices(projectId);
   const start = useWorkflowStart(thread.id);
   const draftKey = workflowDraftKey(thread.id);
-  const [request, setRequest] = useState(() => loadDraft(draftKey));
+  const [draftAtOpen] = useState(() => loadDraft(draftKey));
+  const [request, setRequest] = useState(() => draftAtOpen || initial?.request || '');
   const [skipPrChoice, setSkipPrChoice] = useState<boolean | null>(() => loadWorkflowSkipPrDraft(thread.id));
   const [skipPrDefault, setSkipPrDefault] = useState<{ workspace: WorkspaceMode; value: boolean } | null>(null);
   const [workflow, setWorkflow] = useState(initial ? initial.workflow : '');
-  const [profile, setProfile] = useState('');
+  const [profile, setProfile] = useState(initial?.profile ?? '');
   const [server, setServer] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
   const [workBranch, setWorkBranch] = useState('');
@@ -114,10 +118,17 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
   const many = offered?.workflows.find((entry) => entry.workflow.name === workflowName)?.workflow.target?.many === true;
   // There is one level of sub-threads only.
   const nested = many && thread.parentId !== null;
-  const batch = useBatchTarget(thread.id, many && !nested);
+  const batch = useBatchTarget(thread.id, many && !nested, initial?.items);
   const openThread = useOpenThread();
   const externalHeads = useRef(new Map<number, HTMLParagraphElement>());
-  const profileName = chosenOf(profile, profiles.data?.map((entry) => entry.name) ?? []);
+  const profileNames = profiles.data?.map((entry) => entry.name) ?? [];
+  // Where the profile of the run before is gone, the person is asked, also where only one is left.
+  const goneProfile = initial?.profile !== undefined && profiles.data && !profileNames.includes(initial.profile) ? initial.profile : null;
+  const profileName = chosenOf(profile, profileNames, goneProfile === null ? profileNames : []);
+  // Which request was put in, where there was one of the run before to put.
+  const filled = initial?.request === undefined ? null
+    : draftAtOpen !== '' && draftAtOpen !== initial.request ? 'draft'
+      : request === initial.request ? 'previous' : null;
   const usable = servers?.filter((entry) => entry.unusable === null) ?? [];
   const serverName = usable.some((entry) => entry.name === server) ? server : usable[0]?.name ?? '';
   // Without an earlier worktree there is nothing to choose.
@@ -381,6 +392,7 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
             onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) submitByKey(); }}
           />
         </FormField>
+        {filled && <p className="workflow-meta" role="status">{t(`workflow.start.filled.${filled}`)}</p>}
         {many && <p className="workflow-meta">{t('workflow.batchStart.requestScope')}</p>}
         {/* A batch makes a PR only by a step of its own workflow that pushes. */}
         {(!many || batchPreview?.batch.pushes) && (
@@ -399,6 +411,9 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
               <span className="workflow-meta">{t('workflow.start.skipPrHint')}</span>
             </span>
           </label>
+        )}
+        {goneProfile !== null && profileName === '' && (
+          <Notice tone="warning" role="status"><VisibleText text={t('workflow.start.profileGone', { name: goneProfile })} /></Notice>
         )}
         <div className="workflow-fields">
           {profiles.data && (
