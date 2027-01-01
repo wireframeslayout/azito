@@ -169,6 +169,8 @@ export const workflowRunPreviewSchema = z.object({
     /** The sub-thread the reason is about. */
     threadId: z.number().optional(),
   })),
+  /** The workflow has a step whose push the hub checks. */
+  pushes: z.boolean(),
   /** What the person is to know before the start, of a step that pushes. Refuses nothing. */
   notices: z.array(z.object({
     /** `pr_by_hub` / `pr_by_agent`: who opens the PR. The others say what would not go through. */
@@ -248,6 +250,8 @@ export const workflowRunProgressSchema = z.object({
   workflowName: z.string().nullable(),
   workflowLabel: z.string().nullable(),
   request: z.string().nullable(),
+  /** The profile chosen at the start for the steps that name none; null when it is not known. */
+  defaultProfile: z.string().nullable(),
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
   /** The pull request the hub found of the run's work branch after its push step; null where none is known. */

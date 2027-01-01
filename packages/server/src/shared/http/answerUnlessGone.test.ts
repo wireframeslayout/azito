@@ -1,6 +1,6 @@
 import http from 'node:http';
 import compress from '@fastify/compress';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ClientConnections } from '../../modules/clients/ClientConnections';
 import { answerUnlessGone } from './answerUnlessGone';
@@ -13,7 +13,7 @@ const connections = new ClientConnections();
 let released = 0;
 let release: () => void = () => {};
 let settled: () => void = () => {};
-let app: ReturnType<typeof Fastify>;
+let app: FastifyInstance;
 let port: number;
 
 beforeEach(async () => {
