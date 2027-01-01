@@ -243,6 +243,7 @@ describe('SystemUpdateService', () => {
     expect(result.state).not.toBeNull();
     expect(result.state!.status).toBe('success');
     expect(result.log.length).toBeGreaterThan(0);
+    expect(result.logPath).toBe(dataPaths.updateLog);
   });
 
   it('getProgress clears terminal state after TTL expires', () => {

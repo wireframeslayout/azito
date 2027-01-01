@@ -49414,11 +49414,15 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "logPath": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "state",
-                    "log"
+                    "log",
+                    "logPath"
                   ]
                 }
               }

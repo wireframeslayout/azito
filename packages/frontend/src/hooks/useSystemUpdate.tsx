@@ -64,6 +64,7 @@ export interface UpdateState {
 export interface UpdateProgressResponse {
   state: UpdateState | null;
   log: string[];
+  logPath: string;
 }
 
 export interface UpdateWorkDetail {
@@ -79,7 +80,7 @@ export interface UpdateStartResult { started: boolean; error?: string; code?: st
 
 const STATUS_POLL_INTERVAL_MS = 3600000;
 const PROGRESS_POLL_INTERVAL_MS = 2000;
-const HEALTH_POLL_INTERVAL_MS = 2000;
+const UPDATE_STALL_MS = 5 * 60 * 1000;
 const RELOAD_DELAY_MS = 1500;
 /** The result this browser has shown: it is not brought up again. */
 const SEEN_RESULT_KEY = 'azito-update-dismissed';
@@ -94,6 +95,7 @@ interface SystemUpdateContextValue {
   loading: boolean;
   checking: boolean;
   showOverlay: boolean;
+  verificationTimedOut: boolean;
   /** The page is about to be loaded again by itself. */
   reloading: boolean;
   /**
@@ -121,6 +123,7 @@ export const SystemUpdateContext = createContext<SystemUpdateContextValue>({
   loading: false,
   checking: false,
   showOverlay: false,
+  verificationTimedOut: false,
   reloading: false,
   canStart: false,
   channel: null,
@@ -139,7 +142,7 @@ export function useSystemUpdate(): SystemUpdateContextValue {
 }
 
 function shouldShowOverlayForStatus(status: SystemUpdateStatus | undefined): boolean {
-  return status === 'running' || status === 'restarting' || status === 'success' || status === 'failed';
+  return status === 'running' || status === 'restarting' || status === 'success' || status === 'failed' || status === 'check-failed';
 }
 
 export function SystemUpdateProvider({ children }: { children: React.ReactNode }) {
@@ -154,8 +157,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [reloadScheduled, setReloadScheduled] = useState(false);
   const [runningVersion, setRunningVersion] = useState<string | null>(null);
   const [watchedResult, setWatchedResult] = useState<string | null>(null);
+  const [verificationTimedOut, setVerificationTimedOut] = useState(false);
+  const lastProgressRef = useRef<{ key: string; step: UpdateStep; at: number } | null>(null);
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const healthPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = useCallback(async () => {
     setChecking(true);
@@ -183,36 +187,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  const clearHealthPoll = useCallback(() => {
-    if (healthPollRef.current) {
-      clearInterval(healthPollRef.current);
-      healthPollRef.current = null;
-    }
-  }, []);
-
-  const pollHealth = useCallback((fromVersion: string) => {
-    clearHealthPoll();
-    setRestarting(true);
-    healthPollRef.current = setInterval(async () => {
-      try {
-        const health = await callApi('GET /api/health');
-        if (health.version && health.version !== fromVersion) {
-          clearHealthPoll();
-          setRestarting(false);
-          setProgress((prev) => prev?.state ? {
-            ...prev,
-            state: { ...prev.state, status: 'success', step: 'health-check' },
-          } : prev);
-          setReloadScheduled(true);
-        }
-      } catch {
-        // 再起動中はサーバー未応答が正常な状態のため、エラーとして扱わない
-      }
-    }, HEALTH_POLL_INTERVAL_MS);
-  }, [clearHealthPoll]);
-
   const pollProgress = useCallback(() => {
     clearProgressPoll();
+    setVerificationTimedOut(false);
     progressPollRef.current = setInterval(async () => {
       try {
         const result = await fetchProgress();
@@ -220,20 +197,25 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
           clearProgressPoll();
           return;
         }
-        if (result.state.step === 'restart' && result.state.status === 'running') {
-          clearProgressPoll();
-          pollHealth(result.state.fromVersion);
-          return;
+        const key = resultKey(result.state);
+        const last = lastProgressRef.current;
+        if (!last || last.key !== key || last.step !== result.state.step) {
+          lastProgressRef.current = { key, step: result.state.step, at: Date.now() };
         }
+        setRestarting(result.state.step === 'restart' && result.state.status === 'running');
         if (result.state.status === 'success' || result.state.status === 'failed') {
           clearProgressPoll();
+          setRestarting(false);
+          setVerificationTimedOut(false);
           if (result.state.status === 'success') setReloadScheduled(true);
+        } else if (Date.now() - (lastProgressRef.current?.at ?? Date.now()) >= UPDATE_STALL_MS) {
+          setVerificationTimedOut(true);
         }
       } catch {
         // サーバー再起動の直前は一時的に到達不能になるため、エラーは無視して次回ポーリングに委ねる
       }
     }, PROGRESS_POLL_INTERVAL_MS);
-  }, [clearProgressPoll, fetchProgress, pollHealth]);
+  }, [clearProgressPoll, fetchProgress]);
 
   const checkNow = useCallback(() => {
     void fetchStatus();
@@ -305,18 +287,16 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       if (!result) return;
       if (result.state?.status === 'running') {
         setOverlayDismissed(false);
-        try {
-          if (localStorage.getItem(WATCHED_RESULT_KEY) === resultKey(result.state)) setWatchedResult(resultKey(result.state));
-        } catch { /* localStorage unavailable */ }
-        if (result.state.step === 'restart') {
-          pollHealth(result.state.fromVersion);
-        } else {
-          pollProgress();
-        }
+        const key = resultKey(result.state);
+        setWatchedResult(key);
+        lastProgressRef.current = { key, step: result.state.step, at: Date.now() };
+        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
+        setRestarting(result.state.step === 'restart');
+        pollProgress();
       } else if (result.state && (result.state.status === 'success' || result.state.status === 'failed')) {
         try {
           const key = resultKey(result.state);
-          if (result.state.status === 'success' && localStorage.getItem(WATCHED_RESULT_KEY) === key) setWatchedResult(key);
+          if (localStorage.getItem(WATCHED_RESULT_KEY) === key) setWatchedResult(key);
           if (localStorage.getItem(SEEN_RESULT_KEY) === key
             || (result.state.status === 'success' && localStorage.getItem(WATCHED_RESULT_KEY) !== key)) {
             setOverlayDismissed(true);
@@ -341,9 +321,8 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     return () => {
       clearProgressPoll();
-      clearHealthPoll();
     };
-  }, [clearProgressPoll, clearHealthPoll]);
+  }, [clearProgressPoll]);
 
   useEffect(() => {
     if (!reloadScheduled) return;
@@ -355,7 +334,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const updating = restarting || reloadScheduled || progress?.state?.status === 'running';
   useEffect(() => { setHubUpdating(updating); }, [updating]);
 
-  const effectiveState: SystemUpdateStatus | undefined = restarting ? 'restarting' : progress?.state?.status;
+  const effectiveState: SystemUpdateStatus | undefined = verificationTimedOut ? 'check-failed' : restarting ? 'restarting' : progress?.state?.status;
   const finished = effectiveState === 'success' || effectiveState === 'failed' ? progress!.state! : null;
 
   const succeeded = effectiveState === 'success' ? resultKey(finished!) : null;
@@ -390,6 +369,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     loading,
     checking,
     showOverlay,
+    verificationTimedOut,
     reloading: reloadScheduled,
     canStart,
     channel,

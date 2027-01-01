@@ -35,14 +35,52 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('更新中の画面', () => {
-  it('P1034: 成功すると自動でページを読み直す', async () => {
+  it('P1034: 新しい health でも progress success まで完了を作らず、読み直しをまたいで一度だけ出す', async () => {
     state = { ...done('running'), step: 'restart' };
     await open();
     version = 'v2';
     await tick(2000);
     expect(reload).not.toHaveBeenCalled();
+    expect(asked('/health')).toBe(0);
+    expect(state).toMatchObject({ status: 'running', step: 'restart' });
+    state = done('success');
+    await tick(2000);
+    expect(reload).not.toHaveBeenCalled();
     await tick(1500);
     expect(reload).toHaveBeenCalledTimes(1);
+    expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('progress が running のあと failed なら失敗を一度表示する', async () => {
+    state = { ...done('running'), step: 'restart' };
+    const view = await open();
+    version = 'v2';
+    await tick(2000);
+    state = { ...done('failed'), error: 'rolled back' };
+    await tick(2000);
+    expect(view.result.current.progress?.state?.status).toBe('failed');
+    expect(view.result.current.showOverlay).toBe(true);
+    view.unmount();
+    expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('旧版のままでも progress の failed を表示する', async () => {
+    state = { ...done('running'), step: 'health-check' };
+    const view = await open();
+    state = { ...done('failed'), error: 'rolled back' };
+    await tick(2000);
+    expect(version).toBe('v1');
+    expect(view.result.current.showOverlay).toBe(true);
+    expect(view.result.current.progress?.state?.status).toBe('failed');
+  });
+
+  it('5 分進まなければ版を示して結果確認不能にする', async () => {
+    state = { ...done('running'), step: 'health-check' };
+    const view = await open();
+    await tick(5 * 60 * 1000);
+    expect(view.result.current.verificationTimedOut).toBe(true);
+    expect(view.result.current.showOverlay).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it.each(['success', 'failed'])('P1034: %s は閉じられ、同じ結果は次に開いても出さない', async (status) => {
@@ -115,7 +153,7 @@ describe('更新中の画面', () => {
     expect(view.result.current.reloading).toBe(false);
   });
 
-  it('P1035: 更新の進行中にページを開いても、更新中の画面が出て続きを追う', async () => {
+  it('P1035: 更新中に開いた別タブも終わりを一度表示する', async () => {
     state = { ...done('running'), step: 'download' };
     const view = await open();
     expect(view.result.current.showOverlay).toBe(true);
@@ -125,7 +163,7 @@ describe('更新中の画面', () => {
     state = done('success');
     version = 'v2';
     await tick(2000);
-    expect(view.result.current.showOverlay).toBe(false);
+    expect(view.result.current.showOverlay).toBe(true);
   });
 
   it('P1036: 更新の有無を1時間ごとに確認する', async () => {

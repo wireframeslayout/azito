@@ -7,7 +7,7 @@ import { STEP_LABEL_KEYS, formatUpdateVersion } from './updateOverlayLabels';
 
 export function UpdateOverlay() {
   const { t } = useTranslation('settings');
-  const { progress, showOverlay, reloading, dismissOverlay } = useSystemUpdate();
+  const { progress, showOverlay, reloading, verificationTimedOut, dismissOverlay } = useSystemUpdate();
 
   if (!showOverlay) return null;
 
@@ -16,7 +16,7 @@ export function UpdateOverlay() {
   const isFailed = state?.status === 'failed';
   const isRestarting = !isSuccess && !isFailed && state?.step === 'restart';
   const isRunning = !isSuccess && !isFailed;
-  const canClose = isSuccess || isFailed;
+  const canClose = isSuccess || isFailed || verificationTimedOut;
 
   const steps: InstallStep[] = state
     ? state.steps.map((s) => ({
@@ -60,7 +60,7 @@ export function UpdateOverlay() {
             {isSuccess && <span style={{ color: 'var(--success)' }}>✓</span>}
             {isFailed && <span style={{ color: 'var(--danger)' }}>✗</span>}
             <span>
-              {isSuccess ? t('updateOverlay.completed') : isFailed ? t('updateOverlay.failed') : t('updateOverlay.inProgress')}
+              {verificationTimedOut ? t('updateOverlay.verificationTimedOut') : isSuccess ? t('updateOverlay.completed') : isFailed ? t('updateOverlay.failed') : t('updateOverlay.inProgress')}
             </span>
           </div>
           {state && (
@@ -97,6 +97,13 @@ export function UpdateOverlay() {
         {isFailed && state?.error && (
           <div style={{ padding: '10px 20px', color: 'var(--danger)', fontSize: 'var(--font-sm)' }}>
             {state.error}
+          </div>
+        )}
+
+        {verificationTimedOut && (
+          <div style={{ padding: '10px 20px', color: 'var(--warning)', fontSize: 'var(--font-sm)' }}>
+            {t('updateOverlay.verificationTimedOutDetail', { from: state?.fromVersion ?? '—', to: state?.toVersion ?? '—' })}
+            <div style={{ fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)', overflowWrap: 'anywhere' }}>{t('updateOverlay.logLocation', { path: progress?.logPath ?? 'update.log' })}</div>
           </div>
         )}
 

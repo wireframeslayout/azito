@@ -54,6 +54,7 @@ export interface UpdateStatusResponse {
 export interface UpdateProgressResponse {
   state: UpdateState | null;
   log: string[];
+  logPath: string;
 }
 
 interface GithubReleaseAsset {
@@ -347,10 +348,10 @@ export class SystemUpdateService {
       const completedAt = state.completedAt ? Date.parse(state.completedAt) : NaN;
       if (!Number.isFinite(completedAt) || Date.now() - completedAt > TERMINAL_STATE_TTL_MS) {
         this.stateManager.clear();
-        return { state: null, log: [] };
+        return { state: null, log: [], logPath: this.dataPaths.updateLog };
       }
     }
-    return { state, log: this.stateManager.readLog() };
+    return { state, log: this.stateManager.readLog(), logPath: this.dataPaths.updateLog };
   }
 
   private countRunningTasks(): number {

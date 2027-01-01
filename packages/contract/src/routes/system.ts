@@ -39,6 +39,7 @@ const updateProgressSchema = z.object({
     steps: z.array(z.object({ step: updateStepSchema, status: z.enum(['running', 'ok', 'error']), message: z.string() })),
   }).nullable(),
   log: z.array(z.string()),
+  logPath: z.string(),
 });
 
 const activeWorkSchema = z.object({
