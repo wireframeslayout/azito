@@ -239,7 +239,7 @@ chmod +x "$destination/node"
       const repaired = runFullInstaller(home, prefix);
       expect(repaired.status).toBe(0);
       expect(fs.readFileSync(installedEnv, 'utf-8')).toContain('AZITO_UI_TOKEN=token-from-openssl');
-      expect(repaired.stdout).toContain('CLI already exists');
+      expect(repaired.stdout).toContain('CLI installed');
 
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
