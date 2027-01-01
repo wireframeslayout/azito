@@ -192,14 +192,14 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
             <VisibleText text={t('fires.stale')} />
           </Notice>
         )}
-      {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
+        {rows.length === 0 && <EmptyState title={t('fires.empty')} />}
         <ul className="fire-rows">
           {rows.map((row) => (row.kind === 'fire' ? (
             <li key={row.key} data-fire={row.fire.id}>
               <FireRow
                 fire={row.fire}
                 grouped={row.grouped}
-                  operation={operationOf(row.fire, automation.target.kind)}
+                operation={operationOf(row.fire, automation.target.kind)}
                 rerunNumber={list.fires.find((fire) => fire.id === row.fire.rerunOf)?.number}
                 busy={busy.has(row.fire.id)}
                 onOpen={() => void openFire(row.fire)}
