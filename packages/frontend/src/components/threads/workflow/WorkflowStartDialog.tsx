@@ -19,7 +19,7 @@ import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
 import BatchSummary from './batchStart/BatchSummary';
 import BatchTargets from './batchStart/BatchTargets';
-import { outsideKey, useBatchTarget } from './batchStart/useBatchTarget';
+import { isToBeRead, outsideKey, useBatchTarget } from './batchStart/useBatchTarget';
 import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
 import PushNotices from './PushNotices';
@@ -165,7 +165,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const chosenItems = new Set(batch.selection.items.map((item) => item.threadId));
   // The preview may be of a choice made before: only what is chosen now has a card to be taken to.
   const unreadItems = batchPreview?.batch.items.filter((item) => (
-    chosenItems.has(item.threadId) && item.external && batch.read.get(item.threadId) !== outsideKey(item)
+    chosenItems.has(item.threadId) && isToBeRead(item) && batch.read.get(item.threadId) !== outsideKey(item)
   )) ?? [];
   const unreadOwn = external !== null && readExternal !== external;
   const unread = unreadOwn || unreadItems.length > 0;

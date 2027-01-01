@@ -295,6 +295,21 @@ describe('the thread\'s own outside text', () => {
   });
 });
 
+describe('a carried sub-thread with outside text', () => {
+  it('asks for nothing to be read, as nothing of it is run', async () => {
+    external = { 1: 'from outside one' };
+    previousWorktree = { path: '/w', branch: 'b', serverName: 'here', skipPr: false };
+    previous = [{ threadId: 1, title: 'Sub 1', state: 'done', request: 'did 1', after: [] }];
+    resume = { 1: { verdict: 'carry', changed: [], choices: ['redo'], worktree: null, laterCommits: null } };
+    await mount();
+    await writeRequest();
+    fireEvent.click(screen.getByRole('radio', { name: /continue/i }));
+    await settle();
+    expect(screen.queryByRole('checkbox', { name: /I have read/ })).toBeNull();
+    expect(submit()).toBeEnabled();
+  });
+});
+
 describe('what would run changes while it is looked at', () => {
   it('marks only the sub-thread that changed', async () => {
     external = { 1: 'before' };

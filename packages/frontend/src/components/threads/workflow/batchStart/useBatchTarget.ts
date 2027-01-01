@@ -12,6 +12,9 @@ import {
 type BatchPreview = NonNullable<WorkflowRunPreview['batch']>;
 export type BatchItemView = BatchPreview['items'][number];
 
+/** Whether the sub-thread's outside text is part of what would run: of a carried one, nothing is run. */
+export const isToBeRead = ({ external, resume }: BatchItemView): boolean => external !== null && resume?.verdict !== 'carry';
+
 /** What a person has to have read of a sub-thread that someone outside wrote: its text, and what is sent for it. */
 export const outsideKey = ({ external, request }: BatchItemView): string | null => (
   external ? JSON.stringify([external, request]) : null

@@ -9,7 +9,7 @@ import { ProblemText } from '../StepPreviewList';
 import BatchAfterPicker from './BatchAfterPicker';
 import BatchResume from './BatchResume';
 import { REQUEST_MAX, type DraftItem, type PreviousChoice } from './batchModel';
-import type { BatchItemView } from './useBatchTarget';
+import { isToBeRead, type BatchItemView } from './useBatchTarget';
 
 interface BatchItemCardProps {
   candidate: BatchCandidate;
@@ -67,8 +67,8 @@ export default function BatchItemCard(props: BatchItemCardProps) {
         <BatchResume threadId={threadId} resume={view.resume} value={item.previous} onChange={props.onPrevious}
           onLeaveOut={() => props.onToggle(false)} />
       )}
-      {item && view?.external && (
-        <ExternalTextCheck text={view.external} request={view.request} checked={read} onChange={props.onRead} headRef={headRef} />
+      {item && view && isToBeRead(view) && (
+        <ExternalTextCheck text={view.external!} request={view.request} checked={read} onChange={props.onRead} headRef={headRef} />
       )}
       {item && (
         <>
