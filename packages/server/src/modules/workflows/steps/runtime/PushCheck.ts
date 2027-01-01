@@ -243,8 +243,8 @@ export class PushCheck {
       params,
     );
     if (!created && batch) await this.rewrite(repository, pr, batch.body, calledOff);
-    // One that was just made goes where it was asked to.
-    return created ? this.verified(pr) : this.withPullRequest(pr, target.branches.target, () => this.read(calledOff, defaultBranch));
+    // Also one that was not there before: someone may have opened it while the hub was about to (`open`).
+    return this.withPullRequest(pr, target.branches.target, () => this.read(calledOff, defaultBranch));
   }
 
   private repositoriesOf(run: RunRef): ProjectRepository[] {

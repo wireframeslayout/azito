@@ -188,6 +188,12 @@ describe('the pull request', { timeout: 60_000 }, () => {
     expect(rewrite).not.toHaveBeenCalled();
   });
 
+  it('that someone opened into another branch while the hub was about to is told of too', async () => {
+    find.mockResolvedValueOnce(null).mockResolvedValue(pr({ number: 3, baseBranch: 'old' }));
+    create.mockRejectedValue(refused(422));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL, otherBase: { number: 3, base: 'old', shown: 'main' } });
+  });
+
   it('holds nothing someone outside asked, only the number of the issue', async () => {
     target.task.external = { title: 'Filter the list', description: 'by date' };
     const checked = checker({
@@ -291,6 +297,7 @@ describe('the pull request', { timeout: 60_000 }, () => {
   it('has the default branch read before it is opened, again after a failure of a moment', async () => {
     target.branches.target = '';
     defaultBranch.mockRejectedValueOnce(refused(502)).mockResolvedValue('trunk');
+    create.mockResolvedValue(pr({ baseBranch: 'trunk' }));
     expect(await look()).toEqual({ type: 'verified', prUrl: URL });
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0][1].base).toBe('trunk');
