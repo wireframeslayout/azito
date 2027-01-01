@@ -1711,7 +1711,8 @@
       "item_choice_required": "前の作業の扱いを選んでください。",
       "item_previous_worktree": "前の作業フォルダーがあります。続きからにするか、外してください。",
       "item_choice_invalid": "その扱いは、いまは選べません。",
-      "repository_not_registered": "このプロジェクトのリポジトリのイシューではありません。"
+      "repository_not_registered": "このプロジェクトのリポジトリのイシューではありません。",
+      "folder_being_removed": "作業フォルダーを消している途中です。少し待って、もう一度始めてください。"
     },
     "level": {
       "beside": "並んで進む",

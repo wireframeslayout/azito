@@ -5,7 +5,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationFireView, AutomationTrialPreview } from '@azito/contract';
 import {
-  execution, fixture, git, handedOver, harness, release, report, setUp, starter, tearDown, worktreeOf,
+  execution, fixture, git, handedOver, harness, release, removeWorktree, report, setUp, starter, tearDown, worktreeOf,
 } from '../../app/testing/workflowStartHarness';
 import { OPERATOR_PRINCIPAL } from '../../shared/auth/Principal';
 import { RemoteWorktreeService } from '../git/RemoteWorktreeService';
@@ -195,8 +195,7 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     expect(fs.existsSync(worktree)).toBe(true);
     expect((await listed()).worktreesLeft).toBe(1);
     // Removed by hand, it is no longer counted.
-    await execution.runner.stopAndLetGo(fire.childThreadId!);
-    git(fixture.project, 'worktree', 'remove', worktree);
+    await removeWorktree(fire.childThreadId!, worktree);
     expect((await listed()).worktreesLeft).toBe(0);
   });
 

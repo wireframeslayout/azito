@@ -50,6 +50,27 @@ The subthreads of finished runs are not in the thread list (the list of runs lea
 
 **Being unread does not keep one.** A failure or stop shows as "last run" on the automation's row. One that is not kept still stands under its automation while it is open.
 
+### Clearing working folders
+
+Each run makes a working folder (`<repository>/.worktrees/g2-<number>`) and a branch. **When the run ends done and nothing would be lost**, the hub clears both away and the row of the run says "The working folder was cleared away (no changes)". This covers every run of an automation: of a time, of an issue, tried and run again (also one that ended done because a person approved a failure). Workflows a person started, and the subthreads of a batch, are not cleared.
+
+It is cleared only when all of the following hold. Where one does not, or cannot be told, it stays and the row says why.
+
+- No uncommitted change, no untracked file and no ignored file of its own (`.env` and the like). **An ignored folder (`node_modules/` and the like) is taken to be what can be made again, and goes with its contents**
+- The branch holds no commit and no pull request is on record
+- The base branch has not moved from the commit the run started at
+- The folder is still on the run's branch, with no other worktree or repository inside it
+- Nobody is working there (a window, a conversation, a message to a step's conversation). On Windows, no process has it open
+
+The branch is deleted when the hub named it and it has not been sent to `origin`. The conversations stay (nothing more can be sent to them, as their folder is gone). A failed or stopped run keeps its folder so that it can be gone on with. A reason that may pass a moment later, such as a conversation at work, is looked at again for up to 10 minutes. If the hub goes away in the middle of a removal and the folder is still there, it is not touched and the row says it is only partly removed.
+
+#### Clearing the folders that are left
+
+Above the list of runs is the number of working folders of ended runs that are still there (nothing is shown for 0). Runs from before this version are not cleared by themselves, but are counted.
+
+1. Press the row of the run to open its thread and look at it. If it can go, **delete the thread**: "Delete Task" in the task details of the current screen (Settings → Screen; the new screen cannot delete a thread yet). With uncommitted changes and the like the app refuses and says why. The branch stays.
+2. With git, in the repository: look with `git -C <folder> status --ignored`, then `git worktree remove <folder>` (without `--force`) and `git branch -d <branch>`.
+
 ## Approval of issues
 
 Other people can write the title and the body of an issue, so a fire starts only after a person has read all of it and approved.

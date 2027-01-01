@@ -182,13 +182,13 @@ export class StepRunner {
       }
       return () => (look === CALLED_OFF ? [] : this.recordEnd(run, stepRowId, end, look));
     });
-    if (end.outcome !== 'question') this.releaseEnded([stepRowId]);
+    if (end.outcome !== 'question') void this.releaseEnded([stepRowId]);
     if (this.awaitsCheck(stepRowId)) await this.check(run, stepRowId);
   }
 
   async confirm(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision): Promise<void> {
     await this.turnAfter(run, () => this.decision(run, target, decision, null));
-    this.releaseEnded(target.rowIds);
+    void this.releaseEnded(target.rowIds);
     await Promise.all(target.rowIds.filter((id) => this.awaitsCheck(id)).map((id) => this.check(run, id)));
   }
 
@@ -199,18 +199,17 @@ export class StepRunner {
   async decide(run: RunRef, target: ConfirmTarget, decision: ConfirmDecision, answerId: string): Promise<void> {
     const starts = await this.lockedAfter(run, () => this.decision(run, target, decision, answerId));
     if (!starts) throw new Error('The hub is stopping: the decision was not written');
-    this.releaseEnded(target.rowIds);
+    void this.releaseEnded(target.rowIds);
     for (const start of starts) this.launch(this.request(run, start), start.stepRowId);
     for (const id of target.rowIds) if (this.awaitsCheck(id)) this.launch(this.check(run, id), id);
   }
 
   /** A partner may end itself, or a person may finish a waiting confirmation; both release through the same gate. */
-  private releaseEnded(rowIds: readonly number[]): void {
+  private async releaseEnded(rowIds: readonly number[]): Promise<void> {
     if (this.closed) return;
-    for (const id of rowIds) {
-      if (this.rows.get(id)?.state === 'running' || this.rows.get(id)?.state === 'confirm') continue;
-      void this.runtime.releaseAfterStep(id).catch((err) => console.warn(`[steps] step row ${id} was not released: ${messageOf(err)}`));
-    }
+    const ended = rowIds.filter((id) => this.rows.get(id)?.state !== 'running' && this.rows.get(id)?.state !== 'confirm');
+    await Promise.all(ended.map((id) => this.runtime.releaseAfterStep(id)
+      .catch((err) => console.warn(`[steps] step row ${id} was not released: ${messageOf(err)}`))));
   }
 
   async answer(stepRowId: number, questionId: string, answer: string): Promise<void> {
@@ -460,7 +459,7 @@ export class StepRunner {
       }
       return [];
     }).finally(() => this.stopping.delete(run.runId));
-    this.releaseEnded(waited);
+    await this.releaseEnded(waited);
     const left = await Promise.all(this.rows.stopPending(run.runId).map(async (id) => {
       const why = await this.cancel(id);
       const row = this.rows.get(id);
@@ -648,7 +647,7 @@ export class StepRunner {
       });
       const toTell = lacks as PushLack[] | null;
       if (toTell) await this.handOver(run, stepRowId, 'push_tell_failed', () => this.runtime.tellMissing(stepRowId, toTell), null);
-      else this.releaseEnded([stepRowId]);
+      else void this.releaseEnded([stepRowId]);
     });
   }
 
@@ -785,8 +784,9 @@ export class StepRunner {
       why = messageOf(err);
     }
     if (!this.closed) this.setStopPending(stepRowId, why !== null);
-    // Seen to have stopped: its idle process is ended too. A row still running or waiting keeps it.
-    if (why === null) this.releaseEnded([stepRowId]);
+    // Seen to have stopped: its idle process is ended too, and waited for, as the conversation is not known to be at rest
+    // while its process is ending. A row still running or waiting keeps it.
+    if (why === null) await this.releaseEnded([stepRowId]);
     return why;
   }
 

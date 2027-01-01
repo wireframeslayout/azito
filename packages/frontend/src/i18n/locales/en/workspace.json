@@ -1711,7 +1711,8 @@
       "item_choice_required": "Choose what to do with the earlier work.",
       "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
       "item_choice_invalid": "That choice is not possible now.",
-      "repository_not_registered": "Not an issue of this project's repositories."
+      "repository_not_registered": "Not an issue of this project's repositories.",
+      "folder_being_removed": "The working folder is being removed. Wait a moment and start again."
     },
     "level": {
       "beside": "Side by side",

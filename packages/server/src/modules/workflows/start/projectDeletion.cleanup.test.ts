@@ -121,10 +121,11 @@ describe('deleting a project with work in it', { timeout: 180_000 }, () => {
   it('removes five worktrees that hold nothing, cleared beside each other', async () => {
     const worktrees = [];
     for (let i = 0; i < 5; i += 1) {
-      const run = await begin(newThread());
+      const threadId = newThread();
+      const run = await begin(threadId);
       await handedOver(run.id, 'plan');
       worktrees.push(worktreeOf(run.id));
-      await execution.runner.stop({ taskId: run.threadId, runId: run.id });
+      await execution.runner.stop({ taskId: threadId, runId: run.id });
     }
     const { delete: deleteProject } = await server();
 

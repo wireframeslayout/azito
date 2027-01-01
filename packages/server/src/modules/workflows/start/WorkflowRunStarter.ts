@@ -196,6 +196,10 @@ export class WorkflowRunStarter {
     // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
     assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
     const { continues, branches, server, task } = snapshot.target;
+    // A folder of a finished run may be cleared away while the start is being checked, which holds no lock of the thread.
+    if (continues && this.deps.runs.lastWorktree(threadId)?.path !== continues.path) {
+      refuse(problem('worktree_missing', `${continues.path} is not a worktree of this repository any more`, continues.path));
+    }
     // A run is not begun in a folder that is being removed.
     for (const folder of [task.workingDirectory || server.workingDirectory, continues?.path]) {
       if (folder) this.deps.folders.assertStays(serverName, folder);
