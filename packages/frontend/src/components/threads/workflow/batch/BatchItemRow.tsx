@@ -40,15 +40,15 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
       : reason === null ? t('workflow.batch.slot') : null;
   const name = (
     <>
-      <span className="batch-item-number">#{threadId}</span>
-      <span className="batch-item-title"><VisibleText text={title} oneLine /></span>
+      <span className="batch-run-item-number">#{threadId}</span>
+      <span className="batch-run-item-title"><VisibleText text={title} oneLine /></span>
     </>
   );
   return (
-    <li className="batch-item" data-status={status}>
-      <div className="batch-item-head">
-        {status === 'deleted' ? <span className="batch-item-name">{name}</span> : (
-          <button type="button" className="batch-item-name batch-item-open" data-press={pressValue('batch-thread', String(threadId))}
+    <li className="batch-run-item" data-status={status}>
+      <div className="batch-run-item-head">
+        {status === 'deleted' ? <span className="batch-run-item-name">{name}</span> : (
+          <button type="button" className="batch-run-item-name batch-run-item-open" data-press={pressValue('batch-thread', String(threadId))}
             onClick={() => onOpenThread(threadId, title)}>
             {name}
             <Icon name="chevron-right" size={14} />
@@ -66,11 +66,11 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
       {current !== null && <p className="workflow-meta"><VisibleText text={t('workflow.batch.now', { step: current.label })} oneLine /></p>}
       {waitsFor !== null && <p className="workflow-meta">{waitsFor}</p>}
       {item.unstopped && (
-        <p className="batch-item-warning"><Icon name="warning" size={14} /> {t('workflow.batch.unstopped')}</p>
+        <p className="batch-run-item-warning"><Icon name="warning" size={14} /> {t('workflow.batch.unstopped')}</p>
       )}
       {reason !== null && <BatchReason reason={reason} withNext={!isSettled(item) && active} retrying={status !== 'confirm'} />}
       {mergedCommit !== null && (
-        <div className="batch-item-commit">
+        <div className="batch-run-item-commit">
           <span className="workflow-meta">{t('workflow.batch.commit')}</span>
           <CopyableCommand command={mergedCommit.slice(0, 12)} />
         </div>

@@ -34,7 +34,7 @@ export default function BatchItems({ items, ...row }: BatchItemsProps) {
         ))}
       </ul>
       {/* One list, so that a row that changes its group keeps its element. */}
-      <ul className="batch-items" aria-label={t('workflow.batch.label')}>
+      <ul className="batch-run-items" aria-label={t('workflow.batch.label')}>
         {groupItems(items, active).flatMap(({ group, items: grouped }) => {
           const folds = group === 'done' && grouped.length > DONE_SHOWN;
           const rows = (folds && !unfolded ? [] : grouped).map((item) => (

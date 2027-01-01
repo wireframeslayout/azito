@@ -7,6 +7,8 @@ import { randomUuid } from '../../../lib/uuid';
 import { loadNewRequest, saveNewRequest } from '../../chat/newRequest';
 import { refusalOf, type SessionRefusal } from '../../chat/sessionErrors';
 import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
+import { saveBatchDraft } from './batchStart/batchDraft';
+import { EMPTY_SELECTION } from './batchStart/batchModel';
 import { problemText } from './problemText';
 import { workflowDraftKey } from './workflowKey';
 
@@ -128,6 +130,9 @@ export function useWorkflowStart(threadId: number): WorkflowStart {
   const clearSentDraft = (body: StartBody) => {
     // Only what was sent is cleared: what has been written since stays.
     if (loadDraft(key).trim() === body.request) saveDraft(key, '');
+    // The form of a start without an answer cannot be changed, so what is kept is what was sent. Here, and not in the
+    // screen: it may have been closed, or the run found by withdrawing.
+    if (body.items) saveBatchDraft(threadId, EMPTY_SELECTION);
   };
 
   /** What follows from an answer, or from none. */

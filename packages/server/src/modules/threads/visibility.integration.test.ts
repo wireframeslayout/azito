@@ -51,6 +51,7 @@ describe('thread visibility and batched activity', () => {
       sessionService: harness.sessions.service,
       notificationBus: notifications,
       referenceRepo: new SqliteThreadReferenceRepository(db),
+      projectRepo: { findById: () => null },
     });
     await app.register(tasksRoutes, {
       taskRepo, windowRepo,

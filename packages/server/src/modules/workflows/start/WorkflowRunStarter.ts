@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
+import type { BatchCandidate, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import { batchProgress, type BatchProgressDeps } from '../batch/batchProgress';
 import type { RunRef, RunSummary } from '../../runs/Run';
 import { assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
@@ -18,6 +18,7 @@ import type { SqliteRunStepRepository } from '../steps/SqliteRunStepRepository';
 import type { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import type { StepRunner } from '../steps/StepRunner';
 import type { AnnounceRun } from './announceRun';
+import { batchCandidates, type BatchCandidateDeps } from './batchCandidates';
 import { describeRun } from './describeRun';
 import { targetView } from './previewView';
 import { preparedProblems, readPrepared, type PreparedRun } from './preparedProblems';
@@ -33,7 +34,7 @@ import { WithdrawnStarts } from './withdrawnStarts';
 import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
-  threads: Pick<SqliteThreadRepository, 'find'>;
+  threads: Pick<SqliteThreadRepository, 'find'> & BatchCandidateDeps['threads'];
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
   items: ResumeBatchDeps['items'] & BatchProgressDeps['items'];
   runs: SqliteRunRepository;
@@ -92,6 +93,10 @@ export class WorkflowRunStarter {
 
   async preview(threadId: number, request: WorkflowRunRequest): Promise<WorkflowRunPreview> {
     return (await this.build(this.require(threadId), request)).preview;
+  }
+
+  candidates(threadId: number): BatchCandidate[] {
+    return batchCandidates(this.require(threadId).thread, this.deps);
   }
 
   async start(threadId: number, body: WorkflowRunStart): Promise<RunSummary> {

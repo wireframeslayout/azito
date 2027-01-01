@@ -30,6 +30,8 @@ export default function PendingStartView({ pending: { body }, sending, workflowL
     ['baseBranch', body.baseBranch],
     ['workBranch', body.workBranch],
     ['workspace', t(`workflow.start.${body.workspace}`)],
+    ['items', body.items && t('workflow.batchStart.summary.countValue', { count: body.items.length })],
+    ['parallel', body.maxParallel?.toString()],
   ];
   return (
     <div className="workflow-form">

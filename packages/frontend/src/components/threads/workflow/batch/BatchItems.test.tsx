@@ -25,8 +25,8 @@ const tree = (items: BatchItem[], active = true) => (
   </MemoryRouter>
 );
 
-const rows = () => screen.getAllByRole('listitem').filter((row) => row.classList.contains('batch-item'));
-const numbers = () => rows().map((row) => row.querySelector('.batch-item-number')!.textContent);
+const rows = () => screen.getAllByRole('listitem').filter((row) => row.classList.contains('batch-run-item'));
+const numbers = () => rows().map((row) => row.querySelector('.batch-run-item-number')!.textContent);
 
 beforeEach(async () => {
   await i18n.changeLanguage('en');
