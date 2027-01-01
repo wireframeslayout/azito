@@ -319,7 +319,9 @@ export class GitHubClient implements IGitProviderClient {
     return raw[0] ? this.toRemotePullRequest(raw[0]) : null;
   }
 
-  private async getDefaultBranch(ref: RepoRef, baseUrl: string, resolvedToken: string | null, opts?: RequestOptions): Promise<string> {
+  async getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    const resolvedToken = this.resolveToken(ref.token, host);
     const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, resolvedToken, opts);
     return raw.default_branch;
   }
@@ -332,7 +334,7 @@ export class GitHubClient implements IGitProviderClient {
       const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}`, resolvedToken, opts);
       return raw?.commit?.sha ?? null;
     } catch (err) {
-      if (err instanceof Error && err.message.includes('404')) return null;
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
       throw err;
     }
   }
@@ -342,7 +344,7 @@ export class GitHubClient implements IGitProviderClient {
     const { baseUrl, host } = this.getEndpoint(ref.url);
     const resolvedToken = this.resolveToken(ref.token, host);
 
-    const base = params.base || await this.getDefaultBranch(ref, baseUrl, resolvedToken, opts);
+    const base = params.base || await this.getDefaultBranch(ref, opts);
     const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/pulls`, resolvedToken, {
       ...opts,
       method: 'POST',

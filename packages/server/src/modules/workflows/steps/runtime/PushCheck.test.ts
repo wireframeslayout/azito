@@ -30,6 +30,7 @@ let create: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['createPullRequ
 /** What the registered repository says the branch is at: by default what is checked out. */
 let headThere: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['getBranchHeadSha']>>;
 let warnings: string[];
+let defaultBranch: ReturnType<typeof vi.fn<PushCheckDeps['gitProvider']['getDefaultBranch']>>;
 
 const git = (cwd: string, ...args: string[]): string => execFileSync(
   'git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
@@ -52,7 +53,7 @@ const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck(
   transportFactory: { getTransport: () => transport },
   workspace: { assertPlace: async () => undefined },
   projectRepo: { findRepositoryById: () => registered },
-  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, getBranchHeadSha: headThere, hasCredential: () => hasKey },
+  gitProvider: { findPullRequestByBranch: find, createPullRequest: create, getBranchHeadSha: headThere, getDefaultBranch: defaultBranch, hasCredential: () => hasKey },
   warn: (message) => warnings.push(message),
   retryDelaysMs: [1, 1],
   requestMs: 200,
@@ -84,6 +85,7 @@ beforeEach(() => {
   hasKey = true;
   find = vi.fn(async () => null);
   create = vi.fn(async () => pr());
+  defaultBranch = vi.fn(async () => 'main');
   headThere = vi.fn(async () => git(work, 'rev-parse', 'HEAD').trim());
   warnings = [];
 });
@@ -211,15 +213,51 @@ describe('the pull request', { timeout: 60_000 }, () => {
     'is neither looked for nor opened where the registered repository has %s', async (_what, there) => {
       headThere.mockResolvedValue(there);
       expect(await look()).toEqual({ type: 'unverifiable', code: 'pushed_elsewhere' });
+      // Read again for a while: a push can take a moment to be seen.
+      expect(headThere).toHaveBeenCalledTimes(3);
       expect(find).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
     },
   );
 
+  it.each([['with a key', true], ['without a key', false]])('is waited for where the push is not yet seen, %s', async (_how, key) => {
+    hasKey = key;
+    if (!key) find.mockResolvedValue(pr());
+    headThere.mockResolvedValueOnce(null).mockResolvedValueOnce('a'.repeat(40));
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+    expect(headThere).toHaveBeenCalledTimes(3);
+  });
+
+  it('is not waited for any further once the check is called off', async () => {
+    headThere.mockResolvedValue(null);
+    const calledOff = new AbortController();
+    const checking = checker({ retryDelaysMs: [60_000] }).check({ taskId: 7, runId: 9 }, calledOff.signal);
+    await vi.waitFor(() => expect(headThere).toHaveBeenCalled(), { timeout: 20_000 });
+    calledOff.abort();
+    await checking;
+    expect(headThere).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('says the key is refused where no branch is answered because the repository cannot be read', async () => {
+    headThere.mockResolvedValue(null);
+    defaultBranch.mockRejectedValue(refused(404));
+    expect(await look()).toEqual({ type: 'unverifiable', code: 'pr_lookup_refused: 404' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('has the default branch read before it is opened, again after a failure of a moment', async () => {
+    target.branches.target = '';
+    defaultBranch.mockRejectedValueOnce(refused(502)).mockResolvedValue('trunk');
+    expect(await look()).toEqual({ type: 'verified', prUrl: URL });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][1].base).toBe('trunk');
+  });
+
   it('found without a key passes the same test of the head', async () => {
     hasKey = false;
     find.mockResolvedValue(pr());
-    headThere.mockResolvedValueOnce('a'.repeat(40));
+    headThere.mockResolvedValue('a'.repeat(40));
     expect(await look()).toEqual({ type: 'unverifiable', code: 'pushed_elsewhere' });
     headThere.mockRejectedValueOnce(refused(404));
     expect(await look()).toEqual({ type: 'pr_not_checked' });

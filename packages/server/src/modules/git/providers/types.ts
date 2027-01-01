@@ -165,6 +165,8 @@ export interface IGitProviderClient {
   getPullRequest(ref: RepoRef, prNumber: number): Promise<RemotePullRequest>;
   /** 指定ブランチをheadとするopen PR/MRを返す（無ければnull） */
   findPullRequestByBranch(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null>;
+  /** The repository's default branch. Rejects when the repository cannot be read. */
+  getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string>;
   /** PR/MRを作成して返す */
   createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest>;
   /** ブランチの HEAD SHA を返す。ブランチ不在なら null、リポジトリ不在なら throw */

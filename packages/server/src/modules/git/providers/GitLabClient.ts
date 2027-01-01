@@ -326,7 +326,10 @@ export class GitLabClient implements IGitProviderClient {
     return raw[0] ? this.toRemotePullRequest(raw[0], baseUrl, owner, repo) : null;
   }
 
-  private async getDefaultBranch(projectPath: string, baseUrl: string, resolvedToken: string | null, opts?: RequestOptions): Promise<string> {
+  async getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
+    const resolvedToken = this.resolveToken(ref.token, new URL(baseUrl).host);
     const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, resolvedToken, opts);
     return raw.default_branch;
   }
@@ -341,7 +344,7 @@ export class GitLabClient implements IGitProviderClient {
       const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/repository/branches/${encodeURIComponent(branch)}`, resolvedToken, opts);
       return raw?.commit?.id ?? null;
     } catch (err) {
-      if (err instanceof Error && err.message.includes('404')) return null;
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
       throw err;
     }
   }
@@ -353,7 +356,7 @@ export class GitLabClient implements IGitProviderClient {
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
 
-    const target = params.base || await this.getDefaultBranch(projectPath, baseUrl, resolvedToken, opts);
+    const target = params.base || await this.getDefaultBranch(ref, opts);
     const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/merge_requests`, resolvedToken, {
       ...opts,
       method: 'POST',

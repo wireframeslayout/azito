@@ -31,6 +31,7 @@ const pull = (headBranch: string, fromFork: boolean | null = false): RemotePullR
 );
 
 beforeEach(async () => {
+  branchThere = null;
   await setUpBatch();
   fs.writeFileSync(path.join(fixture.root, 'workflows', 'push.toml'), PUSH);
   new SqliteProjectRepository(harness.db, new SqliteWindowRepository(harness.db))
@@ -50,12 +51,18 @@ async function pushed(): Promise<{ threadId: number; runId: number }> {
   const { id: runId } = await begin(threadId, { workflow: 'push' });
   // As a partner does, once the run's worktree is there.
   await until(() => starter.progress(threadId, runId).branch !== null, 'the worktree');
+  // The registered repository has the branch where the run's work is, unless the test says otherwise.
+  const { worktreePath } = starter.progress(threadId, runId);
+  setGetBranchHeadSha(async () => branchThere ?? git(worktreePath!, 'rev-parse', 'HEAD').trim());
   const rowId = childRow(threadId).id;
   await execution.runner.onEnd(rowId, { outcome: 'done', summary: 'pushed', reason: null, choice: null });
   await execution.runner.confirm({ taskId: threadId, runId }, { stepId: 'push', attempt: 1, rowIds: [rowId] }, { type: 'approve' });
   await until(() => starter.progress(threadId, runId).status === 'review', 'the run to end');
   return { threadId, runId };
 }
+
+/** What the repository says the branch is at, when it is not the run's commit. */
+let branchThere: string | null = null;
 
 const prUrl = ({ threadId, runId }: { threadId: number; runId: number }) => starter.progress(threadId, runId).prUrl;
 
@@ -73,6 +80,19 @@ describe('the pull request of a run that pushed', { timeout: 60_000 }, () => {
     // Also as a reference of the thread, without anything else having to touch it.
     expect(harness.db.prepare("SELECT target FROM thread_references WHERE thread_id = ? AND kind = 'pull_request'").all(run.threadId))
       .toEqual([{ target: expect.stringContaining('https://github.com/o/r/pull/3') }]);
+  });
+
+  it('is not recorded when its branch is not where the work of the run is', async () => {
+    let looked = 0;
+    setFindPullRequest(async (_repo, branch) => {
+      looked += 1;
+      return pull(branch);
+    });
+    branchThere = 'a'.repeat(40);
+    const run = await pushed();
+    await until(() => looked === 1, 'it to be looked up');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(prUrl(run)).toBeNull();
   });
 
   it('is not recorded when it is of another branch or of a fork', async () => {

@@ -24,7 +24,7 @@ export interface PushCheckDeps {
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   workspace: Pick<StepWorkspace, 'assertPlace'>;
   projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
-  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'getBranchHeadSha' | 'hasCredential'>;
+  gitProvider: Pick<GitProviderService, 'findPullRequestByBranch' | 'createPullRequest' | 'getBranchHeadSha' | 'getDefaultBranch' | 'hasCredential'>;
   warn(message: string): void;
   /** How long to wait before each further try of what may only have failed for a moment. */
   retryDelaysMs?: readonly number[];
@@ -202,26 +202,49 @@ export class PushCheck {
     if (!repository || !isRepositoryOfStart(asked, repository)) throw new Unverifiable('repository_changed');
     const find = (signal: AbortSignal) => findOwnPullRequest(this.deps.gitProvider, repository, branch.name, { signal });
     const head = (signal: AbortSignal) => this.deps.gitProvider.getBranchHeadSha(repository, branch.name, { signal });
+    const defaultBranch = (signal: AbortSignal) => this.deps.gitProvider.getDefaultBranch(repository, { signal });
     const elsewhere = new Unverifiable('pushed_elsewhere');
     if (!this.deps.gitProvider.hasCredential(repository)) {
       // A public repository answers without a key; whatever else comes of it says nothing.
       const seen = await this.within(calledOff, find).catch(() => null);
       if (!seen) return { type: 'keyless_no_pr' };
-      const there = await this.within(calledOff, head).catch(() => undefined);
+      const there = await this.settledHead(calledOff, () => this.within(calledOff, head), branch.head).catch((err: unknown) => {
+        if (calledOff.aborted) throw err;
+        return undefined;
+      });
       if (there === undefined) return { type: 'pr_not_checked' };
       if (there !== branch.head) throw elsewhere;
       return this.withPullRequest(seen);
     }
-    if (await this.read(calledOff, head) !== branch.head) throw elsewhere;
+    const there = await this.settledHead(calledOff, () => this.read(calledOff, head), branch.head);
+    if (there !== branch.head) {
+      // No branch is also what a key that may not see the repository is answered: then the reading of it says so.
+      if (there === null) await this.read(calledOff, defaultBranch);
+      throw elsewhere;
+    }
     const params = {
       head: branch.name,
       base: target.branches.target === '' ? undefined : target.branches.target,
       ...pullRequestContent(run.taskId, target.task),
     };
     const { pr } = await findOrCreatePullRequest(
-      () => this.read(calledOff, find), (made) => this.open(repository, made, find, calledOff), params,
+      () => this.read(calledOff, find),
+      // Read before, and by itself, so that only the reading is tried again: the creation is asked once.
+      async (made) => this.open(repository, { ...made, base: made.base ?? await this.read(calledOff, defaultBranch) }, find, calledOff),
+      params,
     );
     return this.withPullRequest(pr);
+  }
+
+  /** What the service says the branch is at, read again a while as long as it is not yet what was just pushed. */
+  private async settledHead(calledOff: AbortSignal, read: () => Promise<string | null>, pushed: string): Promise<string | null> {
+    const delays = this.deps.retryDelaysMs ?? RETRY_DELAYS_MS;
+    for (let tried = 0; ; tried += 1) {
+      const there = await read();
+      if (there === pushed || tried >= delays.length) return there;
+      await pause(delays[tried], calledOff);
+      if (calledOff.aborted) throw new Unverifiable('called_off');
+    }
   }
 
   private withPullRequest(pr: RemotePullRequest): PushVerdict {
