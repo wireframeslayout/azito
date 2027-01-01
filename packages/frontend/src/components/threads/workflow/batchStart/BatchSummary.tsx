@@ -11,6 +11,11 @@ interface BatchSummaryProps {
   titleOf: (threadId: number) => string;
 }
 
+/** Whether the batch ends with its one PR. */
+export const prOf = ({ batch, target }: BatchSummaryProps['preview']): 'onePr' | 'noPr' => (
+  batch.pushes && !target.skipPr ? 'onePr' : 'noPr'
+);
+
 /** What a start of the batch does, the points first and the steps folded away. */
 export default function BatchSummary({ preview, items, titleOf }: BatchSummaryProps) {
   const { t } = useTranslation('workspace');
@@ -36,7 +41,7 @@ export default function BatchSummary({ preview, items, titleOf }: BatchSummaryPr
           </div>
         ))}
       </dl>
-      <p className="workflow-meta">{t(target.skipPr ? 'workflow.batchStart.summary.noPr' : 'workflow.batchStart.summary.onePr')}</p>
+      <p className="workflow-meta">{t(`workflow.batchStart.summary.${prOf(preview)}`)}</p>
       <p className="workflow-meta">{t('workflow.batchStart.summary.conflict')}</p>
       <BatchOrder items={items} maxParallel={batch.maxParallel} titleOf={titleOf} />
       {([['each', batch.workflow], ['fix', batch.fix]] as const).map(([name, workflow]) => workflow && (

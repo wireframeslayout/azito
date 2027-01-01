@@ -115,6 +115,8 @@ export const workflowRunPreviewSchema = z.object({
   /** There for a `many` workflow. The branches are those of `target`: the run's work branch takes the sub-threads' work. */
   batch: z.object({
     maxParallel: z.number(),
+    /** The workflow has a step that pushes: the one PR of the batch is made by it. */
+    pushes: z.boolean(),
     items: z.array(z.object({
       threadId: z.number(),
       title: z.string(),

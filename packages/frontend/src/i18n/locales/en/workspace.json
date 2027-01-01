@@ -1773,7 +1773,13 @@
       "afterThese": "After {{names}}",
       "toFix_one": "{{count}} thing has to be put right.",
       "toFix_other": "{{count}} things have to be put right.",
-      "toFirstFix": "Go there"
+      "toFirstFix": "Go there",
+      "footParallel": "{{count}} at once",
+      "foot": {
+        "onePr": "one PR at the end",
+        "noPr": "no PR"
+      },
+      "footSeparator": " · "
     }
   }
 }

@@ -1762,7 +1762,13 @@
       "noWait": "待たずに始められる",
       "afterThese": "{{names}} が終わってから",
       "toFix": "直すものが {{count}} 件あります。",
-      "toFirstFix": "そこへ移る"
+      "toFirstFix": "そこへ移る",
+      "footParallel": "同時に {{count}} 件",
+      "foot": {
+        "onePr": "最後に PR を 1 つ作ります",
+        "noPr": "PR は作りません"
+      },
+      "footSeparator": "・"
     }
   }
 }

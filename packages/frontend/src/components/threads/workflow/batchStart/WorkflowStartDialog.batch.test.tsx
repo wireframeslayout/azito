@@ -34,6 +34,7 @@ const step = (id: string, more: object = {}) => ({
 
 let candidates: BatchCandidate[];
 let external: Record<number, string>;
+let pushes: boolean;
 let ownText: WorkflowRunPreview['externalText'];
 let resume: Record<number, Resume>;
 /** For what the hub makes of a sub-thread by what is sent for it. */
@@ -70,7 +71,7 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
     notices: [],
     problems: found,
     batch: {
-      maxParallel: body.maxParallel ?? 2, items, previous: body.workspace === 'continue' ? previous : [],
+      maxParallel: body.maxParallel ?? 2, pushes, items, previous: body.workspace === 'continue' ? previous : [],
       workflow: { name: 'each', label: 'Each', layer: 'global', steps: [step('plan'), step('work')] },
       fix: { name: 'merge-fix', label: 'Fix', layer: 'builtin', steps: [step('resolve')] },
     },
@@ -88,6 +89,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   candidates = [candidate(1), candidate(2), candidate(3, { unavailable: { code: 'item_run_active' } })];
   external = {};
+  pushes = true;
   ownText = null;
   resume = {};
   resumeOf = null;
@@ -162,12 +164,20 @@ describe('choosing the sub-threads', () => {
     expect(within(summary).getByText('Each: Each (2 steps)')).toBeInTheDocument();
     expect(within(summary).getByText('On conflict: Fix (1 step)')).toBeInTheDocument();
     expect(within(summary).getByText('No PR for each sub-thread: one for the whole.')).toBeInTheDocument();
+    expect(screen.getByText('2 sub-threads · 2 at once · one PR at the end')).toBeInTheDocument();
     expect(submit()).toBeEnabled();
     // The screen closes as soon as the run is started.
     close.mockImplementationOnce(() => cleanup());
     await press(submit());
     expect(sent()[0]).toMatchObject({ items: [{ threadId: 1, request: 'text of 1', after: [] }, { threadId: 2, request: 'text of 2', after: [] }] });
     expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
+  });
+
+  it('does not promise a PR where no step after the batch pushes', async () => {
+    pushes = false;
+    await mount();
+    await choose(1);
+    expect(screen.getByText('1 sub-thread · 2 at once · no PR')).toBeInTheDocument();
   });
 
   it('keeps the choice until it starts, and takes out what is no longer there', async () => {

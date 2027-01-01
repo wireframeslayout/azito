@@ -17,7 +17,7 @@ import { loadDraft, saveDraft } from '../../transcript/transcriptDrafts';
 import { Button, FormTextarea, LoadingState, Notice, VisibleText } from '../../ui';
 import { threadTabScope } from '../domIds';
 import type { PlusPickerProps } from '../plusItems';
-import BatchSummary from './batchStart/BatchSummary';
+import BatchSummary, { prOf } from './batchStart/BatchSummary';
 import BatchTargets from './batchStart/BatchTargets';
 import { isToBeRead, outsideKey, useBatchTarget } from './batchStart/useBatchTarget';
 import ExternalTextCheck from './ExternalTextCheck';
@@ -437,9 +437,11 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               <BatchSummary preview={batchPreview} items={batch.selection.items} titleOf={titleOf} />
             )}
             <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
-            <p className="workflow-meta" role="status">
-              {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
-            </p>
+            {!many && (
+              <p className="workflow-meta" role="status">
+                {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
+              </p>
+            )}
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
@@ -449,6 +451,15 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
               />
             )}
           </div>
+        )}
+        {batchPreview && batch.selection.items.length > 0 && (
+          <p className="workflow-footline">
+            {[
+              t('workflow.batchStart.summary.countValue', { count: batch.selection.items.length }),
+              t('workflow.batchStart.footParallel', { count: batchPreview.batch.maxParallel }),
+              t(`workflow.batchStart.foot.${prOf(batchPreview)}`),
+            ].join(t('workflow.batchStart.footSeparator'))}
+          </p>
         )}
         <p className="workflow-meta" role="status">
           {missing ? t(`workflow.start.missing.${missing}`) : !current && !error ? t('workflow.start.checking')
