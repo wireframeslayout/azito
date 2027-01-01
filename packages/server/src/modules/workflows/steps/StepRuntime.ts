@@ -3,6 +3,7 @@ import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
 import type { RunTarget, SnapshotBatch, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
 import type { PushLack, PushVerdict } from './pushVerdict';
+import type { PushAsked } from './runtime/PushCheck';
 import type { StepRow } from './StepRow';
 
 /** What one partner of an earlier step returned. */
@@ -155,7 +156,7 @@ export interface StepRuntime {
   /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
   treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
   /** Whether the push step of a running row is done, opening its PR where that is the hub's to do. Does not reject. */
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict>;
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict>;
   /** Tells the row's conversation what its push still lacks; the row is no longer being checked once that is written. */
   tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void>;
   /**

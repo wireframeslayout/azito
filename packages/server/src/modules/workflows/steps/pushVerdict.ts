@@ -1,7 +1,10 @@
+import type { StepFiles } from '@azito/contract';
 import type { PrOtherBase } from '@azito/shared';
 /** What the agent still has to do before its push step is done. */
 export type PushLack =
   | { kind: 'uncommitted'; files: number }
+  /** New files nobody has said anything about: the first of `total` are named. Said once, and then nothing waits for them. */
+  | { kind: 'untracked'; names: string[]; total: number }
   | { kind: 'not_pushed' }
   /** Only where the hub has no key to open one with. `content`: what the hub would have opened it with, to be used as it is. */
   | { kind: 'no_pr'; content?: PullRequestText };
@@ -11,8 +14,15 @@ export interface PullRequestText {
   body: string;
 }
 
+/** What the look came across, whatever it decided. */
+export interface PushFound {
+  files: StepFiles;
+  /** Every untracked path behind `files.left`; null when there are too many to be kept. */
+  untracked: string[] | null;
+}
+
 /** What the hub found when it looked whether a push step is done. */
-export type PushVerdict =
+export type PushVerdict = { found?: PushFound } & (
   /**
    * `prUrl`: the open PR of the work branch; null where the step needs none. `otherBase`: that PR was there already, and
    * goes into another branch than the run was shown to open one into.
@@ -25,7 +35,7 @@ export type PushVerdict =
   | { type: 'keyless_no_pr'; content?: PullRequestText }
   | { type: 'no_changes' }
   /** `code` names why: words of the hub's, never what git or the provider said. */
-  | { type: 'unverifiable'; code: string };
+  | { type: 'unverifiable'; code: string });
 
 export type PushDecision =
   | { type: 'pass'; pushCheck: 'verified' | 'pr_not_checked'; prUrl: string | null; otherBase?: PrOtherBase }
@@ -34,6 +44,7 @@ export type PushDecision =
 
 const LACK_REASON: Record<PushLack['kind'], (lack: PushLack) => string> = {
   uncommitted: (lack) => `push_uncommitted: ${(lack as { files: number }).files}`,
+  untracked: (lack) => `push_untracked: ${(lack as { total: number }).total}`,
   not_pushed: () => 'push_not_pushed',
   no_pr: () => 'push_no_pr',
 };
@@ -52,8 +63,10 @@ export function decidePush(verdict: PushVerdict, told: boolean): PushDecision {
       return told
         ? { type: 'ask', reason: verdict.lacks.map((lack) => LACK_REASON[lack.kind](lack)).join('; ') }
         : { type: 'tell', lacks: verdict.lacks };
-    case 'no_changes':
-      return { type: 'ask', reason: 'push_no_changes' };
+    case 'no_changes': {
+      const left = verdict.found?.files.left?.total;
+      return { type: 'ask', reason: left ? `push_no_changes; push_untracked: ${left}` : 'push_no_changes' };
+    }
     case 'unverifiable':
       return { type: 'ask', reason: `push_unverifiable: ${verdict.code}` };
   }

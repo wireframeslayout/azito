@@ -1,3 +1,4 @@
+import type { PushAsked } from '../runtime/PushCheck';
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { PushLack, PushVerdict } from '../pushVerdict';
@@ -34,7 +35,10 @@ export class FakeStepRuntime implements StepRuntime {
   /** What the real runtime writes with the message it hands over. */
   onTell: (stepRowId: number) => Promise<void> = async () => undefined;
 
-  async checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+  readonly pushAsked: PushAsked[] = [];
+
+  async checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    this.pushAsked.push(asked);
     this.pushChecks.push(run.runId);
     return this.push(calledOff);
   }

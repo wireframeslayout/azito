@@ -177,6 +177,23 @@ export const workflowRunPreviewSchema = z.object({
   })),
 });
 
+const fileListSchema = z.object({ total: z.number(), names: z.array(z.string()) });
+const movedSchema = z.object({ from: z.string().nullable(), to: z.string().nullable() }).nullable();
+
+/** The names of files a person should know of, by what happened to them. What is not there is not known, or is none. */
+export const stepFilesSchema = z.object({
+  /** Untracked files that were there when the push was looked at: they are in no commit. */
+  left: fileListSchema.optional(),
+  /** What the commits made during the push step changed. */
+  added: fileListSchema.optional(),
+  /** What a step that was not to change files found changed. `remembered`: false when there are too many to be kept. */
+  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, remembered: z.boolean(), approved: z.boolean().optional() }).optional(),
+  /** Untracked files a person had approved, which changed again; nothing waits for this. */
+  changedAgain: fileListSchema.optional(),
+});
+export type StepFiles = z.infer<typeof stepFilesSchema>;
+export type FileList = z.infer<typeof fileListSchema>;
+
 /** One sub-thread of a `threads` step. */
 const batchItemProgressSchema = z.object({
   threadId: z.number(),
@@ -224,6 +241,7 @@ const stepProgressSchema = z.object({
     choice: z.string().nullable(),
     /** Of a step that pushes: where the hub's check of it stands. */
     pushCheck: z.enum(['checking', 'verified', 'pr_not_checked', 'accepted_unchecked']).nullable(),
+    files: stepFilesSchema.nullable(),
     sessionId: z.number().nullable(),
     sessionNumber: z.number().nullable(),
   })),

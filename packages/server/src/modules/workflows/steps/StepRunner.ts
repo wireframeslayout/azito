@@ -10,7 +10,8 @@ import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotC
 import { applyDecision, type SendBack } from './applyDecision';
 import { approval, canRecheck, pushes, type ConfirmDecision } from './approval';
 import { PushChecks } from './PushChecks';
-import { decidePush, type PushDecision, type PushLack } from './pushVerdict';
+import { decidePush, type PushDecision, type PushFound, type PushLack } from './pushVerdict';
+import type { PushAsked } from './runtime/PushCheck';
 import { setRunPullRequest } from './recordPullRequest';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
@@ -610,7 +611,7 @@ export class StepRunner {
   private check(run: RunRef, stepRowId: number): Promise<void> {
     return this.checks.run(run.runId, stepRowId, async (calledOff) => {
       if (this.closed || !this.awaitsCheck(stepRowId)) return;
-      const verdict = await this.runtime.checkPush(run, calledOff);
+      const verdict = await this.runtime.checkPush(run, calledOff, this.askedOfPush(run, stepRowId));
       let lacks: PushLack[] | null = null;
       if (calledOff.aborted) return;
       await this.turnAfter(run, async () => {
@@ -622,7 +623,7 @@ export class StepRunner {
           return () => [];
         }
         await this.runtime.ending(run, stepRowId);
-        return () => this.recordCheck(run, stepRowId, decided);
+        return () => this.recordCheck(run, stepRowId, decided, verdict.found);
       });
       const toTell = lacks as PushLack[] | null;
       if (toTell) await this.handOver(run, stepRowId, 'push_tell_failed', () => this.runtime.tellMissing(stepRowId, toTell), null);
@@ -630,18 +631,29 @@ export class StepRunner {
     });
   }
 
-  private recordCheck(run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>): PartnerStart[] {
+  /** The step began where its first row did: what a row sent back had committed is part of what the step added. */
+  private askedOfPush(run: RunRef, stepRowId: number): PushAsked {
+    const rows = this.rows.list(run.runId);
+    const row = rows.find((other) => other.id === stepRowId)!;
+    const first = rows.find((other) => other.stepId === row.stepId && other.pushBase !== null);
+    return { told: row.pushTold, since: first?.pushBase ?? null };
+  }
+
+  private recordCheck(
+    run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>, found: PushFound | undefined,
+  ): PartnerStart[] {
     const row = this.rows.get(stepRowId);
     if (row?.state !== 'running') return [];
+    const files = found && { files: found.files, untrackedFiles: found.untracked };
     if (decided.type === 'ask') {
-      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null });
+      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null, ...files });
       return this.advance(run);
     }
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
     this.rows.update(stepRowId, {
-      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+      state, pushCheck: decided.pushCheck, ...files, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
     });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);

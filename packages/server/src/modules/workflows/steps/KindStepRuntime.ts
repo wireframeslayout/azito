@@ -3,6 +3,7 @@ import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowStepKind } from '../stepKindRules';
 import type { PushLack, PushVerdict } from './pushVerdict';
+import type { PushAsked } from './runtime/PushCheck';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { kindNameOf } from './stepKinds';
@@ -92,8 +93,8 @@ export class KindStepRuntime implements StepRuntime {
     return this.ofRow(stepRowId).resume(stepRowId, restored);
   }
 
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
-    return this.deps.worktree.checkPush(run, calledOff);
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    return this.deps.worktree.checkPush(run, calledOff, asked);
   }
 
   async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
