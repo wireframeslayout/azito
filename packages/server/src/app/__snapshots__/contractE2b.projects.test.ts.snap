@@ -10,8 +10,8 @@ exports[`project routes > answer as recorded 1`] = `
 {"error":"Name required"}",
   "POST /api/projects  -> 500 application/json; charset=utf-8
 {"statusCode":500,"error":"Internal Server Error","message":"Cannot destructure property 'name' of 'request.body' as it is undefined."}",
-  "POST /api/projects {"name":"other","slug":"my-app"} -> 500 application/json; charset=utf-8
-{"error":"UNIQUE constraint failed: projects.slug"}",
+  "POST /api/projects {"name":"other","slug":"my-app"} -> 409 application/json; charset=utf-8
+{"error":"Another project uses the slug my-app","code":"slug_taken"}",
   "GET /api/projects?x=1  -> 200 application/json; charset=utf-8
 [{"id":1,"name":"My App","slug":"my-app","description":"d","repositoryUrl":null,"defaultBranch":"main","sidekickPrompt":"s","icon":null,"color":null,"defaultUnitId":null,"createdAt":"<time>","updatedAt":"<time>","repositories":[],"windows":[]}]",
   "GET /api/projects/1  -> 200 application/json; charset=utf-8

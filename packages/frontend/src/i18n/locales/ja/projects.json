@@ -173,6 +173,9 @@
     "projectNamePlaceholder": "プロジェクト名",
     "slug": "スラッグ",
     "slugHint": "tmuxセッション名として使用されます。小文字英字・数字・ハイフンのみ。",
+    "slugHintOptional": "空欄なら名前から自動で決めます。tmuxセッション名として使用され、小文字英字・数字・ハイフンのみです。",
+    "nameTaken": "この名前のプロジェクトがすでにあります。別の名前にしてください。",
+    "slugTaken": "このスラッグは別のプロジェクトが使っています。別のものにしてください。",
     "slugPlaceholder": "project-slug",
     "description": "説明",
     "descriptionPlaceholder": "プロジェクトの説明...",
@@ -314,10 +317,35 @@
       "deleteConfirmMessage": "シークレット「{{name}}」を削除しますか？この操作は元に戻せません。"
     },
     "danger": {
-      "description": "プロジェクトを削除すると、関連するすべてのウィンドウとサーバー設定が削除されます。タスクは残りますが、このプロジェクトとのリンクは解除されます。",
+      "description": "プロジェクトを削除すると、このプロジェクトのスレッド・タスク・会話の記録、サーバー設定、ウィンドウの登録も一緒に削除します。元に戻せません。リポジトリと、変更のある作業フォルダーは残ります。",
       "deleteProject": "プロジェクトを削除",
       "deleteConfirm": "プロジェクトを削除",
-      "deleteConfirmMessage": "このプロジェクトを削除しますか？この操作は元に戻せません。"
+      "deleteConfirmMessage": "このプロジェクトを削除しますか？スレッド・タスク・会話の記録も一緒に削除します。実行と会話は止めます。リポジトリと、変更のある作業フォルダーは残ります。この操作は元に戻せません。",
+      "deleting": "削除しています…",
+      "refused": {
+        "title": "プロジェクトを削除できませんでした",
+        "intro": "まだ止まっていないものがあります。止めてから、もう一度削除してください。",
+        "unreachableIntro": "届かないサーバーの会話があります。届くようになってから削除し直すか、確かめずに削除できます。",
+        "in_terminal": "スレッド #{{thread}} の会話 W-{{number}}「{{title}}」は、{{server}} の窓「{{window}}」の端末で開いています。端末を閉じるか、チャットに戻してください。",
+        "unreachable": "スレッド #{{thread}} の会話 W-{{number}}「{{title}}」は、サーバー {{server}} に届かないため止められません。",
+        "not_stopped": "スレッド #{{thread}} の会話 W-{{number}}「{{title}}」（{{server}}）が止まりません。",
+        "untitled": "無題",
+        "openChat": "会話を開く",
+        "openTerminal": "端末を開く",
+        "deleteWithoutChecking": "確かめずに削除"
+      },
+      "leftBehind": {
+        "title": "プロジェクトを削除しました（残ったもの）",
+        "worktrees": "残した作業フォルダー",
+        "unitPlaces": "Unit の作業フォルダーと窓（消していません）",
+        "worktree": "{{server}} の作業フォルダー",
+        "window": "{{server}} の窓",
+        "unchecked": "（いまもあるか確かめられませんでした）",
+        "conversations": "止められていない会話",
+        "conversation": "W-{{number}}（{{server}}）は止められていません。このハブを次に起動してサーバーに届いたときに終わらせます。"
+      },
+      "deleted": "削除しました",
+      "waiting": "動いている実行と会話が止まるのを待っています"
     },
     "resourceWarning": {
       "title": "サーバーのリソースがひっ迫しています",

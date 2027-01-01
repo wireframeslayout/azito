@@ -3,6 +3,7 @@ import { TaskCleanupService, type TaskCleanupDeps } from './TaskCleanupService';
 import type { Task } from './Task';
 import type { HostProfile } from '../../shared/os/hostProfile';
 import { FileOpsError } from '../../shared/fs/fileOps';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 const HOME = { linux: '/home/u', win32: 'C:\\Users\\me' } as const;
 
@@ -25,6 +26,7 @@ function setup(hostProfile: HostProfile | null, repoDir: string, gone: (p: strin
     logRepo: { findByTask: () => [] },
     taskRepo: { stepsHold: () => null },
     taskTempFiles: {},
+    folders: UNGUARDED_FOLDERS,
   } as unknown as TaskCleanupDeps;
   const task = (worktreePath: string, worktreeBranch: string | null = 'task/3'): Task =>
     ({ id: 3, projectId: 1, serverName: 's', worktreePath, worktreeBranch } as unknown as Task);
@@ -35,6 +37,16 @@ const linux: HostProfile = { platform: 'linux', arch: 'x64' };
 const win32: HostProfile = { platform: 'win32', arch: 'x64' };
 
 describe('TaskCleanupService worktree removal', () => {
+  it('says which worktree stays when it cannot be removed, and deletes the task all the same', async () => {
+    const { service, remove, warn, task } = setup(linux, '/home/user/project');
+    remove.mockRejectedValue(new Error('locked'));
+
+    const { kept, left } = await service.cleanup(task('/home/user/project/.worktrees/task-3'), { warn });
+
+    expect(kept).toBeNull();
+    expect(left).toMatchObject({ path: '/home/user/project/.worktrees/task-3', code: 'check_failed', detail: 'locked' });
+  });
+
   it('leaves what is at a place that was only planned: the worktree was never written down as made', async () => {
     const { service, remove, warn, task } = setup(linux, '/home/user/project');
     await service.cleanup(task('/home/user/project/.worktrees/task-3', null), { warn });

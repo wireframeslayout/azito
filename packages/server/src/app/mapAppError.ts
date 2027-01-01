@@ -13,6 +13,7 @@ import { WikiError } from '../modules/wiki/wikiTypes';
 import { ExecutionProfileError } from '../modules/profiles/ExecutionProfile';
 import { ThreadError } from '../modules/threads/Thread';
 import { StepRequestOutdatedError } from '../modules/workflows/steps/errors';
+import { FolderBeingRemovedError } from '../shared/folderBeingRemoved';
 
 export interface AppErrorResponse {
   status: number;
@@ -21,6 +22,7 @@ export interface AppErrorResponse {
 
 /** Maps domain errors that have a dedicated HTTP answer; null means "use the default error handler". */
 export function mapAppError(err: unknown): AppErrorResponse | null {
+  if (err instanceof FolderBeingRemovedError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
   if (err instanceof RunEngineUnsupportedError) return { status: 409, body: { error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE } };
   if (err instanceof RunWorktreeKeptError || err instanceof StepsStillRunningError) return { status: 409, body: { error: err.message, code: err.code } };

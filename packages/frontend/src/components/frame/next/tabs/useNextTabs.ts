@@ -12,7 +12,7 @@ import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
 import { publishTabs, setServerAliases, withdrawTabs } from './openTabs';
 import { publishActiveTab } from '../mobile/activeTabStore';
-import { kindFor, TAB_KINDS } from './tabKinds';
+import { kindFor, TAB_KINDS, projectTabKey } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
 import { UPPER_RULES, type TabRules } from './tabRules';
@@ -21,6 +21,7 @@ import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import { findPane, findPaneByTab, listPanes, splitPane } from '../../../../hooks/paneLayoutTree';
 import type { KnownTab, NextTab, OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
+import { PROJECT_DELETED_EVENT } from '../../../../lib/projectsChanged';
 
 /** A tab with what the tab bar and the content show of it. */
 export interface TabItem {
@@ -335,6 +336,14 @@ export function useNextTabs(covered: boolean): NextTabs {
   const unsaved = tabs.items.flatMap((item) => item.unsaved);
 
   useReportUnsavedNames(unsaved);
+
+  // The tab of a deleted project is closed as by hand: one with something unsaved asks first.
+  const { close } = tabs;
+  useEffect(() => {
+    const closeProject = (event: Event) => close(projectTabKey((event as CustomEvent<number>).detail));
+    window.addEventListener(PROJECT_DELETED_EVENT, closeProject);
+    return () => window.removeEventListener(PROJECT_DELETED_EVENT, closeProject);
+  }, [close]);
 
   const hasDirty = unsaved.length > 0;
   useEffect(() => {

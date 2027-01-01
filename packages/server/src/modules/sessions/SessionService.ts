@@ -427,6 +427,7 @@ export class SessionService {
     // And again after the last wait: of two that come at once, the second finds what the first wrote.
     const made = createRequest && this.madeBy(createRequest);
     if (made) return this.madeAgain(made, input);
+    this.deps.runners.assertFolderStays(location.server.name, location.cwd);
     const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined, newThread };
     const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
       ...asked,
@@ -491,6 +492,7 @@ export class SessionService {
       conversationHarness(this.require(sessionId).harness);
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
+      this.deps.runners.assertProjectOpen(this.require(sessionId).projectId);
       await this.deps.delivery.catchUp(this.require(sessionId));
       const session = this.require(sessionId);
       assertNoProblem(session);

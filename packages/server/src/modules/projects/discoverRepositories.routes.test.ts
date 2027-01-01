@@ -52,7 +52,7 @@ function makeOpts(overrides: Partial<ProjectsRouteOptions> = {}): ProjectsRouteO
   const originationService = new TaskOriginationService(runKeyed(taskRepo), { record: vi.fn() } as unknown as AuditLogService);
 
   return {
-    closeProject: async () => ({ left: [], reopen: () => {} }),
+    closeProject: async () => ({ refused: null, leftBehind: null, reopen: () => {} }),
     projectRepo: {
       findAll: vi.fn(() => []),
       findById: vi.fn(() => ({

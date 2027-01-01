@@ -26,7 +26,13 @@
       "background": "裏の処理あり",
       "scheduled": "予約あり",
       "in_terminal": "端末で開いています（しまうと、端末の Claude Code を終わらせます）"
-    }
+    },
+    "worktreeLeft": "作業フォルダー {{path}} は残っています。{{reason}}",
+    "copyPath": "パスをコピー",
+    "deleted": "削除しました",
+    "waitingForStart": "始めている実行が止まるのを待っています",
+    "openTerminal": "端末を開く",
+    "startNotStopped": "スレッド #{{thread}} の止めた実行は、{{server}} の窓「{{window}}」が閉じたと確かめられないため、削除していません。窓を閉じてから、もう一度試してください。"
   },
   "planReview": {
     "required": "計画レビューが必要です",

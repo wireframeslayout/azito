@@ -38,6 +38,9 @@ import type { IProjectRepository } from '../projects/Project';
 import type { TransportFactory } from '../servers/transport/TransportFactory';
 import { flag, type ProgramLaunch } from '../agents/WorkerLaunch';
 import { prepareClaudeLaunch } from '../agents/claude/prepareClaudeLaunch';
+import type { FolderGuard } from '../tasks/FolderGuard';
+import { FolderBeingRemovedError } from '../../shared/folderBeingRemoved';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 // What the host's Claude Code settings get is tested on its own; here only that a respawn calls it, before the window that starts the worker exists.
 vi.mock('../agents/claude/prepareClaudeLaunch', () => ({ prepareClaudeLaunch: vi.fn(async () => {}) }));
@@ -204,6 +207,7 @@ function buildService(opts: {
   daemonChecker?: { check(server: unknown, sessionId: string, configDir?: string | null): Promise<{ status: string; attachId?: string; reason?: string }> };
   /** Overrides the post-launch verification's waits (the default in tests is an immediate one). */
   verifySleep?: (ms: number) => Promise<void>;
+  folders?: Pick<FolderGuard, 'resuming'>;
 }) {
   const windowRepo: IWindowRepository = {
     add: vi.fn(() => 1),
@@ -366,7 +370,7 @@ function buildService(opts: {
     '',
     conversationProbe,
     daemonChecker as any,
-    { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
+    { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any, opts.folders ?? UNGUARDED_FOLDERS,
     undefined,
     // The post-launch verification waits (~3s twice): tests pass an immediate sleep unless one is injected.
     opts.verifySleep ?? (async () => {}),
@@ -377,6 +381,31 @@ function buildService(opts: {
 
 /** The conversation checks ask for no file. */
 const noBytes = { getBytes: async () => ({ status: 404, bytes: null }) };
+
+describe('WindowRespawnService — a folder being removed', () => {
+  it('asks for every saved folder of the window, and destroys and opens nothing when one is being removed', async () => {
+    const asked: Array<ReadonlyArray<string | null | undefined>> = [];
+    const window = makeWindow({
+      workingDirectory: '/repo/.worktrees/a',
+      paneLayout: { layout: '', panes: [{ index: 0, ordinal: 1, command: 'bash', workingDirectory: '/repo/.worktrees/b', title: '' }] } as never,
+    });
+    const { service, tmux } = buildService({
+      window,
+      folders: {
+        resuming: async (_server, folders) => {
+          asked.push(folders);
+          throw new FolderBeingRemovedError('/repo/.worktrees/a');
+        },
+      },
+    });
+
+    await expect(service.wakeWindow(1, makeServer().name)).rejects.toMatchObject({ code: 'folder_being_removed' });
+
+    expect(asked[0]).toEqual(expect.arrayContaining(['/repo/.worktrees/a', '/repo/.worktrees/b']));
+    expect(tmux.openWindow).not.toHaveBeenCalled();
+    expect(tmux.closeWindow).not.toHaveBeenCalled();
+  });
+});
 
 describe('WindowRespawnService.respawn — pane labels (misao)', () => {
   const layout = {
@@ -2034,7 +2063,7 @@ describe('WindowRespawnService.respawn — concurrent respawns for the same task
       '',
       { exists: vi.fn(async () => true) },
       { check: vi.fn(async () => ({ status: 'resume' })) } as any,
-      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any,
+      { withActive: async <T>(_id: number, work: () => Promise<T> | T) => work() } as any, UNGUARDED_FOLDERS,
       undefined,
       async () => {},
     );

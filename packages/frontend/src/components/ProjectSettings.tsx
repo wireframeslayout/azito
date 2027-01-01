@@ -21,7 +21,7 @@ import { buildEnvironmentRowChips, needsDistributionSetup, type DistributionPrer
 import { formatRelativeTime } from '../utils/time';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
-import { useConfirmWithAutomations } from '../hooks/useConfirmWithAutomations';
+import { useProjectDeletion } from '../hooks/useProjectDeletion';
 import RepoDiscoveryDialog from './RepoDiscoveryDialog';
 import { AddEnvironmentModal, EditEnvironmentModal } from './settings/EnvironmentModals';
 import { AddRepositoryModal } from './settings/RepositoryModals';
@@ -79,6 +79,8 @@ export function useProjectSettings(
   const [section, setSection] = useState<SettingsSection>('general');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [takenSlug, setTakenSlug] = useState<string | null>(null);
+  const [takenName, setTakenName] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [projectRepoUrl, setProjectRepoUrl] = useState('');
   const [defaultBranch, setDefaultBranch] = useState('main');
@@ -134,7 +136,6 @@ export function useProjectSettings(
   const [color, setColor] = useState('');
   const { showToast } = useToast();
   const confirm = useConfirm();
-  const confirmWithAutomations = useConfirmWithAutomations();
   const { t } = useTranslation(['projects', 'common']);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [discoverSuggestion, setDiscoverSuggestion] = useState<{ serverName: string; count: number } | null>(null);
@@ -261,7 +262,7 @@ export function useProjectSettings(
     if (!name.trim()) return showToast(t('common:validation.nameRequired'));
     setSaving(true);
     try {
-      const failure = await failureOf(callApiAt('PUT /api/projects/:id', `/projects/${projectId}`, { body: {
+      const request = callApiAt('PUT /api/projects/:id', `/projects/${projectId}`, { body: {
         name: name.trim(), slug: slug.trim(),
         description: description.trim(),
         repository_url: projectRepoUrl.trim() || null,
@@ -270,7 +271,12 @@ export function useProjectSettings(
         icon: icon.trim() || null,
         color: color.trim() || null,
         default_unit_id: defaultUnitId ? parseInt(defaultUnitId, 10) : null,
-      } }));
+      } });
+      const failure = await failureOf(request);
+      // Said at the field, not in a toast that goes away.
+      const code = failure ? (await request).code : undefined;
+      if (code === 'slug_taken') return setTakenSlug(slug);
+      if (code === 'name_taken') return setTakenName(name);
       if (failure) return showToast(t('common:errors.saveFailed', { error: failure }));
       notifyProjectsChanged();
       refresh();
@@ -278,18 +284,6 @@ export function useProjectSettings(
       setSaving(false);
     }
   }, [projectId, name, slug, description, projectRepoUrl, defaultBranch, sidekickPrompt, icon, color, defaultUnitId, refresh, showToast, t]);
-
-  const handleDelete = useCallback(async () => {
-    const ok = await confirmWithAutomations(
-      { title: t('settings.danger.deleteConfirm'), message: t('settings.danger.deleteConfirmMessage'), danger: true },
-      { effect: 'deleted', projectId: Number(projectId) },
-    );
-    if (!ok) return;
-    const failure = await failureOf(callApiAt('DELETE /api/projects/:id', `/projects/${projectId}`));
-    if (failure) return showToast(t('common:errors.deleteFailed', { error: failure }));
-    notifyProjectsChanged();
-    navigate('/', { replace: true });
-  }, [projectId, navigate, confirmWithAutomations, showToast, t]);
 
   const handleRemoveRepo = useCallback(async (rid: number) => {
     // design-lint rule 1 forbids window.confirm — useConfirm() is the
@@ -413,7 +407,7 @@ export function useProjectSettings(
   return {
     project, servers, refresh, section, setSection, saving,
     // General
-    name, setName, slug, setSlug, description, setDescription, projectRepoUrl, setProjectRepoUrl,
+    name, setName, slug, setSlug, slugTaken: takenSlug !== null && slug === takenSlug, nameTaken: takenName !== null && name === takenName, description, setDescription, projectRepoUrl, setProjectRepoUrl,
     defaultBranch, setDefaultBranch, sidekickPrompt, setSidekickPrompt,
     icon, setIcon, color, setColor, handleSave,
     defaultUnitId, setDefaultUnitId, units,
@@ -429,8 +423,6 @@ export function useProjectSettings(
     psInputPolicy, setPsInputPolicy, psDistributeCode, setPsDistributeCode: handleSetPsDistributeCode,
     psDistributionRepositoryId, setPsDistributionRepositoryId: handleSetPsDistributionRepositoryId,
     handleSaveServer, handleRemoveServer, handleOpenServerForm,
-    // Danger
-    handleDelete,
   };
 }
 
@@ -533,7 +525,7 @@ export function SettingsContent({ settings, alwaysShowSectionPicker = false }: S
           {s.section === 'servers' && <ServersSection settings={s} />}
           {s.section === 'windows' && <WindowsSection settings={s} addWindowModal={addWindowModal} />}
           {s.section === 'secrets' && s.project && <SecretsSection projectId={s.project.id} />}
-          {s.section === 'danger' && <DangerSection settings={s} />}
+          {s.section === 'danger' && s.project && <DangerSection projectId={s.project.id} />}
         </div>
       </div>
 
@@ -597,6 +589,8 @@ function GeneralSection({ settings: s }: { settings: ReturnType<typeof useProjec
         name={s.name} setName={s.setName}
         slug={s.slug} setSlug={s.setSlug}
         slugManuallyEdited
+        slugTaken={s.slugTaken}
+        nameTaken={s.nameTaken}
         description={s.description} setDescription={s.setDescription}
         icon={s.icon} setIcon={s.setIcon}
         color={s.color} setColor={s.setColor}
@@ -933,14 +927,20 @@ function WindowsSection({ settings: s, addWindowModal }: { settings: ReturnType<
   );
 }
 
-function DangerSection({ settings: s }: { settings: ReturnType<typeof useProjectSettings> }) {
+function DangerSection({ projectId }: { projectId: number }) {
   const { t } = useTranslation(['projects', 'common']);
+  const { deleteProject, deletingId, waiting } = useProjectDeletion();
   return (
     <div>
       <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginBottom: 16, lineHeight: 1.5 }}>
         {t('settings.danger.description')}
       </p>
-      <Button variant="danger" onClick={s.handleDelete}>{t('settings.danger.deleteProject')}</Button>
+      <Button variant="danger" loading={deletingId === projectId} loadingLabel={t('settings.danger.deleting')} onClick={() => void deleteProject(projectId)}>
+        {t('settings.danger.deleteProject')}
+      </Button>
+      {waiting && deletingId === projectId && (
+        <p role="status" style={{ marginTop: 'var(--space-2)', fontSize: 'var(--font-sm)', color: 'var(--text-dim)' }}>{t('settings.danger.waiting')}</p>
+      )}
     </div>
   );
 }

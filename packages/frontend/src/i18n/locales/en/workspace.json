@@ -1612,7 +1612,9 @@
       "index_unreadable": "Kept: its index could not be read: {{detail}}",
       "server_missing": "Its place cannot be checked: server {{detail}} is not registered.",
       "unconfirmed": "Kept: it was never confirmed as this task's worktree.",
-      "check_failed": "Kept: the check failed: {{detail}}"
+      "check_failed": "Kept: the check failed: {{detail}}",
+      "in_use_elsewhere": "Kept because it is used elsewhere ({{detail}}).",
+      "own_window_open": "The window “{{detail}}” of this task is open. Close it, then delete."
     },
     "problem": {
       "thread_archived": "The thread is archived. Restore it first.",

@@ -452,7 +452,9 @@ export class WorkerWaiter {
               const fullOutput = paneStream.getBuffer() || result.stdout;
               finish({ output: fullOutput, classification });
             }
-          }).catch(() => {});
+          }).catch((err: unknown) => {
+            console.warn(`[worker-wait] the idle pane of task ${taskId} could not be classified: ${err instanceof Error ? err.message : String(err)}`);
+          });
         }
       }, HEARTBEAT_INTERVAL);
 
@@ -481,9 +483,10 @@ export class WorkerWaiter {
       };
       phaseMaxTimer = setTimeout(checkPhaseMax, MAX_PHASE_DURATION);
 
-      signal.addEventListener('abort', () => {
-        finish({ output: paneStream.getBuffer(), classification: { status: 'stopped' } });
-      }, { once: true });
+      const stopped = (): void => finish({ output: paneStream.getBuffer(), classification: { status: 'stopped' } });
+      signal.addEventListener('abort', stopped, { once: true });
+      // Stopped before the wait began: the event does not come again.
+      if (signal.aborted) stopped();
     });
   }
 }

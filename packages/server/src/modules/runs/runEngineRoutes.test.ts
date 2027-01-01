@@ -16,6 +16,7 @@ import type { ProjectDetail } from '../projects/Project';
 import type { ServerConfig } from '../servers/Server';
 import type { Window } from '../windows/Window';
 import { RUN_ENGINE_UNSUPPORTED_CODE } from './runEngine';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 const PROJECT_ID = 1;
 const UNIT_ID = 20;
@@ -319,6 +320,7 @@ async function buildTasksApp(task: Task): Promise<Harness> {
   const common = makeCommonSpies();
   const restoreContinueRun = vi.fn(() => ({ taskId: task.id, runId: 1 }));
   const taskRestoreService = new TaskRestoreService({
+    folders: UNGUARDED_FOLDERS,
     taskRepo: { continueRun: restoreContinueRun, currentRun: () => ({ taskId: task.id, runId: 1 }), findById: () => task, isReplaced: () => false },
     threadGate: OPEN_GATE,
     threadConversations: { adoptLoose: () => 0 },
@@ -414,7 +416,7 @@ async function buildWindowsApp(task: Task): Promise<Harness> {
     '',
     { check: vi.fn() } as never,
     { check: vi.fn() } as never,
-    OPEN_GATE as never,
+    OPEN_GATE as never, UNGUARDED_FOLDERS,
   );
   const app = withErrorHandler();
   await app.register(windowsRoutes, {

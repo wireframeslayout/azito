@@ -162,6 +162,8 @@ import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
 import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
+import { FolderGuard } from '../modules/tasks/FolderGuard';
+import { windowPresence } from '../modules/tasks/windowPresence';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
@@ -428,6 +430,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
+  taskCleanupService: TaskCleanupService;
+  folderGuard: FolderGuard;
   threadViews: ThreadViews;
   /** One for the hub: it holds what was counted a moment ago. */
   threadChanges: ThreadChanges;
@@ -736,7 +740,7 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'> & { windowRemade(windowId: number): void }): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'> & { windowRemade(windowId: number): void }, folderGuard: FolderGuard): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   // The provider of the conversation files is made below; this runs only when something is launched.
   const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
@@ -780,9 +784,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // on a program host (win32), where the check is skipped deliberately.
   const daemonSessionChecker = new DaemonSessionChecker(infra.transportFactory);
   const threadGate = new ThreadGate(repos.threadRepo, new KeyedMutex());
-  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, sessionCaptureService);
+  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, folderGuard, sessionCaptureService);
   const windowSleepService = new WindowSleepService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.serverRepo);
   const taskRestoreService = new TaskRestoreService({
+    folders: folderGuard,
     taskRepo: repos.taskRepo,
     serverRepo: repos.serverRepo,
     projectRepo: repos.projectRepo,
@@ -857,6 +862,7 @@ function buildExecuteTaskUseCase(
   hubGitSupport: HubGitSupport,
   hubGitIdentity: GitIdentity | null,
   harnessPrefix: string,
+  folders: FolderGuard,
 ): ExecuteTaskUseCase {
 
   const sftpService = new SftpService(infra.sshClient);
@@ -912,6 +918,7 @@ function buildExecuteTaskUseCase(
     localAgentHomesFromEnv(process.env),
     appServices.daemonSessionChecker,
     appServices.threadGate,
+    folders,
   );
 }
 
@@ -1091,8 +1098,15 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
   const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
   const blocked = () => confirmationGate.blockedReason();
-  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
-  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
+  const folderGuard = new FolderGuard(db, async (windowId) => {
+    const window = repos.windowRepo.findById(windowId);
+    return !window || await windowPresence({ serverRepo: repos.serverRepo, muxDriverRegistry: built.muxDriverRegistry }, window) === 'gone';
+  });
+  // What registers a window or opens one goes through these, whichever route or service asks.
+  const assertFolderStays = (serverName: string, folder: string): void => folderGuard.assertStays(serverName, folder);
+  repos.windowRepo.refuseFoldersBeingRemoved(assertFolderStays);
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked, assertFolderStays));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked, assertFolderStays) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -1138,9 +1152,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     windowRemade: (windowId) => cliStarts.remade(windowId),
     isRunning: (id) => sessions.isRunning(id),
     cliCertain: (server, session) => sessions.cliCertain(server, session),
-  });
+  }, folderGuard);
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
-  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix, folderGuard);
   // Made after what it lists; the wiki, made first, tells it through this.
   let waitingItemsWatcher: WaitingItemsWatcher | null = null;
   const wiki = createWikiModule({
@@ -1226,6 +1240,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
   repos.threadConversations.adoptLoose();
   const sessions = createSessions({
+    folders: folderGuard,
     db,
     windows: repos.windowRepo,
     // Made further below; asked only when a window is moved.
@@ -1281,6 +1296,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     threads: conversationsOfOpenProjects(appServices.threadGate, repos.threadConversations),
+    assertProjectOpen: (projectId) => appServices.threadGate.assertProjectOpen(projectId),
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     answerContinued: (from, to) => actionService.answerContinued(from, to),
@@ -1292,6 +1308,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const announceRun = runAnnouncer(infra.notificationBus, repos.taskRepo);
   let automationFires: AutomationFireRunner | null = null;
   const stepExecution = createStepExecution({
+    folders: folderGuard,
     db,
     sessions,
     taskRepo: repos.taskRepo,
@@ -1406,6 +1423,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     windowRepo: repos.windowRepo,
     logRepo: repos.logRepo,
     taskTempFiles: infra.taskTempFiles,
+    folders: folderGuard,
   });
   const taskThreadRunCloser = new TaskThreadRunCloser({
     taskRepo: repos.taskRepo,
@@ -1436,6 +1454,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     sidekickLoader: infra.sidekickPackageLoader,
   };
   const workflowRunStarter = new WorkflowRunStarter({
+    folders: folderGuard,
     ...runSources,
     items: new SqliteRunItemRepository(db),
     threads: repos.threadRepo,
@@ -1656,6 +1675,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     ...appServices,
     executeTaskUseCase,
     threadArchiveService,
+    taskCleanupService,
+    folderGuard,
     threadViews,
     threadChanges,
     threadArtifacts,

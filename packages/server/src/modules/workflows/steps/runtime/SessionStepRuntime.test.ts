@@ -62,6 +62,7 @@ afterEach(async () => {
 function attachExecution(timing: { quietMs?: number; haltMs?: number } = {}): void {
   execution = createStepExecution({
     pullRequests: { projectRepo: { findRepositoryById: () => null }, gitProvider: { findPullRequestByBranch: async () => null } },
+    folders: { assertStays: () => {} },
     // No workflow here has a `threads` step.
     batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db: harness.db,
