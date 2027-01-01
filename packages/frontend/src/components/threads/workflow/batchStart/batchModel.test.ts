@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyStorageScope } from '../../../../lib/conversationStorage';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
-  EMPTY_SELECTION, leaveOut, orderOf, requestOf, select, takePrevious, wouldCycle,
+  change, EMPTY_SELECTION, leaveOut, orderOf, requestOf, select, takePrevious, wouldCycle,
   type BatchSelection, type PreviousItem,
 } from './batchModel';
 
@@ -32,7 +32,18 @@ describe('what waits for what', () => {
     const { selection, unlinked } = leaveOut(chosen([1], [2, 1], [3, 1, 2]), 1);
     expect(unlinked).toEqual([2, 3]);
     expect(selection.items.map(({ threadId, after }) => [threadId, after])).toEqual([[2, []], [3, [2]]]);
-    expect(selection.left).toEqual([1]);
+    expect(selection.left.map((item) => item.threadId)).toEqual([1]);
+  });
+});
+
+describe('one taken out and chosen again', () => {
+  it('has what was written and chosen for it, less the waiting for one that is gone', () => {
+    let selection = chosen([1], [2], [3, 1, 2]);
+    selection = change(selection, 3, { request: 'written', previous: 'redo' });
+    selection = leaveOut(selection, 3).selection;
+    selection = leaveOut(selection, 2).selection;
+    expect(select(selection, 3).items.find((item) => item.threadId === 3))
+      .toMatchObject({ request: 'written', previous: 'redo', after: [1] });
   });
 });
 

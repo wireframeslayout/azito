@@ -18,8 +18,11 @@ export interface DraftItem {
 
 export interface BatchSelection {
   items: DraftItem[];
-  /** Sub-threads of the batch before that the person has left out: they are not taken in again. */
-  left: number[];
+  /**
+   * What the person has taken out, with what was written and chosen for it, which choosing it again brings back. Those of
+   * the batch before are not taken in again by themselves.
+   */
+  left: DraftItem[];
   maxParallel: number | null;
 }
 
@@ -41,23 +44,31 @@ export function wouldCycle(items: readonly DraftItem[], item: number, other: num
 
 export function select(selection: BatchSelection, threadId: number): BatchSelection {
   if (itemOf(selection.items, threadId) || selection.items.length >= MAX_ITEMS) return selection;
-  return {
-    ...selection,
-    items: [...selection.items, { threadId, request: null, after: [] }].sort((a, b) => a.threadId - b.threadId),
-    left: selection.left.filter((id) => id !== threadId),
-  };
+  const held = itemOf(selection.left, threadId) ?? { threadId, request: null, after: [] };
+  const items = [...selection.items, { ...held, after: [] as number[] }].sort((a, b) => a.threadId - b.threadId);
+  const next = { ...selection, items, left: selection.left.filter((item) => item.threadId !== threadId) };
+  // What it waited for, as far as that is still chosen and makes no circle with what was chosen since.
+  return held.after.reduce((made, id) => waitFor(made, threadId, id), next);
+}
+
+/** `threadId` waiting for `other`, where both are chosen and they would not wait for each other. */
+function waitFor(selection: BatchSelection, threadId: number, other: number): BatchSelection {
+  const waiting = itemOf(selection.items, threadId);
+  if (!waiting || !itemOf(selection.items, other) || wouldCycle(selection.items, threadId, other)) return selection;
+  return change(selection, threadId, { after: [...waiting.after, other] });
 }
 
 /** Takes one out, and with it the others' waiting for it. `unlinked`: those that waited. */
 export function leaveOut(selection: BatchSelection, threadId: number): { selection: BatchSelection; unlinked: number[] } {
   const unlinked = selection.items.filter((item) => item.after.includes(threadId)).map((item) => item.threadId);
+  const taken = itemOf(selection.items, threadId);
   return {
     unlinked,
     selection: {
       ...selection,
       items: selection.items.filter((item) => item.threadId !== threadId)
         .map((item) => ({ ...item, after: item.after.filter((id) => id !== threadId) })),
-      left: [...selection.left.filter((id) => id !== threadId), threadId],
+      left: taken ? [...selection.left.filter((item) => item.threadId !== threadId), taken] : selection.left,
     },
   };
 }
@@ -72,18 +83,11 @@ export function change(selection: BatchSelection, threadId: number, patch: Parti
  */
 export function takePrevious(selection: BatchSelection, previous: readonly PreviousItem[], known: ReadonlySet<number>): BatchSelection {
   const fresh = previous.filter((item) => (
-    known.has(item.threadId) && !selection.left.includes(item.threadId) && !itemOf(selection.items, item.threadId)
+    known.has(item.threadId) && !itemOf(selection.left, item.threadId) && !itemOf(selection.items, item.threadId)
   ));
   if (fresh.length === 0) return selection;
   let next = fresh.reduce((made, item) => select(made, item.threadId), selection);
-  for (const { threadId, after } of fresh) {
-    for (const id of after) {
-      const waiting = itemOf(next.items, threadId);
-      if (waiting && itemOf(next.items, id) && !wouldCycle(next.items, threadId, id)) {
-        next = change(next, threadId, { after: [...waiting.after, id] });
-      }
-    }
-  }
+  for (const { threadId, after } of fresh) next = after.reduce((made, id) => waitFor(made, threadId, id), next);
   return next;
 }
 
