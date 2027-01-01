@@ -197,7 +197,8 @@ it('does not stop the run by a press that began elsewhere, and does nothing of o
   const answer = screen.getByRole('button', { name: 'Open the confirmation' });
   await act(async () => {
     fireEvent(screen.getByRole('region'), new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    // ("Stopping" where an earlier test's stop is still waited for.)
+    fireEvent.click(screen.getByRole('button', { name: /^Stop/ }));
     // Taken over for scrolling: no click of it is to come, and a later one is not held to it.
     fireEvent(answer, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
     fireEvent(answer, new MouseEvent('pointercancel', { bubbles: true }));
