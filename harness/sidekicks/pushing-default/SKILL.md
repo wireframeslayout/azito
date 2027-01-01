@@ -31,6 +31,9 @@ isDefault: true
 - `AZITO_SKIP_PR`: 上記 <task> が「Pull Request を作成しない」指示であれば `1`、それ以外は未設定（`0`）
 - `AZITO_PR_TITLE`: PR を作成する場合のタイトル（簡潔にタスク内容を要約する）
 - `AZITO_PR_BODY`（任意）: PR 本文（変更の要約とテスト結果を含める）。未指定ならコミットメッセージが使われる
+- `AZITO_COMMIT_TRACKED_ONLY`（ワークフローのステップでは、会話に `1` が設定されている。自分で外さない）: `1` のとき、
+  スクリプトは追跡中の変更と `git add` 済みのものだけをコミットする。新しいファイルを入れるには、先に
+  `git add -- <path>` する。追跡していないファイルは消さずに残し、`NOT_ADDED` の行に名前を出す
 
 push されるのは worktree の**現在の作業ブランチ**（スクリプトが `git rev-parse --abbrev-ref HEAD` で
 自動取得する）。作業ブランチを環境変数で渡す必要はなく、スクリプトは checkout を一切行わない。
