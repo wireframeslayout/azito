@@ -118,6 +118,23 @@ describe('a step that pushes', () => {
     expect(row(rowId)).toMatchObject({ state: 'confirm', reason: 'push_tell_failed: in a terminal', pushCheck: null });
   });
 
+  it('holds up no other answer of the run while it is being checked', async () => {
+    const check = held(verified);
+    const taskId = new SqliteThreadRepository(db).create({ title: 't', projectId: 1 }).id;
+    const run = makeStepsRun(db, taskId, [pushStep(), step('other', [], { confirm: true })]);
+    await runner.begin(run);
+    const idOf = (stepId: string) => runtime.starts.find((start) => start.stepId === stepId)!.stepRowId;
+    const ended = runner.onEnd(idOf('push'), done);
+    await vi.waitFor(() => expect(runtime.pushChecks).toHaveLength(1));
+    await runner.onEnd(idOf('other'), done);
+    await runner.decide(run, { stepId: 'other', attempt: 1, rowIds: [idOf('other')] }, { type: 'approve' }, randomUUID());
+    expect(row(idOf('other')).state).toBe('done');
+    expect(row(idOf('push')).pushCheck).toBe('checking');
+    check.open();
+    await ended;
+    expect(runOf(run).status).toBe('review');
+  });
+
   it('is not checked for a failure the agent reports', async () => {
     const { rowId } = await begin();
     await runner.onEnd(rowId, { outcome: 'failed', summary: null, reason: 'no access' });
@@ -139,6 +156,15 @@ describe('what a person answers to a push that was not found done', () => {
     const next = runtime.starts.at(-1)!.stepRowId;
     expect(next).not.toBe(rowId);
     expect(row(next)).toMatchObject({ state: 'running', pushTold: 0 });
+  });
+
+  it('asks one new attempt for a button pressed twice', async () => {
+    const { run, rowId } = await waiting();
+    const answerId = randomUUID();
+    const press = () => runner.decide(run, shown(rowId), { type: 'reject', comment: 'again' }, answerId);
+    await press();
+    await press();
+    expect(runtime.starts).toHaveLength(2);
   });
 
   it('looks again without telling the agent, and once for a button pressed twice', async () => {
