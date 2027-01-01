@@ -24,7 +24,7 @@ export interface ThreadRouteOptions {
   threadViews: ThreadViews;
   sessionService: SessionService;
   notificationBus: NotificationBus;
-  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads' | 'add'>;
+  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads' | 'add' | 'syncAutomatic'>;
   projectRepo: Pick<IProjectRepository, 'findById'>;
 }
 

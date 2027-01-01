@@ -102,6 +102,30 @@ describe('a subthread from an issue', () => {
     expect((await add(parent)).json()).toEqual({ threadId: made.threadId, created: false, archived: false });
   });
 
+  it('takes a subthread linked to the issue by `owner/repo#12` for its own, also an archived one', async () => {
+    const parent = parentThread();
+    const linked = threads.create({ title: 'Linked', projectId: 1, parentId: parent }).id;
+    harness.db.prepare("UPDATE tasks SET source = 'github', source_ref = 'acme/App#12' WHERE id = ?").run(linked);
+
+    expect((await add(parent)).json()).toEqual({ threadId: linked, created: false, archived: false });
+    // Another number, and another service's issue of the same name, are other issues.
+    expect((await add(parent, { ...ISSUE, url: 'https://github.com/acme/app/issues/1' })).json().created).toBe(true);
+    await archive.archive(linked, OPERATOR_PRINCIPAL, { endConversations: false });
+    expect((await add(parent)).json()).toEqual({ threadId: linked, created: false, archived: true });
+    harness.db.prepare("UPDATE tasks SET source = 'gitlab' WHERE id = ?").run(linked);
+    expect((await add(parent)).json().created).toBe(true);
+  });
+
+  it('keeps the reference to the issue it was made from as one that cannot be removed', async () => {
+    const { threadId } = (await add(parentThread())).json();
+    const references = new SqliteThreadReferenceRepository(harness.db);
+    const [reference, ...more] = references.list(threadId);
+
+    expect(more).toEqual([]);
+    expect(reference).toMatchObject({ kind: 'issue', automatic: true, title: 'Fix the thing' });
+    expect(() => references.remove(threadId, reference.id)).toThrow();
+  });
+
   it('answers the archived one instead of making another', async () => {
     const parent = parentThread();
     const { threadId } = (await add(parent)).json();

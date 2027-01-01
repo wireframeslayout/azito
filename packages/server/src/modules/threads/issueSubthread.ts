@@ -12,7 +12,7 @@ const REFERENCE_TITLE_MAX = 200;
 export interface IssueSubthreadDeps {
   threads: Pick<SqliteThreadRepository, 'create' | 'madeFrom'>;
   archive: Pick<ThreadArchiveService, 'underParent'>;
-  references: Pick<SqliteThreadReferenceRepository, 'add'>;
+  references: Pick<SqliteThreadReferenceRepository, 'add' | 'syncAutomatic'>;
   projects: Pick<IProjectRepository, 'findById'>;
 }
 
@@ -31,17 +31,38 @@ function hostOf({ url }: ProjectRepository): string | null {
   return parseRemoteUrl(url).host;
 }
 
-/** The registered repository the issue is of, on a service whose issues can be read. */
-function repositoryOf(
-  issue: { host: string; repository: string }, projectId: number, projects: IssueSubthreadDeps['projects'],
-): { provider: 'github' | 'gitlab' } | null {
-  for (const repo of projects.findById(projectId)!.repositories) {
-    if (repo.provider === 'other' || hostOf(repo)?.toLowerCase() !== issue.host.toLowerCase()) continue;
-    if (`${repo.owner}/${repo.repoName}`.replace(/\.git$/i, '').toLowerCase() === issue.repository.toLowerCase()) {
-      return { provider: repo.provider };
-    }
-  }
-  return null;
+interface Registered {
+  provider: 'github' | 'gitlab';
+  host: string | undefined;
+  /** `owner/repo`, in lower case. */
+  path: string;
+}
+
+/** The project's repositories on services whose issues can be read. */
+function registeredOf(projectId: number, projects: IssueSubthreadDeps['projects']): Registered[] {
+  return projects.findById(projectId)!.repositories.flatMap((repo) => (repo.provider === 'other' ? [] : [{
+    provider: repo.provider,
+    host: hostOf(repo)?.toLowerCase(),
+    path: `${repo.owner}/${repo.repoName}`.replace(/\.git$/i, '').toLowerCase(),
+  }]));
+}
+
+/**
+ * Whether the issue is the one a thread says it is from: by its URL, or as `owner/repo#12`, which a task imported or linked
+ * to an issue keeps. That names no host, so it is taken only where the project's repositories of that name are all on the
+ * issue's.
+ */
+function isFrom(
+  { source, sourceRef }: { source: string; sourceRef: string }, issue: { host: string; key: string },
+  repository: Registered, registered: readonly Registered[],
+): boolean {
+  if (issueAt(sourceRef)) return issueAt(sourceRef)!.key === issue.key;
+  const number = issue.key.slice(issue.key.lastIndexOf('#'));
+  return source === repository.provider
+    && sourceRef.toLowerCase().replace(/\.git(?=#)/, '') === `${repository.path}${number}`
+    && registered.every((other) => (
+      other.provider !== repository.provider || other.path !== repository.path || other.host === issue.host.toLowerCase()
+    ));
 }
 
 /**
@@ -56,18 +77,23 @@ export async function addIssueSubthread(
   const { projectId } = parent;
   if (projectId === null) throw new ThreadError('project_required', 'An issue needs a thread of a project');
   const issue = issueAt(url);
-  const repository = issue && repositoryOf(issue, projectId, deps.projects);
+  const registered = registeredOf(projectId, deps.projects);
+  const repository = issue && registered.find((each) => (
+    each.host === issue.host.toLowerCase() && each.path === issue.repository.toLowerCase()
+  ));
   if (!issue || !repository) {
     throw new ThreadError('repository_not_registered', 'The issue is not of a repository registered with the project');
   }
   return deps.archive.underParent(parent.id, () => {
-    const found = deps.threads.madeFrom(parent.id).find(({ sourceRef }) => issueAt(sourceRef)?.key === issue.key);
+    const found = deps.threads.madeFrom(parent.id).find((thread) => isFrom(thread, issue, repository, registered));
     if (found) return { threadId: found.id, created: false, archived: found.archived };
     const { id } = deps.threads.create({
       title, projectId, parentId: parent.id, outside: true, description: body || null,
       issue: { source: repository.provider, url },
     });
+    // Added for its title, then marked as the reference that comes from the thread's own issue, which cannot be removed.
     deps.references.add(id, issueReferenceOf({ url, title: title.slice(0, REFERENCE_TITLE_MAX) }), { kind: 'operator' });
+    deps.references.syncAutomatic(id);
     return { threadId: id, created: true, archived: false };
   });
 }

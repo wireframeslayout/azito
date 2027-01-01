@@ -79,12 +79,12 @@ export class SqliteThreadRepository {
   }
 
   /** The sub-threads that say what they were made from, those put away last. */
-  madeFrom(parentId: number): Array<{ id: number; sourceRef: string; archived: boolean }> {
+  madeFrom(parentId: number): Array<{ id: number; source: string; sourceRef: string; archived: boolean }> {
     const rows = this.db
-      .prepare(`SELECT id, source_ref, archived_at FROM tasks WHERE parent_id = ? AND source != 'local' AND source_ref IS NOT NULL
+      .prepare(`SELECT id, source, source_ref, archived_at FROM tasks WHERE parent_id = ? AND source != 'local' AND source_ref IS NOT NULL
         ORDER BY (archived_at IS NOT NULL), id`)
-      .all(parentId) as { id: number; source_ref: string; archived_at: string | null }[];
-    return rows.map(({ id, source_ref, archived_at }) => ({ id, sourceRef: source_ref, archived: archived_at !== null }));
+      .all(parentId) as { id: number; source: string; source_ref: string; archived_at: string | null }[];
+    return rows.map(({ id, source, source_ref, archived_at }) => ({ id, source, sourceRef: source_ref, archived: archived_at !== null }));
   }
 
   /** A chat's thread stops being one: it is no longer removed or put away along with its last conversation. */

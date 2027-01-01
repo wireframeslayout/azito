@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildIssueUrl, parseSourceRef } from './issueRef';
+import { buildIssueUrl, issueRefKey, parseSourceRef } from './issueRef';
 
 describe('the issue a task is from', () => {
   it('is read from `owner/repo#12`', () => {
@@ -20,5 +20,10 @@ describe('the issue a task is from', () => {
       expect(parseSourceRef(text)).toBeNull();
       expect(buildIssueUrl('github', text)).toBeNull();
     }
+  });
+
+  it('is found by either way of writing it', () => {
+    expect(issueRefKey('https://github.com/Acme/App/issues/12')).toBe(issueRefKey('acme/app#12'));
+    expect(issueRefKey('acme/app#13')).not.toBe(issueRefKey('acme/app#12'));
   });
 });

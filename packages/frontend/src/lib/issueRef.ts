@@ -24,6 +24,12 @@ export function parseSourceRef(sourceRef: string): { owner: string; repo: string
   return { owner, repo, number: num };
 }
 
+/** What two ways of writing one issue share, `owner/repo#12` and its URL: to find a task by its issue. */
+export function issueRefKey(sourceRef: string): string {
+  const parsed = parseSourceRef(sourceRef);
+  return (parsed ? `${parsed.owner}/${parsed.repo}#${parsed.number}` : sourceRef).toLowerCase();
+}
+
 export function buildIssueUrl(source: string, sourceRef: string, repoUrl?: string | null): string | null {
   const parsed = parseSourceRef(sourceRef);
   if (!parsed || !isSupportedProvider(source)) return null;
