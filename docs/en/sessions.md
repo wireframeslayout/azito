@@ -190,7 +190,7 @@ A **confirmation** is the end of a step the definition marks `confirm = true`, o
 
 #### A step that does not write, and changed files
 
-Before and after a step with `writes = false` (evaluations included), the worktree's HEAD, branch, changes to tracked files and new files are compared. If they differ, the step stops for a confirmation. The reason starts with 「書かないステップがファイルを変えた」 ("a step that does not write changed files") and names the files (ten at most).
+Before and after a step with `writes = false` (evaluations included), the worktree's HEAD, branch, changes to tracked files and new files are compared. If they differ, the step stops for a confirmation (reason `read_only_changed`). The run's progress and the confirmation show the names of the changed files (the first ten and how many more; up to 2,000 can be opened in the confirmation), where the branch and the commit went, and what to do (add an untracked file to `.gitignore` or delete it; commit what you keep).
 
 **This does not prevent writing: it notices it and stops.** The Claude Code of such a step is not given the tools that write files (`Edit`, `Write`, `NotebookEdit`), but keeps `Bash`, which tests and builds need, so it can still write through it. It is there to find the changes ordinary work makes, not ones hidden on purpose (see "Not found" below). Writes outside the worktree and network use are not looked at.
 
@@ -203,6 +203,7 @@ Before and after a step with `writes = false` (evaluations included), the worktr
 - Where a person is asked (`confirm = true`, a failure and so on), the state is taken anew, as the person looking may fix things.
 - Read-only steps running beside each other are compared once, when the last of them ends. Which one made the change cannot be told; the confirmation is on the step that ended last.
 - What a person changed in the same worktree shows up here too.
+- An **untracked file** whose name a person was shown in a confirmation they approved does not stop the read-only steps that follow in that run when it changes (or is gone). The result says "Files you approved before changed again". One git tracks since, one that became a link or a folder, a renamed one and any other file stop the run as before. At most 2,000 names or 256 KB are remembered; beyond that none is, the run stops again, and the screen says so.
 
 ##### What is looked at
 
@@ -273,7 +274,7 @@ Main reasons it cannot start: `thread_archived`, `project_required`, `run_active
 When a `verify = "push"` step reports done, its row stays running (`pushCheck: "checking"` in the progress, "Checking the push" on screen) while the hub looks at the worktree. `origin` is only read (`ls-remote`).
 
 1. The worktree is still where the run left it, on the run's branch
-2. No file is left uncommitted (the number is shown; untracked files inside a submodule are not counted)
+2. No tracked file has an uncommitted change (the number is shown). An untracked file is not a lack by itself: see "What a push takes" below (untracked files inside a submodule are not counted)
 3. There is a commit the base branch does not have. With neither a commit nor a change, a person is asked ("no change"); a sub-thread of a batch is done as it is, and its row in the batch says it brought no change
 4. The head `origin` has for the work branch is the local head
 5. Without `skipPr`, a pull request. **First the registered repository itself is asked, through the service's API, whether its branch is at the local head** (the remote URL of `origin` is not compared). A push can take a moment to be seen, so a mismatch is read again after 2 s and 5 s. Where it still differs or the branch is not there, no PR is looked for or opened and a person is asked (where there is no branch and the repository itself cannot be read, the reason is the key and its permissions); the same when the registered URL, service, owner or name is not what it was at the start. An open one of the same repository is used (a fork's branch of the same name and a closed one do not count). Where there is none and the hub has a key to the registered repository, **the hub opens it** (by the rules of a Unit's automatic creation after a push: the thread's title, the first 500 characters of its description, the target branch as base or else the default branch)
@@ -285,6 +286,19 @@ What follows:
 - A commit or a push is missing: the same conversation is told once what is missing; after that a person is asked
 - A PR found without a key in a public repository passes the same test of the head; where the branch cannot be read it is "not checked"
 - It cannot be checked (`origin` cannot be read, the lookup or creation of the PR is refused or does not get through, the answer has no `http(s)` URL, the registration changed since the start): a person is asked. Lookups are tried three times on network failures, 5xx and 429, 15 seconds each. **A PR is asked to be opened once per check**: after a timeout or failure it is looked for again, and without one a person is asked. Only codes are kept: no error text of git or of the service, and no remote URL, reaches a row, a log, the screen or the API
+
+##### What a push takes
+
+The conversation of a workflow step is started with `AZITO_COMMIT_TRACKED_ONLY=1`. With it the builtin `push.sh` / `push.mjs` commit only the changes of tracked files (removals included) and what was `git add`ed: a new file is in only when the agent names it with `git add -- <path>`. What is left out is not deleted. Unit runs and conversations a user opens do not get the variable (`git add -A`, as before), and a copied Sidekick whose script does not read it behaves as before.
+
+- Where there are untracked files, the hub tells the conversation their names once and has it decide (also when other things are missing: all is said that one time). After that nothing waits for them, and they are shown as "Files left out"
+- With new files and no commit at all, a person is asked if it stays so after the agent was told (a sub-thread of a batch is not taken as "no change" either)
+- What commits made after the step began changed is shown as "Changes added during this step". A merge of `origin` or a commit a person made is among them
+
+##### When something goes wrong
+
+- `AZITO_COMMIT_TRACKED_ONLY` reaches every process started from the step's conversation. A `push.sh` of another repository, or AZITO's own tests, run there commit tracked changes only too. Where you need the old behaviour, run that command with `env -u AZITO_COMMIT_TRACKED_ONLY`
+- A conversation that was running before the hub was updated does not have the variable; the step's message tells it to set it
 
 What the person can answer (`run_step`): have it done again (`reject`, with an instruction), look again after doing it themselves (`recheck`; the agent is not told), count it as done (`approve`; the progress and the activity keep "counted as done without a check"), or stop the run (`stop`).
 
@@ -307,7 +321,7 @@ Rules:
 - Definition: `workflow` (the workflow each sub-thread is run with) is required, and a `target.many = true` workflow has exactly one such step. That workflow takes `input.kind = "request"` and has no `threads` step. `on_fail` cannot go back to a `threads` step or before it
 - The preview and start bodies take `items` (`threadId`, `request`, `after`: what has to be done first, and `previous`) and `maxParallel` (1 to 3). The preview answers `batch` with each item's request and outside text, the workflows run for an item and for a conflict (with the layer each comes from), and `resume` and `previous` below. A problem of one sub-thread carries its `threadId`
 - Not started: on a machine other than the hub's (`server_unsupported`), on an isolated server, with no sub-thread (`items_required`), a sub-thread of another project, one another batch holds, an archived one, one with a run at work, an order that goes in a circle, a batch inside a batch. Automations do not start one
-- Merging (`merge --no-ff`) is one item at a time. Nothing is done and a person is asked (`merge_check: …`) when the sub-thread's folder has uncommitted changes or is on another branch, when the parent has a change in a tracked file, its head is at a commit the batch does not know, or git is in the middle of an operation there, when there is a file git could lose without saying so (untracked or ignored), or when a file marked `assume-unchanged` / `skip-worktree` is edited. No hook, signature, editor, autostash or rerere of the repository takes part. Directory renames are not followed: a file added to a renamed folder stays under the old name. While the git of a merge is not known to have ended, the item stays held and is looked at again every 60 seconds
+- Merging (`merge --no-ff`) is one item at a time. Nothing is done and a person is asked (`merge_check: …`) when the sub-thread's folder has uncommitted changes (untracked files a push left out or a person approved are not counted: only commits are merged) or is on another branch, when the parent has a change in a tracked file, its head is at a commit the batch does not know, or git is in the middle of an operation there, when there is a file git could lose without saying so (untracked or ignored), or when a file marked `assume-unchanged` / `skip-worktree` is edited. No hook, signature, editor, autostash or rerere of the repository takes part. Directory renames are not followed: a file added to a renamed folder stays under the old name. While the git of a merge is not known to have ended, the item stays held and is looked at again every 60 seconds
 - A conflicting merge is taken back (`merge --abort`) and the built-in `merge-fix` (`standalone = false`: it cannot be started by itself) is run once per item; the second conflict is `merge_conflict`. Such a confirmation offers `remerge` (merge again, no new run); where the parent's head had moved, this accepts the commit that was shown. When `merge --abort` itself fails and the merge is left, the reason is `merge_left_in_progress`
 - In the run's progress (`GET …/workflow-runs/:runId`) the `threads` step has `items`: each one's state (`waiting`, `running`, `merging`, `confirm`, `done`, `skipped`, `carried`, `deleted`), what it waits for, its attempt, the sub-thread's run, the merged commit, the confirmation that waits (the batch's, or one of the sub-thread's run), the step the run is at (`current`), whether it is archived, and whether it is not known to have stopped (`unstopped`). The parent thread's activity keeps what was taken in, gone on without and conflicted (`batch_item`)
 

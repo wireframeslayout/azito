@@ -63755,6 +63755,155 @@
                                     }
                                   ]
                                 },
+                                "files": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "left": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "added": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "changed": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "branch": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "head": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "remembered": {
+                                              "type": "boolean"
+                                            },
+                                            "approved": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names",
+                                            "branch",
+                                            "head",
+                                            "remembered"
+                                          ]
+                                        },
+                                        "changedAgain": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "sessionId": {
                                   "type": [
                                     "number",
@@ -63776,6 +63925,7 @@
                                 "summary",
                                 "choice",
                                 "pushCheck",
+                                "files",
                                 "sessionId",
                                 "sessionNumber"
                               ]
@@ -71663,6 +71813,155 @@
                                       "null"
                                     ]
                                   },
+                                  "files": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "left": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "added": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "changed": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "branch": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "head": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "remembered": {
+                                                "type": "boolean"
+                                              },
+                                              "approved": {
+                                                "type": "boolean"
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names",
+                                              "branch",
+                                              "head",
+                                              "remembered"
+                                            ]
+                                          },
+                                          "changedAgain": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "sessionNumber": {
                                     "type": [
                                       "number",
@@ -71678,6 +71977,7 @@
                                   "summary",
                                   "byHub",
                                   "choice",
+                                  "files",
                                   "sessionNumber"
                                 ]
                               }
