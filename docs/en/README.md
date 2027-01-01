@@ -7,6 +7,7 @@ AZITO is a browser-based tmux session manager designed for autonomous agent deve
 ## Key Features
 
 - **Chat** (v0.14 and later) -- Talk with Claude Code in the browser. See [Chat](chat.md).
+- [Batches](./batch.md) -- Carry out several sub-threads and end in one pull request (v0.15 and later)
 - **Wiki** (v0.14 and later) -- Knowledge agents read and propose to, and people apply. See [Wiki](wiki.md).
 - **Registering Devices** (v0.14 and later) -- A token per device, and read-only devices. See [Registering devices](devices.md).
 - **Terminal Management** -- View and interact with tmux sessions across multiple servers from your browser, using a full xterm.js terminal with touch scrolling and quick action buttons.
@@ -113,6 +114,7 @@ Click a project name to open its Workspace. The workspace is the main working ar
 - [Isolated Execution Profile](isolated-execution.md) -- Running externally-sourced tasks on credential-free servers (the 3-layer model, the isolation doctor, the allow policy, network isolation)
 - [Code Distribution](code-distribution.md) -- How hub-proxied code distribution works (bare mirror, bundle transfer, incremental delivery), and where it applies beyond isolated servers
 - [Chat](chat.md) -- Talk with Claude Code in the browser (v0.14 and later)
+- [Batches](batch.md) -- Carry out several sub-threads and end in one pull request (v0.15 and later)
 - [Wiki](wiki.md) -- Knowledge agents read and propose to, and people apply (v0.14 and later)
 - [Registering devices](devices.md) -- Pairing, read-only devices, revoking (v0.14 and later)
 - [Updating to v0.14.0](upgrade-0.14.md) -- What to know before updating, and how to go back
