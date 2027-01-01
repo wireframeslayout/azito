@@ -138,6 +138,35 @@ describe('SqliteThreadViewRepository', () => {
     expect(new ThreadViews(views, () => new Map()).detail(owner.id)!.subthreads.map(({ id }) => id).sort()).toEqual(kept);
   });
 
+  // Not by the time taken: by what SQLite was compiled to do for each thread.
+  it('goes through no table, and no list, once for each thread', () => {
+    const queries: string[] = [];
+    const prepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => { queries.push(sql); return prepare(sql); }) as typeof db.prepare);
+    views.list({ archived: false, limit: 500, offset: 0, withoutDoneFires: true });
+    views.children(1);
+    views.doneFireChildren(1);
+    spy.mockRestore();
+    expect(queries.length).toBeGreaterThan(3);
+
+    for (const sql of queries) {
+      const values = Array<number>((sql.match(/\?/g) ?? []).length).fill(1);
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values) as { id: number; parent: number; detail: string }[];
+      const perRow = (id: number): boolean => {
+        const node = plan.find((row) => row.id === id);
+        // A list that does not depend on the row is made once, wherever it stands.
+        return !!node && !node.detail.startsWith('LIST SUBQUERY') && (node.detail.startsWith('CORRELATED') || perRow(node.parent));
+      };
+      expect(plan.filter((row) => row.detail.startsWith('SCAN') && perRow(row.parent)).map((row) => row.detail)).toEqual([]);
+
+      // A list looked in and then gone through from its start, with nothing asked in between, is gone through for every row
+      // that is not in it. A pair of columns looked for in a list does that.
+      const steps = db.prepare(`EXPLAIN ${sql}`).all(...values) as { opcode: string; p1: number }[];
+      const through = steps.filter((step, index) => step.opcode === 'Rewind' && steps[index - 1]?.opcode === 'Found' && steps[index - 1].p1 === step.p1);
+      expect(through).toEqual([]);
+    }
+  });
+
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
     const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
     expect(views.conversations(taskIds)).toEqual([]);
