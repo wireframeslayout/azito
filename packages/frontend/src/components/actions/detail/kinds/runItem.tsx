@@ -73,9 +73,13 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
         </p>
         {retry.heldBranch !== null && (
           <>
-            <p className="action-meta-line"><VisibleText text={t('actions.detail.item.heldBranch', { branch: retry.heldBranch.branch })} /></p>
+            <p className="action-meta-line">
+              <VisibleText text={t(`actions.detail.item.${retry.heldBranch.renameTo === null ? 'heldBranchByHand' : 'heldBranch'}`, { branch: retry.heldBranch.branch })} />
+            </p>
             <CopyableCommand command={retry.heldBranch.repository} />
-            <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.renameTo}`} />
+            {retry.heldBranch.renameTo !== null && (
+              <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.renameTo}`} />
+            )}
           </>
         )}
       </section>
@@ -121,7 +125,8 @@ export const runItemKind = defineKind<Detail, ItemDraft>({
     attempt: String(attempt),
     fixUsed: String(fixUsed),
     dependents: JSON.stringify(dependents),
-    // How many files are not committed is shown, and changes as the person does what they were told to: it does not undo a choice.
-    retry: JSON.stringify({ ...retry, uncommittedFiles: null }),
+    // How many files are not committed, and the branch in the way, are shown, and change as the person does what they
+    // were told to: neither undoes a choice. A start a branch still stands in the way of is refused and asked again.
+    retry: JSON.stringify({ ...retry, uncommittedFiles: null, heldBranch: null }),
   }),
 });

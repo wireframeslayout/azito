@@ -940,7 +940,8 @@
         },
         "parentFolderOnly": "Parent folder",
         "subFolderOnly": "Sub-thread folder",
-        "heldBranch": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename the branch with this command in this folder."
+        "heldBranch": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename the branch with this command in this folder.",
+        "heldBranchByHand": "The earlier branch {{branch}} still holds commits, so it cannot start as it is. Rename or delete the branch in this folder."
       },
       "issue": {
         "text": "What the agent is given (all of it)",

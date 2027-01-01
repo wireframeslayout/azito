@@ -12,7 +12,8 @@ import type { StepWorkspace } from '../steps/runtime/StepWorkspace';
 export interface HeldBranch {
   branch: string;
   repository: string;
-  renameTo: string;
+  /** Null where no free name was found: the person names it. */
+  renameTo: string | null;
 }
 
 /** What the coordinator reads and prepares on the parent's server. */
@@ -33,19 +34,21 @@ export interface BatchWorkspace {
   heldBranch(target: RunTarget, threadId: number, baseBranch: string): Promise<HeldBranch | null>;
 }
 
+/** How many numbered names are tried before the person is left to name it. */
+const RENAME_TRIES = 50;
+
 /**
- * `saved/<branch>`, numbered until no branch has it. git keeps no branch under the name of another, so a branch called
- * `saved` rules that folder out and the next is tried.
+ * `saved-<branch>` in one level, numbered while it is taken; null when none of the tries is free. One level, so that no
+ * branch named as a folder of it can stand in the way: only a branch of that name, or one under it, does.
  */
-export function freeBranchName(branch: string, taken: readonly string[]): string {
-  const clashes = (name: string): boolean => taken.some((other) => (
-    other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`)
-  ));
-  const folder = ['saved', 'kept', 'azito-saved', 'azito-kept'].find((each) => !taken.includes(each));
-  if (folder === undefined) throw new Error('No folder for the renamed branch: every candidate is a branch itself');
-  let name = `${folder}/${branch}`;
-  for (let number = 2; clashes(name); number += 1) name = `${folder}/${branch}-${number}`;
-  return name;
+export function freeBranchName(branch: string, taken: readonly string[]): string | null {
+  const base = `saved-${branch.replace(/^task\//, '').replaceAll('/', '-')}`;
+  const clashes = (name: string): boolean => taken.some((other) => other === name || other.startsWith(`${name}/`));
+  for (let number = 1; number <= RENAME_TRIES; number += 1) {
+    const name = number === 1 ? base : `${base}-${number}`;
+    if (!clashes(name)) return name;
+  }
+  return null;
 }
 
 export function createBatchWorkspace(

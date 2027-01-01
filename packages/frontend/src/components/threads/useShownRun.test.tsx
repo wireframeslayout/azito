@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { useShownRun } from './useShownRun';
 
 afterEach(cleanup);
@@ -12,17 +13,24 @@ const tabsAt = (activeId: string, open: ReturnType<typeof vi.fn>, items: object[
   { activeId, open, items } as unknown as Parameters<typeof useShownRun>[0]['tabs']
 );
 
-function shown(options: Partial<Parameters<typeof useShownRun>[0]>) {
+function shown(options: Partial<Parameters<typeof useShownRun>[0]>, entry: string | { pathname: string; key: string } = '/') {
   const open = vi.fn();
   const onRunShown = vi.fn();
   renderHook(() => useShownRun({
     thread: thread(atWork), tabs: tabsAt('conversations:5', open), sessionId: undefined, showRun: undefined, onRunShown, ...options,
-  }));
+  }), { wrapper: ({ children }) => <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter> });
   return { open, onRunShown };
 }
 
 it('brings the run at work forward as a thread is opened', () => {
   expect(shown({}).open).toHaveBeenCalledWith('workflow', { threadId: 5, runId: 9 });
+});
+
+it('adds nothing to the history for a thread come to by back or forward', () => {
+  const back = { pathname: '/', key: 'seen-before' };
+  expect(shown({}, back).open).not.toHaveBeenCalled();
+  // What is asked for by name is shown all the same.
+  expect(shown({ showRun: 4 }, back).open).toHaveBeenCalled();
 });
 
 it('leaves the conversation or the tab that was asked for in front, and a run that is over where it is', () => {

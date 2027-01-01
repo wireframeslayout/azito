@@ -118,14 +118,16 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
     fs.rmSync(folder, { recursive: true, force: true });
     const heldOf = async () => (await source().detail(String(itemOf(run, a).id)) as { retry: { heldBranch: HeldBranch | null } }).retry.heldBranch;
     const shown = (await heldOf())!;
-    expect(shown).toEqual({ branch: expect.stringMatching(/^task\//), repository: fixture.project, renameTo: `saved/${shown.branch}` });
+    expect(shown).toEqual({ branch: expect.stringMatching(/^task\//), repository: fixture.project, renameTo: `saved-${shown.branch.slice('task/'.length)}` });
     // A name somebody has taken meanwhile is not the one shown.
-    git(fixture.project, 'branch', shown.renameTo, 'main');
+    // A branch called as a folder does not stand in the way either.
+    git(fixture.project, 'branch', 'saved', 'main');
+    git(fixture.project, 'branch', shown.renameTo!, 'main');
     const held = (await heldOf())!;
-    expect(held.renameTo).toBe(`saved/${shown.branch}-2`);
+    expect(held.renameTo).toBe(`${shown.renameTo}-2`);
 
     // The command as the screen shows it, then the choice it was shown for.
-    git(held.repository, 'branch', '-m', held.branch, held.renameTo);
+    git(held.repository, 'branch', '-m', held.branch, held.renameTo!);
     expect(await heldOf()).toBeNull();
     await answer(itemOf(run, a).id, 'retry');
     await started(a, 3);

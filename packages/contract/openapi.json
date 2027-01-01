@@ -71498,7 +71498,10 @@
                                           "type": "string"
                                         },
                                         "renameTo": {
-                                          "type": "string"
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
                                         }
                                       },
                                       "required": [

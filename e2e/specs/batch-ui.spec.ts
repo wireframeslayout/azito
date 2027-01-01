@@ -90,7 +90,7 @@ test.describe('at 1440px', () => {
     await shot(page, '1440-finished');
   });
 
-  test('says how many are at work before it stops, and offers to go on', async ({ page }) => {
+  test('says how many are at work before it stops, and goes on from there', async ({ page }) => {
     test.setTimeout(600_000);
     const { threadsOf, start, until, hub } = batch;
     const { parent, subs: [a, b] } = await threadsOf(['保存の形を決める', '移行を書く']);
@@ -112,7 +112,19 @@ test.describe('at 1440px', () => {
     await page.getByRole('button', { name: '続きから始める' }).click();
     const start_ = page.getByRole('dialog', { name: 'ワークフローを始める' });
     await expect(start_.getByRole('radio', { name: /前の続き/ })).toBeChecked();
+    // The sub-threads of the batch before are chosen, with what they were asked.
+    await expect(start_.locator('.batch-item[data-chosen]')).toHaveCount(2);
     await shot(page, '1440-resume');
+
+    fs.writeFileSync(release, '');
+    await start_.getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('続きを進める');
+    await start_.getByRole('button', { name: '始める', exact: true }).click();
+    await expect(start_).toBeHidden();
+    // The run that went on is the one in front, and comes to its end with both taken in.
+    const runs = await hub.harness.api<Array<{ id: number }>>(`/tasks/${parent}/runs`);
+    await until(parent, Math.max(...runs.map((run) => run.id)), (run) => run.status === 'review');
+    await expect(page.getByText('取り込み 2 件 ・ とばした 0 件')).toBeVisible({ timeout: 30_000 });
+    await shot(page, '1440-went-on');
   });
 });
 
@@ -152,7 +164,7 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 390, height: 780 });
 
     // The next read puts the other row above the pressed one: it stays where it is until the finger is lifted.
-    await page.route(/\/workflow-runs\/\d+$/, async (route) => {
+    await page.route(new RegExp(`/threads/${parent}/workflow-runs/\\d+$`), async (route) => {
       const response = await route.fetch();
       const run = await response.json() as { steps: Array<{ items: Array<Record<string, unknown>> }> };
       const [first, second] = run.steps[0].items;
@@ -171,8 +183,10 @@ test.describe('on a phone', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     // The sub-thread that was pressed is the one that opens.
     await expect(page.getByRole('heading', { name: new RegExp(`#${a}`) })).toBeVisible();
+    // With its own run in front, also one that was stopped.
+    await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('止めました');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await page.getByRole('tab', { name: /batch/ }).tap();
+    await page.getByRole('button', { name: 'まとめを開く' }).tap();
 
     await answer.tap();
     const choice = page.getByRole('radio', { name: /^頼っているものも一緒にとばす/ });

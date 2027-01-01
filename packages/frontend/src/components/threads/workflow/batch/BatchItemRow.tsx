@@ -25,7 +25,7 @@ export interface BatchItemRowProps {
   active: boolean;
   /** The sub-threads it still waits for. */
   blockers: number[];
-  onOpenThread: (threadId: number, title: string) => void;
+  onOpenThread: (threadId: number, title: string, runId: number | undefined) => void;
   onOpenItem: (item: WaitingItem) => void;
 }
 
@@ -48,8 +48,8 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
     <li className="batch-run-item" data-status={status}>
       <div className="batch-run-item-head">
         {status === 'deleted' ? <span className="batch-run-item-name">{name}</span> : (
-          <button type="button" className="batch-run-item-name batch-run-item-open" data-press={pressValue('batch-thread', String(threadId))}
-            onClick={() => onOpenThread(threadId, title)}>
+          <button type="button" className="batch-run-item-name batch-run-item-open" data-press={pressValue('batch-thread', String(threadId), item.run?.id)}
+            onClick={() => onOpenThread(threadId, title, item.run?.id)}>
             {name}
             <Icon name="chevron-right" size={14} />
           </button>
