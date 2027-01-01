@@ -39,7 +39,8 @@ argument-hint: [--parallel] [--base <branch>] [--project <id|slug>] <taskId | #i
 | `code` / 返事 | すること |
 |---|---|
 | 401 / 403（`operator_required` など） | オペレーターの鍵が無い。伝えて終了する |
-| `not_found` | 番号を確かめる |
+| `thread_not_found` / `not_found` | 番号を確かめる（無い番号・消されたスレッド） |
+| `gh` が失敗（無いイシュー・権限・ログインしていない） | **何も送らず**、理由を伝えて番号を確かめる |
 | `owned_by_batch` | 別のまとめが持っている。そのまとめが終わるのを待つか、外す |
 | `run_active` | 実行が動いている。終わるのを待つ |
 | `repository_not_registered` | そのイシューのリポジトリを、プロジェクトに登録してもらう |
@@ -106,8 +107,11 @@ curl -sS -X POST -H "Authorization: Bearer ${AZITO_UI_TOKEN}" -H "Content-Type: 
 {"url": "https://github.com/owner/repo/issues/12", "title": "イシューの題", "body": "イシューの本文"}
 ```
 
+`gh` が読めなかったときは送らない（空の本文で呼ばない）:
+
 ```bash
-gh issue view "${ISSUE}" --json url,title,body \
+ISSUE_JSON=$(gh issue view "${ISSUE}" --json url,title,body) || { echo '{"error":"gh could not read the issue: nothing was sent"}'; exit 1; }
+printf '%s' "$ISSUE_JSON" \
   | curl -sS -X POST -H "Authorization: Bearer ${AZITO_UI_TOKEN}" -H "Content-Type: application/json" \
     "${AZITO_URL:-http://localhost:3001}/api/threads/${PARENT_ID}/subthreads/from-issue" --data @- \
   | jq 'if type == "object" and .error then {error, code} else {threadId, created, archived} end'
@@ -166,6 +170,7 @@ curl -sS -X POST -H "Authorization: Bearer ${AZITO_UI_TOKEN}" -H "Content-Type: 
       PR: (if .target.skipPr then "作らない" elif .batch.pushes then "まとめて 1 つ作る" else "ハブは確かめない（エージェントが作ることがある）" end),
       "PR の向き先": (.target.targetBranch // "リポジトリの既定の枝"),
       "元の枝": .target.baseBranch, "親に外の人の文": (.externalText != null),
+      "前の PR": .target.continues.hasPullRequest,
       "前の作業ツリー": (.previousWorktree != null)} end'
 ```
 
@@ -189,6 +194,9 @@ preview をやり直す（`carry`: そのまま引き継ぐ、`redo`: やり直�
 ```
 
 **PR の向き先**は、親のスレッドに指定があればそれ、無ければ元の枝（`origin` に無い枝・タグ・コミットのときはリポジトリの既定の枝）。
+続きから（`workspace: "continue"`）では、開いている PR があればそれを使い、**向き先はその PR のまま**になる（2 つ目は作らない）。
+向き先と一緒に必ずそう伝える。`前の PR: true` なら「前の PR を使います」と言う。
+
 `--base` を指定したのに向き先が違うときは、そのことを伝える。親の指定が原因なら、**勝手に変えずに**聞く。変えると決まったときだけ:
 
 <!-- body: PUT /api/tasks/:id -->
@@ -208,9 +216,19 @@ curl -sS -X PUT -H "Authorization: Bearer ${AZITO_UI_TOKEN}" -H "Content-Type: a
 
 **スキルからは始めない。始めるのも画面でしてもらう。** 全文が出るのは始める画面だけ（サブスレッドを開いても本文は出ない）。次を案内する:
 
-1. 親のスレッド #番号 を開き、「スレッドのメニュー」→「ワークフローを始める」→「まとめて進める」→ 対象を選ぶ
-2. 件ごとに出る全文を読み、「内容を確かめました」を入れる
-3. 順番（「これが終わってから」）・同時に進める数・元の枝を、上で示した内容に合わせて「始める」を押す
+1. 新しい画面に切り替える（まだなら）: 設定 → 外観 → 「画面」→「新しい画面（作成中）」
+2. 親のスレッド #番号 を開き、「スレッドのメニュー」→「ワークフローを始める」→「まとめて進める」→ 対象を選ぶ
+3. 件ごとに出る全文を読み、「内容を確かめました」を入れる
+4. 下の値を入れて「始める」を押す
+
+**画面で入れる値は、そのまま写せる形で必ず全部示す**（「まとめた後の依頼文」が空だと始められない）。依頼文はコードブロックで出す:
+
+> - **まとめた後の依頼文（後のステップに渡ります）**: （preview の `request`）
+> - **既定の実行設定**: （`defaultProfile`）
+> - **元の枝**: （`baseBranch`。指定が無ければ「そのまま」）
+> - **同時に進める数**: （`maxParallel`）
+> - **対象**（順に）: `#番号 題` ごとに「**このサブスレッドの依頼文**」と「**これが終わってから**」
+> - 続きからのときは、**作業する場所**「前の続き」と、件ごとの**前の作業の扱い**（引き継ぐ / やり直す / 続きから / 外す）
 
 始めたと返事があったら、実行の番号を調べて Step 6 へ:
 

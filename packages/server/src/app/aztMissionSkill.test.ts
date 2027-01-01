@@ -94,4 +94,18 @@ describe('what the /azt-mission skill tells the person', () => {
       expect(block).toMatch(/\berror\b/);
     }
   });
+
+  it('gives every value to be put in on the screen, after switching to the screen that has it', () => {
+    for (const label of ['まとめた後の依頼文（後のステップに渡ります）', 'このサブスレッドの依頼文', 'これが終わってから', '同時に進める数', '元の枝', '前の作業の扱い']) {
+      expect(text).toContain(`**${label}`);
+    }
+    expect(text).toContain('設定 → 外観 → 「画面」→「新しい画面（作成中）」');
+  });
+
+  it('sends nothing for an issue `gh` could not read', () => {
+    const block = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]).find((each) => each.includes('gh issue view'))!;
+    expect(block).toMatch(/ISSUE_JSON=\$\(gh issue view [^\n]*\) \|\| \{[^\n]*exit 1; \}/);
+    expect(block).toContain('from-issue');
+    expect(text).toContain('`thread_not_found`');
+  });
 });
