@@ -5,7 +5,7 @@
 .workflow-sent dt { color: var(--text-dim); font-size: var(--font-sm); }
 .workflow-sent dd { margin: 0; overflow-wrap: anywhere; }
 .workflow-external-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.workflow-said:focus-visible, .workflow-preview:focus-visible, .workflow-external-label:focus-visible, .workflow-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.workflow-said:focus-visible, .workflow-preview:focus-visible, .workflow-external-label:focus-visible, .workflow-step:focus-visible, .workflow-problems:focus-visible, .workflow-step-problem:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .workflow-tab { flex: 1; min-height: 0; height: 100%; overflow-y: auto; overflow-anchor: none; padding: var(--space-4); }
 .workflow-tab > * { flex-shrink: 0; }
 .workflow-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); column-gap: var(--space-3); }
@@ -14,6 +14,7 @@
 .workflow-skip-pr input { flex: 0 0 auto; margin: var(--space-1) 0 0; accent-color: var(--accent); }
 .workflow-skip-pr > span { display: grid; min-width: 0; gap: var(--space-1); }
 .workflow-skip-pr-label { font-size: var(--font-md); }
+.workflow-to-fix { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .workflow-meta { margin: 0; color: var(--text-dim); font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .workflow-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .workflow-workspace { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: none; min-width: 0; }

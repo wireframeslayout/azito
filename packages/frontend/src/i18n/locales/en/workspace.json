@@ -1770,7 +1770,10 @@
       "atOnce_one": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
       "atOnce_other": "{{count}} at a time at most. The next starts when there is room and what it waits for is done.",
       "noWait": "Waits for nothing",
-      "afterThese": "After {{names}}"
+      "afterThese": "After {{names}}",
+      "toFix_one": "{{count}} thing has to be put right.",
+      "toFix_other": "{{count}} things have to be put right.",
+      "toFirstFix": "Go there"
     }
   }
 }

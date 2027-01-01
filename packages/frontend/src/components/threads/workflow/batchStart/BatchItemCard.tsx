@@ -48,7 +48,14 @@ export default function BatchItemCard(props: BatchItemCardProps) {
   const expanded = textChanged || (open ?? (problems.length > 0 || request.trim() === ''));
   const reason = unavailable && (problemText(t, unavailable.code) ?? unavailable.code);
   return (
-    <li className="batch-item" data-chosen={item ? true : undefined} {...(changed && { 'data-marked': true, tabIndex: -1, 'aria-labelledby': ids.title })}>
+    <li
+      className="batch-item"
+      data-chosen={item ? true : undefined}
+      data-marked={changed || undefined}
+      data-problem={problems.length > 0 || undefined}
+      // Where the person is taken to when it is not as it was shown, or has something to put right.
+      {...((changed || problems.length > 0) && { tabIndex: -1, 'aria-labelledby': ids.title })}
+    >
       <div className="batch-item-head">
         <label className="batch-item-choice" data-press={press('choose')}>
           <input type="checkbox" checked={item !== undefined} disabled={gone || (!item && unavailable !== null)}

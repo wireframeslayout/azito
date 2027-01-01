@@ -283,6 +283,10 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
     close();
     openThread({ threadId: id, title, focus: true });
   };
+  /** What keeps a batch from being started and has to be put right where it is said. */
+  const toFix = !many || !current ? 0 : batch.unseenTexts.size
+    + (preview?.problems.filter((problem) => problem.threadId !== undefined || !TO_BE_CHOSEN.has(problem.code)).length ?? 0);
+  const toFirstFix = () => stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-problem], [data-marked]')?.focus();
   const titleOf = (id: number) => batch.candidates?.find((each) => each.threadId === id)?.title ?? `#${id}`;
   const readError = workflows.error ?? profiles.error ?? rows.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
@@ -412,7 +416,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           <div ref={stepList} tabIndex={-1} role="group" aria-label={t('workflow.start.previewLabel')} className="workflow-preview" aria-busy={!current || undefined}>
             {general.length > 0 && (
               <Notice tone="danger" role="alert">
-                <ul className="workflow-problems">
+                <ul className="workflow-problems" data-problem tabIndex={-1}>
                   {general.map((problem, index) => (
                     <li key={index}>
                       <ProblemText problem={problem} />
@@ -451,6 +455,12 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
             : unreadItems.length > 0 ? t('workflow.batchStart.unread', { count: unreadItems.length })
               : unread ? t('workflow.start.externalUnread') : ''}
         </p>
+        {toFix > 0 && (
+          <div className="workflow-to-fix">
+            <p className="batch-problem" role="status">{t('workflow.batchStart.toFix', { count: toFix })}</p>
+            <Button size="sm" onClick={toFirstFix}>{t('workflow.batchStart.toFirstFix')}</Button>
+          </div>
+        )}
         {unread && (
           <div>
             <Button size="sm" onClick={toUnread}>{t('workflow.start.toExternal')}</Button>

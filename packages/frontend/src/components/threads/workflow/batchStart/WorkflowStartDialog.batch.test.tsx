@@ -395,6 +395,16 @@ describe('a sub-thread whose text is changed elsewhere', () => {
 });
 
 describe('the problems', () => {
+  it('are counted beside the button, with the way to the first', async () => {
+    problems = [{ stepId: null, code: 'item_run_active', message: 'at work', threadId: 2 }];
+    await mount();
+    await writeRequest();
+    await choose(1, 2);
+    expect(screen.getByText('1 thing has to be put right.')).toBeInTheDocument();
+    await press(screen.getByRole('button', { name: 'Go there' }));
+    expect(document.activeElement).toBe(card(2));
+  });
+
   it('are said on the sub-thread they are of, and the others above', async () => {
     problems = [
       { stepId: null, code: 'item_run_active', message: 'at work', threadId: 1 },
