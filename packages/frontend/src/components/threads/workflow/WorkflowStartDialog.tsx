@@ -384,13 +384,13 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
           )}
           {servers && <ServerField id={ids.server} servers={servers} value={serverName} onChange={setServer} />}
           {serverName !== '' && (
-            <FormField label={t('workflow.start.baseBranch')} htmlFor={ids.base}>
+            <FormField label={t(many ? 'workflow.batchStart.summary.base' : 'workflow.start.baseBranch')} htmlFor={ids.base}>
               <BranchInput id={ids.base} value={baseBranch} onChange={setBaseBranch} serverName={serverName} projectId={projectId}
                 placeholder={preview?.target.baseBranch ?? ''} />
             </FormField>
           )}
           {serverName !== '' && workspace === 'new' && (
-            <FormField label={t('workflow.start.workBranch')} htmlFor={ids.work}>
+            <FormField label={t(many ? 'workflow.batchStart.summary.branch' : 'workflow.start.workBranch')} htmlFor={ids.work}>
               <BranchInput id={ids.work} value={workBranch} onChange={setWorkBranch} serverName={serverName} projectId={projectId}
                 placeholder={t('workflow.start.workBranchAuto')} />
             </FormField>

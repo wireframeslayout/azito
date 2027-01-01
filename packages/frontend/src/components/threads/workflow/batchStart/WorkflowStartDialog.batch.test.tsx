@@ -161,6 +161,7 @@ describe('choosing the sub-threads', () => {
     expect(within(card(1)).getByRole('textbox', { name: 'Request for this sub-thread', hidden: true })).toHaveValue('text of 1');
     const summary = screen.getByRole('region', { name: 'Check' });
     expect(within(summary).getByText('2 sub-threads')).toBeInTheDocument();
+    expect(within(summary).queryByText('default')).toBeNull();
     expect(within(summary).getByText('Each: Each (2 steps)')).toBeInTheDocument();
     expect(within(summary).getByText('On conflict: Fix (1 step)')).toBeInTheDocument();
     expect(within(summary).getByText('No PR for each sub-thread: one for the whole.')).toBeInTheDocument();

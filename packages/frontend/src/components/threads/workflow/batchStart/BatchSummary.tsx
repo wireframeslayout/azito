@@ -18,7 +18,7 @@ export const prOf = ({ batch, target }: BatchSummaryProps['preview']): 'onePr' |
 
 /** What a start of the batch does, the points first and the steps folded away. */
 export default function BatchSummary({ preview, items, titleOf }: BatchSummaryProps) {
-  const { t } = useTranslation('workspace');
+  const { t } = useTranslation(['workspace', 'automations']);
   const { batch, target, steps } = preview;
   const ran = [steps, batch.workflow?.steps ?? [], batch.fix?.steps ?? []].flat();
   const permissions = [...new Set(ran.flatMap((step) => step.profiles.map((profile) => profile.permissionMode))
@@ -28,7 +28,10 @@ export default function BatchSummary({ preview, items, titleOf }: BatchSummaryPr
     ['parallel', String(batch.maxParallel)],
     ['base', target.baseBranch ?? '—'],
     ['branch', target.workBranch ?? t('workflow.start.workBranchAuto')],
-    ['permissions', permissions.length > 0 ? permissions.join(', ') : t('workflow.batchStart.summary.defaultPermission')],
+    // The words of the check before an automation is turned on.
+    ['permissions', permissions.length > 0
+      ? permissions.map((mode) => t(`automations:review.mode.${mode}`)).join(t('workflow.batchStart.footSeparator'))
+      : t('workflow.batchStart.summary.defaultPermission')],
   ];
   return (
     <section className="batch-summary" aria-label={t('workflow.batchStart.summary.title')}>
