@@ -203,6 +203,8 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   test.setTimeout(120_000);
   const thread = await threadWithActions('またぎの仕事', ['またぎ 1', 'またぎ 2']);
   const page = await phone(browser, thread);
+  // Before it is drawn, the thread's entry of the history does not yet say what it shows, which a reload then loses.
+  await expect(threadShown(page)).toBeVisible();
   await bottom(page, 'アクション').tap();
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
