@@ -252,6 +252,21 @@ describe('a batch whose merges are made by git', { timeout: 180_000 }, () => {
   });
 });
 
+describe('a sub-thread whose push step had nothing to do', { timeout: 180_000 }, () => {
+  it('is done without asking a person, and its row says it brought no change', async () => {
+    fs.appendFileSync(path.join(fixture.root, 'workflows', 'look.toml'), 'verify = "push"\n');
+    const parent = newThread();
+    const a = sub(parent, 'a');
+    const run = await startBatch(parent, [item(a)]);
+    await atWork(a);
+    await finish(a);
+    await stateIs(run, a, 'done');
+    expect(itemOf(run, a).reason).toBe('no_changes');
+    expect(harness.db.prepare('SELECT state, push_check AS pushCheck FROM run_steps WHERE id = ?').get(childRow(a).id))
+      .toEqual({ state: 'done', pushCheck: 'verified' });
+  });
+});
+
 describe('a merge whose git has not been seen to end', { timeout: 180_000 }, () => {
   it('keeps the sub-thread held, merges nothing else, and does not let a stop let go of it', async () => {
     const { parent, a, b } = threeOf();

@@ -1,5 +1,7 @@
 import type { WorkflowRunPreview } from '@azito/contract';
 import { runGit } from '../../git/runGit';
+import type { GitProviderService } from '../../git/providers/GitProviderService';
+import type { IProjectRepository } from '../../projects/Project';
 import type { IServerRepository } from '../../servers/Server';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { RunTarget, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
@@ -9,6 +11,8 @@ export type PushNotice = WorkflowRunPreview['notices'][number];
 export interface PushNoticeDeps {
   serverRepo: IServerRepository;
   transportFactory: TransportFactory;
+  projectRepo: Pick<IProjectRepository, 'findRepositoryById'>;
+  gitProvider: Pick<GitProviderService, 'hasCredential'>;
 }
 
 /** The preview does not wait longer than this to say what it can of the remote. */
@@ -57,6 +61,13 @@ async function noticeCode(target: RunTarget, deps: PushNoticeDeps): Promise<Push
   return takesPullRequests(url, target.repository) ? null : 'pr_uncertain';
 }
 
+/** Who opens the PR once the branch is pushed: the hub where it has a key to the registered repository. */
+function openerOfPr(target: RunTarget, deps: PushNoticeDeps): PushNotice['code'] {
+  const asked = target.repository;
+  const repository = asked?.owner && asked.repoName ? deps.projectRepo.findRepositoryById(asked.id) : null;
+  return repository && deps.gitProvider.hasCredential(repository) ? 'pr_by_hub' : 'pr_by_agent';
+}
+
 /** Settles with null after the timeout: a git that does not end is then stopped by its own, which is not waited for. */
 async function withinTimeout<T>(look: Promise<T>): Promise<T | null> {
   let timer: NodeJS.Timeout | undefined;
@@ -78,7 +89,10 @@ export async function pushNotices(snapshot: WorkflowRunSnapshot, deps: PushNotic
   if (!step || server.name === null || (task.workingDirectory ?? server.workingDirectory) === null) return [];
   try {
     const code = await withinTimeout(noticeCode(snapshot.target, deps));
-    return code ? [{ code, stepId: step.id }] : [];
+    // Neither of the two leaves anything to open a PR for.
+    const opens = !task.skipPr && code !== 'push_no_remote' && code !== 'pr_not_possible';
+    return [...(code ? [code] : []), ...(opens ? [openerOfPr(snapshot.target, deps)] : [])]
+      .map((said) => ({ code: said, stepId: step.id }));
   } catch {
     console.warn('[workflows] the remote of the repository could not be read: the preview says nothing of pushing');
     return [];

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { renderSidekickBody } from '../../../sidekicks/renderSidekickBody';
 import { pushPromptTexts } from '../../../prompt/resolveTaskPromptVars';
 import { laneName } from '../laneName';
+import type { PushLack } from '../pushVerdict';
 import type { PreviousResult, RetryCause, StepStart } from '../StepRuntime';
 
 /** Where the step runs: what the snapshot cannot say. */
@@ -123,6 +124,25 @@ export function stepPrompt(step: StepStart, place: StepPlace, code: string): str
     stepRules(step),
     reportRules(code, step.choices),
   ].filter((part) => part !== null).join('\n\n');
+}
+
+const LACK_TEXT: Record<PushLack['kind'], (lack: PushLack) => string> = {
+  uncommitted: (lack) => `${(lack as { files: number }).files} file(s) in the worktree are not committed.`,
+  not_pushed: () => 'The commit checked out is not the one `origin` has for the work branch: push it. If `origin` is ahead, '
+    + 'take its commits in first. Do not force-push.',
+  no_pr: () => 'No open pull request of the work branch was found, and the hub has no key to open one with, whatever the '
+    + 'instructions above say about who opens it: make sure one is open (for example with `gh pr create`, or `glab mr create`).',
+};
+
+/** What is said when the hub looked and the push of the step is not done. */
+export function pushMissingMessage(lacks: readonly PushLack[], code: string): string {
+  return [
+    'The hub checked the push of this step, and it is not done yet:',
+    '',
+    ...lacks.map((lack) => `- ${LACK_TEXT[lack.kind](lack)}`),
+    '',
+    `Finish it, then report the step with ${reportWith(code)}.`,
+  ].join('\n');
 }
 
 export function answerMessage(question: string, answer: string, code: string): string {

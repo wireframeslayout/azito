@@ -259,11 +259,33 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
-- When a run is over (`review` or `failed`), and a `verify = "push"` step of it is done and `skipPr` is not set, the hub asks the repository the run was started with for the open pull request whose head is the work branch, and records it in `runs.pr_url` (`prUrl` of the progress, and the thread's references). Where none can be told nothing is recorded, and the run's outcome is unchanged. It is not a check of the step's success
-- Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step stops), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with). With `skipPr` the two about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
+- A `verify = "push"` step that reports done is not done until the hub has looked (see "Checking a push" below). When a run is over (`review` or `failed`), and such a step is done and `skipPr` is not set, the hub also asks for the open pull request whose head is the work branch and records it in `runs.pr_url` only where that branch is at the worktree's head (for a run a person let count as done)
+- Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step waits for a person), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with), `pr_by_hub` / `pr_by_agent` (who opens the PR: the hub where it has a key to the registered repository). With `skipPr` the four about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
 - A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
 Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
+
+#### Checking a push
+
+When a `verify = "push"` step reports done, its row stays running (`pushCheck: "checking"` in the progress, "Checking the push" on screen) while the hub looks at the worktree. `origin` is only read (`ls-remote`).
+
+1. The worktree is still where the run left it, on the run's branch
+2. No file is left uncommitted (the number is shown; untracked files inside a submodule are not counted)
+3. There is a commit the base branch does not have. With neither a commit nor a change, a person is asked ("no change"); a sub-thread of a batch is done as it is, and its row in the batch says it brought no change
+4. The head `origin` has for the work branch is the local head
+5. Without `skipPr`, a pull request. **First the registered repository itself is asked, through the service's API, whether its branch is at the local head** (the remote URL of `origin` is not compared). A push can take a moment to be seen, so a mismatch is read again after 2 s and 5 s. Where it still differs or the branch is not there, no PR is looked for or opened and a person is asked (where there is no branch and the repository itself cannot be read, the reason is the key and its permissions); the same when the registered URL, service, owner or name is not what it was at the start. An open one of the same repository is used (a fork's branch of the same name and a closed one do not count). Where there is none and the hub has a key to the registered repository, **the hub opens it** (by the rules of a Unit's automatic creation after a push: the thread's title, the first 500 characters of its description, the target branch as base or else the default branch)
+
+What follows:
+
+- Passed: the step is done (one with `confirm = true` then waits for approval) and the PR's URL is recorded
+- No registered repository: done on 1–4, shown as "The pull request was not checked" (`pr_not_checked`). No key and no PR to be seen: the conversation is told once to open one, and after its next report the step is done the same way
+- A commit or a push is missing: the same conversation is told once what is missing; after that a person is asked
+- A PR found without a key in a public repository passes the same test of the head; where the branch cannot be read it is "not checked"
+- It cannot be checked (`origin` cannot be read, the lookup or creation of the PR is refused or does not get through, the answer has no `http(s)` URL, the registration changed since the start): a person is asked. Lookups are tried three times on network failures, 5xx and 429, 15 seconds each. **A PR is asked to be opened once per check**: after a timeout or failure it is looked for again, and without one a person is asked. Only codes are kept: no error text of git or of the service, and no remote URL, reaches a row, a log, the screen or the API
+
+What the person can answer (`run_step`): have it done again (`reject`, with an instruction), look again after doing it themselves (`recheck`; the agent is not told), count it as done (`approve`; the progress and the activity keep "counted as done without a check"), or stop the run (`stop`).
+
+The check runs outside the run's lock, so other answers of the run are taken meanwhile. A stop calls it off (the git running `ls-remote` and the requests to the service are ended, and a creation not yet sent is not sent) and nothing is written. After a hub restart a row that was being checked is checked again by the hub, without asking the conversation.
 
 #### Carrying out several sub-threads
 

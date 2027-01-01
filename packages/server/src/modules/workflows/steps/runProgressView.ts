@@ -63,6 +63,7 @@ export function runProgressView(
         reason: row.reason,
         summary: row.summary,
         choice: row.choice,
+        pushCheck: row.pushCheck,
         sessionId: row.sessionId,
         sessionNumber: row.sessionNumber,
       })),

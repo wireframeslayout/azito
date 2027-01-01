@@ -24,7 +24,9 @@
 // of its own, then `init`. While $FAKE_CLAUDE_STORE/no-wakeup-source is there the first line is left out (an older one).
 //   phase:plan|impl|resolve   the conversation of a workflow step, which reports with the hub's `step_report` tool:
 //                `ask-first` asks a question at the plan, `commit:<file>=<word>` is written and committed at `impl`,
-//                `resolve` merges the commit named in the message and takes its conflicts as resolved
+//                `resolve` merges the commit named in the message and takes its conflicts as resolved. `ship:<file>`
+//                commits that file and pushes, at the step whose message names push.sh; `open-pr:<url>` posts the
+//                branch there when the hub says that no pull request is open
 //   orphan       exit while a child of its own still holds its output pipes
 //   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
@@ -284,6 +286,22 @@ function commitStep(phase, text) {
   if (git('status', '--porcelain', '--untracked-files=no') !== '') git('commit', '-qm', `fake ${phase}`);
 }
 
+/** What the agent of a push step does: it pushes, and opens a pull request only once it is told that none is open. */
+async function pushStep(message, asked) {
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=fake', '-c', 'user.email=fake@example.invalid', ...args], { encoding: 'utf8' });
+  const ship = /\bship:([\w.-]+)/.exec(asked);
+  if (ship && message.includes('scripts/push.sh')) {
+    fs.writeFileSync(ship[1], 'shipped\n');
+    git('add', '--', ship[1]);
+    git('commit', '-qm', 'fake ship');
+    git('push', '-q', 'origin', 'HEAD');
+  }
+  const openPr = /\bopen-pr:(\S+)/.exec(asked);
+  if (openPr && message.includes('No open pull request')) {
+    await fetch(openPr[1], { method: 'POST', body: git('rev-parse', '--abbrev-ref', 'HEAD').trim() });
+  }
+}
+
 /** A step is worked on from what its first message asked; a later one (an answer) goes on with that. */
 function workflowStep(message) {
   const [text, how] = message.split('\n## How to report this step');
@@ -298,6 +316,7 @@ function workflowStep(message) {
       return succeed('asked');
     }
     commitStep(phase, asked);
+    await pushStep(text, asked);
     await report({ code, outcome: 'done', summary: `${phase} done` });
     succeed('reported');
   };

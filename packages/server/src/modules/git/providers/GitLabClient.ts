@@ -4,6 +4,7 @@ import type {
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
   RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
+  RequestOptions,
 } from './types';
 import { readGitLabProvenance } from './gitlabProvenance';
 import { GitProviderHttpError } from './types';
@@ -45,6 +46,10 @@ export class GitLabClient implements IGitProviderClient {
     } catch {
       return 'https://gitlab.com';
     }
+  }
+
+  hasCredential(ref: RepoRef): boolean {
+    return this.resolveToken(ref.token, new URL(this.getBaseUrl(ref.url)).host) !== null;
   }
 
   private getCached<T>(key: string): T | null {
@@ -309,7 +314,7 @@ export class GitLabClient implements IGitProviderClient {
 
   // findPullRequestByBranch is not cached: it backs push-completion verification,
   // which must observe the MR the instant it lands.
-  async findPullRequestByBranch(ref: RepoRef, branch: string): Promise<RemotePullRequest | null> {
+  async findPullRequestByBranch(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
@@ -317,39 +322,43 @@ export class GitLabClient implements IGitProviderClient {
     const resolvedToken = this.resolveToken(ref.token, host);
 
     const params = new URLSearchParams({ state: 'opened', source_branch: branch, per_page: '1' });
-    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/merge_requests?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/merge_requests?${params.toString()}`, resolvedToken, opts);
     return raw[0] ? this.toRemotePullRequest(raw[0], baseUrl, owner, repo) : null;
   }
 
-  private async getDefaultBranch(projectPath: string, baseUrl: string, resolvedToken: string | null): Promise<string> {
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, resolvedToken);
+  async getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
+    const resolvedToken = this.resolveToken(ref.token, new URL(baseUrl).host);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, resolvedToken, opts);
     return raw.default_branch;
   }
 
-  async getBranchHeadSha(ref: RepoRef, branch: string): Promise<string | null> {
+  async getBranchHeadSha(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<string | null> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
     try {
-      const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/repository/branches/${encodeURIComponent(branch)}`, resolvedToken);
+      const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/repository/branches/${encodeURIComponent(branch)}`, resolvedToken, opts);
       return raw?.commit?.id ?? null;
     } catch (err) {
-      if (err instanceof Error && err.message.includes('404')) return null;
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
       throw err;
     }
   }
 
-  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams): Promise<RemotePullRequest> {
+  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
 
-    const target = params.base || await this.getDefaultBranch(projectPath, baseUrl, resolvedToken);
+    const target = params.base || await this.getDefaultBranch(ref, opts);
     const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/merge_requests`, resolvedToken, {
+      ...opts,
       method: 'POST',
       body: JSON.stringify({
         source_branch: params.head,

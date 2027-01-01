@@ -24,12 +24,14 @@ export async function runGit(
   cwd: string | undefined,
   args: string[],
   options: CommandSpecOptions = {},
+  signal?: AbortSignal,
 ): Promise<CommandResult> {
   const resolvedCwd = cwd === undefined ? undefined : await resolveGitPath(transport, cwd);
   const dirIndex = indexOfChangeDirectoryArg(args);
   const resolvedArgs = dirIndex < 0 ? args : [...args.slice(0, dirIndex), await resolveGitPath(transport, args[dirIndex]), ...args.slice(dirIndex + 1)];
   try {
-    return await transport.run(buildCommandSpec('git', resolvedArgs, { ...options, ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}) }));
+    const spec = buildCommandSpec('git', resolvedArgs, { ...options, ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}) });
+    return await (signal ? transport.run(spec, { signal }) : transport.run(spec));
   } catch (err) {
     // A Windows agent from before R5b does not look for git.exe itself: it spawns a bare `git` and answers ENOENT when there is none.
     // Here the program is known to be git, so that answer is the same reason a current agent gives. Elsewhere ENOENT stays as it is.

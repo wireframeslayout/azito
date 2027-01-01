@@ -1454,6 +1454,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     sidekickLoader: infra.sidekickPackageLoader,
   };
   const workflowRunStarter = new WorkflowRunStarter({
+    gitProvider: infra.gitProvider,
     folders: folderGuard,
     ...runSources,
     items: new SqliteRunItemRepository(db),

@@ -55,7 +55,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
   onOpenChat: RunStepsProps['onOpenChat'];
 }) {
   const { t } = useTranslation('workspace');
-  const { sessionId, sessionNumber, name, choice, summary, reason, state } = partner;
+  const { sessionId, sessionNumber, name, choice, summary, reason, state, pushCheck } = partner;
   const why = reason === null ? null : readReason(reason);
   return (
     <li className="workflow-run-partner">
@@ -70,7 +70,11 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
         )}
       </div>
       {summary !== null && !summarized && <QuoteCard label={t('workflow.run.summary')} content={summary} />}
-      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`)).join(' ')}</p>}
+      {/* Always there while the step runs, so that what appears in it is read out. */}
+      <p className="workflow-meta workflow-push" aria-live="polite">
+        {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
+      </p>
+      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`, { n: why.numbers?.[word] })).join(' ')}</p>}
       {why && why.quoted !== '' && <QuoteCard label={t('workflow.run.reason')} content={why.quoted} />}
     </li>
   );

@@ -123,7 +123,10 @@ export function useActivityRows(host: ActivityHost, onOpened: () => void, isVisi
         : t(`common:status.${e.status.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`, { defaultValue: e.status })}`,
       target: run(),
     }),
-    step_ended: (e) => ({ icon: 'check', title: e.summary || e.stepId, kind: event(e.kind), target: run() }),
+    step_ended: (e) => ({
+      icon: 'check', title: e.summary || e.stepId, target: run(),
+      kind: e.pushUnchecked ? `${event(e.kind)}: ${t('workflow.push.accepted_unchecked')}` : event(e.kind),
+    }),
     action_created: (e) => aboutAction(event(e.kind), e),
     action_answered: (e) => aboutAction(event(e.kind), e),
     action_done: (e) => aboutAction(event(e.kind), e),

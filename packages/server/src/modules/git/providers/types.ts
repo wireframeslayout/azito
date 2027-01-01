@@ -27,6 +27,11 @@ export interface RemoteIssue {
 }
 
 /** A read the hub makes on its own: it is given up after a while, and a moved repository is not followed. */
+export interface RequestOptions {
+  /** Stops the request; one that has not been sent yet is not sent. */
+  signal?: AbortSignal;
+}
+
 export interface WatchReadOptions {
   signal?: AbortSignal;
   /** The redirect of a moved issue or repository is answered as its 3xx status instead of being followed. */
@@ -145,6 +150,8 @@ export interface ListAccessibleRepositoriesResult {
 }
 
 export interface IGitProviderClient {
+  /** Whether requests for the repository would carry a key. Asks nothing of the network. */
+  hasCredential(ref: RepoRef): boolean;
   listIssues(ref: RepoRef, opts?: ListIssuesOptions): Promise<ListIssuesResult>;
   searchIssues(ref: RepoRef, query: string): Promise<RemoteIssue[]>;
   getIssue(ref: RepoRef, issueNumber: number, opts?: GetIssueOptions): Promise<RemoteIssue>;
@@ -157,11 +164,13 @@ export interface IGitProviderClient {
   listPullRequests(ref: RepoRef, opts?: ListPullRequestsOptions): Promise<ListPullRequestsResult>;
   getPullRequest(ref: RepoRef, prNumber: number): Promise<RemotePullRequest>;
   /** 指定ブランチをheadとするopen PR/MRを返す（無ければnull） */
-  findPullRequestByBranch(ref: RepoRef, branch: string): Promise<RemotePullRequest | null>;
+  findPullRequestByBranch(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null>;
+  /** The repository's default branch. Rejects when the repository cannot be read. */
+  getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string>;
   /** PR/MRを作成して返す */
-  createPullRequest(ref: RepoRef, params: CreatePullRequestParams): Promise<RemotePullRequest>;
+  createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest>;
   /** ブランチの HEAD SHA を返す。ブランチ不在なら null、リポジトリ不在なら throw */
-  getBranchHeadSha(ref: RepoRef, branch: string): Promise<string | null>;
+  getBranchHeadSha(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<string | null>;
   /**
    * 認証中ユーザーがアクセス可能なリポジトリを一覧する（プロジェクト未登録の
    * 状態で呼ぶための、RepoRefに紐づかない入口）。ページ上限あり

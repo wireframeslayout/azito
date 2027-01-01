@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
 import QuoteCard from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
+import { readReason } from '../../../threads/workflow/reasonText';
 import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { stepId: string }>;
 /** The words and the evaluation stay beside whichever decision is chosen; only what belongs to it is sent. */
-type Verdict = { action: 'approve' | 'reject'; choice?: string; comment?: string };
+type Verdict = { action: 'approve' | 'reject' | 'recheck' | 'stop'; choice?: string; comment?: string };
 type StepDraft = Verdict | { action: 'answer'; text: string };
 
 /** As many characters as the hub takes of what is written back to a step. */
@@ -16,6 +17,22 @@ const STEP_TEXT_MAX = 4000;
 const HELD = 'snapshot_mismatch';
 /** In the list of answers of an evaluation: each partner keeps its own. */
 const AS_ANSWERED = '';
+const CHOICES = [['approve', 'approve'], ['reject', 'reject']] as const;
+/** Of a push the hub has not found done. */
+const PUSH_CHOICES = [['reject', 'redo'], ['recheck', 'recheck'], ['approve', 'accept'], ['stop', 'stop']] as const;
+
+/** What the hub found of a push is said in the screen's words; any other reason is quoted as it was written. */
+function Reason({ reason }: { reason: string }) {
+  const { t } = useTranslation('workspace');
+  const { words, quoted, numbers } = readReason(reason);
+  if (!words.some((word) => word.startsWith('push_'))) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
+  return (
+    <>
+      <p className="action-meta-line"><VisibleText text={words.map((word) => t(`workflow.reason.${word}`, { n: numbers?.[word] })).join(' ')} /></p>
+      {quoted !== '' && <QuoteCard label={t('actions.detail.agentText')} content={quoted} />}
+    </>
+  );
+}
 
 /** Whether an approval has to name the answer: a partner that waits gave none. */
 const needsChoice = ({ choices, partners }: Detail): boolean => (
@@ -38,7 +55,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
       {reasons.length > 0 && (
         <section className="action-section">
           <h4>{t('actions.detail.step.reasons')}</h4>
-          {reasons.map((reason, index) => <QuoteCard key={index} label={agentText} content={reason} />)}
+          {reasons.map((reason, index) => <Reason key={index} reason={reason} />)}
         </section>
       )}
       {detail.partners.length > 0 && (
@@ -87,7 +104,7 @@ function Answer({ detail, draft, setDraft, holds, press, disabled, missing }: De
       <RadioChoices
         ariaLabel={t('actions.choices')}
         press={press}
-        choices={[{ value: 'approve', label: t('actions.detail.step.approve') }, { value: 'reject', label: t('actions.detail.step.reject') }]}
+        choices={(detail.canRecheck ? PUSH_CHOICES : CHOICES).map(([value, key]) => ({ value, label: t(`actions.detail.step.${key}`) }))}
         value={action}
         onSelect={(chosen) => setDraft({ ...verdict, action: chosen as Verdict['action'] }, ['decision'])}
         disabled={disabled}
@@ -144,11 +161,13 @@ export const runStepKind = defineKind<Detail, StepDraft>({
   finalize: (draft) => {
     if (draft.action === 'answer') return { action: 'answer', text: draft.text };
     if (draft.action === 'reject') return { action: 'reject', comment: draft.comment };
+    if (draft.action === 'recheck' || draft.action === 'stop') return { action: draft.action };
     return draft.choice === undefined ? { action: 'approve' } : { action: 'approve', choice: draft.choice };
   },
   missing: (detail, draft) => {
     if (detail.question !== null) return draft?.action === 'answer' && written(draft.text) !== undefined ? null : 'text';
     if (draft?.action === 'reject') return written(draft.comment) === undefined ? 'comment' : null;
+    if (draft?.action === 'recheck' || draft?.action === 'stop') return null;
     if (draft?.action !== 'approve') return 'choose';
     return needsChoice(detail) && draft.choice === undefined ? 'evaluation' : null;
   },

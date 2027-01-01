@@ -118,6 +118,9 @@ export async function setUp(): Promise<void> {
   duringResourceCheck = () => undefined;
   runChanged = () => undefined;
   findPullRequest = async () => null;
+  createPullRequest = async () => { throw new Error('no PR is expected to be opened'); };
+  getBranchHeadSha = async () => null;
+  hubHasKey = true;
   duringTrustCheck = () => undefined;
   executing = new Set();
   attach();
@@ -136,6 +139,13 @@ export let findPullRequest: GitProviderService['findPullRequestByBranch'] = asyn
 export function setFindPullRequest(next: GitProviderService['findPullRequestByBranch']): void {
   findPullRequest = next;
 }
+
+export let createPullRequest: GitProviderService['createPullRequest'] = async () => { throw new Error('no PR is expected to be opened'); };
+export function setCreatePullRequest(next: GitProviderService['createPullRequest']): void { createPullRequest = next; }
+export let getBranchHeadSha: GitProviderService['getBranchHeadSha'] = async () => null;
+export function setGetBranchHeadSha(next: GitProviderService['getBranchHeadSha']): void { getBranchHeadSha = next; }
+export let hubHasKey = true;
+export function setHubHasKey(next: boolean): void { hubHasKey = next; }
 
 export let duringResourceCheck: () => void | Promise<void> = () => undefined;
 export function whileResourcesAreMeasured(work: () => void): void { duringResourceCheck = work; }
@@ -182,7 +192,13 @@ export function attach(batch?: TestBatch): void {
     db,
     pullRequests: {
       projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
-      gitProvider: { findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch) },
+      gitProvider: {
+        findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch),
+        createPullRequest: (repo, params) => createPullRequest(repo, params),
+        getBranchHeadSha: (repo, branch) => getBranchHeadSha(repo, branch),
+        getDefaultBranch: async () => 'main',
+        hasCredential: () => hubHasKey,
+      },
     },
     sessions: harness.sessions,
     taskRepo: tasks,
@@ -205,6 +221,7 @@ export function attach(batch?: TestBatch): void {
     serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
+    gitProvider: { hasCredential: () => hubHasKey },
     folders: { assertStays: () => {} },
     items: new SqliteRunItemRepository(db),
     threads,

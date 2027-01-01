@@ -3,7 +3,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCurrentHostEnv } from '../../../shared/os/hostEnv';
 import { LocalTransport } from '../../servers/transport/LocalTransport';
 import { TaskTempFiles } from '../../../shared/os/taskTempFiles';
@@ -28,9 +28,13 @@ const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, stdio: 'pipe' });
 };
 
+let hasKey = true;
+
 const deps = (): PushNoticeDeps => ({
   serverRepo: { findByName: () => ({ name: 'local', type: 'local' }) },
   transportFactory: { getTransport: () => transport },
+  projectRepo: { findRepositoryById: () => ({}) },
+  gitProvider: { hasCredential: () => hasKey },
 } as unknown as PushNoticeDeps);
 
 const snapshotOf = (more: Partial<RunTarget> = {}): WorkflowRunSnapshot => ({
@@ -38,7 +42,9 @@ const snapshotOf = (more: Partial<RunTarget> = {}): WorkflowRunSnapshot => ({
   target: { server: { name: 'local', workingDirectory: root }, task: { workingDirectory: null, skipPr: false }, repository: null, ...more },
 } as unknown as WorkflowRunSnapshot);
 
-const codes = async (more: Partial<RunTarget> = {}): Promise<string[]> => (await pushNotices(snapshotOf(more), deps())).map((notice) => notice.code);
+const said = async (more: Partial<RunTarget> = {}): Promise<string[]> => (await pushNotices(snapshotOf(more), deps())).map((notice) => notice.code);
+/** What would not go through; who opens the PR is told apart below. */
+const codes = async (more: Partial<RunTarget> = {}): Promise<string[]> => (await said(more)).filter((code) => !code.startsWith('pr_by_'));
 
 type Registered = [provider: string, url: string] | null;
 
@@ -92,4 +98,28 @@ it.skipIf(process.platform === 'win32')('answers after 2 s when git does not end
     }
   };
   await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 10_000, interval: 100 });
+});
+
+describe('who opens the pull request', () => {
+  const registered = { repository: { id: 1, provider: 'github', url: 'https://github.com/o/r', owner: 'o', repoName: 'r' } } as unknown as Partial<RunTarget>;
+  const originAt = (url: string): void => {
+    git(root, 'init', '-b', 'main');
+    git(root, 'remote', 'add', 'origin', url);
+  };
+
+  afterEach(() => { hasKey = true; });
+
+  it('says the hub where it has a key to the registered repository, else the AI', async () => {
+    originAt('https://github.com/o/r.git');
+    expect(await said(registered)).toEqual(['pr_by_hub']);
+    expect(await said()).toEqual(['pr_by_agent']);
+    hasKey = false;
+    expect(await said(registered)).toEqual(['pr_by_agent']);
+  });
+
+  it('says nothing of it for a run without a PR, or where none can be opened', async () => {
+    originAt('/srv/repo.git');
+    expect(await said(registered)).toEqual(['pr_not_possible']);
+    expect(await said({ ...registered, task: { workingDirectory: null, skipPr: true } } as unknown as Partial<RunTarget>)).toEqual([]);
+  });
 });

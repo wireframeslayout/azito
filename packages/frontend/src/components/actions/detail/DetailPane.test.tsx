@@ -113,7 +113,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 });
 
 const step = (over: Record<string, unknown> = {}) => ({
-  reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null,
+  reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null, canRecheck: false,
   partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4 }],
   previous: [], ...over,
 });
@@ -616,6 +616,23 @@ describe('what stays', () => {
     await choose('first');
     await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
     expect(document.activeElement).toHaveAccessibleName('second');
+  });
+
+  it.each([
+    ['I did it — check again', 'recheck'], ['Stop the run', 'stop'], ['Count it as done', 'approve'],
+  ])('answers a push that was not found done with “%s”', async (name, action) => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ canRecheck: true, reasons: ['push_uncommitted: 3; push_not_pushed'] }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByText(/Files not committed: 3\. origin does not have/)).toBeInTheDocument();
+    const offered = within(detail()).getAllByRole('radio');
+    expect(offered).toHaveLength(4);
+    ['Have it done again', 'I did it — check again', 'Count it as done', 'Stop the run']
+      .forEach((label, at) => expect(offered[at]).toHaveAccessibleName(label));
+    await choose(name);
+    await pressSend();
+    expect(hub.posts.at(-1)?.answer).toEqual({ action });
   });
 
   it('marks only the required step evaluation after approval, and the instruction after sending it back', async () => {
