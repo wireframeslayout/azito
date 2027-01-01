@@ -62,3 +62,36 @@ describe('the /azt-mission skill', () => {
     expect(sending.map((call) => routeOf(call)!).filter((route) => !shown.has(route))).toEqual([]);
   });
 });
+
+describe('what the /azt-mission skill tells the person', () => {
+  const text = read('SKILL.md');
+  /** The `jq` of the preview: what is shown before the one agreement. */
+  const shown = /workflow-runs\/preview"[\s\S]*?\| jq '([\s\S]*?)'\n```/.exec(text)![1];
+
+  it('sends them to where all of an outside text is shown, and leaves such a start to that screen', () => {
+    // A sub-thread's own page does not show the text: the start screen does, with a check for each.
+    expect(text).not.toContain('サブスレッドを開き、');
+    expect(text).toContain('「ワークフローを始める」→「まとめて進める」→ 対象を選ぶ');
+    expect(text).toContain('始めるのも画面でしてもらう');
+    expect(text).not.toContain('画面で全文を読んだうえで');
+  });
+
+  it('shows what is made of the work from before, and how to say otherwise', () => {
+    for (const field of ['.resume.verdict', '.resume.changed', '.resume.choices']) expect(shown).toContain(field);
+    expect(text).toContain('"previous"');
+    expect(text).toContain('引き継ぐ（動かさない）件');
+  });
+
+  it('shows where the PR goes', () => {
+    expect(shown).toContain('.target.targetBranch');
+  });
+
+  it('shows why a call was refused', () => {
+    // `curl -f` prints nothing of a refusal.
+    expect(text).not.toMatch(/curl -s?f|curl -[a-z]*f /);
+    for (const block of [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1])) {
+      if (block.includes('%{http_code}')) continue;
+      expect(block).toMatch(/\berror\b/);
+    }
+  });
+});
