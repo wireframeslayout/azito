@@ -10,6 +10,7 @@ import type { IServerTransport } from '../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
 import { runPlace, type RunPlace } from './mergePlaces';
+import { acceptedFiles, SHOWN_FILES, visibleName } from '../steps/stepFiles';
 import { SqliteRunItemRepository, type RunAttempt } from './SqliteRunItemRepository';
 
 /** How long one merge may take before its git is stopped. */
@@ -49,10 +50,10 @@ interface Folder {
   git: GitMerge;
 }
 
-const MAX_NAMES = 10;
-const named = (files: readonly string[]): string => (
-  files.length > MAX_NAMES ? `${files.slice(0, MAX_NAMES).join(', ')} (+${files.length - MAX_NAMES})` : files.join(', ')
-);
+const named = (files: readonly string[]): string => {
+  const names = files.slice(0, SHOWN_FILES).map(visibleName).join(', ');
+  return files.length > SHOWN_FILES ? `${names} (+${files.length - SHOWN_FILES})` : names;
+};
 
 /** Merges a sub-thread's work into the parent's branch with git, on the hub's own machine. */
 export class BatchMerge implements MergePort {
@@ -174,7 +175,10 @@ export class BatchMerge implements MergePort {
     const sub = await this.folder(place, 'sub_');
     await this.assertBranch(sub, 'sub_');
     await this.assertNoOperation(sub, 'sub_');
-    const uncommitted = await sub.git.uncommitted();
+    // What a push step left out, or a person approved, is in no commit and is not taken in: it does not hold the merge up.
+    const accepted = acceptedFiles(this.deps.db, childRunId);
+    const uncommitted = (await sub.git.uncommitted())
+      .filter((entry) => !(entry.untracked && accepted.has(entry.path))).map((entry) => entry.path);
     if (uncommitted.length > 0) throw new Check(`sub_uncommitted: ${named(uncommitted)}`);
     return sub.git.tip(sub.branch);
   }

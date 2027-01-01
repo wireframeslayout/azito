@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
-import { atWork, base, commit, head, parentDir, work, write } from '../../../app/testing/batchGit';
+import { atWork, base, commit, head, leftBy, parentDir, subDir, work, write } from '../../../app/testing/batchGit';
 import {
   assembleWithGit, childRuns, finish, item, itemOf, itemsOf, items, parentIs, parentRow, setUpBatch, startBatch, stateIs, sub,
   childRow, started, stubborn, tearDownBatch,
@@ -152,6 +152,21 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
     await parentIs(run, 'done');
     expect(childRuns(a)).toHaveLength(1);
     expect(fs.existsSync(path.join(dir, 'a.txt'))).toBe(true);
+    expect(itemOf(run, a)).toMatchObject({ state: 'done', reason: null });
+  });
+
+  it('only merges again, without running it, what has nothing uncommitted but the accepted leftovers', async () => {
+    const { parent, a } = await takenIn();
+    const dir = parentDir({ taskId: parent, runId: childRuns(parent)[0].id });
+    git(dir, 'reset', '-q', '--hard', 'HEAD~1');
+    write(subDir(a), 'a.pyc', 'x');
+    expect(resumeOf(await previewOf(parent, [listed(a)]), a).verdict).toBe('continue');
+    leftBy(a, ['a.pyc']);
+
+    expect(resumeOf(await previewOf(parent, [listed(a)]), a)).toMatchObject({ verdict: 'merge' });
+    const run = await begin(parent, [listed(a)]);
+    await parentIs(run, 'done');
+    expect(childRuns(a)).toHaveLength(1);
     expect(itemOf(run, a)).toMatchObject({ state: 'done', reason: null });
   });
 

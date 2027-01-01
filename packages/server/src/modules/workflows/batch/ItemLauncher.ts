@@ -11,6 +11,7 @@ import type { BatchWorkspace } from './batchWorkspace';
 import { childSnapshot, itemFingerprint, type ChildPlace } from './childSnapshot';
 import { fixRequest } from './fixRequest';
 import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
+import { acceptedFiles } from '../steps/stepFiles';
 
 /** How many times in a row an item may be refused before a person is asked. */
 const REFUSALS_BEFORE_ASKING = 3;
@@ -129,8 +130,11 @@ export class ItemLauncher {
       const now = await workspace.state(last.serverName, last.path);
       if (now.branch !== shown.branch) return `branch_changed: ${now.branch}`;
       if (now.head !== shown.head) return `head_changed: ${now.head}`;
+      // Only to be merged, it was shown with nothing uncommitted but what is accepted as it lies.
+      const accepted = shown.kind === 'merge' ? acceptedFiles(state.db, shown.childRunId) : new Set<string>();
+      const uncommittedNow = now.uncommittedFiles - now.untracked.filter((path) => accepted.has(path)).length;
       const uncommitted = shown.kind === 'continue' ? shown.uncommittedFiles : 0;
-      return now.uncommittedFiles === uncommitted ? null : `uncommitted_changed: ${uncommitted} -> ${now.uncommittedFiles}`;
+      return uncommittedNow === uncommitted ? null : `uncommitted_changed: ${uncommitted} -> ${uncommittedNow}`;
     } catch (err) {
       return `worktree_unreadable: ${redactGitUrlCredentials(messageOf(err))}`;
     }

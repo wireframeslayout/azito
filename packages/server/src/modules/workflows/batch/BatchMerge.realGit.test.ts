@@ -4,11 +4,11 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { base, commit, head, parentDir, parentsOf, read, subDir, takeHeadAsKnown, work, write } from '../../../app/testing/batchGit';
+import { base, commit, head, leftBy, parentDir, parentsOf, read, subDir, takeHeadAsKnown, work, write } from '../../../app/testing/batchGit';
 import {
   assembleWithGit, gitMerge, item, items, setUpBatch, startBatch, sub, tearDownBatch,
 } from '../../../app/testing/batchHarness';
-import { fixture, git, newThread } from '../../../app/testing/workflowStartHarness';
+import { fixture, git, harness, newThread } from '../../../app/testing/workflowStartHarness';
 import { CommandTimeoutError, type CommandResult } from '../../../shared/exec/commandSpec';
 import { GitMerge } from '../../git/GitMerge';
 import type { RunRef } from '../../runs/Run';
@@ -159,6 +159,48 @@ describe('the merge of a sub-thread', { timeout: 120_000 }, () => {
 });
 
 describe('before a merge, nothing is touched when something is not as it has to be', { timeout: 120_000 }, () => {
+  const childOf = (at: Ready): number => items().latestAttempt(at.subject.itemId)!.childRunId!;
+  const threadOf = (at: Ready): number => (
+    (harness.db.prepare('SELECT task_id AS id FROM runs WHERE id = ?').get(childOf(at)) as { id: number }).id
+  );
+
+  it('takes in a sub-thread with only the untracked files that are accepted, and stops at any other', async () => {
+    const at = await ready();
+    write(at.child, 'cache/a.pyc', 'x');
+    write(at.child, '日本 語.log', 'x');
+    leftBy(threadOf(at), ['cache/a.pyc', '日本 語.log']);
+    write(at.child, 'new.txt', 'x');
+    await refused(at, /^sub_uncommitted: new\.txt$/);
+    fs.rmSync(path.join(at.child, 'new.txt'));
+
+    expect(await at.real.merge(at.subject)).toMatchObject({ type: 'merged' });
+  });
+
+  it('does not accept a tracked change under an accepted name, or what no person approved', async () => {
+    const at = await ready();
+    write(at.child, 'child.txt', 'changed');
+    leftBy(threadOf(at), ['child.txt']);
+    await refused(at, /^sub_uncommitted: child\.txt$/);
+    git(at.child, 'checkout', '--', 'child.txt');
+
+    write(at.child, 'found.log', 'x');
+    leftBy(threadOf(at), ['found.log'], { changed: { total: 1, names: ['found.log'] } });
+    await refused(at, /^sub_uncommitted: found\.log$/);
+  });
+
+  it('keeps an untracked file of the parent that the merge would overwrite, accepted or not', async () => {
+    const at = await ready();
+    write(at.parent, 'child.txt', 'mine\n');
+    leftBy(threadOf(at), ['child.txt']);
+    await refused(at, /^would_overwrite: child\.txt$/);
+  });
+
+  it('writes out what would break the line of a name, and counts the rest', async () => {
+    const at = await ready();
+    for (let i = 0; i < 12; i += 1) write(at.child, `n${String(i).padStart(2, '0')}\u202e`, 'x');
+    await refused(at, /^sub_uncommitted: n00<U\+202E>, .*n09<U\+202E> \(\+2\)$/);
+  });
+
   it.each<[string, (at: Ready) => void, RegExp]>([
     ['the sub-thread has a new file', (at) => write(at.child, 'new.txt', 'x'), /^sub_uncommitted: new\.txt$/],
     ['the sub-thread is on no branch', (at) => void git(at.child, 'checkout', '-q', '--detach'), /^sub_branch_changed/],
