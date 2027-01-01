@@ -239,7 +239,7 @@ chmod +x "$destination/node"
       const repaired = runFullInstaller(home, prefix);
       expect(repaired.status).toBe(0);
       expect(fs.readFileSync(installedEnv, 'utf-8')).toContain('AZITO_UI_TOKEN=token-from-openssl');
-      expect(repaired.stdout).toContain('CLI installed');
+      expect(repaired.stdout).toContain('CLI already exists');
 
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
@@ -752,6 +752,11 @@ chmod +x "$destination/node"
     const localCli = path.join(prefix, 'bin', 'azito');
     expect(fs.readFileSync(localCli, 'utf-8')).toContain('# AZITO install prefix:');
     expect(special.stdout).toContain(`Use this installation with: ${localCli}`);
+    const repairedSpecial = runFullInstaller(home, prefix);
+    expect(repairedSpecial.status).toBe(0);
+    expect(repairedSpecial.stdout).toContain('AZITO is already installed');
+    const localVersion = spawnSync('bash', [localCli, 'version'], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home }, encoding: 'utf-8' });
+    expect(localVersion.stdout.trim()).toBe('v9.9.9');
 
     const relativeHome = path.join(dir, 'relative-home');
     const relative = runFullInstaller(relativeHome, 'relative prefix');

@@ -174,6 +174,24 @@ fi
 CURRENT="${PREFIX}/hub/current"
 ENV_FILE="${PREFIX}/hub/.env"
 BIN_DIR="$HOME/.local/bin"
+DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
+CLI_PATH="${BIN_DIR}/azito"
+CLI_NEEDS_INSTALL=false
+if [ -x "$CLI_PATH" ]; then
+  if grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
+    if ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; then
+      CLI_PATH="${PREFIX}/bin/azito"
+    fi
+  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null; then
+    if [ -d "$HOME/.azito/hub/current" ]; then CLI_PATH="${PREFIX}/bin/azito"; fi
+    if [ "$CLI_PATH" = "${BIN_DIR}/azito" ]; then CLI_NEEDS_INSTALL=true; fi
+  fi
+else
+  CLI_NEEDS_INSTALL=true
+fi
+if [ "$CLI_PATH" != "${BIN_DIR}/azito" ] && { [ ! -x "$CLI_PATH" ] || ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH" 2>/dev/null; }; then
+  CLI_NEEDS_INSTALL=true
+fi
 CURRENT_VERSION=""
 REPAIR_ONLY=false
 if [ -L "$CURRENT" ]; then
@@ -294,7 +312,7 @@ if [ "$CURRENT_COMPLETE" = true ]; then
     SERVICE_REASON_GIVEN=true
   fi
   # Nothing is missing: nothing is touched. `--no-service` does not ask for the services.
-  if { [ -f "$ENV_FILE" ] || [ -f "${CURRENT}/.env" ]; } && [ -x "${BIN_DIR}/azito" ] \
+  if { [ -f "$ENV_FILE" ] || [ -f "${CURRENT}/.env" ]; } && [ -x "$CLI_PATH" ] && [ "$CLI_NEEDS_INSTALL" = false ] \
     && { [ "$NO_SERVICE" = true ] || { [ -f "$MISAO_SERVICE_FILE" ] && hub_service_runs; }; }; then
     echo "AZITO is already installed at ${CURRENT}"
     echo "  Version: ${CURRENT_VERSION}"
@@ -634,16 +652,7 @@ fi
 
 # Install CLI wrapper
 INSTALL_STAGE="CLI wrapper installation"
-DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
-CLI_PATH="${BIN_DIR}/azito"
-if [ -x "$CLI_PATH" ]; then
-  if grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
-    if ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; then CLI_PATH="${PREFIX}/bin/azito"; fi
-  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && [ -d "$HOME/.azito/hub/current" ]; then
-    CLI_PATH="${PREFIX}/bin/azito"
-  fi
-fi
-if [ "$CLI_PATH" != "${BIN_DIR}/azito" ] || [ ! -x "$CLI_PATH" ] || { grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null && grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; } || { grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "$CLI_PATH"; }; then
+if [ "$CLI_NEEDS_INSTALL" = true ] || [ "$CURRENT_COMPLETE" != true ]; then
 mkdir -p "$(dirname "$CLI_PATH")"
 cat > "$CLI_PATH" <<WRAPPER
 #!/bin/bash
