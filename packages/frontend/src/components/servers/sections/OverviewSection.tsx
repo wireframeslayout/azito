@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { FirewallDiagnostic } from '../FirewallDiagnostic';
 import type { Server, Session } from '../../../hooks/useServerManagement';
 import type { IsolationReport } from '../../../hooks/useServerDetail';
-import type { ServerStatus, InstallStatusResponse } from '../serverSections';
+import { browserSupportState, type ServerStatus, type InstallStatusResponse } from '../serverSections';
 import { getHealthLevel, useServerResourcesContext } from '../../../hooks/useServerResources';
 import type { HealthLevel } from '../../../hooks/useServerResources';
 import { useIsolationDoctor } from '../../../hooks/useIsolationDoctor';
@@ -166,6 +166,7 @@ export default function OverviewSection({
   const measurement = resourceEntry?.measurement ?? null;
 
   const isAgent = server.type === 'agent';
+  const browserState = browserSupportState(server);
   const hostOs = describeHostProfile(server.hostProfile);
   const tmuxBlockReason = hostFeatureBlockReason(server.hostProfile, 'tmux', t);
   const isChecking = !status || status.status === 'checking';
@@ -497,15 +498,11 @@ export default function OverviewSection({
           <KvRow label={t('overview.browserSupport')}>
             <span style={{
               fontSize: 'var(--font-xs)',
-              color: installStatus?.chromium
-                ? (installStatus.chromium.installed ? 'var(--success)' : 'var(--text-dim)')
-                : 'var(--text-dim)',
+              color: browserState === 'supported' ? 'var(--success)' : 'var(--text-dim)',
             }}>
-              {!installStatus?.chromium
-                ? t('status.checking')
-                : installStatus.chromium.installed
-                  ? `${t('overview.supported')}${installStatus.chromium.version ? ` (${installStatus.chromium.version})` : ''}`
-                  : t('overview.notSupported')}
+              {browserState === 'supported'
+                ? `${t('overview.supported')}${installStatus?.chromium?.version ? ` (${installStatus.chromium.version})` : ''}`
+                : browserState === 'unsupported' ? t('overview.notSupported') : t('overview.unconfirmed')}
             </span>
           </KvRow>
           <KvRow label={t('overview.sessionsLabel')}>

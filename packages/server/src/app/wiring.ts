@@ -256,7 +256,7 @@ import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
-import { findRunningTasks } from '../modules/system/generation/activeWork';
+import { findRunningWork } from '../modules/system/generation/activeWork';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../shared/os/taskScheduler/schtasks';
@@ -992,7 +992,7 @@ function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos
   const systemUpdateService = new SystemUpdateService(
     channelResolver, stateManager, deployModeDetector, dataPaths, repos.taskRepo, 'manager' in hubService ? hubService.manager : null,
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
-    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningTasks(db) },
+    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningWork(db) },
   );
   return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }

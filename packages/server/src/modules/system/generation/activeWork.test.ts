@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { applyMigrations } from '../../../shared/db/Database';
-import { agentProcessSource, databaseSources, findActiveWork, ServerUnreachableError } from './activeWork';
+import { agentProcessSource, databaseSources, findActiveWork, findRunningWork, ServerUnreachableError } from './activeWork';
 
 describe('active work', () => {
   const window = (label: string, panes: () => Promise<Array<{ command: string; known?: boolean }>>, server = 'local') => ({ label, server, panes });
@@ -83,6 +83,7 @@ describe('active work', () => {
     db.prepare("INSERT INTO runs (task_id, number, status, engine, pending_questions) VALUES (12, 1, ?, 'steps', ?)")
       .run(status, status === 'waiting_input' ? '[{"q":1}]' : null);
     expect(await findActiveWork(databaseSources(db))).toEqual([`workflow of thread 12 "Filter" ${said}`]);
+    expect(await findRunningWork(db)).toEqual([{ kind: 'workflow', threadId: 12, title: 'Filter', status, subThreadIds: [] }]);
   });
 
   it('sends a running task to where it can be stopped: its screen has no button for that status', async () => {

@@ -15,6 +15,8 @@ export type UninstallOutcome = 'done' | 'absent' | 'failed' | 'skipped';
 export interface ScriptOutcome {
   outcome: UninstallOutcome;
   detail?: string;
+  detailCode?: string;
+  detailValues?: Record<string, string | number>;
 }
 
 export const lines = (output: string): string[] => output.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter((l) => l !== '');
@@ -92,10 +94,10 @@ export function presenceScript(folder: string): string {
   ].join('\n');
 }
 
-export function parsePresenceOutput(output: string, folder: string, why: string): ScriptOutcome {
+export function parsePresenceOutput(output: string, folder: string, why: string, reasonCode?: string): ScriptOutcome {
   const last = lines(output).pop() ?? '';
   if (last === 'ABSENT') return { outcome: 'absent' };
-  if (last === 'PRESENT') return { outcome: 'skipped', detail: `${folder} was left in place: ${why}` };
+  if (last === 'PRESENT') return { outcome: 'skipped', detail: `${folder} was left in place: ${why}`, ...(reasonCode ? { detailCode: reasonCode, detailValues: { folder } } : {}) };
   throw unreadable(output);
 }
 

@@ -16,9 +16,9 @@ function extractFunction(name: string): string {
 }
 
 function extractWrapper(): string {
-  const match = /<<'WRAPPER'\n([\s\S]*?)\nWRAPPER\n/.exec(INSTALL_SH);
+  const match = /<<(?:'WRAPPER'|WRAPPER)\n([\s\S]*?)\nWRAPPER\n/.exec(INSTALL_SH);
   if (!match) throw new Error('install.sh has no CLI wrapper');
-  return match[1];
+  return match[1].replaceAll('\\$', '$');
 }
 
 describe('install.sh', () => {
@@ -681,14 +681,18 @@ chmod +x "$destination/node"
   });
 
   describe('the azito CLI wrapper', () => {
-    function runWrapper(os_: 'Darwin' | 'Linux', command: string): ReturnType<typeof bash> {
+    function runWrapper(os_: 'Darwin' | 'Linux', command: string, passPrefix = true): ReturnType<typeof bash> {
       const prefix = path.join(dir, 'prefix');
       fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
       stub(path.join(prefix, 'hub', 'current', 'node'));
+      const otherPrefix = path.join(dir, '.azito');
+      fs.mkdirSync(path.join(otherPrefix, 'hub', 'current'), { recursive: true });
+      stub(path.join(otherPrefix, 'hub', 'current', 'node'));
       fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/bash\necho ${os_}\n`, { mode: 0o755 });
       stub(path.join(bin, 'systemctl'));
-      fs.writeFileSync(path.join(dir, 'azito'), extractWrapper(), { mode: 0o755 });
-      return bash(`"${dir}/azito" ${command}`, { AZITO_PREFIX: prefix });
+      const wrapper = extractWrapper().replaceAll('${DEFAULT_PREFIX}', prefix);
+      fs.writeFileSync(path.join(dir, 'azito'), wrapper, { mode: 0o755 });
+      return bash(`"${dir}/azito" ${command}`, passPrefix ? { AZITO_PREFIX: prefix } : {});
     }
 
     it('stops and reports the status on macOS through the bundled CLI (launchd domain chosen there), not launchctl directly', () => {
@@ -720,6 +724,11 @@ chmod +x "$destination/node"
 
     it('passes `azito service ...` to the bundled CLI', () => {
       runWrapper('Darwin', 'service reload');
+      expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
+    });
+
+    it('uses the prefix captured by the installed wrapper when AZITO_PREFIX is absent, even if ~/.azito also exists', () => {
+      runWrapper('Darwin', 'service reload', false);
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
     });
   });

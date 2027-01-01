@@ -68,6 +68,8 @@ For a specific version, change `AZITO_VER=download/v0.3.0-rc2`.
 | `--no-service` | Skip systemd/launchd setup | - |
 | `--yes` | Skip confirmation prompts | - |
 
+The `azito` wrapper points at the prefix used when it was installed. If you install into another prefix, the managed wrapper is updated to that location; set `AZITO_PREFIX` when invoking it to select a different install explicitly.
+
 ### Host prerequisites
 
 The release bundle ships Node.js, but only to run **the hub process itself** (just the `node` binary — no npm/npx). These are still needed on the host:
@@ -215,6 +217,7 @@ A hub that runs as the Task Scheduler task `AzitoHub` updates from Settings → 
 - Settings → System → "Check for updates": when the latest stable release is newer than the current one, "Update available" appears. "Update and restart" starts it.
 - To pick a version, turn on "Development channel" (the rc channel). "Available versions" lists the releases; press "Install" on a row. A version older than the current one asks you to confirm the rollback. The channels work as in [Update Channels](#update-channels), the same as on Unix.
 - It does not start while tasks are running; start it again after they finish.
+- The completion dialog is shown once in a browser that followed that update. A different browser opened after completion does not replay the saved success state. A browser still running the v0.15.0-rc.4 UI can replay that state because the older client does not have this behavior.
 - A progress dialog opens. The steps are "Download changes", "Verify SHA256", "Extract", "Smoke test (post-extract)", "Switch", "Restart" and "Health check". While the hub restarts it says "Waiting for server response…"; when the new version answers it shows "Update completed" and the page reloads. A failure shows "Update failed" with the reason. The dialog's log holds only this run's lines.
 
 **The flow**

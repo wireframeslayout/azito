@@ -62,6 +62,15 @@ export interface InstallStatusResponse {
   chromium?: InstallStatusItem;
 }
 
+export type BrowserSupportState = 'supported' | 'unsupported' | 'unknown';
+
+/** Browser sessions execute on the hub or an agent; Chromium setup status is a separate concern. */
+export function browserSupportState(server: { type: string }): BrowserSupportState {
+  if (server.type === 'local' || server.type === 'agent') return 'supported';
+  if (server.type === 'ssh') return 'unsupported';
+  return 'unknown';
+}
+
 const MISAO_DETAIL_KEYS: Record<string, string> = {
   daemon_unreachable: 'overview.misaoUnreachable',
   app_control_blocked: 'overview.misaoBlocked',

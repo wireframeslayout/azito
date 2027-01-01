@@ -49576,6 +49576,25 @@
                     },
                     "diagnosticsEnabled": {
                       "type": "boolean"
+                    },
+                    "checkError": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "github_rate_limited"
+                        },
+                        "retryAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "retryAt"
+                      ]
                     }
                   },
                   "required": [
@@ -95969,6 +95988,21 @@
                           },
                           "detail": {
                             "type": "string"
+                          },
+                          "detailCode": {
+                            "type": "string"
+                          },
+                          "detailValues": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
                           }
                         },
                         "required": [
@@ -113346,6 +113380,53 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "activeWork": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "thread",
+                              "workflow",
+                              "batch"
+                            ]
+                          },
+                          "threadId": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "in_progress",
+                              "phase_review",
+                              "waiting_input"
+                            ]
+                          },
+                          "parentThreadId": {
+                            "type": "number"
+                          },
+                          "subThreadIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "threadId",
+                          "title",
+                          "status",
+                          "subThreadIds"
+                        ]
+                      }
                     }
                   },
                   "required": [

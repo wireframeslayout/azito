@@ -37,6 +37,8 @@ export interface UninstallStep {
   id: UninstallStepId;
   outcome: UninstallOutcome;
   detail?: string;
+  detailCode?: string;
+  detailValues?: Record<string, string | number>;
 }
 
 export interface WindowsUninstallResult {
@@ -76,16 +78,19 @@ const QUICK_MS = 60_000;
 const FOLDER_MS = 300_000;
 
 /** What the agent made outside its own folder and is never deleted for the person: it is named, with the reason. */
-function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; dir: string; why: string }> {
+function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; dir: string; reasonCode: string; why: string }> {
   return [
     // Only this hub's: the folder beside it holds the records of every hub that uses the host.
-    { id: 'agentSessions', dir: path.win32.join(home, '.azito', 'agent-sessions', hubId), why: 'it holds the records of the conversations this hub ran on this host. Delete it by hand once they are no longer needed.' },
-    { id: 'browserProfile', dir: path.win32.join(home, '.azito', 'browser-profile', 'agent'), why: 'it holds what the shared browser kept (sign-ins, cookies). Delete it by hand if it is not needed.' },
+    { id: 'agentSessions', dir: path.win32.join(home, '.azito', 'agent-sessions', hubId), reasonCode: 'agentSessionsRetained', why: 'it holds the records of the conversations this hub ran on this host. Delete it by hand once they are no longer needed.' },
+    { id: 'browserProfile', dir: path.win32.join(home, '.azito', 'browser-profile', 'agent'), reasonCode: 'browserProfileRetained', why: 'it holds what the shared browser kept (sign-ins, cookies). Delete it by hand if it is not needed.' },
   ];
 }
 
-const failed = (id: UninstallStepId, err: unknown): UninstallStep => ({ id, outcome: 'failed', detail: err instanceof Error ? err.message : String(err) });
-const skipped = (id: UninstallStepId, detail: string): UninstallStep => ({ id, outcome: 'skipped', detail });
+const failed = (id: UninstallStepId, err: unknown): UninstallStep => {
+  const detail = err instanceof Error ? err.message : String(err);
+  return { id, outcome: 'failed', detail, ...(detail in { app_control_blocked: true, unsupported_os: true, daemon_unreachable: true, protocol_incompatible: true } ? { detailCode: detail } : {}) };
+};
+const skipped = (id: UninstallStepId, detail: string, detailCode?: string, detailValues?: Record<string, string | number>): UninstallStep => ({ id, outcome: 'skipped', detail, ...(detailCode ? { detailCode, detailValues } : {}) });
 
 async function step(id: UninstallStepId, action: () => Promise<ScriptOutcome>): Promise<UninstallStep> {
   try {
@@ -131,7 +136,7 @@ async function removeTask(host: WindowsUninstallHost, taskName: string, isOurs: 
   if (!(await isOurs(xml))) {
     return {
       foreign: true,
-      step: { outcome: 'failed', detail: `The task "${taskName}" does not look like the one AZITO registered (its action does not ${whose}), so it was left alone. If it is not needed, delete it by hand: schtasks /Delete /TN ${taskName} /F` },
+      step: { outcome: 'failed', detail: `The task "${taskName}" does not look like the one AZITO registered (its action does not ${whose}), so it was left alone. If it is not needed, delete it by hand: schtasks /Delete /TN ${taskName} /F`, detailCode: 'foreignTask', detailValues: { taskName } },
     };
   }
   await host.endTask(taskName);
@@ -170,11 +175,11 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
   steps.push({ id: 'task', ...removal.step });
 
   steps.push(removal.step.outcome === 'failed'
-    ? skipped('processes', 'the task is still registered, so it would start the agent again')
+    ? skipped('processes', 'the task is still registered, so it would start the agent again', 'agentTaskStillRegistered')
     : await step('processes', async () => parseLeftoverOutput(await host.script('Looking for processes still running from the agent folder', leftoverProcessesScript(agentRoot, home), QUICK_MS), agentRoot)));
 
   if (removal.foreign) {
-    steps.push(skipped('firewall', 'the task belongs to another install, so its firewall rule was not looked at'));
+    steps.push(skipped('firewall', 'the task belongs to another install, so its firewall rule was not looked at', 'foreignTaskFirewallSkipped'));
   } else {
     const name = firewallRuleName(options.port);
     steps.push(await step('firewall', async () => parseFirewallOutput(await host.script('Looking for the Windows Firewall rule', firewallInspectScript(name), QUICK_MS), name)));
@@ -183,27 +188,27 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
   const stopped = steps.every((s) => s.id === 'firewall' || s.outcome !== 'failed');
   const folder = stopped
     ? await step('folder', async () => parseFolderOutput(await host.script(`Removing ${agentRoot}`, folderScript(home, agentRoot), FOLDER_MS)))
-    : skipped('folder', 'the agent may still be running or registered: the folder is left so that nothing breaks underneath it');
+    : skipped('folder', 'the agent may still be running or registered: the folder is left so that nothing breaks underneath it', 'agentMayStillRun');
   steps.push(folder);
-  for (const { id, dir, why } of leftFolders(home, choice.hubId)) {
-    const looked = await step(id, async () => parsePresenceOutput(await host.script(`Checking whether ${dir} is there`, presenceScript(dir), QUICK_MS), dir, why));
+  for (const { id, dir, reasonCode, why } of leftFolders(home, choice.hubId)) {
+    const looked = await step(id, async () => parsePresenceOutput(await host.script(`Checking whether ${dir} is there`, presenceScript(dir), QUICK_MS), dir, why, reasonCode));
     // Nothing was to be done with it, so not being able to look is no failure of the removal.
-    steps.push(looked.outcome === 'failed' ? skipped(id, `Whether ${dir} is there could not be checked: ${looked.detail}`) : looked);
+    steps.push(looked.outcome === 'failed' ? skipped(id, `Whether ${dir} is there could not be checked: ${looked.detail}`, 'presenceCheckFailed', { folder: dir, reason: looked.detail ?? '' }) : looked);
   }
 
   if (choice.removeMisao) steps.push(...await removeMisao(host, facts, options));
   // A prefixed harness never registers azt-mcp.
   if (harnessPrefix) {
     for (const id of ['claudeHarnessMcp', 'codexHarnessMcp'] as const) {
-      steps.push(skipped(id, 'this hub uses a harness prefix and never registers azt-mcp, so the registration was left'));
+      steps.push(skipped(id, 'this hub uses a harness prefix and never registers azt-mcp, so the registration was left', 'prefixedHarnessRegistration'));
     }
   } else {
     const expected = path.win32.join(harnessLocation('win32', home).harnessDir, 'skills', 'azt-mcp', 'mcp-server', 'index.js');
     for (const [id, kind] of [['claudeHarnessMcp', 'claude'], ['codexHarnessMcp', 'codex']] as const) {
       steps.push(folder.outcome !== 'done' && folder.outcome !== 'absent'
-        ? skipped(id, 'the agent was not removed, so its MCP registration was kept')
+        ? skipped(id, 'the agent was not removed, so its MCP registration was kept', 'agentNotRemovedMcpKept')
         : facts.nodePath === null
-        ? skipped(id, 'Node is unavailable, so the registration could not be inspected')
+        ? skipped(id, 'Node is unavailable, so the registration could not be inspected', 'nodeUnavailableMcpUninspected')
         : await step(id, async () => parseHarnessMcpOutput(await host.script(`Checking ${kind} MCP registration`, harnessMcpScript(kind, facts.nodePath!, home, expected), 200_000))));
     }
   }
@@ -225,8 +230,9 @@ async function removeMisao(host: WindowsUninstallHost, facts: HostFacts, options
   const root = path.win32.join(home, options.misaoDir);
   const guard = await step('misaoTask', () => misaoOwner(host, root, home));
   if (guard.outcome !== 'absent') {
+    const reasonCode = guard.outcome === 'failed' ? 'misaoOwnerUnknown' : 'misaoLeftInPlace';
     const why = guard.outcome === 'failed' ? 'the owner of the misao could not be determined' : 'misao was left in place';
-    return [guard, skipped('misaoProcesses', why), skipped('misaoFolder', why)];
+    return [guard, skipped('misaoProcesses', why, reasonCode), skipped('misaoFolder', why, reasonCode)];
   }
   let version: string | undefined;
   const task = await step('misaoTask', async () => {
@@ -238,7 +244,7 @@ async function removeMisao(host: WindowsUninstallHost, facts: HostFacts, options
   });
   if (task.outcome === 'failed') {
     const why = 'the misao task is still registered, so it would start the daemon again';
-    return [task, skipped('misaoProcesses', why), skipped('misaoFolder', why)];
+    return [task, skipped('misaoProcesses', why, 'misaoTaskStillRegistered'), skipped('misaoFolder', why, 'misaoTaskStillRegistered')];
   }
   // The task is ended, and ending it does not end the daemon. The daemon is asked to stop, through its own pipe, only once Windows has said that
   // the process serving that pipe is a misao.exe of the user's own under this folder; otherwise nothing is stopped and the look says what is left.
@@ -246,7 +252,7 @@ async function removeMisao(host: WindowsUninstallHost, facts: HostFacts, options
   const stopNote = version === undefined ? 'the misao task was not there to say which release to ask' : await askToStop(host, root, pipe, path.win32.join(root, version as string, 'misao.exe'));
   const processes = await step('misaoProcesses', async () => parseLeftoverOutput(await host.script('Looking for processes still running from the misao folder', leftoverProcessesScript(root, home), QUICK_MS), root, misaoAdvice(root, pipe, version as string | undefined, stopNote)));
   const folder = processes.outcome === 'failed'
-    ? skipped('misaoFolder', 'the misao daemon may still be running: its folder is left so that nothing breaks underneath it')
+    ? skipped('misaoFolder', 'the misao daemon may still be running: its folder is left so that nothing breaks underneath it', 'misaoMayStillRun')
     : await step('misaoFolder', async () => parseFolderOutput(await host.script(`Removing ${root}`, folderScript(home, root), FOLDER_MS)));
   return [task, processes, folder];
 }
@@ -304,7 +310,7 @@ async function misaoOwner(host: WindowsUninstallHost, root: string, home: string
   if (hub.exists) {
     hubRoot = hubMisaoRootOf(await host.tasks.exportXml(WINDOWS_HUB_TASK_NAME));
     if (hubRoot === undefined) {
-      return { outcome: 'skipped', detail: `A Windows hub is registered on this host (the task "${WINDOWS_HUB_TASK_NAME}") but the folder of its misao cannot be read from the task, so this misao was left in place. Remove it by hand if it is not the hub's.` };
+      return { outcome: 'skipped', detail: `A Windows hub is registered on this host (the task "${WINDOWS_HUB_TASK_NAME}") but the folder of its misao cannot be read from the task, so this misao was left in place. Remove it by hand if it is not the hub's.`, detailCode: 'hubMisaoFolderUnreadable', detailValues: { taskName: WINDOWS_HUB_TASK_NAME } };
     }
   }
   let answer = parseMisaoGuardOutput(await host.script('Checking the hub of the misao', misaoHubScript({ root, hubRoot, looksForHub: !hub.exists }), QUICK_MS));
@@ -312,15 +318,15 @@ async function misaoOwner(host: WindowsUninstallHost, root: string, home: string
   if (answer.kind === 'clear') answer = parseMisaoGuardOutput(await host.script('Checking who runs the misao', misaoDaemonScript(root, home), QUICK_MS));
   switch (answer.kind) {
     case 'sameHub':
-      return { outcome: 'skipped', detail: `This misao (${root}) is the one of the Windows hub registered on this host (the task "${WINDOWS_HUB_TASK_NAME}"; the folders are the same once their names are resolved on the host), so it was left in place. Remove it with the hub.` };
+      return { outcome: 'skipped', detail: `This misao (${root}) is the one of the Windows hub registered on this host (the task "${WINDOWS_HUB_TASK_NAME}"; the folders are the same once their names are resolved on the host), so it was left in place. Remove it with the hub.`, detailCode: 'misaoBelongsToHub', detailValues: { root, taskName: WINDOWS_HUB_TASK_NAME } };
     case 'maybeHub':
-      return { outcome: 'skipped', detail: `A Windows hub is registered on this host (the task "${WINDOWS_HUB_TASK_NAME}") and its misao folder (${hubRoot}) could not be resolved on the host to compare with ${root}, so they may be the same and this misao was left in place.` };
+      return { outcome: 'skipped', detail: `A Windows hub is registered on this host (the task "${WINDOWS_HUB_TASK_NAME}") and its misao folder (${hubRoot}) could not be resolved on the host to compare with ${root}, so they may be the same and this misao was left in place.`, detailCode: 'hubMisaoPathsUnknown', detailValues: { root, taskName: WINDOWS_HUB_TASK_NAME } };
     case 'hub':
-      return { outcome: 'skipped', detail: `An AZITO hub is running on this host without the task "${WINDOWS_HUB_TASK_NAME}" (process ${answer.pid}), and its misao cannot be told from the agent's, so this misao was left in place.` };
+      return { outcome: 'skipped', detail: `An AZITO hub is running on this host without the task "${WINDOWS_HUB_TASK_NAME}" (process ${answer.pid}), and its misao cannot be told from the agent's, so this misao was left in place.`, detailCode: 'hubWithoutTaskRunning', detailValues: { taskName: WINDOWS_HUB_TASK_NAME, pid: answer.pid } };
     case 'foreign':
-      return { outcome: 'skipped', detail: `A misao of ${root} is running (process ${answer.pid}) that no scheduled task started, so it is not known to be the agent's and was left in place.` };
+      return { outcome: 'skipped', detail: `A misao of ${root} is running (process ${answer.pid}) that no scheduled task started, so it is not known to be the agent's and was left in place.`, detailCode: 'misaoWithoutTaskRunning', detailValues: { root, pid: answer.pid } };
     case 'unknown':
-      return { outcome: 'skipped', detail: `The owner of the process ${answer.pid} could not be read, so it is not known whether it uses the misao of ${root}; this misao was left in place.` };
+      return { outcome: 'skipped', detail: `The owner of the process ${answer.pid} could not be read, so it is not known whether it uses the misao of ${root}; this misao was left in place.`, detailCode: 'misaoProcessOwnerUnknown', detailValues: { root, pid: answer.pid } };
     case 'clear':
       return { outcome: 'absent' };
   }

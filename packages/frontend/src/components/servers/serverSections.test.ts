@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { closedSetupRows, describeMisaoItem, getSetupSummary, type InstallStatusResponse } from './serverSections';
+import { browserSupportState, closedSetupRows, describeMisaoItem, getSetupSummary, type InstallStatusResponse } from './serverSections';
 
 const base = { node: { installed: true }, aztHarness: { installed: true } };
+
+describe('browserSupportState', () => {
+  it('uses the browser host capability, not whether Setup can install Chromium', () => {
+    expect(browserSupportState({ type: 'agent' })).toBe('supported');
+  });
+
+  it('does not claim support when the host type is unknown', () => {
+    expect(browserSupportState({ type: 'unknown' })).toBe('unknown');
+  });
+});
 
 describe('getSetupSummary', () => {
   it('counts the misao daemon of a misao server', () => {

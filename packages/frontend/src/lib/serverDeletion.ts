@@ -16,6 +16,41 @@ export interface UninstallStep {
   id: UninstallStepId;
   outcome: UninstallOutcome;
   detail?: string;
+  detailCode?: string;
+  detailValues?: Record<string, string | number>;
+}
+
+const UNINSTALL_REASON_KEYS: Readonly<Record<string, string>> = {
+  app_control_blocked: 'danger.hostRemoval.reasons.appControlBlocked',
+  unsupported_os: 'danger.hostRemoval.reasons.unsupportedOs',
+  daemon_unreachable: 'danger.hostRemoval.reasons.daemonUnreachable',
+  protocol_incompatible: 'danger.hostRemoval.reasons.protocolIncompatible',
+  agentTaskStillRegistered: 'danger.hostRemoval.reasons.agentTaskStillRegistered',
+  foreignTaskFirewallSkipped: 'danger.hostRemoval.reasons.foreignTaskFirewallSkipped',
+  agentMayStillRun: 'danger.hostRemoval.reasons.agentMayStillRun',
+  agentSessionsRetained: 'danger.hostRemoval.reasons.agentSessionsRetained',
+  browserProfileRetained: 'danger.hostRemoval.reasons.browserProfileRetained',
+  presenceCheckFailed: 'danger.hostRemoval.reasons.presenceCheckFailed',
+  prefixedHarnessRegistration: 'danger.hostRemoval.reasons.prefixedHarnessRegistration',
+  agentNotRemovedMcpKept: 'danger.hostRemoval.reasons.agentNotRemovedMcpKept',
+  nodeUnavailableMcpUninspected: 'danger.hostRemoval.reasons.nodeUnavailableMcpUninspected',
+  misaoOwnerUnknown: 'danger.hostRemoval.reasons.misaoOwnerUnknown',
+  misaoLeftInPlace: 'danger.hostRemoval.reasons.misaoLeftInPlace',
+  misaoMayStillRun: 'danger.hostRemoval.reasons.misaoMayStillRun',
+  foreignTask: 'danger.hostRemoval.reasons.foreignTask',
+  misaoTaskStillRegistered: 'danger.hostRemoval.reasons.misaoTaskStillRegistered',
+  hubMisaoFolderUnreadable: 'danger.hostRemoval.reasons.hubMisaoFolderUnreadable',
+  misaoBelongsToHub: 'danger.hostRemoval.reasons.misaoBelongsToHub',
+  hubMisaoPathsUnknown: 'danger.hostRemoval.reasons.hubMisaoPathsUnknown',
+  hubWithoutTaskRunning: 'danger.hostRemoval.reasons.hubWithoutTaskRunning',
+  misaoWithoutTaskRunning: 'danger.hostRemoval.reasons.misaoWithoutTaskRunning',
+  misaoProcessOwnerUnknown: 'danger.hostRemoval.reasons.misaoProcessOwnerUnknown',
+};
+
+/** Converts a machine reason to UI copy while retaining unknown host-provided values verbatim. */
+export function uninstallDetailText(detail: string, translate: (key: string, values?: Record<string, string | number>) => string, detailCode?: string, detailValues?: Record<string, string | number>): string {
+  const key = detailCode ? UNINSTALL_REASON_KEYS[detailCode] : UNINSTALL_REASON_KEYS[detail];
+  return key ? translate(key, detailValues) : detail;
 }
 
 /** Why the agent could not be taken off the host: the steps the hub reports (some failed), or a reason when nothing could be done (host unreachable, refused). */
@@ -31,9 +66,10 @@ function parseSteps(value: unknown): UninstallStep[] | null {
   const steps: UninstallStep[] = [];
   for (const item of value) {
     if (typeof item !== 'object' || item === null) return null;
-    const { id, outcome, detail } = item as { id?: unknown; outcome?: unknown; detail?: unknown };
+    const { id, outcome, detail, detailCode, detailValues } = item as { id?: unknown; outcome?: unknown; detail?: unknown; detailCode?: unknown; detailValues?: unknown };
     if (typeof id !== 'string' || !STEP_IDS.has(id) || typeof outcome !== 'string' || !OUTCOMES.has(outcome)) return null;
-    steps.push({ id: id as UninstallStepId, outcome: outcome as UninstallOutcome, ...(typeof detail === 'string' ? { detail } : {}) });
+    const values = typeof detailValues === 'object' && detailValues !== null && Object.values(detailValues).every((v) => typeof v === 'string' || typeof v === 'number') ? detailValues as Record<string, string | number> : undefined;
+    steps.push({ id: id as UninstallStepId, outcome: outcome as UninstallOutcome, ...(typeof detail === 'string' ? { detail } : {}), ...(typeof detailCode === 'string' ? { detailCode } : {}), ...(values ? { detailValues: values } : {}) });
   }
   return steps;
 }

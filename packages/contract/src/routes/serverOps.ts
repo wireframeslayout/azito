@@ -68,7 +68,7 @@ export const serverOpsRouteContract = {
     body: z.object({ removeMisao: z.boolean().optional(), evenIfUnreachable: z.boolean().optional() }).optional(),
     response: z.object({
       ok: z.boolean(),
-      steps: z.array(z.object({ id: z.string(), outcome: z.enum(['done', 'absent', 'failed', 'skipped']), detail: z.string().optional() })),
+      steps: z.array(z.object({ id: z.string(), outcome: z.enum(['done', 'absent', 'failed', 'skipped']), detail: z.string().optional(), detailCode: z.string().optional(), detailValues: z.record(z.string(), z.union([z.string(), z.number()])).optional() })),
     }),
     errors: { 400: apiErrorSchema, 404: apiErrorSchema, 409: conversationsRefusalSchema, 501: apiErrorSchema },
   },

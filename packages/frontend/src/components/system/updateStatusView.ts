@@ -1,4 +1,6 @@
 import type { SystemUpdateStatus, UpdateStatusResponse } from '../../hooks/useSystemUpdate';
+import type { UpdateStartResult } from '../../hooks/useSystemUpdate';
+import type { TFunction } from 'i18next';
 
 export const STATUS_LABEL_KEYS: Record<SystemUpdateStatus, string> = {
   'up-to-date': 'system.statusUpToDate',
@@ -38,8 +40,13 @@ export interface UpdateStatusNotice {
   values: Record<string, string>;
 }
 
-export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset'>): UpdateStatusNotice | null {
-  if (status.status === 'check-failed') return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
+export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset' | 'checkError'>): UpdateStatusNotice | null {
+  if (status.status === 'check-failed') {
+    if (status.checkError?.code === 'github_rate_limited') {
+      return { severity: 'danger', key: status.checkError.retryAt === null ? 'system.githubRateLimited' : 'system.githubRateLimitedUntil', values: status.checkError.retryAt === null ? {} : { retryAt: status.checkError.retryAt } };
+    }
+    return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
+  }
   if (status.status === 'no-asset') {
     if (status.latestVersion === null || status.missingAsset === null) {
       throw new Error('a no-asset update status must carry latestVersion and missingAsset');
@@ -47,4 +54,28 @@ export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' |
     return { severity: 'warning', key: 'system.noAssetDetail', values: { version: status.latestVersion, asset: status.missingAsset } };
   }
   return null;
+}
+
+const WORK_STATE_KEYS = {
+  running: 'system.workRunning',
+  in_progress: 'system.workRunning',
+  phase_review: 'system.workWaitingStep',
+  waiting_input: 'system.workWaitingAnswer',
+} as const;
+
+/** Builds the update refusal from codes and values so thread details follow the selected UI language. */
+export function updateStartRefusal(result: UpdateStartResult, t: TFunction): string {
+  if (result.code !== 'active_work' || !result.activeWork?.length) return result.error ?? t('system.couldNotStart');
+  const lines = result.activeWork.map((work) => {
+    const state = t(WORK_STATE_KEYS[work.status]);
+    const key = work.kind === 'batch' ? 'system.workBatch' : work.kind === 'workflow' ? 'system.workWorkflow' : 'system.workThread';
+    return t(key, {
+      threadId: work.threadId,
+      title: work.title,
+      state,
+      parentThreadId: work.parentThreadId ?? '',
+      subThreadIds: work.subThreadIds.map((id) => `#${id}`).join(', '),
+    });
+  });
+  return `${t('system.activeWorkIntro', { count: lines.length })}\n${lines.map((line) => `• ${line}`).join('\n')}`;
 }

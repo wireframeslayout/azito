@@ -632,64 +632,66 @@ fi
 
 # Install CLI wrapper
 INSTALL_STAGE="CLI wrapper installation"
-if [ ! -x "${BIN_DIR}/azito" ]; then
+DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
+if [ ! -x "${BIN_DIR}/azito" ] || { grep -q '# v0.14 and later carry their own commands' "${BIN_DIR}/azito" 2>/dev/null && ! grep -q '^# AZITO install prefix:' "${BIN_DIR}/azito"; } || { grep -q '^# AZITO install prefix:' "${BIN_DIR}/azito" 2>/dev/null && ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "${BIN_DIR}/azito"; }; then
 mkdir -p "$BIN_DIR"
-cat > "${BIN_DIR}/azito" <<'WRAPPER'
+cat > "${BIN_DIR}/azito" <<WRAPPER
 #!/bin/bash
 set -euo pipefail
+# AZITO install prefix: ${DEFAULT_PREFIX}
 
-AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"
-CURRENT="${AZITO_PREFIX}/hub/current"
+AZITO_PREFIX="\${AZITO_PREFIX:-${DEFAULT_PREFIX}}"
+CURRENT="\${AZITO_PREFIX}/hub/current"
 
-if [ ! -d "$CURRENT" ]; then
-  echo "ERROR: AZITO not found at ${CURRENT}" >&2
+if [ ! -d "\$CURRENT" ]; then
+  echo "ERROR: AZITO not found at \${CURRENT}" >&2
   echo "Run install.sh first." >&2
   exit 1
 fi
 
 # v0.14 and later carry their own commands, so this file does not change with them.
-if [ -f "${CURRENT}/cli.sh" ]; then
-  exec bash "${CURRENT}/cli.sh" "$@"
+if [ -f "\${CURRENT}/cli.sh" ]; then
+  exec bash "\${CURRENT}/cli.sh" "\$@"
 fi
 
-case "${1:-}" in
+case "\${1:-}" in
   start)
-    if [ "$(uname -s)" = "Darwin" ]; then
+    if [ "\$(uname -s)" = "Darwin" ]; then
       # Through the service (the bundled CLI picks the launchd domain), not a second hub in the foreground beside it.
-      exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service start
+      exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service start
     fi
-    exec "${CURRENT}/run.sh"
+    exec "\${CURRENT}/run.sh"
     ;;
   stop)
-    if [ "$(uname -s)" = "Linux" ]; then
+    if [ "\$(uname -s)" = "Linux" ]; then
       systemctl --user stop azito 2>/dev/null || echo "Service not running or not installed"
-    elif [ "$(uname -s)" = "Darwin" ]; then
+    elif [ "\$(uname -s)" = "Darwin" ]; then
       # The bundled CLI picks the launchd domain (gui/<uid>, or user/<uid> when nobody is logged in on the screen).
-      exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service stop
+      exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service stop
     fi
     ;;
   status)
-    if [ "$(uname -s)" = "Linux" ]; then
+    if [ "\$(uname -s)" = "Linux" ]; then
       systemctl --user status azito --no-pager 2>/dev/null || echo "Service not installed"
-    elif [ "$(uname -s)" = "Darwin" ]; then
-      exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status
+    elif [ "\$(uname -s)" = "Darwin" ]; then
+      exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service status
     fi
     ;;
   token)
     shift
-    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" token "$@"
+    exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" token "\$@"
     ;;
   misao)
     shift
-    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" misao "$@"
+    exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" misao "\$@"
     ;;
   service)
     shift
-    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service "$@"
+    exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service "\$@"
     ;;
   version)
-    if [ -f "${CURRENT}/version.txt" ]; then
-      head -1 "${CURRENT}/version.txt"
+    if [ -f "\${CURRENT}/version.txt" ]; then
+      head -1 "\${CURRENT}/version.txt"
     else
       echo "dev"
     fi

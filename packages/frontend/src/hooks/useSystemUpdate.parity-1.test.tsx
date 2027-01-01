@@ -48,6 +48,7 @@ describe('更新中の画面', () => {
   it.each(['success', 'failed'])('P1034: %s は閉じられ、同じ結果は次に開いても出さない', async (status) => {
     state = done(status);
     version = status === 'success' ? 'v2' : 'v1';
+    if (status === 'success') localStorage.setItem('azito-update-watched', 'v2:T0');
     const first = await open();
     expect(first.result.current.showOverlay).toBe(true);
     act(() => first.result.current.dismissOverlay());
@@ -60,6 +61,7 @@ describe('更新中の画面', () => {
   it.each(['success', 'failed'])('%s は一度出れば、閉じずに読み直しても出さない', async (status) => {
     state = done(status);
     version = status === 'success' ? 'v2' : 'v1';
+    if (status === 'success') localStorage.setItem('azito-update-watched', 'v2:T0');
     const first = await open();
     expect(first.result.current.showOverlay).toBe(true);
     first.unmount();
@@ -70,6 +72,29 @@ describe('更新中の画面', () => {
     state = done('success');
     version = 'v1';
     expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('更新を見ていないブラウザーでは、保存された成功状態を完了通知にしない', async () => {
+    state = done('success');
+    version = 'v2';
+    expect((await open()).result.current.showOverlay).toBe(false);
+  });
+
+  it('更新開始を送ったブラウザーは、再読込をまたいで完了通知を出す', async () => {
+    state = { ...done('running'), step: 'download' };
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === '/system/update/progress') return { state, log: [] };
+      if (path === '/system/update') return { started: true };
+      if (path === '/health') return { version };
+      return { status: 'up-to-date', channel: 'stable' };
+    });
+    const view = await open();
+    await act(async () => { await view.result.current.startUpdate(); });
+    expect(localStorage.getItem('azito-update-watched')).toBe('v2:T0');
+    state = done('success');
+    version = 'v2';
+    await tick(2000);
+    expect(view.result.current.showOverlay).toBe(true);
   });
 
   it('見えていないあいだに出た結果は、見たことにしない', async () => {
@@ -84,6 +109,7 @@ describe('更新中の画面', () => {
   it('読み直す予定が無ければ、読み直し中とは言わない', async () => {
     state = done('success');
     version = 'v2';
+    localStorage.setItem('azito-update-watched', 'v2:T0');
     const view = await open();
     expect(view.result.current.showOverlay).toBe(true);
     expect(view.result.current.reloading).toBe(false);
@@ -96,6 +122,10 @@ describe('更新中の画面', () => {
     state = { ...done('running'), step: 'verify' };
     await tick(2000);
     expect(view.result.current.progress?.state?.step).toBe('verify');
+    state = done('success');
+    version = 'v2';
+    await tick(2000);
+    expect(view.result.current.showOverlay).toBe(false);
   });
 
   it('P1036: 更新の有無を1時間ごとに確認する', async () => {

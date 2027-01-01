@@ -31,6 +31,7 @@ export interface UpdateStatusResponse {
   missingAsset: string | null;
   /** 稼働検知診断の導線（Settings の診断節・ステータスバーのアイテム）を出してよいか。 */
   diagnosticsEnabled: boolean;
+  checkError?: { code: 'github_rate_limited'; retryAt: string | null };
 }
 
 export interface VersionEntry {
@@ -65,12 +66,25 @@ export interface UpdateProgressResponse {
   log: string[];
 }
 
+export interface UpdateWorkDetail {
+  kind: 'thread' | 'workflow' | 'batch';
+  threadId: number;
+  title: string;
+  status: 'running' | 'in_progress' | 'phase_review' | 'waiting_input';
+  parentThreadId?: number;
+  subThreadIds: number[];
+}
+
+export interface UpdateStartResult { started: boolean; error?: string; code?: string; activeWork?: UpdateWorkDetail[] }
+
 const STATUS_POLL_INTERVAL_MS = 3600000;
 const PROGRESS_POLL_INTERVAL_MS = 2000;
 const HEALTH_POLL_INTERVAL_MS = 2000;
 const RELOAD_DELAY_MS = 1500;
 /** The result this browser has shown: it is not brought up again. */
 const SEEN_RESULT_KEY = 'azito-update-dismissed';
+/** Only a browser that followed this run may announce its persisted terminal state after a reload. */
+const WATCHED_RESULT_KEY = 'azito-update-watched';
 
 const resultKey = (state: UpdateState) => `${state.toVersion}:${state.startedAt}`;
 
@@ -92,8 +106,8 @@ interface SystemUpdateContextValue {
   versions: VersionEntry[];
   loadingVersions: boolean;
   checkNow: () => void;
-  startUpdate: () => Promise<{ started: boolean; error?: string }>;
-  startUpdateToVersion: (version: string) => Promise<{ started: boolean; error?: string }>;
+  startUpdate: () => Promise<UpdateStartResult>;
+  startUpdateToVersion: (version: string) => Promise<UpdateStartResult>;
   setChannel: (kind: 'stable' | 'rc') => Promise<void>;
   fetchVersions: () => Promise<void>;
   dismissOverlay: () => void;
@@ -139,6 +153,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [restarting, setRestarting] = useState(false);
   const [reloadScheduled, setReloadScheduled] = useState(false);
   const [runningVersion, setRunningVersion] = useState<string | null>(null);
+  const [watchedResult, setWatchedResult] = useState<string | null>(null);
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const healthPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -224,15 +239,20 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     void fetchStatus();
   }, [fetchStatus]);
 
-  const startUpdate = useCallback(async (): Promise<{ started: boolean; error?: string }> => {
+  const startUpdate = useCallback(async (): Promise<UpdateStartResult> => {
     const res = await callApi('POST /api/system/update');
     if (res.started) {
       setOverlayDismissed(false);
-      await fetchProgress();
+      const result = await fetchProgress();
+      if (result.state) {
+        const key = resultKey(result.state);
+        setWatchedResult(key);
+        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
+      }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error };
+    return { started: false, error: res.error, code: res.code, activeWork: (res as typeof res & { activeWork?: UpdateWorkDetail[] }).activeWork };
   }, [fetchProgress, pollProgress]);
 
   const fetchVersions = useCallback(async () => {
@@ -257,15 +277,20 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     }
   }, [fetchStatus, fetchVersions]);
 
-  const startUpdateToVersion = useCallback(async (version: string): Promise<{ started: boolean; error?: string }> => {
+  const startUpdateToVersion = useCallback(async (version: string): Promise<UpdateStartResult> => {
     const res = await callApi('POST /api/system/update', { body: { version } });
     if (res.started) {
       setOverlayDismissed(false);
-      await fetchProgress();
+      const result = await fetchProgress();
+      if (result.state) {
+        const key = resultKey(result.state);
+        setWatchedResult(key);
+        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
+      }
       pollProgress();
       return { started: true };
     }
-    return { started: false, error: res.error };
+    return { started: false, error: res.error, code: res.code, activeWork: (res as typeof res & { activeWork?: UpdateWorkDetail[] }).activeWork };
   }, [fetchProgress, pollProgress]);
 
   const dismissOverlay = useCallback(() => setOverlayDismissed(true), []);
@@ -280,6 +305,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       if (!result) return;
       if (result.state?.status === 'running') {
         setOverlayDismissed(false);
+        try {
+          if (localStorage.getItem(WATCHED_RESULT_KEY) === resultKey(result.state)) setWatchedResult(resultKey(result.state));
+        } catch { /* localStorage unavailable */ }
         if (result.state.step === 'restart') {
           pollHealth(result.state.fromVersion);
         } else {
@@ -287,7 +315,10 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
         }
       } else if (result.state && (result.state.status === 'success' || result.state.status === 'failed')) {
         try {
-          if (localStorage.getItem(SEEN_RESULT_KEY) === resultKey(result.state)) {
+          const key = resultKey(result.state);
+          if (result.state.status === 'success' && localStorage.getItem(WATCHED_RESULT_KEY) === key) setWatchedResult(key);
+          if (localStorage.getItem(SEEN_RESULT_KEY) === key
+            || (result.state.status === 'success' && localStorage.getItem(WATCHED_RESULT_KEY) !== key)) {
             setOverlayDismissed(true);
           }
         } catch { /* localStorage unavailable */ }
@@ -336,7 +367,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
 
   // A success is told only while the hub runs the version it went to (it may have been put back since).
   const showOverlay = !overlayDismissed && shouldShowOverlayForStatus(effectiveState)
-    && (effectiveState !== 'success' || runningVersion === finished!.toVersion);
+    && (effectiveState !== 'success' || (runningVersion === finished!.toVersion && watchedResult === resultKey(finished!)));
 
   const shownResult = showOverlay && finished ? resultKey(finished) : null;
   useEffect(() => {

@@ -21,6 +21,7 @@ const updateStatusSchema = z.object({
   channel: channelSchema,
   missingAsset: z.string().nullable(),
   diagnosticsEnabled: z.boolean(),
+  checkError: z.object({ code: z.literal('github_rate_limited'), retryAt: z.string().nullable() }).optional(),
 });
 
 const updateStepSchema = z.enum(['download', 'verify', 'extract', 'smoke-test', 'switch', 'restart', 'health-check']);
@@ -38,6 +39,15 @@ const updateProgressSchema = z.object({
     steps: z.array(z.object({ step: updateStepSchema, status: z.enum(['running', 'ok', 'error']), message: z.string() })),
   }).nullable(),
   log: z.array(z.string()),
+});
+
+const activeWorkSchema = z.object({
+  kind: z.enum(['thread', 'workflow', 'batch']),
+  threadId: z.number(),
+  title: z.string(),
+  status: z.enum(['running', 'in_progress', 'phase_review', 'waiting_input']),
+  parentThreadId: z.number().optional(),
+  subThreadIds: z.array(z.number()),
 });
 
 const versionSchema = z.object({
@@ -77,7 +87,7 @@ export const systemRouteContract = {
     body: z.object({ version: z.string().optional() }).optional(),
     status: 202,
     response: z.object({ started: z.literal(true) }),
-    errors: { 400: apiErrorSchema, 409: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string().optional(), activeWork: z.array(activeWorkSchema).optional() }) },
   },
   'GET /api/system/update/progress': { summary: 'The running or last update run and its log.', response: updateProgressSchema },
   'GET /api/system/update/channel': { summary: 'The release channel.', response: z.object({ channel: channelSchema }) },

@@ -1,9 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   commandsOf, DEFAULT_HOST_REMOVAL, deleteEntryOnly, deletionReducer, hostRemovalSupport, IDLE_DELETION, isDeletionBusy, leftBehindOf, readUninstallAnswer,
-  runDeletion, runEntryOnly, setRemoveFromHost, setRemoveMisao, uninstallRequestFor,
+  runDeletion, runEntryOnly, setRemoveFromHost, setRemoveMisao, uninstallDetailText, uninstallRequestFor,
   type DeletionCalls, type DeletionEvent, type DeletionState,
 } from './serverDeletion';
+
+describe('uninstall detail copy', () => {
+  it('translates known internal reason codes and keeps unknown dynamic values', () => {
+    const translate = (key: string) => `translated:${key}`;
+    expect(uninstallDetailText('app_control_blocked', translate)).toBe('translated:danger.hostRemoval.reasons.appControlBlocked');
+    expect(uninstallDetailText('process 123 is still running at C:\\agent', translate)).toBe('process 123 is still running at C:\\agent');
+    expect(uninstallDetailText('legacy reason', translate, 'unrecognized_internal_code')).toBe('legacy reason');
+  });
+});
 
 describe('hostRemovalSupport', () => {
   it('a Windows agent can be removed from its host', () => {
@@ -72,6 +81,13 @@ describe('readUninstallAnswer', () => {
     const steps = [{ id: 'task', outcome: 'done' }, { id: 'firewall', outcome: 'failed', detail: 'not elevated' }];
     const failure = readUninstallAnswer({ ok: false, steps });
     expect(failure).toEqual({ kind: 'steps', steps });
+  });
+
+  it('keeps the reason code and dynamic host values separately for localized display', () => {
+    const step = { id: 'misaoProcesses', outcome: 'skipped', detail: 'Process 42 at C:\\agent was left in place', detailCode: 'foreignTask', detailValues: { taskName: 'AzitoMisao' } };
+    expect(readUninstallAnswer({ ok: true, steps: [step] })).toEqual({ kind: 'ok', steps: [step] });
+    const translate = (key: string, values?: Record<string, string | number>) => `${key}:${values?.taskName}`;
+    expect(uninstallDetailText(step.detail, translate, step.detailCode, step.detailValues)).toBe('danger.hostRemoval.reasons.foreignTask:AzitoMisao');
   });
 
   it.each([
