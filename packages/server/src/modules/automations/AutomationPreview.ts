@@ -30,6 +30,13 @@ export interface AutomationLook {
   fingerprint: string | null;
 }
 
+/** The repository whose issues the automation reads; null for one that reads none or whose repository is gone. */
+export function issueRepositoryOf({ projectId, target }: Automation, projectRepo: AutomationPreviewDeps['projectRepo']): RepositoryIdentity | null {
+  if (target.kind !== 'issues') return null;
+  const repository = projectRepo.findById(projectId)?.repositories.find((repo) => repo.id === target.repositoryId);
+  return repository ? describeRepository(repository, projectRepo) : null;
+}
+
 /** What an automation would run as it is set up now, and the fingerprint a person turns it on by. */
 export class AutomationPreview {
   constructor(private readonly deps: AutomationPreviewDeps) {}
@@ -72,17 +79,11 @@ export class AutomationPreview {
       // What an issue says is always someone else's.
       inputTrust: automation.target.kind === 'issues' ? 'untrusted' : 'trusted',
     }, this.deps);
-    const issueRepository = this.issueRepository(automation);
+    const issueRepository = issueRepositoryOf(automation, this.deps.projectRepo);
     const { trigger, target, maxParallel } = automation;
     const fingerprint = problems.length === 0 && described.snapshot
       ? hashAutomationSettings(described.snapshot, { trigger, target, maxParallel, issueRepository })
       : null;
     return { described, problems, retryAfterMs, issueRepository, fingerprint };
-  }
-
-  private issueRepository({ projectId, target }: Automation): RepositoryIdentity | null {
-    if (target.kind !== 'issues') return null;
-    const repository = this.deps.projectRepo.findById(projectId)?.repositories.find((repo) => repo.id === target.repositoryId);
-    return repository ? describeRepository(repository, this.deps.projectRepo) : null;
   }
 }

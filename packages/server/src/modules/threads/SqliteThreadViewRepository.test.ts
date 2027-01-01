@@ -68,6 +68,118 @@ describe('SqliteThreadViewRepository', () => {
     expect([reads.detail(plain.id)!.hasAutomation, reads.detail(automated.id)!.hasAutomation]).toEqual([false, true]);
   });
 
+  it('says how an automation stands', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    const [done, waiting, plain] = ['done', 'waiting', 'by hand'].map((title) => threads.create({ title, projectId: 1, parentId: owner.id }).id);
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel, enabled, next_at)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{"kind":"schedule","timeZone":"Asia/Tokyo"}', '{}', 1, 1, '2027-01-02T00:00:00.000Z')
+    `).run(owner.id);
+    const fire = db.prepare(`
+      INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, outcome, child_thread_id, ended_at)
+      VALUES (7, ?, 'due', 1, ?, ?, ?, ?)
+    `);
+    fire.run(1, 'failed', null, done, '2027-01-01 00:00:00');
+    fire.run(2, 'waiting_approval', null, waiting, null);
+    fire.run(3, 'skipped', null, null, '2027-01-01 02:00:00');
+
+    expect(views.find(owner.id)).toMatchObject({
+      automation: { enabled: true, pausedReason: null, nextRunAt: '2027-01-02T00:00:00.000Z', timeZone: 'Asia/Tokyo', waitingApproval: 1, lastFailure: 'failed' },
+    });
+    expect([done, waiting, plain].map((id) => views.find(id)!.automation)).toEqual([null, null, null]);
+
+    // A try says nothing of it, nor does a run a person stopped.
+    db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, ended_at) VALUES (7, 6, 'trial', 1, 'failed', '2027-01-01 02:30:00')").run();
+    db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, outcome, reason, ended_at) VALUES (7, 7, 'due', 1, 'ended', 'stopped', 'stopped_by_user', '2027-01-01 02:40:00')").run();
+    expect(views.find(owner.id)!.automation!.lastFailure).toBeNull();
+
+    // The next run that ends well takes the word back; one the hub stopped says so.
+    fire.run(4, 'ended', 'completed', null, '2027-01-01 03:00:00');
+    expect(views.find(owner.id)!.automation!.lastFailure).toBeNull();
+    fire.run(5, 'ended', 'stopped', null, '2027-01-01 04:00:00');
+    expect(views.find(owner.id)!.automation!.lastFailure).toBe('stopped');
+  });
+
+  it('leaves out the subthreads of fires that are over, unless something in them is for a person', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{}', '{}', 1)
+    `).run(owner.id);
+    const made = ['over', 'at work', 'over, talked in', 'over, talk archived', 'by hand'].map((title) => threads.create({ title, projectId: 1, parentId: owner.id }).id);
+    const [over, atWork, talked, archivedTalk, byHand] = made;
+    const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, child_thread_id) VALUES (7, ?, 'due', 1, ?, ?)");
+    fire.run(1, 'ended', over);
+    fire.run(2, 'started', atWork);
+    fire.run(3, 'failed', talked);
+    fire.run(4, 'ended', archivedTalk);
+    addConversation(talked, 1);
+    addConversation(archivedTalk, 1, { archivedAt: '2027-01-01 00:00:00' });
+
+    const listed = (withoutDoneFires: boolean) => views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires }).threads.map(({ id }) => id).sort();
+    expect(listed(true)).toEqual([owner.id, atWork, talked, byHand].sort());
+    expect(views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires: true }).total).toBe(4);
+    expect(listed(false)).toEqual([owner.id, ...made].sort());
+    const detail = new ThreadViews(views, () => new Map()).detail(owner.id)!;
+    expect(detail.subthreads.map(({ id }) => id).sort()).toEqual([atWork, talked, byHand].sort());
+    expect(detail.doneFireSubthreads).toBe(2);
+  });
+
+  it('keeps a run that is over while something of it is still for a person', () => {
+    const owner = threads.create({ title: 'Automated', projectId: 1 });
+    db.prepare(`
+      INSERT INTO automations (id, thread_id, project_id, name, workflow, default_profile, trigger_json, target_json, max_parallel)
+      VALUES (7, ?, 1, 'Nightly', 'w', 'std', '{}', '{}', 1)
+    `).run(owner.id);
+    const run = db.prepare("INSERT INTO runs (task_id, number, status, engine) VALUES (?, ?, ?, 'steps')");
+    const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, child_thread_id, run_id) VALUES (7, ?, 'due', 1, 'ended', ?, ?)");
+    const made = ['over', 'gone on and waiting', 'gone on and done', 'with a window', 'with a schedule left'].map((title, index) => {
+      const id = threads.create({ title, projectId: 1, parentId: owner.id }).id;
+      fire.run(index + 1, id, Number(run.run(id, 1, 'review').lastInsertRowid));
+      return id;
+    });
+    const [, waiting, later, window, scheduled] = made;
+    run.run(waiting, 2, 'waiting_input');
+    run.run(later, 2, 'review');
+    db.prepare("INSERT INTO windows (owner_type, task_id, server_name, tmux_target, label) VALUES ('task', ?, 'local', 's:w', 'w')").run(window);
+    addConversation(scheduled, 1, { forStep: true });
+    db.prepare('UPDATE sessions SET schedules_left = 1 WHERE task_id = ?').run(scheduled);
+
+    const kept = [waiting, later, window, scheduled].sort();
+    const listed = views.list({ archived: false, limit: 50, offset: 0, withoutDoneFires: true }).threads.map(({ id }) => id);
+    expect(listed.sort()).toEqual([owner.id, ...kept].sort());
+    expect(new ThreadViews(views, () => new Map()).detail(owner.id)!.subthreads.map(({ id }) => id).sort()).toEqual(kept);
+  });
+
+  // Not by the time taken: by what SQLite was compiled to do for each thread.
+  it('goes through no table, and no list, once for each thread', () => {
+    const queries: string[] = [];
+    const prepare = db.prepare.bind(db);
+    const spy = vi.spyOn(db, 'prepare').mockImplementation(((sql: string) => { queries.push(sql); return prepare(sql); }) as typeof db.prepare);
+    views.list({ archived: false, limit: 500, offset: 0, withoutDoneFires: true });
+    views.children(1);
+    views.doneFireChildren(1);
+    spy.mockRestore();
+    expect(queries.length).toBeGreaterThan(3);
+
+    for (const sql of queries) {
+      const values = Array<number>((sql.match(/\?/g) ?? []).length).fill(1);
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values) as { id: number; parent: number; detail: string }[];
+      const perRow = (id: number): boolean => {
+        const node = plan.find((row) => row.id === id);
+        // A list that does not depend on the row is made once, wherever it stands.
+        return !!node && !node.detail.startsWith('LIST SUBQUERY') && (node.detail.startsWith('CORRELATED') || perRow(node.parent));
+      };
+      expect(plan.filter((row) => row.detail.startsWith('SCAN') && perRow(row.parent)).map((row) => row.detail)).toEqual([]);
+
+      // A list looked in and then gone through from its start, with nothing asked in between, is gone through for every row
+      // that is not in it. A pair of columns looked for in a list does that.
+      const steps = db.prepare(`EXPLAIN ${sql}`).all(...values) as { opcode: string; p1: number }[];
+      const through = steps.filter((step, index) => step.opcode === 'Rewind' && steps[index - 1]?.opcode === 'Found' && steps[index - 1].p1 === step.p1);
+      expect(through).toEqual([]);
+    }
+  });
+
   it('loads conversation rows with one JSON parameter above SQLite bind limits', () => {
     const taskIds = Array.from({ length: 32_768 }, (_, index) => index + 1);
     expect(views.conversations(taskIds)).toEqual([]);

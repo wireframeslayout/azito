@@ -85,7 +85,7 @@ const automationRoutes: FastifyPluginCallback<AutomationRouteOptions> = (fastify
   }), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/fires/:fireId/cancel', async (request, reply) => answer(reply, async () => ({
-    fire: await service.cancelFire(Number(request.params.id), Number(request.params.fireId), actorOf(request)),
+    fire: await service.cancelFire(Number(request.params.id), Number(request.params.fireId), actorOf(request), request.query.state),
   })), options);
 
   registerRoute(fastify, 'POST /api/automations/:id/preview', async (request, reply) => (

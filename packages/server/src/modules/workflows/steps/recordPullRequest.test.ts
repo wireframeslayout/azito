@@ -70,6 +70,9 @@ describe('the pull request of a run that pushed', { timeout: 60_000 }, () => {
     await until(() => prUrl(run) !== null, 'the pull request to be recorded');
     expect(prUrl(run)).toBe('https://github.com/o/r/pull/3');
     expect(heads).toEqual([starter.progress(run.threadId, run.runId).branch]);
+    // Also as a reference of the thread, without anything else having to touch it.
+    expect(harness.db.prepare("SELECT target FROM thread_references WHERE thread_id = ? AND kind = 'pull_request'").all(run.threadId))
+      .toEqual([{ target: expect.stringContaining('https://github.com/o/r/pull/3') }]);
   });
 
   it('is not recorded when it is of another branch or of a fork', async () => {

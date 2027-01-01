@@ -34,12 +34,12 @@ export default function BatchOwnerNotice({ threadId, parent, batch, isVisible }:
     onActionUpdated: ({ threadId: id }) => { if (id === parent.id || id === threadId) run.request(); },
   });
   const item = run.data?.steps.flatMap((step) => step.items ?? []).find((each) => each.threadId === threadId);
-  const settled = batch.state === 'done' || batch.state === 'skipped';
+  const said = batch.state === 'done' ? 'thread.batch.afterDone' : batch.state === 'skipped' ? 'thread.batch.afterSkipped' : 'thread.batch.notice';
   const waiting = item?.waitingItem ?? null;
   return (
     <div className="thread-notice">
       <Notice tone="info" action={(
-        <>
+        <div className="thread-batch-actions">
           {waiting && (
             <Button size="sm" variant="primary" onClick={() => {
               // The parent's list has those of its sub-threads too.
@@ -50,14 +50,14 @@ export default function BatchOwnerNotice({ threadId, parent, batch, isVisible }:
               {t('thread.batch.answer')}
             </Button>
           )}
-          <Button size="sm" onClick={() => openThread({ threadId: parent.id, title: parent.title, runId: batch.runId, focus: true })}>
+          <Button size="sm" onClick={() => openThread({ threadId: parent.id, title: parent.title, showRun: batch.runId, focus: true })}>
             {t('thread.batch.open')}
           </Button>
-        </>
+        </div>
       )}
       sub={item?.current ? <VisibleText text={t('thread.batch.now', { step: item.current.label })} oneLine /> : undefined}
       >
-        {t(settled ? 'thread.batch.after' : 'thread.batch.notice', { title: parent.title })}
+        {t(said, { title: parent.title })}
       </Notice>
     </div>
   );

@@ -8,6 +8,13 @@ import type { RunTarget } from '../snapshot/RunSnapshotContent';
 import { heldBranch } from '../start/checkWorkspace';
 import type { StepWorkspace } from '../steps/runtime/StepWorkspace';
 
+/** A branch in the way of a new worktree's run: where it is, and a free name the start does not take for an attempt's. */
+export interface HeldBranch {
+  branch: string;
+  repository: string;
+  renameTo: string;
+}
+
 /** What the coordinator reads and prepares on the parent's server. */
 export interface BatchWorkspace {
   /** The parent run's worktree (made when it is not there yet), with the commit its work branch is at. */
@@ -23,7 +30,22 @@ export interface BatchWorkspace {
   /** Takes the registration of the thread's worktree off git's list where its folder is gone; branches are not touched. */
   forgetGoneWorktree(target: RunTarget, threadId: number): Promise<void>;
   /** The branch of an earlier run of the thread that a new worktree's run would be refused for, and where it is. */
-  heldBranch(target: RunTarget, threadId: number, baseBranch: string): Promise<{ branch: string; repository: string } | null>;
+  heldBranch(target: RunTarget, threadId: number, baseBranch: string): Promise<HeldBranch | null>;
+}
+
+/**
+ * `saved/<branch>`, numbered until no branch has it. git keeps no branch under the name of another, so a branch called
+ * `saved` rules that folder out and the next is tried.
+ */
+export function freeBranchName(branch: string, taken: readonly string[]): string {
+  const clashes = (name: string): boolean => taken.some((other) => (
+    other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`)
+  ));
+  const folder = ['saved', 'kept', 'azito-saved', 'azito-kept'].find((each) => !taken.includes(each));
+  if (folder === undefined) throw new Error('No folder for the renamed branch: every candidate is a branch itself');
+  let name = `${folder}/${branch}`;
+  for (let number = 2; clashes(name); number += 1) name = `${folder}/${branch}-${number}`;
+  return name;
 }
 
 export function createBatchWorkspace(
@@ -95,7 +117,11 @@ export function createBatchWorkspace(
     async heldBranch(target, threadId, baseBranch) {
       const { transport, dir } = await placeOf(target, threadId);
       const branch = await heldBranch(transport, dir, threadId, baseBranch);
-      return branch === null ? null : { branch, repository: dir };
+      if (branch === null) return null;
+      const listed = await runGit(transport, dir, ['for-each-ref', '--format=%(refname)', 'refs/heads']);
+      if (listed.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(listed)}`);
+      const taken = listed.stdout.split('\n').map((line) => line.trim().replace(/^refs\/heads\//, '')).filter((line) => line !== '');
+      return { branch, repository: dir, renameTo: freeBranchName(branch, taken) };
     },
     uncommittedFiles,
   };

@@ -7,7 +7,7 @@ import i18n from '../i18n';
 // always been treated as UTC here, so that behavior is preserved.
 const TZ_SUFFIX = /(?:[Zz]|[+-]\d{2}:?\d{2})$/;
 
-function parseDateString(input: string): Date {
+export function parseServerDate(input: string): Date {
   const trimmed = input.trim();
   if (TZ_SUFFIX.test(trimmed)) {
     return new Date(trimmed);
@@ -20,7 +20,7 @@ function parseDateString(input: string): Date {
 }
 
 export function formatRelativeTime(input: string | number | Date, language?: string): string {
-  const d = typeof input === 'string' ? parseDateString(input)
+  const d = typeof input === 'string' ? parseServerDate(input)
     : typeof input === 'number' ? new Date(input)
     : input;
 

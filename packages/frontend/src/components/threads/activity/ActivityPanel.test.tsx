@@ -77,7 +77,7 @@ const requests = (name: Name) => vi.mocked(callApiWithStatus).mock.calls.filter(
 
 const open = vi.fn();
 const detail = {
-  ...aThread(612), parent: null, subthreads: [], conversationList: [], hasAutomation: false,
+  ...aThread(612), parent: null, subthreads: [], conversationList: [], hasAutomation: false, doneFireSubthreads: 0,
 } as ThreadDetail;
 const host = (threadId = 612): ActivityHost => ({
   threadId,

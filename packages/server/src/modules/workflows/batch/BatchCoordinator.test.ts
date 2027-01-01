@@ -24,6 +24,8 @@ import { TaskThreadRunCloser } from '../../tasks/TaskThreadRunCloser';
 import { ThreadArchiveService } from '../../threads/ThreadArchiveService';
 import { runItemSource } from '../../held-answers/sources/runItemSource';
 import { WaitingBatchItems } from './waitingBatchItems';
+import type { HeldBranch } from './batchWorkspace';
+import { atWork } from '../../../app/testing/batchGit';
 import { BatchCoordinator } from './BatchCoordinator';
 
 beforeEach(() => setUpBatch(2));
@@ -107,17 +109,26 @@ describe('a batch of sub-threads', { timeout: 120_000 }, () => {
 
     // A commit left on the branch of an attempt is not given up with its folder.
     const [, second] = childRuns(a);
-    // The place is written down before the worktree is made.
-    await until(() => worktreeOf(second.id) !== null && fs.existsSync(path.join(worktreeOf(second.id), '.git')), 'the worktree of the second attempt');
-    const folder = worktreeOf(second.id);
+    const folder = await atWork(a, 2);
     fs.writeFileSync(path.join(folder, 'work.txt'), 'work\n');
     git(folder, 'add', '-A');
     git(folder, 'commit', '-qm', 'work');
     await starter.stop(a, second.id);
     await stateIs(run, a, 'confirm');
     fs.rmSync(folder, { recursive: true, force: true });
-    const { retry } = await source().detail(String(itemOf(run, a).id)) as { retry: { heldBranch: { branch: string; repository: string } } };
-    expect(retry.heldBranch).toEqual({ branch: expect.stringMatching(/^task\//), repository: fixture.project });
+    const heldOf = async () => (await source().detail(String(itemOf(run, a).id)) as { retry: { heldBranch: HeldBranch | null } }).retry.heldBranch;
+    const shown = (await heldOf())!;
+    expect(shown).toEqual({ branch: expect.stringMatching(/^task\//), repository: fixture.project, renameTo: `saved/${shown.branch}` });
+    // A name somebody has taken meanwhile is not the one shown.
+    git(fixture.project, 'branch', shown.renameTo, 'main');
+    const held = (await heldOf())!;
+    expect(held.renameTo).toBe(`saved/${shown.branch}-2`);
+
+    // The command as the screen shows it, then the choice it was shown for.
+    git(held.repository, 'branch', '-m', held.branch, held.renameTo);
+    expect(await heldOf()).toBeNull();
+    await answer(itemOf(run, a).id, 'retry');
+    await started(a, 3);
   });
 
   it('asks about what failed, and skipping says what becomes of what waits for it', async () => {

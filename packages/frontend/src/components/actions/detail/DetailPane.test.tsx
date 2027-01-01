@@ -936,6 +936,22 @@ describe('each source', () => {
     expect(post).toMatchObject({ answer: { action: 'remerge' } });
   });
 
+  it('a sub-thread whose earlier branch is in the way: the command to rename it, and no new worktree promised', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch: 'task/g2-2-a', repository: '/repo', renameTo: 'saved/task/g2-2-a' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('git branch -m task/g2-2-a saved/task/g2-2-a');
+      expect(detail()).not.toHaveTextContent('A new worktree');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
   it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {
     const choices = [
       { id: 'start', label: 'start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } },

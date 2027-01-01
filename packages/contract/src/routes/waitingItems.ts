@@ -69,7 +69,12 @@ const runItemDetailSchema = z.object({
     /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */
     takenPath: z.string().nullable(),
     /** A branch of an earlier attempt that holds work: a new worktree is refused until it is renamed, in `repository`. */
-    heldBranch: z.object({ branch: z.string(), repository: z.string() }).nullable(),
+    heldBranch: z.object({
+      branch: z.string(),
+      repository: z.string(),
+      /** A name no branch has, and that the start does not take for an attempt's branch. */
+      renameTo: z.string(),
+    }).nullable(),
   }),
 });
 

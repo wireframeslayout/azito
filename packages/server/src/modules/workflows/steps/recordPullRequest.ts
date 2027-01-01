@@ -4,6 +4,7 @@ import type { RemotePullRequest } from '../../git/providers/types';
 import type { IProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import type { RunRef } from '../../runs/Run';
 import { writeStepsRun } from '../../runs/runWrite';
+import { SqliteThreadReferenceRepository } from '../../threads/references/SqliteThreadReferenceRepository';
 import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 
@@ -21,7 +22,11 @@ export async function findOwnPullRequest(
 }
 
 export function setRunPullRequest(db: SqliteDatabase, run: RunRef, url: string): void {
-  writeStepsRun(db, run, () => db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(url, run.runId));
+  writeStepsRun(db, run, () => {
+    db.prepare('UPDATE runs SET pr_url = ? WHERE id = ?').run(url, run.runId);
+    // The thread lists the pull requests of its runs.
+    new SqliteThreadReferenceRepository(db).syncAutomatic(run.taskId);
+  });
 }
 
 /**

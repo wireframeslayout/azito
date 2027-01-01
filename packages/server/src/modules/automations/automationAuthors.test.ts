@@ -315,7 +315,7 @@ describe('trying an issue', { timeout: 180_000 }, () => {
     const due = () => fires().find((fire) => fire.kind === 'due')!;
     await until(() => due().reason === 'trial_running', 'the fire to wait for the trial', 60_000);
     expect(due().state).toBe('reserved');
-    expect((await post('/trial/preview', { issue: 1 })).json()).toMatchObject({ code: 'issue_has_open_fire' });
+    expect((await post('/trial/preview', { issue: 1 })).json()).toMatchObject({ code: 'issue_has_open_fire', fire: { number: 1 } });
     await starter.stop(trial.childThreadId!, trial.runId!);
     await hub.parts.runner.recover();
     await until(() => due().state === 'started', 'the fire to start', 60_000);

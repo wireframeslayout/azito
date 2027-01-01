@@ -35,7 +35,7 @@ vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => mocks.open 
 const listed = (threads: ReturnType<typeof aThread>[]) => ({
   threads, loaded: true, complete: true, stale: false, error: null, refresh: () => {},
 });
-const detail = (id: number) => ({ ...aThread(id), parent: null, subthreads: [], conversationList: [], hasAutomation: false });
+const detail = (id: number) => ({ ...aThread(id), parent: null, subthreads: [], conversationList: [], hasAutomation: false, doneFireSubthreads: 0 });
 
 async function mount() {
   const router = createMemoryRouter([{ path: '*', element: <ThreadTree fallbackFocus={() => mocks.fallback} /> }]);

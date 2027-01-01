@@ -679,6 +679,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -721,6 +730,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -787,11 +811,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -8999,6 +9025,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -9041,6 +9076,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -9107,11 +9157,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -16243,6 +16295,15 @@
                               "trial"
                             ]
                           },
+                          "trigger": {
+                            "type": "string",
+                            "enum": [
+                              "schedule",
+                              "issue",
+                              "trial",
+                              "rerun"
+                            ]
+                          },
                           "state": {
                             "type": "string",
                             "enum": [
@@ -16285,6 +16346,21 @@
                             "type": [
                               "number",
                               "null"
+                            ]
+                          },
+                          "childThread": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "archived",
+                                  "gone"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "runId": {
@@ -16351,11 +16427,13 @@
                           "id",
                           "number",
                           "kind",
+                          "trigger",
                           "state",
                           "outcome",
                           "reason",
                           "reasonDetail",
                           "childThreadId",
+                          "childThread",
                           "runId",
                           "cancelRequested",
                           "createdAt",
@@ -51564,7 +51642,7 @@
     },
     "/api/threads": {
       "get": {
-        "summary": "Threads ordered by recent activity. `none` selects threads without a project or parent.",
+        "summary": "Threads ordered by recent activity. `none` selects threads without a project or parent. The subthreads of automation fires that are over and hold nothing for a person are left out unless `doneFires` is `include`.",
         "parameters": [
           {
             "name": "projectId",
@@ -51610,6 +51688,15 @@
                 "true",
                 "false"
               ]
+            }
+          },
+          {
+            "name": "doneFires",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "include"
             }
           },
           {
@@ -51843,6 +51930,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -51860,7 +52007,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -52344,6 +52492,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -52572,6 +52780,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -52589,7 +52857,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -52654,6 +52923,11 @@
                     "hasAutomation": {
                       "type": "boolean"
                     },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "conversationId": {
                       "anyOf": [
                         {
@@ -52683,10 +52957,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
                     "hasAutomation",
+                    "doneFireSubthreads",
                     "conversationId"
                   ]
                 }
@@ -53750,6 +54026,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -53978,6 +54314,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -53995,7 +54391,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -54059,6 +54456,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -54077,10 +54479,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -54472,6 +54876,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -54700,6 +55164,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -54717,7 +55241,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -54781,6 +55306,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -54799,10 +55329,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -70785,11 +71317,15 @@
                                         },
                                         "repository": {
                                           "type": "string"
+                                        },
+                                        "renameTo": {
+                                          "type": "string"
                                         }
                                       },
                                       "required": [
                                         "branch",
-                                        "repository"
+                                        "repository",
+                                        "renameTo"
                                       ]
                                     },
                                     {
@@ -82956,6 +83492,23 @@
               "type": "string",
               "pattern": "^[1-9][0-9]*$"
             }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting_approval",
+                "reserved",
+                "started",
+                "ended",
+                "skipped",
+                "failed",
+                "cancelled"
+              ]
+            }
           }
         ],
         "responses": {
@@ -82980,6 +83533,15 @@
                           "enum": [
                             "due",
                             "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
                           ]
                         },
                         "state": {
@@ -83024,6 +83586,21 @@
                           "type": [
                             "number",
                             "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "runId": {
@@ -83090,11 +83667,13 @@
                         "id",
                         "number",
                         "kind",
+                        "trigger",
                         "state",
                         "outcome",
                         "reason",
                         "reasonDetail",
                         "childThreadId",
+                        "childThread",
                         "runId",
                         "cancelRequested",
                         "createdAt",
@@ -83348,6 +83927,170 @@
                           "message"
                         ]
                       }
+                    },
+                    "fire": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "number": {
+                          "type": "number"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "due",
+                            "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting_approval",
+                            "reserved",
+                            "started",
+                            "ended",
+                            "skipped",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "completed",
+                                "stopped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "childThreadId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "runId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "cancelRequested": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "number",
+                        "kind",
+                        "trigger",
+                        "state",
+                        "outcome",
+                        "reason",
+                        "reasonDetail",
+                        "childThreadId",
+                        "childThread",
+                        "runId",
+                        "cancelRequested",
+                        "createdAt",
+                        "endedAt",
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
+                      ]
                     }
                   },
                   "required": [
@@ -85573,6 +86316,15 @@
                             "trial"
                           ]
                         },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
                         "state": {
                           "type": "string",
                           "enum": [
@@ -85615,6 +86367,21 @@
                           "type": [
                             "number",
                             "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "runId": {
@@ -85681,11 +86448,13 @@
                         "id",
                         "number",
                         "kind",
+                        "trigger",
                         "state",
                         "outcome",
                         "reason",
                         "reasonDetail",
                         "childThreadId",
+                        "childThread",
                         "runId",
                         "cancelRequested",
                         "createdAt",
@@ -85943,6 +86712,271 @@
                     "preview": {
                       "type": "object",
                       "properties": {
+                        "automation": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "threadId": {
+                              "type": "number"
+                            },
+                            "projectId": {
+                              "type": "number"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "workflow": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "defaultProfile": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            "serverName": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "baseBranch": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "trigger": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedule"
+                                    },
+                                    "days": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "const": "daily"
+                                        },
+                                        {
+                                          "type": "string",
+                                          "const": "weekdays"
+                                        },
+                                        {
+                                          "minItems": 1,
+                                          "maxItems": 7,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 6
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    "times": {
+                                      "minItems": 1,
+                                      "maxItems": 4,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                                      }
+                                    },
+                                    "timeZone": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "days",
+                                    "times",
+                                    "timeZone"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "issue"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ]
+                                }
+                              ]
+                            },
+                            "target": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "fixed"
+                                    },
+                                    "request": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100000
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "request"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "issues"
+                                    },
+                                    "repositoryId": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "labels": {
+                                      "maxItems": 20,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100,
+                                        "pattern": "^[^,]+$"
+                                      }
+                                    },
+                                    "allowedAuthors": {
+                                      "maxItems": 100,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "type": "string",
+                                            "enum": [
+                                              "github",
+                                              "gitlab"
+                                            ]
+                                          },
+                                          "host": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 253
+                                          },
+                                          "userId": {
+                                            "type": "integer",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "user",
+                                              "bot"
+                                            ]
+                                          },
+                                          "login": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 100
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "host",
+                                          "userId",
+                                          "kind",
+                                          "login"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "repositoryId",
+                                    "labels",
+                                    "allowedAuthors"
+                                  ]
+                                }
+                              ]
+                            },
+                            "maxParallel": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3
+                            },
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rev": {
+                              "type": "number"
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "threadId",
+                            "projectId",
+                            "name",
+                            "workflow",
+                            "defaultProfile",
+                            "serverName",
+                            "baseBranch",
+                            "trigger",
+                            "target",
+                            "maxParallel",
+                            "enabled",
+                            "pausedReason",
+                            "rev",
+                            "nextRunAt",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        },
                         "workflow": {
                           "anyOf": [
                             {
@@ -86245,6 +87279,53 @@
                             "skipPr",
                             "continues",
                             "repository"
+                          ]
+                        },
+                        "issueRepository": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "number"
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "owner": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "repoName": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "tokenSummary": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "provider",
+                                "url",
+                                "owner",
+                                "repoName",
+                                "tokenSummary"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "contents": {
@@ -86657,14 +87738,180 @@
                         }
                       },
                       "required": [
+                        "automation",
                         "workflow",
                         "steps",
                         "target",
+                        "issueRepository",
                         "contents",
                         "problems",
                         "number",
                         "fingerprint",
                         "issue"
+                      ]
+                    },
+                    "fire": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "number": {
+                          "type": "number"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "due",
+                            "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting_approval",
+                            "reserved",
+                            "started",
+                            "ended",
+                            "skipped",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "completed",
+                                "stopped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "childThreadId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "runId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "cancelRequested": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "number",
+                        "kind",
+                        "trigger",
+                        "state",
+                        "outcome",
+                        "reason",
+                        "reasonDetail",
+                        "childThreadId",
+                        "childThread",
+                        "runId",
+                        "cancelRequested",
+                        "createdAt",
+                        "endedAt",
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
                       ]
                     }
                   },
@@ -86758,6 +88005,271 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "automation": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "threadId": {
+                          "type": "number"
+                        },
+                        "projectId": {
+                          "type": "number"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "workflow": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "defaultProfile": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "serverName": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "baseBranch": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "trigger": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "schedule"
+                                },
+                                "days": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "const": "daily"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "const": "weekdays"
+                                    },
+                                    {
+                                      "minItems": 1,
+                                      "maxItems": 7,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 6
+                                      }
+                                    }
+                                  ]
+                                },
+                                "times": {
+                                  "minItems": 1,
+                                  "maxItems": 4,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                                  }
+                                },
+                                "timeZone": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "days",
+                                "times",
+                                "timeZone"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "issue"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            }
+                          ]
+                        },
+                        "target": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "fixed"
+                                },
+                                "request": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100000
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "request"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "issues"
+                                },
+                                "repositoryId": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "labels": {
+                                  "maxItems": 20,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 100,
+                                    "pattern": "^[^,]+$"
+                                  }
+                                },
+                                "allowedAuthors": {
+                                  "maxItems": 100,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "provider": {
+                                        "type": "string",
+                                        "enum": [
+                                          "github",
+                                          "gitlab"
+                                        ]
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 253
+                                      },
+                                      "userId": {
+                                        "type": "integer",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "user",
+                                          "bot"
+                                        ]
+                                      },
+                                      "login": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100
+                                      }
+                                    },
+                                    "required": [
+                                      "provider",
+                                      "host",
+                                      "userId",
+                                      "kind",
+                                      "login"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "repositoryId",
+                                "labels",
+                                "allowedAuthors"
+                              ]
+                            }
+                          ]
+                        },
+                        "maxParallel": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 3
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "pausedReason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rev": {
+                          "type": "number"
+                        },
+                        "nextRunAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "threadId",
+                        "projectId",
+                        "name",
+                        "workflow",
+                        "defaultProfile",
+                        "serverName",
+                        "baseBranch",
+                        "trigger",
+                        "target",
+                        "maxParallel",
+                        "enabled",
+                        "pausedReason",
+                        "rev",
+                        "nextRunAt",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    },
                     "workflow": {
                       "anyOf": [
                         {
@@ -87060,6 +88572,53 @@
                         "skipPr",
                         "continues",
                         "repository"
+                      ]
+                    },
+                    "issueRepository": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "number"
+                            },
+                            "provider": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "owner": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "repoName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "tokenSummary": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "provider",
+                            "url",
+                            "owner",
+                            "repoName",
+                            "tokenSummary"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "contents": {
@@ -87472,9 +89031,11 @@
                     }
                   },
                   "required": [
+                    "automation",
                     "workflow",
                     "steps",
                     "target",
+                    "issueRepository",
                     "contents",
                     "problems",
                     "number",
@@ -87721,6 +89282,170 @@
                           "message"
                         ]
                       }
+                    },
+                    "fire": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "number"
+                        },
+                        "number": {
+                          "type": "number"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "due",
+                            "trial"
+                          ]
+                        },
+                        "trigger": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "issue",
+                            "trial",
+                            "rerun"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "waiting_approval",
+                            "reserved",
+                            "started",
+                            "ended",
+                            "skipped",
+                            "failed",
+                            "cancelled"
+                          ]
+                        },
+                        "outcome": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "completed",
+                                "stopped"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "childThreadId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "childThread": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "open",
+                                "archived",
+                                "gone"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "runId": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "cancelRequested": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "endedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "issue": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "number": {
+                                  "type": "number"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "author": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "number",
+                                "title",
+                                "author"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unattendedAuthor": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "rerunOf": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "number",
+                        "kind",
+                        "trigger",
+                        "state",
+                        "outcome",
+                        "reason",
+                        "reasonDetail",
+                        "childThreadId",
+                        "childThread",
+                        "runId",
+                        "cancelRequested",
+                        "createdAt",
+                        "endedAt",
+                        "issue",
+                        "unattendedAuthor",
+                        "rerunOf"
+                      ]
                     }
                   },
                   "required": [
@@ -113574,6 +115299,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -113802,6 +115587,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -113819,7 +115664,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -113883,6 +115729,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     },
                     "keptWorktrees": {
                       "type": "array",
@@ -113951,10 +115802,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -115710,6 +117563,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -115938,6 +117851,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -115955,7 +117928,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -116019,6 +117993,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -116037,10 +118016,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }
@@ -116504,6 +118485,66 @@
                         }
                       ]
                     },
+                    "automation": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "pausedReason": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "nextRunAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "timeZone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "waitingApproval": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "lastFailure": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "failed",
+                                    "stopped"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "pausedReason",
+                            "nextRunAt",
+                            "timeZone",
+                            "waitingApproval",
+                            "lastFailure"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parent": {
                       "anyOf": [
                         {
@@ -116732,6 +118773,66 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "automation": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "enabled": {
+                                    "type": "boolean"
+                                  },
+                                  "pausedReason": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "nextRunAt": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "timeZone": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "waitingApproval": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "lastFailure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "failed",
+                                          "stopped"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "enabled",
+                                  "pausedReason",
+                                  "nextRunAt",
+                                  "timeZone",
+                                  "waitingApproval",
+                                  "lastFailure"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -116749,7 +118850,8 @@
                           "openSubthreads",
                           "openActions",
                           "run",
-                          "batch"
+                          "batch",
+                          "automation"
                         ]
                       }
                     },
@@ -116813,6 +118915,11 @@
                     },
                     "hasAutomation": {
                       "type": "boolean"
+                    },
+                    "doneFireSubthreads": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -116831,10 +118938,12 @@
                     "openActions",
                     "run",
                     "batch",
+                    "automation",
                     "parent",
                     "subthreads",
                     "conversationList",
-                    "hasAutomation"
+                    "hasAutomation",
+                    "doneFireSubthreads"
                   ]
                 }
               }

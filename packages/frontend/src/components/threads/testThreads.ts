@@ -7,7 +7,7 @@ export const at = (n: number): string => `2027-01-01 ${String(Math.floor(n / 60)
 export const aThread = (id: number, over: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id, title: `thread ${id}`, projectId: 1, parentId: null, mainSessionId: null, archivedAt: null, archivedWithParent: false,
   createdAt: at(0), updatedAt: at(0), lastActivityAt: at(id), conversations: { open: 0, working: 0, waiting: 0 }, openSubthreads: 0,
-  openActions: { confirm: 0, todo: 0 }, run: null, batch: null, ...over,
+  openActions: { confirm: 0, todo: 0 }, run: null, batch: null, automation: null, ...over,
 });
 
 export const aChat = (id: number, taskId: number, over: Partial<ChatSession> = {}): ChatSession => ({
