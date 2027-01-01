@@ -85,6 +85,30 @@ describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
     expect(starter.candidates(newThread())).toEqual([]);
   });
 
+  it('says whether a step of the batch\'s own workflow pushes', async () => {
+    const dir = path.join(fixture.root, 'workflows');
+    const pushing = `${BATCH.replace('name = "batch"', 'name = "pushing"')}
+[[steps]]
+id = "check"
+skill = "plan-skill"
+after = ["items"]
+confirm = true
+
+[[steps]]
+id = "push"
+skill = "impl-skill"
+after = ["check"]
+writes = true
+verify = "push"
+`;
+    fs.writeFileSync(path.join(dir, 'pushing.toml'), pushing);
+    const parent = newThread();
+    const items = [item(sub(parent, 'One'))];
+
+    expect((await starter.preview(parent, batch(items))).batch!.pushes).toBe(false);
+    expect((await starter.preview(parent, asked({ workflow: 'pushing', items }))).batch!.pushes).toBe(true);
+  });
+
   it('asks for the sub-threads where none are listed', async () => {
     const preview = await starter.preview(newThread(), asked({ workflow: 'batch' }));
     expect(preview.problems.map((p) => p.code)).toEqual(['items_required']);
