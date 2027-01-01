@@ -9,7 +9,7 @@ An automation is a workflow, what it works on and what starts it. One time it ru
 - **Turn it off**: one press. You are asked whether to stop runs at work only when there are some.
 - **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
 - **Where the pull request goes** is part of what is approved. When it changes, the automation stops the next time with “the settings changed” and has to be checked and turned on again (once a base branch that was only local has been pushed to `origin`, for example).
-- **Times that passed while the hub was off**: only the newest within the last 24 hours runs, once the hub has started. Older ones are only listed as not run. The same holds for the time spent on an earlier version. Turn the automation off before you stop the hub or go back if you do not want that.
+- **Times that passed while the hub was off**: only the newest within the last 24 hours runs, once the hub has started. The others do not run and are not listed (where none is that recent, the one time it was waiting for is listed as skipped). The same holds for the time spent on an earlier version. Turn the automation off before you stop the hub or go back if you do not want that.
 - A batch (a workflow over several targets) cannot be automated.
 - A read-only device does not show any of this.
 
