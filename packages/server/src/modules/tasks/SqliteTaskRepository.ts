@@ -249,6 +249,14 @@ export class SqliteTaskRepository implements ITaskRepository, ITaskDecisionRepos
     return row ? this.toEntity(row) : null;
   }
 
+  batchOwner(taskId: number): number | null {
+    return this.runs.batchOwner(taskId);
+  }
+
+  holdsBatch(taskId: number): boolean {
+    return this.runs.holdsBatch(taskId);
+  }
+
   stepsHold(taskId: number): StepsHold | null {
     return this.runs.stepsHold(taskId);
   }

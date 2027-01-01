@@ -6,12 +6,12 @@ import { answerSchema } from './agentSessions';
 
 // Answers kept for a few seconds, during which they can be taken back, before they are given. `access`: the operator only.
 
-export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval', 'run_step']);
+export const heldAnswerSourceSchema = z.enum(['action', 'session_request', 'wiki_proposal', 'run_decision', 'execution_approval', 'run_step', 'run_item', 'automation_fire']);
 export const heldAnswerStateSchema = z.enum(['held', 'sending', 'sent', 'cancelled', 'returned', 'closed']);
 /** Says how to word a `title` that is only a name. */
 export const titleKeySchema = z.enum(['step', 'plan', 'execution']);
 /** Words a fixed choice in the language of the screen; `label` is for a screen that does not know the key. */
-export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done']);
+export const choiceLabelKeySchema = z.enum(['apply', 'reject', 'done', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop_batch', 'remerge', 'start', 'decline']);
 
 const itemIdSchema = z.string().regex(/^[1-9][0-9]*$/);
 /** `apply` needs the confirmations of what a person has to judge about the proposal. */
@@ -36,12 +36,24 @@ const stepText = z.string()
   .refine((text) => text.trim() !== '', 'must not be blank')
   .refine((text) => [...text].length <= STEP_TEXT_MAX, `${STEP_TEXT_MAX} characters at most`);
 
-/** A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is answered. */
+/**
+ * A confirmation is approved (an evaluation with `choice`, where the row has no answer) or sent back; a question is
+ * answered. Of a push the hub has not found done, it can also be looked at again, or the run stopped.
+ */
 export const runStepAnswerSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('approve'), choice: z.string().min(1).optional() }),
   z.strictObject({ action: z.literal('reject'), comment: stepText }),
   z.strictObject({ action: z.literal('answer'), text: stepText }),
+  z.strictObject({ action: z.literal('recheck') }),
+  z.strictObject({ action: z.literal('stop') }),
 ]);
+/**
+ * A sub-thread of a batch that waits: merged again (when it stopped there), asked again, or gone on without (with what waits for it skipped too, or started
+ * without it), or the whole batch stopped.
+ */
+export const runItemAnswerSchema = z.strictObject({ action: z.enum(['remerge', 'retry', 'skip', 'skip_dependents', 'skip_unlink', 'stop']) });
+/** An issue an automation found: started as it was read, or passed over. */
+export const automationFireAnswerSchema = z.strictObject({ action: z.enum(['start', 'decline']) });
 const holdShape = {
   id: z.uuid(),
   itemId: itemIdSchema,
@@ -58,6 +70,8 @@ const holdSchema = z.discriminatedUnion('source', [
   z.object({ ...holdShape, source: z.literal('run_decision'), answer: runDecisionAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('execution_approval'), answer: executionApprovalAnswerSchema }),
   z.object({ ...holdShape, source: z.literal('run_step'), answer: runStepAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('run_item'), answer: runItemAnswerSchema }),
+  z.object({ ...holdShape, source: z.literal('automation_fire'), answer: automationFireAnswerSchema }),
 ]);
 
 export const heldAnswerSchema = z.object({
@@ -81,6 +95,8 @@ export const itemSchema = z.object({
   title: z.string(),
   /** The command or path a permission request is about, as written; cut with `…` when long. For the list alone. */
   subject: z.string().optional(),
+  /** Why a sub-thread of a batch waits, as the hub wrote it. For the list alone. */
+  reason: z.string().optional(),
   titleKey: titleKeySchema.optional(),
   open: z.boolean(),
   rev: z.string(),

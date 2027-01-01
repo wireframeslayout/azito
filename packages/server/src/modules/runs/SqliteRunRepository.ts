@@ -135,11 +135,29 @@ export class SqliteRunRepository {
   }
 
   /** The newest run of the task whose worktree was made. */
-  lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null } | null {
+  lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null; skipPr: boolean | null } | null {
     const row = this.db.prepare(
-      `SELECT worktree_path AS path, worktree_branch AS branch, server_name AS serverName FROM runs WHERE id = ${lastWorktreeRunSql('?')}`,
-    ).get(taskId) as { path: string; branch: string; serverName: string | null } | undefined;
-    return row ?? null;
+      `SELECT r.worktree_path AS path, r.worktree_branch AS branch, r.server_name AS serverName,
+        CASE WHEN json_valid(s.content) THEN
+            CASE json_extract(s.content, '$.target.task.skipPr') WHEN 1 THEN 1 WHEN 0 THEN 0 ELSE NULL END
+          ELSE NULL END AS skipPr
+       FROM runs r LEFT JOIN run_snapshots s ON s.id = r.approved_snapshot_id AND s.kind = 'execution'
+       WHERE r.id = ${lastWorktreeRunSql('?')}`,
+    ).get(taskId) as { path: string; branch: string; serverName: string | null; skipPr: number | null } | undefined;
+    return row ? { ...row, skipPr: row.skipPr === null ? null : row.skipPr === 1 } : null;
+  }
+
+  /** Whether a run of the task has a PR of the branch on record. */
+  hasPullRequest(taskId: number, branch: string): boolean {
+    return this.db.prepare('SELECT 1 FROM runs WHERE task_id = ? AND worktree_branch = ? AND pr_url IS NOT NULL LIMIT 1')
+      .get(taskId, branch) !== undefined;
+  }
+
+  /** The branch the run of `lastWorktree` started from. */
+  lastWorktreeBase(taskId: number): string | null {
+    const row = this.db.prepare(`SELECT base_branch AS base FROM runs WHERE id = ${lastWorktreeRunSql('?')}`)
+      .get(taskId) as { base: string | null } | undefined;
+    return row?.base ?? null;
   }
 
   /** Null for a task without workflow runs. */
@@ -162,6 +180,27 @@ export class SqliteRunRepository {
         : null,
       branches: branches.map((row) => row.branch),
     };
+  }
+
+  /**
+   * The thread whose batch is carrying this one out, or null. The run asked for with `requestId` is the batch's own and
+   * is not held back.
+   */
+  batchOwner(taskId: number, requestId: string | null = null): number | null {
+    const row = this.db.prepare(`
+      SELECT r.task_id AS id FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      WHERE i.thread_id = ? AND i.ended_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM run_item_attempts a WHERE a.item_id = i.id AND a.start_request_id = ? AND a.ended_at IS NULL)
+    `).get(taskId, requestId) as { id: number } | undefined;
+    return row?.id ?? null;
+  }
+
+  /** Whether a batch of this thread still holds sub-threads. */
+  holdsBatch(taskId: number): boolean {
+    return this.db.prepare(`
+      SELECT 1 FROM run_items i JOIN run_steps s ON s.id = i.run_step_id JOIN runs r ON r.id = s.run_id
+      WHERE r.task_id = ? AND i.ended_at IS NULL LIMIT 1
+    `).get(taskId) !== undefined;
   }
 
   /** Which execution system a run of the task belongs to; null when the task has no such run. */

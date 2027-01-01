@@ -1,15 +1,8 @@
 import type { WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { unsupportedStep } from '../steps/runtime/unsupportedStep';
-import { BATCH_NOT_AVAILABLE, stepKindOf, unavailableReason } from '../steps/stepKinds';
+import { stepKindOf, UNKNOWN_STEP_KIND } from '../steps/stepKinds';
+import { isBatchStart } from '../steps/StepRuntime';
 import { problem, type StartProblem } from './problems';
-
-/** Why the step, of a kind this hub cannot carry out, is not started. */
-export function unavailableProblem(stepId: string, code: string): StartProblem {
-  const message = code === BATCH_NOT_AVAILABLE
-    ? 'This version cannot carry out a batch of sub-threads yet'
-    : `The step "${stepId}" is of a kind this hub cannot carry out`;
-  return problem(code, message, undefined, stepId);
-}
 
 /**
  * What the steps could not be carried out for, found by making what each partner would be given. The steps of the
@@ -24,16 +17,17 @@ export function unsupportedProblems(snapshot: WorkflowRunSnapshot, taskId: numbe
     for (const step of steps) {
       const kind = stepKindOf(step);
       if (!kind) {
-        const code = unavailableReason(step);
-        if (known.some((each) => each.code === code && each.stepId === step.id)) continue;
-        found.set(`${step.id}\0${code}`, unavailableProblem(step.id, code));
+        found.set(`${step.id}\0${UNKNOWN_STEP_KIND}`, problem(UNKNOWN_STEP_KIND, `The step "${step.id}" is of a kind this hub cannot carry out`, undefined, step.id));
         continue;
       }
+      // A batch asks no partner of its own: the steps its sub-threads are run with are in the lists.
+      if (step.kind === 'threads') continue;
       kind.partners(step).forEach((profile, lane) => {
-        const unsupported = unsupportedStep(kind.buildStart({
+        const start = kind.buildStart({
           snapshot: { ...snapshot, steps }, step, taskId, row: { id: 0, runId: 0, attempt: 1, lane, profile },
           comment: null, previous: [], retry: [],
-        }));
+        });
+        const unsupported = isBatchStart(start) ? null : unsupportedStep(start);
         if (!unsupported || (serverRefused && unsupported.code === 'server_unsupported')) return;
         found.set(`${step.id}\0${unsupported.message}`, problem(unsupported.code, unsupported.message, unsupported.detail, step.id));
       });

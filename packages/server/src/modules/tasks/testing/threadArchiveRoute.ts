@@ -8,6 +8,7 @@ import { TaskCleanupService } from '../TaskCleanupService';
 import { TaskThreadRunCloser } from '../TaskThreadRunCloser';
 import type { TasksRouteOptions } from '../routes';
 import type { ITaskRepository, Task } from '../Task';
+import { UNGUARDED_FOLDERS } from './unguardedFolders';
 
 const ARCHIVED_AT = '2026-01-01T00:00:00.000Z';
 
@@ -129,6 +130,7 @@ export function withThreadArchive<T extends ArchiveDeps>(
     windowRepo: options.windowRepo,
     logRepo: options.logRepo,
     taskTempFiles: options.taskTempFiles,
+    folders: UNGUARDED_FOLDERS,
   });
   const closer = new TaskThreadRunCloser({
     stopStepRuns: async () => [],

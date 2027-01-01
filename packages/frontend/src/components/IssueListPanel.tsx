@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { issueRefKey } from '../lib/issueRef';
 import { useTranslation } from 'react-i18next';
 import { callApiAt } from '../api/contractClient';
 import { timeAgo } from '../utils/time';
@@ -340,7 +341,7 @@ export default function IssueListPanel({
                 </div>
                 {(() => {
                   const ref = `${repository.owner}/${repository.repoName}#${issue.number}`;
-                  const linked = linkedTasksByRef?.get(ref);
+                  const linked = linkedTasksByRef?.get(issueRefKey(ref));
                   if (linked && onOpenTask) {
                     return (
                       <button className="raised-surface" onClick={(e) => { e.stopPropagation(); onOpenTask(linked.id, linked.title); }} title={t('issues.viewTaskLink')}

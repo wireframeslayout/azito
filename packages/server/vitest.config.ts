@@ -25,7 +25,8 @@ export default defineConfig({
   // The contract's source, not its built `dist`, which may be older than the source (the routes and openapi.json are checked).
   resolve: { alias: { '@azito/contract': fileURLToPath(new URL('../contract/src/index.ts', import.meta.url)) } },
   test: {
-    setupFiles: ['./src/test/contractCheckSetup.ts'],
+    globalSetup: ['./src/test/migratedDatabaseGlobalSetup.ts'],
+    setupFiles: ['./src/test/contractCheckSetup.ts', './src/test/migratedDatabaseSetup.ts'],
     projects: [
       {
         extends: true,

@@ -43,7 +43,10 @@ describe('active work', () => {
     turn.run(1, 'a');
     turn.run(6, 'b');
     const found = await findActiveWork(databaseSources(db));
-    expect(found).toEqual(['task 6 (waiting_input): t', 'a turn of task 6 has not ended', 'task 6 has a question waiting for an answer']);
+    expect(found).toEqual([
+      'task 6 "t" is waiting for your answer to a question: answer it on the task\'s screen',
+      'a turn of task 6 has not ended', 'task 6 has a question waiting for an answer',
+    ]);
   });
 
   it('reports the work of a row without a project too: hiding it would let an update stop it', async () => {
@@ -59,13 +62,37 @@ describe('active work', () => {
 
     const found = await findActiveWork(databaseSources(db));
     expect(found).toEqual([
-      'task 1 (waiting_input): visible',
-      'task 2 (waiting_input): thread',
+      'task 1 "visible" is waiting for your answer to a question: answer it on the task\'s screen',
+      'task 2 "thread" is waiting for your answer to a question: answer it on the task\'s screen',
       'a turn of task 1 has not ended',
       'a turn of task 2 has not ended',
       'task 1 has a question waiting for an answer',
       'task 2 has a question waiting for an answer',
     ]);
+  });
+
+  it.each([
+    ['running', 'is running: press "Stop" in the thread\'s Workflow tab'],
+    ['phase_review', 'is waiting for you to confirm a step: answer it in Actions, or press "Stop" in the thread\'s Workflow tab'],
+    ['waiting_input', 'is waiting for your answer to a question: answer it in Actions, or press "Stop" in the thread\'s Workflow tab'],
+  ])('names a workflow as one, with what it waits for and where it is stopped: %s', async (status, said) => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    db.prepare("INSERT INTO tasks (id, project_id, title) VALUES (12, 1, 'Filter')").run();
+    db.prepare("INSERT INTO runs (task_id, number, status, engine, pending_questions) VALUES (12, 1, ?, 'steps', ?)")
+      .run(status, status === 'waiting_input' ? '[{"q":1}]' : null);
+    expect(await findActiveWork(databaseSources(db))).toEqual([`workflow of thread 12 "Filter" ${said}`]);
+  });
+
+  it('sends a running task to where it can be stopped: its screen has no button for that status', async () => {
+    const db = new Database(':memory:');
+    applyMigrations(db, {});
+    db.prepare("INSERT INTO projects (id, name) VALUES (1, 'p')").run();
+    db.prepare("INSERT INTO tasks (id, project_id, title) VALUES (4, 1, 'Loop')").run();
+    db.prepare("INSERT INTO runs (task_id, number, status) VALUES (4, 1, 'running')").run();
+    expect(await findActiveWork(databaseSources(db)))
+      .toEqual(['task 4 "Loop" is running: choose "Stop operation" from the menu of its window']);
   });
 
   it('reports a source that fails instead of dropping it', async () => {

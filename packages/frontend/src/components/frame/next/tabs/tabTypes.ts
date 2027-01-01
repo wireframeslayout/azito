@@ -37,7 +37,7 @@ export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
   chat: { projectId: number; sessionId?: number };
   /** A thread, with the conversation last looked at in it. */
-  thread: { threadId: number; sessionId?: number };
+  thread: { threadId: number; sessionId?: number; /** Asked for with the tab, and taken off once done. */ showRun?: number };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   /**
@@ -64,6 +64,8 @@ export interface TabData {
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** The fires of a thread's automation, inside its own tabs only. */
+  'automation-fires': { threadId: number };
   /** The conversations of a thread, inside its own tabs only. */
   conversations: { threadId: number };
   /** The form for another conversation of a thread, inside its own tabs only. */
@@ -87,6 +89,11 @@ export interface TabData {
    * the form has taken them.
    */
   'new-thread': { projectId?: number; serverName?: string; cwd?: string };
+  /**
+   * The form of an automation: of the one being changed, or of a new one of a project, with the workflow it was asked for
+   * with (kept until the form has taken it). Numbers and a name of a workflow only; what is written is a draft.
+   */
+  automation: { automationId?: number; projectId?: number; workflow?: string };
   /** A project's own screen; without `projectId`, what is of no project. */
   project: {
     projectId?: number;

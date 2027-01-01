@@ -1,3 +1,4 @@
+import { NOTHING_MERGED } from '@azito/shared';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { skipsStep } from '../workflowRoutes';
 import type { StepRow } from './StepRow';
@@ -63,6 +64,9 @@ function statusOfAttempt(step: SnapshotStep, all: readonly StepRow[], rows: read
  */
 export function stepProgress(steps: readonly SnapshotStep[], rows: readonly StepRow[]): Map<string, StepProgress> {
   const result = new Map<string, StepProgress>();
+  // A batch that took nothing in, and all that waits for it, also through others: there is nothing to go on with,
+  // whatever else they wait for. Unlike a route not chosen, whose joins go on from the routes that were.
+  const emptied = new Set<string>();
   for (const step of steps) {
     const own = rows.filter((row) => row.stepId === step.id);
     const attempt = own.reduce((max, row) => Math.max(max, row.attempt), 0);
@@ -72,7 +76,9 @@ export function stepProgress(steps: readonly SnapshotStep[], rows: readonly Step
     let status: StepStatus;
     if (deps.every(isSettled)) {
       const ran = (id: string) => result.get(id)!.status === 'complete';
-      if (skipsStep(step, ran, (id) => result.get(id)!.rows[0].choice)) {
+      const behindNothing = step.after.some((id) => emptied.has(id));
+      if (behindNothing) emptied.add(step.id);
+      if (behindNothing || skipsStep(step, ran, (id) => result.get(id)!.rows[0].choice)) {
         result.set(step.id, { step, status: 'skipped', attempt, rows: [], since: after });
         continue;
       }
@@ -82,6 +88,7 @@ export function stepProgress(steps: readonly SnapshotStep[], rows: readonly Step
       const behindFailure = deps.some((dep) => dep.status === 'failed' || dep.status === 'blocked');
       status = behindFailure ? 'blocked' : 'pending';
     }
+    if (status === 'complete' && newest.some((row) => row.reason === NOTHING_MERGED)) emptied.add(step.id);
     result.set(step.id, { step, status, attempt, rows: newest, since: Math.max(0, ...newest.map((row) => row.id)) });
   }
   return result;

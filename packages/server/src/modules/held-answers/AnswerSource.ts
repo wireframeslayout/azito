@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { choiceLabelKeySchema, titleKeySchema } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 
-export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
+export type SourceKind = 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step' | 'run_item' | 'automation_fire';
 
 /** An answer that can be given from a list, as it is sent. */
 export interface AnswerChoice {
@@ -26,6 +26,7 @@ export interface SourceItem {
    * goes only there (never into a held answer, a notice or a log).
    */
   subject?: string;
+  reason?: string;
   /** Set when `title` is only a name, which the screen words by this key. */
   titleKey?: z.infer<typeof titleKeySchema>;
   open: boolean;

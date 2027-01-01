@@ -21,6 +21,7 @@ import type { IExecutionLogRepository } from './ExecutionLog';
 import { NO_CONVERSATIONS } from './testing/noConversations';
 import { mapAppError } from '../../app/mapAppError';
 import { SessionError } from '../sessions/Session';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -80,6 +81,7 @@ function buildArchive(): ThreadArchiveService {
     logRepo: logRepo as unknown as IExecutionLogRepository,
     taskRepo: { stepsHold: () => null },
     taskTempFiles: { hubScanDirs: () => [] } as unknown as TaskTempFiles,
+    folders: UNGUARDED_FOLDERS,
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({
@@ -100,6 +102,7 @@ function makeRouteOpts(): TasksRouteOptions {
   const files = { platform: 'linux' as const, realpath: vi.fn(async (p: string) => p) };
   const opts = {
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     taskRepo,
     muxDriverRegistry: { resolve: vi.fn(() => ({ closeWindow, closePane: vi.fn() })), supportedKinds: () => ['tmux'] },
     projectRepo: { findById: vi.fn(() => projectDetail()), findByProject: vi.fn(() => []) },

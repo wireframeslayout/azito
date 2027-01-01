@@ -1,8 +1,8 @@
-import type { SnapshotAgentStep, SnapshotEvaluateStep, SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
+import type { SnapshotAgentStep, SnapshotEvaluateStep, SnapshotStep, SnapshotThreadsStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { parallelStepIds } from '../stepRules';
 import { isWorkflowStepKind, type WorkflowStepKind } from '../stepKindRules';
 import type { StepRow } from './StepRow';
-import type { PreviousResult, RetryCause, StepStart } from './StepRuntime';
+import type { BatchStart, PartnerStart, PreviousResult, RetryCause, StepStart } from './StepRuntime';
 
 export interface StepStartInput<S extends SnapshotStep = SnapshotStep> {
   snapshot: WorkflowRunSnapshot;
@@ -16,10 +16,10 @@ export interface StepStartInput<S extends SnapshotStep = SnapshotStep> {
 }
 
 /** What a kind of step does. A new kind is one entry in the table below. */
-export interface StepKind<S extends SnapshotStep = SnapshotStep> {
-  /** The profiles the step asks, one for each partner. */
-  partners(step: S): string[];
-  buildStart(input: StepStartInput<S>): StepStart;
+export interface StepKind<S extends SnapshotStep = SnapshotStep, R extends PartnerStart = PartnerStart> {
+  /** The profiles the step asks, one for each row; null for a row no profile is asked for. */
+  partners(step: S): Array<string | null>;
+  buildStart(input: StepStartInput<S>): R;
 }
 
 /** What every kind gives its partner in the same way. */
@@ -34,6 +34,7 @@ function commonStart({ snapshot, step, taskId, row, comment, previous, retry }: 
     attempt: row.attempt,
     lane: row.lane,
     parallel: parallelStepIds(snapshot.steps).has(step.id),
+    ofBatch: snapshot.batch !== undefined,
     modules: snapshot.modules,
     profile: { name: profileName, ...snapshot.profiles[profileName] },
     target: snapshot.target,
@@ -43,7 +44,7 @@ function commonStart({ snapshot, step, taskId, row, comment, previous, retry }: 
   };
 }
 
-const agent: StepKind<SnapshotAgentStep> = {
+const agent: StepKind<SnapshotAgentStep, StepStart> = {
   partners: (step) => step.profiles,
   buildStart(input) {
     const { snapshot, step } = input;
@@ -68,7 +69,7 @@ const evaluationBody = (question: string): string => [
   question,
 ].join('\n');
 
-const evaluate: StepKind<SnapshotEvaluateStep> = {
+const evaluate: StepKind<SnapshotEvaluateStep, StepStart> = {
   partners: (step) => step.profiles,
   buildStart(input) {
     const { step } = input;
@@ -84,17 +85,17 @@ const evaluate: StepKind<SnapshotEvaluateStep> = {
   },
 };
 
-/** A kind this build reads and shows, and cannot carry out yet. */
-interface UnavailableStepKind {
-  unavailable: string;
-}
-
-/** Why a run with a `threads` step is not started, and what a row of one is held with. */
-export const BATCH_NOT_AVAILABLE = 'batch_not_available';
-
-const STEP_KINDS: Record<WorkflowStepKind, StepKind | UnavailableStepKind> = {
-  agent, evaluate, threads: { unavailable: BATCH_NOT_AVAILABLE },
+const threads: StepKind<SnapshotThreadsStep, BatchStart> = {
+  partners: () => [null],
+  buildStart: ({ snapshot, step, taskId, row }) => ({
+    stepRowId: row.id, runId: row.runId, taskId, stepId: step.id, writes: true, target: snapshot.target, batch: snapshot.batch!,
+  }),
 };
+
+/** What a step of a kind this build does not know is held with. */
+export const UNKNOWN_STEP_KIND = 'unknown_step_kind';
+
+const STEP_KINDS: Record<WorkflowStepKind, StepKind> = { agent, evaluate, threads };
 
 /** The kind a step of a snapshot names; null for one this build does not know. */
 export function kindNameOf(step: SnapshotStep): WorkflowStepKind | null {
@@ -102,18 +103,10 @@ export function kindNameOf(step: SnapshotStep): WorkflowStepKind | null {
   return isWorkflowStepKind(name) ? name : null;
 }
 
-/** Null for a kind this build cannot carry out. */
+/** Null for a kind this build does not know. */
 export function stepKindOf(step: SnapshotStep): StepKind | null {
   const name = kindNameOf(step);
-  const kind = name === null ? null : STEP_KINDS[name];
-  return kind === null || 'unavailable' in kind ? null : kind;
-}
-
-/** Why the step cannot be carried out: what a step `stepKindOf` answers null for is held with. */
-export function unavailableReason(step: SnapshotStep): string {
-  const name = kindNameOf(step);
-  const kind = name === null ? null : STEP_KINDS[name];
-  return kind !== null && 'unavailable' in kind ? kind.unavailable : 'unknown_step_kind';
+  return name === null ? null : STEP_KINDS[name];
 }
 
 /** Whether the step is to change files. An evaluation never is. */
@@ -121,7 +114,7 @@ export function writesFiles(step: SnapshotStep): boolean {
   return step.kind !== 'evaluate' && step.writes;
 }
 
-/** How many partners a step asks. A step of a kind nothing can carry out is held on one row. */
+/** How many rows a step asks for at once. A step of an unknown kind is held on one row. */
 export function lanesOf(step: SnapshotStep): number {
   return stepKindOf(step)?.partners(step).length ?? 1;
 }

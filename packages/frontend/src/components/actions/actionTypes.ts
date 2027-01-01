@@ -24,6 +24,14 @@ export const CHOICE_PATHS: Record<NonNullable<Choice['labelKey']>, string> = {
   apply: 'workspace:actions.choice.apply',
   reject: 'workspace:actions.choice.reject',
   done: 'workspace:actions.choice.done',
+  retry: 'workspace:actions.choice.retry',
+  skip: 'workspace:actions.choice.skip',
+  skip_dependents: 'workspace:actions.choice.skipDependents',
+  skip_unlink: 'workspace:actions.choice.skipUnlink',
+  stop_batch: 'workspace:actions.choice.stopBatch',
+  remerge: 'workspace:actions.choice.remerge',
+  start: 'workspace:actions.choice.start',
+  decline: 'workspace:actions.choice.decline',
 };
 
 /** `named` words the title with the name the hub gave, `bare` is for one without a name. */

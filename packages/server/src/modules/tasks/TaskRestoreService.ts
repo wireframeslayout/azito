@@ -1,7 +1,8 @@
 import { generateTaskSlug } from './execution/generateTaskSlug';
 import { RunReplacedError } from '../../shared/runReplaced';
 import type { RunRef } from '../runs/Run';
-import { assertLegacyContinuation } from '../runs/runEngine';
+import type { FolderGuard } from './FolderGuard';
+import { assertLegacyContinuation, assertNotOwnedByBatch } from '../runs/runEngine';
 import { assertUnitMayWork } from '../runs/stepsWork';
 import { unitWorktreeRules } from './execution/TaskWorktreeSetup';
 import type { ITaskRepository, Task } from './Task';
@@ -124,6 +125,7 @@ export interface TaskRestoreDeps {
   hubGitIdentity: GitIdentity | null;
   /** Serializes the start against archiving of the same thread. */
   threadGate: ThreadGate;
+  folders: Pick<FolderGuard, 'resuming'>;
 }
 
 export class TaskRestoreService {
@@ -141,8 +143,15 @@ export class TaskRestoreService {
   async restore(task: Task, log: { warn: (msg: string) => void }, opts?: { threadGateHeld?: boolean }): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
     const taskId = task.id;
     const requestedRun = this.deps.taskRepo.currentRun(taskId);
-    if (opts?.threadGateHeld) return this.restoreLocked(taskId, log, requestedRun);
-    return this.deps.threadGate.withActive(taskId, () => this.restoreLocked(taskId, log, requestedRun));
+    // The restore brings a worker back into the saved folders: refused while one of them is being removed.
+    const restore = () => {
+      const saved = this.deps.taskRepo.findById(taskId);
+      const serverName = saved && resolveTaskServerName(saved, this.deps.projectServerRepo);
+      const locked = () => this.restoreLocked(taskId, log, requestedRun);
+      return serverName ? this.deps.folders.resuming(serverName, [saved.workingDirectory, saved.worktreePath], locked) : locked();
+    };
+    if (opts?.threadGateHeld) return restore();
+    return this.deps.threadGate.withActive(taskId, restore);
   }
 
   private async restoreLocked(taskId: number, log: { warn: (msg: string) => void }, requestedRun: RunRef): Promise<{ tmuxTarget: string; worktreePath: string | null }> {
@@ -152,6 +161,7 @@ export class TaskRestoreService {
     if (!task) throw new Error(`Task ${taskId} not found`);
     if (taskRepo.isReplaced(requestedRun)) throw new RunReplacedError(requestedRun.taskId, requestedRun.runId);
     assertLegacyContinuation(task);
+    assertNotOwnedByBatch(taskId, taskRepo.batchOwner(taskId));
     const hold = taskRepo.stepsHold(taskId);
     if (hold) await assertUnitMayWork(taskId, hold, { serverRepo, transportFactory });
     if (task.status !== 'archived') {

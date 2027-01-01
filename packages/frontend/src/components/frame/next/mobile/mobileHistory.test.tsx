@@ -52,7 +52,7 @@ describe('the history of the narrow screen', () => {
     const { set, now } = mount('/', 1);
     await run(() => layers.openSheet('tabs:'));
     await set({ tabs: 0 });
-    expect(now()).toEqual({ list: true, unprompted: true, sheet: null });
+    expect(now()).toEqual({ list: true, unprompted: true, sheet: null, detail: null });
   });
 
   it('does what was chosen in a sheet only once the sheet has left the history', async () => {

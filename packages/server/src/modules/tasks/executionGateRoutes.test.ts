@@ -10,6 +10,8 @@ import type { Task } from './Task';
 import { ExecutionGateDeniedError } from './execution/ExecutionGate';
 import { TaskOriginationService } from './origination/TaskOriginationService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 // Covers Issue #328's client-facing surface on the tasks routes: input_trust
 // must never be settable from a request body (only server-side code paths —
@@ -89,6 +91,8 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     countChildrenInGeneration: vi.fn(() => 0),
     clearTmuxWindowIfMatches: vi.fn(() => true),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn(() => true),
   };
   // A real TaskOriginationService wrapping the mock taskRepo above, so this
@@ -200,10 +204,12 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
   return { opts, createCalls };
 }

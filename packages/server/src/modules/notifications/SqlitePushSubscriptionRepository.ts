@@ -7,6 +7,8 @@ export interface PushSubscriptionRecord {
   keysAuth: string;
   createdAt: string;
   lang: string;
+  /** The device that registered it; null for the UI token. */
+  clientId: number | null;
 }
 
 interface PushSubscriptionRow {
@@ -16,6 +18,7 @@ interface PushSubscriptionRow {
   keys_auth: string;
   created_at: string;
   lang: string;
+  client_id: number | null;
 }
 
 export class SqlitePushSubscriptionRepository {
@@ -69,6 +72,7 @@ export class SqlitePushSubscriptionRepository {
       keysAuth: row.keys_auth,
       createdAt: row.created_at,
       lang: row.lang,
+      clientId: row.client_id,
     };
   }
 }

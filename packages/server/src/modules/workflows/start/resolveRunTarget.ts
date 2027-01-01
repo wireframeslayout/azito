@@ -1,6 +1,7 @@
 import type { WorkflowRunRequest } from '@azito/contract';
 import { invalidWorkingDirectoryReason } from '../../../shared/os/hostPath';
 import { normalizeBranchRef, rejectQualifiedBranchInput } from '../../git/assertSafeGitArgs';
+import { originBranchName } from '../../git/namedBranchRef';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import type { IProjectRepository } from '../../projects/Project';
 import { resolveInputPolicy, type IProjectServerRepository } from '../../projects/ProjectServer';
@@ -115,6 +116,9 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
   const storedBranch = task.branch ? normalizeBranchRef(task.branch) : null;
   let baseBranch: string | null = null;
   let workspace: Workspace = { continues: null, problems: [] };
+  // Where the PR goes: where the thread says, else the branch the work starts from when `origin` has it; empty: the
+  // repository's default branch.
+  let targetBranch = task.targetBranch ?? '';
 
   if (projectId !== null) {
     const refused = serverProblem(serverName, server);
@@ -146,6 +150,9 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
         previous: deps.runs.lastWorktree(task.id),
       }, deps);
     }
+    if (targetBranch === '' && transport && baseBranch !== null && workspace.problems.length === 0) {
+      targetBranch = await originBranchName(transport, workingDir!, baseBranch) ?? '';
+    }
   }
 
   const repository = projectId === null ? null : resolveExecutionRepositoryEntry(server, projectServer, project);
@@ -173,7 +180,7 @@ export async function resolveRunTarget(task: RunSubject, request: WorkflowRunReq
       },
       branches: {
         base: baseBranch,
-        target: task.targetBranch ?? '',
+        target: targetBranch,
         work: continues?.branch ?? request.workBranch ?? storedBranch ?? '',
       },
       task: {

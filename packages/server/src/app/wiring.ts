@@ -18,6 +18,9 @@ import { ThreadNoteService } from '../modules/threads/notes/ThreadNoteService';
 import { HeldAnswerService, SEND_DELAY_MS, systemClock } from '../modules/held-answers/HeldAnswerService';
 import { SqliteHeldAnswerRepository } from '../modules/held-answers/SqliteHeldAnswerRepository';
 import { actionSource } from '../modules/held-answers/sources/actionSource';
+import { runItemSource } from '../modules/held-answers/sources/runItemSource';
+import { automationFireSource } from '../modules/held-answers/sources/automationFireSource';
+import { WaitingBatchItems } from '../modules/workflows/batch/waitingBatchItems';
 import { runStepSource } from '../modules/held-answers/sources/runStepSource';
 import { sessionRequestSource } from '../modules/held-answers/sources/sessionRequestSource';
 import { wikiProposalSource } from '../modules/held-answers/sources/wikiProposalSource';
@@ -33,12 +36,25 @@ import { StepReports } from '../modules/workflows/steps/runtime/StepReports';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
 import { WaitingSteps } from '../modules/workflows/steps/waitingSteps';
 import { createStepExecution, DEFAULT_STEP_TIMING, stepToolServices, type StepExecution } from './createStepExecution';
+import { DEFAULT_BATCH_TIMING } from '../modules/workflows/batch/BatchCoordinator';
+import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../modules/workflows/batch/BatchMerge';
+import { SqliteRunItemRepository } from '../modules/workflows/batch/SqliteRunItemRepository';
 import { conversationsOfOpenProjects } from './projectClosing';
 import { projectFolderRefusal } from './projectFolderRefusal';
 import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
+import { AutomationFireApproval } from '../modules/automations/AutomationFireApproval';
+import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
+import { AutomationIssueWatch } from '../modules/automations/issues/AutomationIssueWatch';
+import { IssueBaseline } from '../modules/automations/issues/enableBaseline';
+import { SqliteAutomationIssueRepository } from '../modules/automations/issues/SqliteAutomationIssueRepository';
+import { AutomationFireThreads } from '../modules/automations/AutomationFireThreads';
+import { AutomationOutcomes } from '../modules/automations/AutomationOutcomes';
 import { AutomationPreview } from '../modules/automations/AutomationPreview';
+import { AutomationSchedule } from '../modules/automations/AutomationSchedule';
 import { AutomationService } from '../modules/automations/AutomationService';
+import { AutomationTrial } from '../modules/automations/AutomationTrial';
+import { SqliteAutomationFireRepository } from '../modules/automations/SqliteAutomationFireRepository';
 import { SqliteAutomationRepository } from '../modules/automations/SqliteAutomationRepository';
 import { SqliteRunStepRepository } from '../modules/workflows/steps/SqliteRunStepRepository';
 import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/SqliteStepSessionRepository';
@@ -146,6 +162,8 @@ import { SqliteUnitRepository } from '../modules/units/SqliteUnitRepository';
 import { SqliteExecutionProfileRepository } from '../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteTaskRepository } from '../modules/tasks/SqliteTaskRepository';
 import { TaskCleanupService } from '../modules/tasks/TaskCleanupService';
+import { FolderGuard } from '../modules/tasks/FolderGuard';
+import { windowPresence } from '../modules/tasks/windowPresence';
 import { TaskThreadRunCloser } from '../modules/tasks/TaskThreadRunCloser';
 import { SqliteThreadRepository } from '../modules/threads/SqliteThreadRepository';
 import { ThreadConversations } from '../modules/threads/ThreadConversations';
@@ -238,6 +256,7 @@ import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
+import { findRunningTasks } from '../modules/system/generation/activeWork';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../shared/os/taskScheduler/schtasks';
@@ -402,6 +421,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentBundler: AgentBundler;
   agentUpdater: AgentUpdater;
   agentRecoveryWatchdog: AgentRecoveryWatchdog;
+  /** Whether Windows refuses to run misao on a server (an application control setting). */
+  appControlBlocksMisao: (server: ServerConfig) => Promise<boolean>;
   /** Brings back the hub's own misao when its daemon died; present only where that misao is a Windows task AZITO installs. */
   localMisaoWatchdog: LocalMisaoWatchdog | undefined;
   harnessUpdater: HarnessUpdater;
@@ -409,6 +430,8 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   agentHostRecorder: AgentHostRecorder;
   executeTaskUseCase: ExecuteTaskUseCase;
   threadArchiveService: ThreadArchiveService;
+  taskCleanupService: TaskCleanupService;
+  folderGuard: FolderGuard;
   threadViews: ThreadViews;
   /** One for the hub: it holds what was counted a moment ago. */
   threadChanges: ThreadChanges;
@@ -423,6 +446,10 @@ export interface Wiring extends SharedInfra, Repositories, PushNotificationModul
   workflowRunStarter: WorkflowRunStarter;
   automationService: AutomationService;
   automationPreview: AutomationPreview;
+  automationTrial: AutomationTrial;
+  automationFires: AutomationFireRunner;
+  automationSchedule: AutomationSchedule;
+  automationIssueWatch: AutomationIssueWatch;
   /** Shared with FetchDistributionService (its writer) — also read by projectsRoutes to render each project server's last-distribution record (Issue #87 配信状態の可視化). */
   distributionStateRepo: SqliteDistributionStateRepository;
   /** Also handed to projectsRoutes, which only checks its presence (the `service_not_wired` prerequisite stage). */
@@ -641,11 +668,27 @@ function buildAgentRecoveryWatchdog(infra: SharedInfra, repos: Repositories): Ag
     isMisaoDown: async (server) => {
       return isManagedMisaoDown(await infra.transportFactory.getAgentTransport(server).fetchMisaoStatus());
     },
-    reviveMisao: (server, force) => infra.misaoAgentInstaller.reviveWindowsDaemon(infra.transportFactory.getAgentTransport(server), force),
+    reviveMisao: async (server, force) => {
+      const outcome = await infra.misaoAgentInstaller.reviveWindowsDaemon(infra.transportFactory.getAgentTransport(server), force);
+      // The server's page says what keeps its misao down.
+      if (outcome === 'app_control_blocked') infra.misao.servers.agentNode(server.name)?.connection.setBlockedByAppControl(true);
+      return outcome;
+    },
     lock: infra.serverIsolationMutex,
     now: Date.now,
     logger: { info: (m) => console.log(`[agent-recovery] ${m}`), warn: (m) => console.warn(`[agent-recovery] ${m}`) },
   });
+}
+
+/** Asks the server's host whether Windows refuses to run misao there, and has its connection say so from then on. */
+function buildAppControlProbe(infra: SharedInfra, misaoService: MisaoServiceService): (server: ServerConfig) => Promise<boolean> {
+  return async (server) => {
+    // The hub's own service tells its connection by itself.
+    if (server.type === 'local') return misaoService.isBlockedByAppControl();
+    const blocked = await infra.misaoAgentInstaller.isBlockedByAppControl(infra.transportFactory.getAgentTransport(server));
+    infra.misao.servers.agentNode(server.name)?.connection.setBlockedByAppControl(blocked);
+    return blocked;
+  };
 }
 
 function buildLocalMisaoWatchdog(misaoService: MisaoServiceService): LocalMisaoWatchdog | undefined {
@@ -697,7 +740,7 @@ function buildFetchDistributionService(infra: SharedInfra, hubGitSupport: HubGit
   return new FetchDistributionService(hubRepoCache, remoteBundleOps, sftpService, distributionStateRepo, infra.sshClient, hubGitIdentity);
 }
 
-function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'> & { windowRemade(windowId: number): void }): ApplicationServices {
+function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiToken: string, scopedAuthEnabled: boolean, fetchDistributionService: FetchDistributionService, distributionStateRepo: SqliteDistributionStateRepository, hubGitIdentity: GitIdentity | null, harnessPrefix: string, cliTools: CliToolsFor, conversations: Pick<Sessions, 'isRunning' | 'cliCertain'> & { windowRemade(windowId: number): void }, folderGuard: FolderGuard): ApplicationServices {
   const isHeadless = (sessionId: string): boolean => repos.headlessConversations.isHeadlessConversation(sessionId);
   // The provider of the conversation files is made below; this runs only when something is launched.
   const claudeFolder = claudeFolders(infra.transportFactory, localAgentHomesFromEnv(process.env).claudeConfigDir);
@@ -741,9 +784,10 @@ function buildApplicationServices(infra: SharedInfra, repos: Repositories, uiTok
   // on a program host (win32), where the check is skipped deliberately.
   const daemonSessionChecker = new DaemonSessionChecker(infra.transportFactory);
   const threadGate = new ThreadGate(repos.threadRepo, new KeyedMutex());
-  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, sessionCaptureService);
+  const windowRespawnService = new WindowRespawnService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.taskRepo, repos.unitRepo, infra.supervisorRegistry, repos.projectServerRepo, repos.projectRepo, infra.transportFactory, repos.logRepo, infra.unitTypeLoader, infra.sidekickPackageLoader, repos.serverRepo, repos.projectSecretRepo, taskEvents, taskPaneEnvironmentService, infra.serverIsolationMutex, scopedAuthEnabled, uiTokenEnvFn, harnessPrefix, new TranscriptConversationProbe(transcriptSourceProvider), daemonSessionChecker, threadGate, folderGuard, sessionCaptureService);
   const windowSleepService = new WindowSleepService(repos.windowRepo, infra.muxDriverRegistry, sessionStrategyFactory, repos.serverRepo);
   const taskRestoreService = new TaskRestoreService({
+    folders: folderGuard,
     taskRepo: repos.taskRepo,
     serverRepo: repos.serverRepo,
     projectRepo: repos.projectRepo,
@@ -818,6 +862,7 @@ function buildExecuteTaskUseCase(
   hubGitSupport: HubGitSupport,
   hubGitIdentity: GitIdentity | null,
   harnessPrefix: string,
+  folders: FolderGuard,
 ): ExecuteTaskUseCase {
 
   const sftpService = new SftpService(infra.sshClient);
@@ -873,6 +918,7 @@ function buildExecuteTaskUseCase(
     localAgentHomesFromEnv(process.env),
     appServices.daemonSessionChecker,
     appServices.threadGate,
+    folders,
   );
 }
 
@@ -934,7 +980,7 @@ function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv
   });
 }
 
-function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
+function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
   const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
@@ -946,7 +992,7 @@ function buildSystemUpdateModule(dataPaths: DataPaths, repos: Repositories, misa
   const systemUpdateService = new SystemUpdateService(
     channelResolver, stateManager, deployModeDetector, dataPaths, repos.taskRepo, 'manager' in hubService ? hubService.manager : null,
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
-    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate },
+    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningTasks(db) },
   );
   return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }
@@ -1052,8 +1098,15 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const confirmationGate = buildConfirmationGate(db, dataPaths, hostEnv, secretFileGuard);
   const built = buildSharedInfra(agentBundler, publicUrl, localUrl, dataPaths, uiToken, webhookToken, scopedAuthEnabled, harnessPrefix, misaoRuntime, hostEnv, secretFileGuard, hubHost, resolveWindowsAgentOptions(process.env), (name) => repos.serverRepo.findByName(name), db, fingerprintStore, repos.auditLogService);
   const blocked = () => confirmationGate.blockedReason();
-  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked));
-  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked) };
+  const folderGuard = new FolderGuard(db, async (windowId) => {
+    const window = repos.windowRepo.findById(windowId);
+    return !window || await windowPresence({ serverRepo: repos.serverRepo, muxDriverRegistry: built.muxDriverRegistry }, window) === 'gone';
+  });
+  // What registers a window or opens one goes through these, whichever route or service asks.
+  const assertFolderStays = (serverName: string, folder: string): void => folderGuard.assertStays(serverName, folder);
+  repos.windowRepo.refuseFoldersBeingRemoved(assertFolderStays);
+  built.muxDriverRegistry.wrapDrivers((driver) => guardMuxClient(driver, blocked, assertFolderStays));
+  const infra = { ...built, tmuxClient: guardMuxClient(built.tmuxClient, blocked, assertFolderStays) };
   const storageStatusService = new StorageStatusService(repos.storageSettingsRepo, infra.storageClient, resolveStorageOnboarding(getDistributionInfo()));
   const pushNotification = buildPushNotificationModule(repos.pushSubRepo);
   const agentHostRecorder = new AgentHostRecorder(repos.serverRepo, infra.transportFactory, Date.now, console);
@@ -1099,9 +1152,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     windowRemade: (windowId) => cliStarts.remade(windowId),
     isRunning: (id) => sessions.isRunning(id),
     cliCertain: (server, session) => sessions.cliCertain(server, session),
-  });
+  }, folderGuard);
   const resourceGuard = new ResourceGuard(infra.transportFactory, repos.resourceGuardSettingsRepo);
-  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix);
+  const executeTaskUseCase = buildExecuteTaskUseCase(infra, repos, appServices, resourceGuard, scopedAuthEnabled, fetchDistributionService, distributionStateRepo, dataPaths, hubGitSupport, hubGitIdentity, harnessPrefix, folderGuard);
   // Made after what it lists; the wiki, made first, tells it through this.
   let waitingItemsWatcher: WaitingItemsWatcher | null = null;
   const wiki = createWikiModule({
@@ -1187,6 +1240,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   // On every start, not in a migration: an older hub may have made conversations since. A failure stops the start.
   repos.threadConversations.adoptLoose();
   const sessions = createSessions({
+    folders: folderGuard,
     db,
     windows: repos.windowRepo,
     // Made further below; asked only when a window is moved.
@@ -1242,6 +1296,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     resourceGuard,
     transcriptSourceProvider: appServices.transcriptSourceProvider,
     threads: conversationsOfOpenProjects(appServices.threadGate, repos.threadConversations),
+    assertProjectOpen: (projectId) => appServices.threadGate.assertProjectOpen(projectId),
     threadChanged: (threadId) => infra.notificationBus.emit({ type: 'thread:updated', payload: { threadId } }),
     composeReferences: (text, sessionId) => composeReferences(text, { sessionId }),
     answerContinued: (from, to) => actionService.answerContinued(from, to),
@@ -1251,7 +1306,9 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     warn: (message) => console.warn(message),
   });
   const announceRun = runAnnouncer(infra.notificationBus, repos.taskRepo);
+  let automationFires: AutomationFireRunner | null = null;
   const stepExecution = createStepExecution({
+    folders: folderGuard,
     db,
     sessions,
     taskRepo: repos.taskRepo,
@@ -1265,9 +1322,27 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     dataDir: dataPaths.dir,
     warn: (message) => console.warn(message),
     timing: DEFAULT_STEP_TIMING,
+    pullRequests: { projectRepo: repos.projectRepo, gitProvider: infra.gitProvider },
+    batch: {
+      merge: new BatchMerge({
+        db,
+        serverRepo: repos.serverRepo,
+        transportFactory: infra.transportFactory,
+        hooksArgs: hubGitSupport.hooksPathArgs(),
+        hubGitIdentity,
+        timeoutMs: DEFAULT_MERGE_TIMEOUT_MS,
+        warn: (message) => console.warn(message),
+      }),
+      gate: appServices.threadGate,
+      // Made below, from the runner made here.
+      starter: () => workflowRunStarter,
+      timing: DEFAULT_BATCH_TIMING,
+    },
     changed: (run, moved) => {
       waitingItemsWatcher?.touch();
       announceRun(run.taskId, moved);
+      // Made below; a run changes only once something has started one.
+      automationFires?.runChanged(run);
     },
   });
   const messageDispatcherInstance = new MessageDispatcher({
@@ -1348,6 +1423,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     windowRepo: repos.windowRepo,
     logRepo: repos.logRepo,
     taskTempFiles: infra.taskTempFiles,
+    folders: folderGuard,
   });
   const taskThreadRunCloser = new TaskThreadRunCloser({
     taskRepo: repos.taskRepo,
@@ -1378,7 +1454,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     sidekickLoader: infra.sidekickPackageLoader,
   };
   const workflowRunStarter = new WorkflowRunStarter({
+    gitProvider: infra.gitProvider,
+    folders: folderGuard,
     ...runSources,
+    items: new SqliteRunItemRepository(db),
     threads: repos.threadRepo,
     tasks: repos.taskRepo,
     store: new SqliteStepsRunStore(db),
@@ -1390,8 +1469,59 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     announce: announceRun,
   });
   const automationRepo = new SqliteAutomationRepository(db);
+  const automationFireRepo = new SqliteAutomationFireRepository(db);
+  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
+  const automationIssueRepo = new SqliteAutomationIssueRepository(db);
+  const issueBaseline = new IssueBaseline({
+    reader: infra.gitProvider, projectRepo: repos.projectRepo, issues: automationIssueRepo, warn: (message) => console.warn(message),
+  });
+  const automationPreview = new AutomationPreview({
+    baseline: issueBaseline,
+    ...runSources,
+    repo: automationRepo,
+    threads: repos.threadRepo,
+    gitProvider: infra.gitProvider,
+    auditLog: repos.auditLogService,
+  });
+  const fireRunner = new AutomationFireRunner({
+    fires: automationFireRepo,
+    automations: automationRepo,
+    threads: repos.threadRepo,
+    fireThreads: new AutomationFireThreads({
+      fires: automationFireRepo,
+      threads: repos.threadRepo,
+      threadArchive: threadArchiveService,
+      notificationBus: infra.notificationBus,
+      warn: (message) => console.warn(message),
+    }),
+    outcomes: new AutomationOutcomes({ automations: automationRepo, auditLog: repos.auditLogService, notificationBus: infra.notificationBus }),
+    check: {
+      automations: automationRepo,
+      threads: repos.threadRepo,
+      threadArchive: threadArchiveService,
+      preview: automationPreview,
+      fires: automationFireRepo,
+      store: new SqliteStepsRunStore(db),
+      recheck: { reader: infra.gitProvider, projectRepo: repos.projectRepo, warn: (message) => console.warn(message) },
+      issues: automationIssueRepo,
+      isBlocked: () => confirmationGate.blockedReason() !== null,
+      now: Date.now,
+    },
+    starter: workflowRunStarter,
+    runs: repos.runRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    announce: announceRun,
+    auditLog: repos.auditLogService,
+    notificationBus: infra.notificationBus,
+    now: Date.now,
+    warn: (message) => console.warn(message),
+  });
+  automationFires = fireRunner;
   const automationService = new AutomationService({
     repo: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
     threads: repos.threadRepo,
     gate: appServices.threadGate,
     projectRepo: repos.projectRepo,
@@ -1399,15 +1529,47 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
+    preview: automationPreview,
+    issues: automationIssueRepo,
+    baseline: issueBaseline,
+    now: Date.now,
   });
-  const automationPreview = new AutomationPreview({
+  const automationIssueWatch = new AutomationIssueWatch({
+    automations: automationRepo,
+    issues: automationIssueRepo,
+    fires: automationFireRepo,
+    reader: infra.gitProvider,
+    projectRepo: repos.projectRepo,
+    threads: repos.threadRepo,
+    threadArchive: threadArchiveService,
+    runner: fireRunner,
+    check: { fires: automationFireRepo, store: new SqliteStepsRunStore(db) },
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    notificationBus: infra.notificationBus,
+    clock: systemClock,
+    warn: (message) => console.warn(message),
+  });
+  const automationSchedule = new AutomationSchedule({
+    automations: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
+    isBlocked: () => confirmationGate.blockedReason() !== null,
+    notificationBus: infra.notificationBus,
+    clock: systemClock,
+    warn: (message) => console.warn(message),
+  });
+  const automationTrial = new AutomationTrial({
     ...runSources,
+    reader: infra.gitProvider,
     repo: automationRepo,
+    fires: automationFireRepo,
+    runner: fireRunner,
     threads: repos.threadRepo,
     gitProvider: infra.gitProvider,
+    gate: appServices.threadGate,
     auditLog: repos.auditLogService,
+    now: Date.now,
   });
-  const threadArchiveService = new ThreadArchiveService(repos.threadRepo, taskThreadRunCloser, sessions.putAway, appServices.threadGate);
   const answerSources = {
     action: actionSource({ actions: actionService, threads: repos.threadRepo, warn: (message) => console.warn(message) }),
     session_request: sessionRequestSource({
@@ -1428,6 +1590,17 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       warn: (message) => console.warn(message),
     }),
     run_step: runStepSource({ waiting: new WaitingSteps(db, (message) => console.warn(message)), runner: stepExecution.runner }),
+    run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: stepExecution.batch }),
+    automation_fire: automationFireSource({
+      fires: automationFireRepo,
+      automations: automationRepo,
+      approval: new AutomationFireApproval({
+        fires: automationFireRepo, automations: automationRepo, threads: repos.threadRepo, threadArchive: threadArchiveService,
+        runner: fireRunner, auditLog: repos.auditLogService, notificationBus: infra.notificationBus,
+      }),
+      preview: automationPreview,
+      warn: (message) => console.warn(message),
+    }),
   };
   const heldAnswers = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db),
@@ -1467,7 +1640,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     new SqliteThreadArtifactRepository(db),
     (sessionIds) => wiki.queries.sessionProposals({ role: 'operator' }, sessionIds),
   );
-  const systemUpdateModule = buildSystemUpdateModule(dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
+  const systemUpdateModule = buildSystemUpdateModule(db, dataPaths, repos, infra.misao, hostEnv, secretFileGuard, launchedByTaskScheduler);
 
   return {
     wiki,
@@ -1497,11 +1670,14 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     agentUpdater,
     agentRecoveryWatchdog,
     localMisaoWatchdog: buildLocalMisaoWatchdog(systemUpdateModule.misaoService),
+    appControlBlocksMisao: buildAppControlProbe(infra, systemUpdateModule.misaoService),
     harnessUpdater,
     agentHostRecorder,
     ...appServices,
     executeTaskUseCase,
     threadArchiveService,
+    taskCleanupService,
+    folderGuard,
     threadViews,
     threadChanges,
     threadArtifacts,
@@ -1514,6 +1690,10 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     workflowRunStarter,
     automationService,
     automationPreview,
+    automationTrial,
+    automationFires: fireRunner,
+    automationSchedule,
+    automationIssueWatch,
     scopedAuthEnabled,
     harnessPrefix,
     hubGitSupport,

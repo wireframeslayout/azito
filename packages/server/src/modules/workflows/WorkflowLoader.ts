@@ -5,7 +5,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { childWorkflowProblem } from './batchRules';
+import { childWorkflowProblem, unconfirmedWritesProblem } from './batchRules';
 import type { Workflow, WorkflowLayer } from './Workflow';
 import { parseWorkflowToml } from './workflowSchema';
 
@@ -265,7 +265,7 @@ function childProblem(scans: ScannedLayer[], { workflow, layer }: LoadedWorkflow
   let why: string | null;
   if (child.kind === 'not_found') why = 'was not found';
   else if (child.kind === 'broken') why = `is broken: ${child.problem.reason}`;
-  else why = childWorkflowProblem(child.loaded.workflow);
+  else why = childWorkflowProblem(child.loaded.workflow) ?? unconfirmedWritesProblem(workflow, child.loaded.workflow);
   return why === null ? null : {
     name: workflow.name, layer, reason: `${workflow.name}.toml: step "${step.id}" uses workflow "${step.workflow}", which ${why}`,
   };

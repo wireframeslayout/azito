@@ -14,6 +14,9 @@ import { resolvePhaseSidekick } from '../sidekicks/resolvePhaseSidekick';
 import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
+import { FolderBeingRemovedError } from '../../shared/folderBeingRemoved';
+import { unclosedWindowText } from '../tasks/execution/unclosedWindowText';
+import { StartStoppedError } from '../tasks/execution/StartStoppedError';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
 import { resolveTaskServerName } from '../tasks/execution/TaskExecutionEnv';
@@ -280,7 +283,9 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.execute(id, taskId, { force: force === true });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing'))
+        if (err instanceof StartStoppedError) return reply.status(409).send({ error: err.message, code: 'start_stopped' });
+        if (err instanceof FolderBeingRemovedError) return reply.status(409).send({ error: err.message, code: err.code });
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'thread_closing' || err.code === 'project_closing'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (err instanceof MuxDriverUnavailableError)
           return reply.status(503).send({ error: 'mux_driver_unavailable', kind: err.kind });
@@ -341,7 +346,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
         await executeTaskUseCase.followUp(id, taskId, finalComment, { phaseNames: phases });
         return { ok: true as const };
       } catch (err: unknown) {
-        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'project_closing'))
+        if (err instanceof ThreadError && (err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'thread_closing' || err.code === 'project_closing'))
           return reply.status(409).send({ error: err.message, code: err.code });
         if (replyToExecutionGateError(err, reply)) return reply;
         if (replyToRunEngineError(err, reply)) return reply;
@@ -357,10 +362,13 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
   registerRoute(
     fastify,
     'POST /api/units/:id/stop',
-    async (request) => {
+    async (request, reply) => {
       const id = parseInt(request.params.id, 10);
       const { taskId } = (request.body as { taskId?: number }) || {};
       const stopped = executeTaskUseCase.stop(id, taskId);
+      // A start takes back its window itself: whether it could is told here.
+      const unstopped = stopped && taskId !== undefined ? await executeTaskUseCase.stopSettled(taskId) : null;
+      if (unstopped !== null) return reply.status(409).send({ error: unclosedWindowText(unstopped), code: 'start_not_stopped', window: unstopped });
       return { ok: true as const, stopped };
     },
   );

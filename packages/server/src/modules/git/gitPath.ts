@@ -38,6 +38,42 @@ export function taskIdOfWorktreePath(platform: HostPlatform, worktreePath: strin
   return isWorktreesDir ? named.taskId : null;
 }
 
+/**
+ * Tells the paths of a status listing that are a registered task worktree or inside one: only those are hidden from the
+ * parent repository. Made once per listing, as a listing can have many thousands of paths.
+ */
+export function createTaskWorktreeStatusPathMatcher(platform: HostPlatform, repositoryRoot: string, registered: readonly string[] = []): (statusPath: string) => boolean {
+  const api = hostPathFor(platform);
+  const root = api.normalize(repositoryRoot);
+  // As `relative` compares: git's list of worktrees and its status can spell a Windows folder differently.
+  const fold = (path: string): string => (platform === 'win32' ? path.toLowerCase() : path);
+  const prefixes = registered.map((worktree) => {
+    const tree = api.normalize(worktree);
+    const relative = api.relative(root, tree);
+    return relative === '' || relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative) ? null : fold(relative);
+  }).filter((prefix): prefix is string => prefix !== null && prefix !== '');
+  return (statusPath) => {
+    const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
+    const relative = api.relative(root, candidate);
+    if (relative === '..' || relative.startsWith(`..${api.sep}`) || api.isAbsolute(relative)) return false;
+    const folded = fold(relative);
+    return prefixes.some((prefix) => folded === prefix || folded.startsWith(`${prefix}${api.sep}`));
+  };
+}
+
+/** Whether an untracked directory row can be hiding a registered task worktree below it. */
+export function containsTaskWorktreeStatusPath(platform: HostPlatform, repositoryRoot: string, statusPath: string, registered: readonly string[] = []): boolean {
+  const api = hostPathFor(platform);
+  const root = api.normalize(repositoryRoot);
+  const candidate = api.normalize(api.isAbsolute(statusPath) ? statusPath : api.join(root, statusPath));
+  const fromRoot = api.relative(root, candidate);
+  if (fromRoot === '..' || fromRoot.startsWith(`..${api.sep}`) || api.isAbsolute(fromRoot)) return false;
+  return registered.some((worktree) => {
+    const relative = api.relative(candidate, api.normalize(worktree));
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${api.sep}`) && !api.isAbsolute(relative);
+  });
+}
+
 /** What running git needs of a transport: `run`, and `files` to resolve a `~` (every real transport has both). */
 export type GitTransport = Pick<IServerTransport, 'run'> & Partial<Pick<IServerTransport, 'files'>>;
 

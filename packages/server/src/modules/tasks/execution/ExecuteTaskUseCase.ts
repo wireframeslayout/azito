@@ -5,7 +5,7 @@ import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { randomBytes } from 'crypto';
 import type { ITaskRepository, Task, TaskRunUpdate } from '../Task';
 import type { RunRef } from '../../runs/Run';
-import { assertLegacyContinuation, assertLegacyStart, RunEngineUnsupportedError } from '../../runs/runEngine';
+import { assertLegacyContinuation, assertLegacyStart, assertNotOwnedByBatch, RunEngineUnsupportedError } from '../../runs/runEngine';
 import { assertUnitMayWork } from '../../runs/stepsWork';
 import { NON_TERMINAL_TASK_STATUSES, type TaskStatus } from '../TaskStatus';
 import { failedInRun } from '../../runs/failedInRun';
@@ -60,6 +60,8 @@ import { PullRequestCreator } from './PullRequestCreator';
 import { PhaseLoopRunner } from './PhaseLoopRunner';
 import { appendLogAndEmit } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
+import { StartStoppedError } from './StartStoppedError';
+import type { UnclosedWindowView } from '@azito/contract';
 import { TaskNotFoundError } from './TaskNotFoundError';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
@@ -102,6 +104,20 @@ function sleep(ms: number): Promise<void> {
 interface ExecutionAttempt {
   pending: RunRef | null;
   started: RunRef | null;
+  /** What the call has made on the host so far, to be taken back when it is stopped while starting. */
+  window: { server: ServerConfig; muxWorkspace: string; windowName: string; tokenId: number } | null;
+  /** Only a worktree the task had none of before this call. */
+  worktree: { server: ServerConfig; workingDir: string; path: string } | null;
+}
+
+/** How long a deletion waits for the loop of a stopped run to end. */
+const LOOP_END_WAIT_MS = 10_000;
+
+/** An execution that has not reached its worker yet: what stops one sees it from the moment it begins. */
+interface StartingExecution {
+  unitId: number;
+  abortController: AbortController;
+  settled: Promise<void>;
 }
 
 interface RunningExecution {
@@ -112,6 +128,8 @@ interface RunningExecution {
   muxRef: MuxRef;
   serverName: string;
   abortController: AbortController;
+  /** Resolves when the loop of the run has ended. */
+  ended: Promise<void>;
 }
 
 /** What a start saw when it was asked for, and what it does once its thread lock is held. */
@@ -161,6 +179,9 @@ interface AnswerAttempt {
 
 export class ExecuteTaskUseCase {
   private runningExecutions = new Map<number, RunningExecution[]>();
+  private startingExecutions = new Map<number, StartingExecution>();
+  /** The window of a stopped start that was not seen to close: its worker may still be at work. */
+  private unclosedWindows = new Map<number, { server: ServerConfig; ref: MuxRef }>();
 
   private hasRunningExecution(taskId: number): boolean {
     return [...this.runningExecutions.values()].flat().some((execution) => execution.taskId === taskId);
@@ -328,6 +349,8 @@ export class ExecuteTaskUseCase {
     private daemonSessionChecker: DaemonSessionChecker,
     // Serializes every start of a thread with archiving it; one instance for the whole hub.
     private threadGate: ThreadGate,
+    /** No worktree of a task is made from a folder that is being removed. */
+    private folders: TaskWorktreeDeps['folders'],
   ) {
     this.gitInfoCollector = new GitInfoCollector(this.transportFactory);
     this.pushVerifier = new PushVerifier(this.transportFactory, this.gitProvider);
@@ -409,6 +432,7 @@ export class ExecuteTaskUseCase {
   /** What the worktree step uses of this use case (it is shared with the follow-up and restore paths, which are not methods of it). */
   private get worktreeDeps(): TaskWorktreeDeps {
     return {
+      folders: this.folders,
       taskRepo: this.taskRepo,
       contentExtractor: this.contentExtractor,
       transportFactory: this.transportFactory,
@@ -829,12 +853,12 @@ export class ExecuteTaskUseCase {
     tokenId: number,
     revokeReason: string,
     extraTaskUpdate?: { worktreePath: string | null; worktreeBranch: string | null },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { taskId } = run;
     // The window name is the task's: once a later run has started, the window under it is that run's. Only this one's token goes.
     if (this.taskRepo.isReplaced(run)) {
       this.paneEnvService.revokeGeneration(tokenId, revokeReason);
-      return;
+      return false;
     }
     if (extraTaskUpdate) {
       this.taskRepo.updateStatusIfWindowMatches(run, windowName, 'failed' as TaskStatus, tokenId, extraTaskUpdate);
@@ -843,7 +867,7 @@ export class ExecuteTaskUseCase {
     }
     try {
       const rollbackDriver = this.resolveDriver(server);
-      await rollbackWindowReference(
+      const { success } = await rollbackWindowReference(
         rollbackDriver.closeWindow(server, { kind: rollbackDriver.kind, workspace: muxWorkspace, window: windowName }),
         this.paneEnvService,
         tokenId,
@@ -857,7 +881,11 @@ export class ExecuteTaskUseCase {
         },
         () => {},
       );
-    } catch {}
+      return success;
+    } catch (err) {
+      console.warn(`[ExecuteTask] the window of task ${taskId} was not rolled back: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   /**
@@ -960,15 +988,73 @@ export class ExecuteTaskUseCase {
   }
 
   private async executeLocked(unitId: number, taskId: number, options?: { force?: boolean }): Promise<void> {
-    const attempt: ExecutionAttempt = { pending: null, started: null };
+    const attempt: ExecutionAttempt = { pending: null, started: null, window: null, worktree: null };
+    const abortController = new AbortController();
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    this.startingExecutions.set(taskId, { unitId, abortController, settled });
     try {
-      await this.runExecution(unitId, taskId, attempt, options);
+      await this.runExecution(unitId, taskId, attempt, abortController.signal, options);
     } catch (err) {
       const run = attempt.started ?? attempt.pending;
       if (!run) throw err;
       const recorded = attempt.started ? this.failLeftWorking(attempt.started, unitId, err) : false;
+      if (err instanceof StartStoppedError) await this.discardStoppedStart(attempt, unitId);
       throw failedInRun(err, run, { recorded });
+    } finally {
+      this.startingExecutions.delete(taskId);
+      settle();
     }
+  }
+
+  /** Asked after each wait of a start, before it goes on to make or send something. */
+  private assertStartWanted(taskId: number, signal: AbortSignal): void {
+    if (signal.aborted || !this.taskRepo.findById(taskId)) throw new StartStoppedError(taskId);
+  }
+
+  /**
+   * Closes the window of a stopped start and removes the worktree it made, unless something is in it. A window not seen to
+   * close keeps the worktree: the worker may still be writing in it.
+   */
+  private async discardStoppedStart({ started, window, worktree }: ExecutionAttempt, unitId: number): Promise<void> {
+    if (!started) return;
+    if (window) {
+      const { server, muxWorkspace, windowName, tokenId } = window;
+      if (!await this.rollbackWindowAfterPostCreationFailure(started, server, muxWorkspace, windowName, tokenId, 'start_stopped_rollback')) {
+        this.unclosedWindows.set(started.taskId, { server, ref: { kind: this.resolveDriver(server).kind, workspace: muxWorkspace, window: windowName } });
+        this.appendLog(started, unitId, 'command', { type: 'window_not_closed', window: windowName, worktreePath: worktree?.path ?? null });
+        return;
+      }
+    }
+    if (!worktree) return;
+    try {
+      const kept = await this.getWorktreeService(worktree.server).removeIfClean(worktree.workingDir, worktree.path);
+      if (kept) this.appendLog(started, unitId, 'command', { type: 'worktree_kept', path: worktree.path, message: kept.reason });
+      else this.taskRepo.updateRun(started, { worktreePath: null, worktreeBranch: null });
+    } catch (err) {
+      this.appendLog(started, unitId, 'command', { type: 'worktree_cleanup_failed', message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /**
+   * Once no start of the task is under way and its stopped runs have ended: null, or what of a stopped start is not known to
+   * have stopped. Asking again looks again.
+   */
+  async stopSettled(taskId: number): Promise<UnclosedWindowView | null> {
+    await this.startingExecutions.get(taskId)?.settled;
+    await this.stoppedLoopsEnded(taskId);
+    const left = this.unclosedWindows.get(taskId);
+    if (!left) return null;
+    const row = this.windowRepo.findByTask(taskId).find((w) => isPrimaryTaskWindow(w));
+    const unclosed = { threadId: taskId, serverName: left.server.name, windowName: left.ref.window, windowId: row?.id ?? null };
+    try {
+      if (await this.resolveDriver(left.server).windowExists(left.server, left.ref)) return unclosed;
+    } catch (err) {
+      console.warn(`[ExecuteTask] window ${left.ref.window} of task ${taskId} could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
+      return unclosed;
+    }
+    this.unclosedWindows.delete(taskId);
+    return null;
   }
 
   /** A run this execution started and did not finish starting must not stay "working": nothing would ever end it. */
@@ -980,6 +1066,42 @@ export class ExecuteTaskUseCase {
     return true;
   }
 
+  /**
+   * Keeps a run on the list of running executions while its loop goes on. A loop, and what it does when it fails, never
+   * ends in an unhandled rejection: that would end the hub.
+   */
+  private followLoop(
+    unitId: number, execution: Omit<RunningExecution, 'ended'>, loop: () => Promise<void>, failed: (err: Error) => void, after?: () => void,
+  ): void {
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    this.runningExecutions.set(unitId, [...(this.runningExecutions.get(unitId) ?? []), { ...execution, ended }]);
+    const report = (err: unknown): void => console.error(`[ExecuteTask] the end of the run of task ${execution.taskId} could not be handled`, err);
+    void loop()
+      .catch(failed)
+      .catch(report)
+      .finally(() => {
+        const remaining = (this.runningExecutions.get(unitId) ?? []).filter((e) => e.runId !== execution.runId);
+        if (remaining.length > 0) this.runningExecutions.set(unitId, remaining);
+        else this.runningExecutions.delete(unitId);
+        end();
+        after?.();
+      })
+      .catch(report);
+  }
+
+  /** Waits, for a while at most, for the loops of the task's stopped runs: they still write to its rows. */
+  private async stoppedLoopsEnded(taskId: number): Promise<void> {
+    const loops = [...this.runningExecutions.values()].flat()
+      .filter((execution) => execution.taskId === taskId && execution.abortController.signal.aborted);
+    if (loops.length === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), LOOP_END_WAIT_MS); });
+    const outcome = await Promise.race([Promise.all(loops.map((execution) => execution.ended)), waited]);
+    clearTimeout(timer);
+    if (outcome === 'late') console.warn(`[ExecuteTask] the stopped run of task ${taskId} has not ended after ${LOOP_END_WAIT_MS}ms`);
+  }
+
   /** Before anything of a run is sent, registered or removed after an await: a later run may have taken its place. */
   private assertNotReplaced(run: RunRef): void {
     if (this.taskRepo.isReplaced(run)) throw new RunReplacedError(run.taskId, run.runId);
@@ -987,6 +1109,7 @@ export class ExecuteTaskUseCase {
 
   /** Nothing is awaited for a task without workflow runs. */
   private assertStepsLetWork(taskId: number): Promise<void> | undefined {
+    assertNotOwnedByBatch(taskId, this.taskRepo.batchOwner(taskId));
     const hold = this.taskRepo.stepsHold(taskId);
     return hold ? assertUnitMayWork(taskId, hold, { serverRepo: this.serverRepo, transportFactory: this.transportFactory }) : undefined;
   }
@@ -996,7 +1119,7 @@ export class ExecuteTaskUseCase {
     return this.hasRunningExecution(taskId);
   }
 
-  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, options?: { force?: boolean }): Promise<void> {
+  private async runExecution(unitId: number, taskId: number, attempt: ExecutionAttempt, signal: AbortSignal, options?: { force?: boolean }): Promise<void> {
     const unitForRun = this.unitRepo.findById(unitId);
     if (!unitForRun) throw new Error('Unit not found');
 
@@ -1152,6 +1275,7 @@ export class ExecuteTaskUseCase {
     // superseded. `server` is reassigned to the fresh row so every
     // subsequent use in this function (including the real task-window
     // creation below) sees it too.
+    this.assertStartWanted(taskId, signal);
     let sessionResult: { created: boolean; server: ServerConfig };
     try {
       sessionResult = await ensureSessionWithLock(this.resolveDriver(server), this.serverIsolationLock, server, muxWorkspace);
@@ -1260,8 +1384,9 @@ export class ExecuteTaskUseCase {
               : preWorkspaces.find((ws) => ws.name === muxWorkspace && (ws.kind ?? oldKind) === oldKind)?.windows.find((w) => w.name === currentTask.tmuxWindow);
             // The server lock and the listing were waited for: another run may be the current one by now, and its task's window stays.
             const beforeClosing = this.taskRepo.findById(taskId);
-            if (!beforeClosing) throw new Error(`Task ${taskId} not found`);
+            if (!beforeClosing) throw new StartStoppedError(taskId);
             assertLegacyStart(beforeClosing);
+            this.assertStartWanted(taskId, signal);
             await confirmOldWindowGone(
               killDriver,
               freshServer,
@@ -1304,6 +1429,7 @@ export class ExecuteTaskUseCase {
               return { result, windowName: createdRef.window, ref: createdRef, label: displayName ?? createdRef.window };
             },
               (fs) => {
+                this.assertStartWanted(taskId, signal);
                 assertLaunchValuesHold(this.projectServerRepo, launch);
                 this.reverifyGateInLock(currentTask, unitId, { operation: 'execute', run: beforeStart }, fs, detectedBaseBranch);
                 // Only now, past every check, does the execution start: a refused one leaves no run of its own behind.
@@ -1358,7 +1484,7 @@ export class ExecuteTaskUseCase {
       // (routes.ts) to translate correctly, not be swallowed into the
       // generic "Failed to create tmux window" wrap below.
       if (err instanceof ExecutionGateDeniedError || err instanceof ExecutionGatePendingApprovalError) throw err;
-      if (err instanceof RunEngineUnsupportedError) throw err;
+      if (err instanceof RunEngineUnsupportedError || err instanceof StartStoppedError) throw err;
       if (err instanceof LaunchValuesGoneError) {
         this.appendLog(beforeStart(), unitId, 'command', { type: 'launch_aborted', message: err.message });
         throw err;
@@ -1367,6 +1493,11 @@ export class ExecuteTaskUseCase {
     }
     server = createdServer;
     const run = prepared.run!;
+    attempt.window = { server, muxWorkspace, windowName, tokenId };
+    // The window of the start before was seen to be gone before this one was made.
+    this.unclosedWindows.delete(taskId);
+    if (prepared.worktree && workingDir && !task.worktreePath) attempt.worktree = { server, workingDir, path: prepared.worktree.path };
+    this.assertStartWanted(taskId, signal);
 
     const executeDriver = this.resolveDriver(server);
     const ref: MuxRef = { kind: executeDriver.kind, workspace: muxWorkspace, window: windowName };
@@ -1513,6 +1644,7 @@ export class ExecuteTaskUseCase {
     // whether worktree creation below resolves `origin/<baseBranch>` instead
     // of the plain `baseBranch`.
     const distStatus: 'distributed' | 'already_current' | null = distOutcome.required ? distOutcome.distStatus : null;
+    this.assertStartWanted(taskId, signal);
 
     if (startedAsProgram) {
       // The worktree was made before the window (see the window creation above): the window already starts in it.
@@ -1528,6 +1660,8 @@ export class ExecuteTaskUseCase {
           reason === 'worktree_path_rejected_rollback' ? { worktreePath: null, worktreeBranch: null } : undefined);
       });
       effectiveDir = wt.path;
+      if (!task.worktreePath) attempt.worktree = { server, workingDir, path: wt.path };
+      this.assertStartWanted(taskId, signal);
 
       try {
         // effectiveDir is a resolved (symlink-free) real path (see PathContainment.ts) and is shell-quoted before it is typed into the
@@ -1646,7 +1780,7 @@ export class ExecuteTaskUseCase {
                 break;
               }
             }
-          })();
+          })().catch((err: unknown) => console.warn(`[ExecuteTask] the session ID of task ${taskId} was not recorded`, err));
         }
       }
       const runtime = this.runtimeRegistry.get(unit.workerRuntime);
@@ -1673,6 +1807,7 @@ export class ExecuteTaskUseCase {
         this.appendLog(run, unitId, 'command', { type: 'worker_launch', command: actualCommand });
       } catch (launchErr) {
         if (launchErr instanceof RunReplacedError) throw launchErr;
+        this.assertStartWanted(taskId, signal);
         if (launchErr instanceof TuiNotReadyError && launchErr.reason === 'bypass_permissions_dialog') {
           this.appendLog(run, unitId, 'command', {
             type: 'bypass_permissions_dialog',
@@ -1703,10 +1838,8 @@ export class ExecuteTaskUseCase {
       }
     }
 
+    this.assertStartWanted(taskId, signal);
     const abortController = new AbortController();
-    const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, executions);
     this.appendLog(run, unitId, 'status_change', { status: 'started' });
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
@@ -1729,33 +1862,27 @@ export class ExecuteTaskUseCase {
     // doc comment.
     const distributionRequired = isDistributionRequired(server, lockedProjectServer);
 
-    const runLoop = this.phaseLoopRunner.stateMachineLoop(
-      { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
-      serverName,
-      { ...task, run },
-      server,
-      handle,
-      executeDriver,
-      abortController.signal,
-      windowTarget,
-      distributionRepoEntry,
-      distributionRequired,
-      { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
-    );
-
-    runLoop
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      () => this.phaseLoopRunner.stateMachineLoop(
+        { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
+        serverName,
+        { ...task, run },
+        server,
+        handle,
+        executeDriver,
+        abortController.signal,
+        windowTarget,
+        distributionRepoEntry,
+        distributionRequired,
+        { task: launch.task, project: lockedProject, projectServer: lockedProjectServer, sidekicks: launch.sidekicks },
+    ),
+      (err) => {
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remaining.length > 0) {
-          this.runningExecutions.set(unitId, remaining);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-
+      },
+      () => {
         // Issue #87 review (forge/87-mirror follow-up), Minor finding 3:
         // reuse the SAME `distributionRepoEntry` already resolved above
         // against the fully-locked `lockedProject`/`lockedProjectServer`
@@ -1816,7 +1943,8 @@ export class ExecuteTaskUseCase {
             }
           } catch {}
         })();
-      });
+      },
+    );
   }
 
   /** `answersQuestion`: the comment answers what the agent asked, so the same run goes on (its count of self-reviews is kept). */
@@ -2317,9 +2445,6 @@ export class ExecuteTaskUseCase {
     }
 
     const abortController = new AbortController();
-    const followUpExecutions = this.runningExecutions.get(unitId) || [];
-    followUpExecutions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, followUpExecutions);
     this.appendLog(run, unitId, 'status_change', { status: 'follow_up_started', comment });
 
     const runFollowUp = async () => {
@@ -2541,20 +2666,16 @@ export class ExecuteTaskUseCase {
       this.taskRepo.updateStatus(run, 'review');
     };
 
-    runFollowUp()
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      runFollowUp,
+      (err) => {
         if (this.restoreUnsentAnswer(attempt, unitId, err)) return;
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         if (!this.wasTakenAway(run)) this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remainingFollowUp = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remainingFollowUp.length > 0) {
-          this.runningExecutions.set(unitId, remainingFollowUp);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-      });
+      },
+    );
   }
 
   /** Goes on with `run`, which the caller fixed when it decided to resume: never with whatever run is newest by now. */
@@ -2675,9 +2796,6 @@ export class ExecuteTaskUseCase {
     // Again: everything above awaited, and a run may have started or a loop registered meanwhile.
     if (this.cannotResume(run)) return;
     const abortController = new AbortController();
-    const executions = this.runningExecutions.get(unitId) || [];
-    executions.push({ taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName });
-    this.runningExecutions.set(unitId, executions);
 
     const effectiveSelfReviewMax = task.selfReviewMaxAttempts ?? unit.selfReviewMaxAttempts;
 
@@ -2720,56 +2838,42 @@ export class ExecuteTaskUseCase {
     // parameter doc comment.
     const resumeDistributionRequired = isDistributionRequiredForContinuation(task.distributionRepositoryId, server, resumeProjectServer);
 
-    this.phaseLoopRunner.stateMachineLoop(
-      { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
-      serverName,
-      { ...task, run },
-      server,
-      handle,
-      resumeDriver,
-      abortController.signal,
-      windowTarget,
-      resumeDistributionRepoEntry,
-      resumeDistributionRequired,
-    )
-      .catch((err: Error) => {
+    this.followLoop(
+      unitId,
+      { taskId, runId: run.runId, abortController, handle, muxRef: ref, serverName },
+      () => this.phaseLoopRunner.stateMachineLoop(
+        { ...unit, selfReviewMaxAttempts: effectiveSelfReviewMax },
+        serverName,
+        { ...task, run },
+        server,
+        handle,
+        resumeDriver,
+        abortController.signal,
+        windowTarget,
+        resumeDistributionRepoEntry,
+        resumeDistributionRequired,
+      ),
+      (err) => {
         this.appendLog(run, unitId, 'status_change', { status: 'error', message: err.message });
         this.taskRepo.updateStatus(run, 'failed');
-      })
-      .finally(() => {
-        const remaining = (this.runningExecutions.get(unitId) || []).filter((e) => e.runId !== run.runId);
-        if (remaining.length > 0) {
-          this.runningExecutions.set(unitId, remaining);
-        } else {
-          this.runningExecutions.delete(unitId);
-        }
-      });
+      },
+    );
   }
 
   stop(unitId: number, taskId?: number): boolean {
-    const executions = this.runningExecutions.get(unitId);
-    if (!executions || executions.length === 0) return false;
-    if (taskId !== undefined) {
-      const exec = executions.find((e) => e.taskId === taskId);
-      if (!exec) return false;
-      exec.abortController.abort();
-    } else {
-      for (const exec of executions) {
-        exec.abortController.abort();
-      }
-    }
-    return true;
+    const executions = [
+      ...(this.runningExecutions.get(unitId) ?? []),
+      ...[...this.startingExecutions].filter(([, start]) => start.unitId === unitId).map(([id, start]) => ({ taskId: id, ...start })),
+    ].filter((execution) => taskId === undefined || execution.taskId === taskId);
+    for (const execution of executions) execution.abortController.abort();
+    return executions.length > 0;
   }
 
   stopByTaskId(taskId: number): boolean {
-    for (const [, executions] of this.runningExecutions) {
-      const exec = executions.find((e) => e.taskId === taskId);
-      if (exec) {
-        exec.abortController.abort();
-        return true;
-      }
-    }
-    return false;
+    const executions = [...this.runningExecutions.values()].flat().filter((execution) => execution.taskId === taskId);
+    const starting = this.startingExecutions.get(taskId);
+    for (const execution of starting ? [...executions, starting] : executions) execution.abortController.abort();
+    return executions.length > 0 || starting !== undefined;
   }
 
   /** Backing data for GET /api/operations (running execution runs), keyed by unitId. */

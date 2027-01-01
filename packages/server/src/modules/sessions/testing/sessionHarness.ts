@@ -109,6 +109,9 @@ export interface HarnessOptions {
   lookingIn?: (configDir: string | null) => void;
   /** What holds runs back (an upgrade not confirmed yet). */
   blocked?: () => BlockedReason | null;
+  /** Rejects for a project that is being deleted. */
+  assertProjectOpen?: (projectId: number) => void;
+  folders?: SessionsDeps['folders'];
 }
 
 export function runnerCommandOf(crashable: boolean): string[] {
@@ -197,6 +200,8 @@ export function sessionsDeps(fixture: Fixture, db: ReturnType<typeof openDatabas
     appControlBlocksMisao: options.appControlBlocksMisao ?? (async () => false),
     cliStarts: options.cliStarts?.(db) ?? { settle: async () => true },
     threads: new ThreadConversations(db),
+    assertProjectOpen: options.assertProjectOpen ?? (() => {}),
+    folders: options.folders ?? { assertStays: () => {} },
     threadChanged: options.threadChanged ?? (() => {}),
     composeReferences: options.composeReferences ?? ((text) => ({ text })),
     answerContinued: options.answerContinued ?? (() => {}),
@@ -261,7 +266,8 @@ export function deliveries(fixture: Fixture, id: string): number {
 
 export function fakeLog(fixture: Fixture): Array<Record<string, unknown>> {
   if (!fs.existsSync(fixture.fakeLog)) return [];
-  return fs.readFileSync(fixture.fakeLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+  // A last line with no newline yet is still being written: what follows the last one is left out.
+  return fs.readFileSync(fixture.fakeLog, 'utf8').split('\n').slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 /** `what` as a function is asked at the timeout only: it can say how things stood then. */

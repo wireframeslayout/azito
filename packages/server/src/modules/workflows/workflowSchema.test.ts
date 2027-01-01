@@ -1132,6 +1132,14 @@ describe('parseWorkflowToml: threads', () => {
     expect(parseWorkflowToml(`standalone = false\n${doc(TWO_STEPS)}`).standalone).toBe(false);
   });
 
+  it('lets a step after it write without a confirmation of its own', () => {
+    const fix = '\n[[steps]]\nid = "fix"\nskill = "s"\nwrites = true\nafter = ["items"]\n';
+    const batch = BATCH.slice(0, BATCH.indexOf('\n[[steps]]\nid = "review"'));
+    expect(() => parseWorkflowToml(doc(batch + fix))).not.toThrow();
+    // A step beside it, not after it, is still held to the rule.
+    expect(errorOf(doc(`${batch}\n[[steps]]\nid = "fix"\nskill = "s"\nwrites = true\nafter = []\n`))).toContain('needs a confirm = true step');
+  });
+
   it('takes a later step that goes back to one after it', () => {
     const fix = '\n[[steps]]\nid = "check"\nskill = "s"\non_fail = "review"\n';
     expect(() => parseWorkflowToml(doc(BATCH + fix))).not.toThrow();

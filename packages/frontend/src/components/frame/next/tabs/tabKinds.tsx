@@ -15,6 +15,11 @@ import ReferencesTab from '../../../threads/references/ReferencesTab';
 import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
 import { ThreadContext } from '../../../threads/threadChatContext';
+import AutomationTab from '../../../automations/form/AutomationTab';
+import FireList from '../../../automations/fires/FireList';
+import { useTranslation } from 'react-i18next';
+import { Button, EmptyState, LoadingState } from '../../../ui';
+import { useThreadAutomation } from '../../../automations/useThreadAutomation';
 import NewThread from '../../../threads/NewThread';
 import ThreadView from '../../../threads/ThreadView';
 import BrowserTab from '../browser/BrowserTab';
@@ -82,6 +87,8 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
     <ThreadView
       threadId={data.threadId}
       sessionId={data.sessionId}
+      showRun={data.showRun}
+      onRunShown={() => setData({ threadId: data.threadId, showRun: undefined })}
       isVisible={isVisible}
       onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
       onTitle={setTitle}
@@ -140,6 +147,23 @@ function WorkflowBody({ data, isVisible, setData }: TabBodyProps<TabData['workfl
   );
 }
 
+function AutomationFires({ data, isVisible, open }: TabBodyProps<TabData['automation-fires']>) {
+  const { t } = useTranslation('automations');
+  const { automation, error, reload } = useThreadAutomation(data.threadId, true, isVisible);
+  if (automation) return <FireList automation={automation} isVisible={isVisible} open={open} />;
+  if (error) return <div role="alert"><EmptyState title={t('bar.loadFailed')} description={error.error} action={<Button size="sm" onClick={reload}>{t('retry')}</Button>} /></div>;
+  return automation === null ? <EmptyState title={t('code.automation_not_found')} /> : <LoadingState />;
+}
+
+function AutomationFiresBody(props: TabBodyProps<TabData['automation-fires']>) {
+  return (
+    <ReadScopeGate>
+      <AutomationFires {...props} />
+    </ReadScopeGate>
+  );
+}
+
+const firesId = (data: TabData['automation-fires']): string => `automation-fires:${data.threadId}`;
 const workflowId = (data: TabData['workflow']): string => `workflow:${data.threadId}`;
 const referencesId = (data: TabData['references']): string => `references:${data.threadId}`;
 const activityId = (data: TabData['activity']): string => `activity:${data.threadId}`;
@@ -222,14 +246,24 @@ export const NEW_THREAD_TAB = 'new-thread';
 
 const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
 
-function ActionsBody({ data }: TabBodyProps<TabData['actions']>) {
-  return <ActionsTab threadId={data.threadId} />;
+function ActionsBody({ data, isVisible }: TabBodyProps<TabData['actions']>) {
+  return <ActionsTab threadId={data.threadId} isVisible={isVisible} />;
 }
 
 function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']>) {
   return (
     <ReadScopeGate>
       <ThreadArchive isVisible={isVisible} />
+    </ReadScopeGate>
+  );
+}
+
+const automationId = (data: TabData['automation']): string => `automation:${data.automationId ?? 'new'}`;
+
+function AutomationBody(props: TabBodyProps<TabData['automation']>) {
+  return (
+    <ReadScopeGate>
+      <AutomationTab {...props} />
     </ReadScopeGate>
   );
 }
@@ -251,6 +285,10 @@ function NewThreadBody({ data, isVisible, close, replace, setData }: TabBodyProp
           if (had) focusWhenUsable(() => document.getElementById(panelDomId('', threadTabId(thread))));
         }}
         onCancel={close}
+        onAutomation={(projectId) => {
+          replace('automation', { projectId });
+          focusWhenUsable(() => document.getElementById(panelDomId('', automationId({ projectId }))));
+        }}
       />
     </ReadScopeGate>
   );
@@ -314,7 +352,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
-    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count) }),
+    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     threadOf: (data) => data.threadId,
@@ -474,6 +512,19 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closable: true,
     level: 'thread',
   },
+  'automation-fires': {
+    parse: shape<TabData['automation-fires']>({ threadId: count }),
+    idOf: firesId,
+    watchedId: firesId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (_data, _savedTitle, { t }) => t('automations:fires.label'),
+    icon: () => ({ name: 'history' }),
+    Body: AutomationFiresBody,
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
+  },
   workflow: {
     parse: shape<TabData['workflow']>({ threadId: count, runId: optional(count) }),
     idOf: workflowId,
@@ -519,6 +570,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     title: (_data, _savedTitle, { t }) => t('workspace:newThread.title'),
     icon: () => ({ name: 'plus' }),
     Body: NewThreadBody,
+    // What was written is kept as a draft.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'screen',
+  },
+  automation: {
+    parse: shape<TabData['automation']>({ automationId: optional(count), projectId: optional(count), workflow: optional(text) }),
+    idOf: automationId,
+    watchedId: automationId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: (data, _savedTitle, { t }) => t(data.automationId === undefined ? 'automations:tab.new' : 'automations:tab.edit'),
+    icon: () => ({ name: 'workflow' }),
+    Body: AutomationBody,
     // What was written is kept as a draft.
     closeConfirm: () => null,
     closable: true,
@@ -576,6 +641,9 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
 };
+
+/** The key of the tab that shows a project. */
+export const projectTabKey = (projectId: number): string => TAB_KINDS.project.idOf({ projectId });
 
 export function isKindName(value: unknown): value is TabKindName {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TAB_KINDS, value);

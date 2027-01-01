@@ -19,6 +19,7 @@ import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import type { ExecuteTaskUseCase } from '../tasks/execution/ExecuteTaskUseCase';
 import type { Task } from '../tasks/Task';
 import { NO_CONVERSATIONS } from '../tasks/testing/noConversations';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -113,6 +114,7 @@ function makeArchiveService(): ThreadArchiveService {
     logRepo: logRepo as unknown as IExecutionLogRepository,
     taskRepo: { stepsHold: () => null },
     taskTempFiles: { hubScanDirs: () => [] } as unknown as TaskTempFiles,
+    folders: UNGUARDED_FOLDERS,
   };
   const cleanup = new TaskCleanupService(cleanupDeps);
   const closer = new TaskThreadRunCloser({

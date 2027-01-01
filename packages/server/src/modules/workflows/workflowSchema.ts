@@ -223,7 +223,11 @@ function readSteps(rawSteps: readonly unknown[], addIssue: AddIssue): WorkflowSt
   const read = rawSteps.map((rawStep, index) => readStep(rawStep, index, addIssue));
   // More steps than allowed are refused anyway, and comparing them with each other takes long.
   if (rawSteps.length <= STEPS_MAX) {
-    const inputs = read.map(({ step, unread }) => ({ ...stepKindRule(step.kind)!.ruleInput(step, 'definition'), unread }));
+    // One file does not hold the workflow a `threads` step runs: what follows the step is held to it by the loader.
+    const inputs = read.map(({ step, unread }) => {
+      const input = stepKindRule(step.kind)!.ruleInput(step, 'definition');
+      return { ...input, ...(input.runsThreads && { childConfirms: true }), unread };
+    });
     for (const issue of checkStepRules(inputs, 'definition')) addIssue(issue);
   }
   return read.map(({ step }) => step);

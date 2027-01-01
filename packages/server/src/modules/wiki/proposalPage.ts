@@ -1,6 +1,6 @@
 // What a proposal means for a page: the page it asks for and the checks on what it brings in.
 import { hiddenCharacters } from './hiddenChars';
-import { changedLines } from './lineDiff';
+import { changedLines } from '@azito/shared';
 import { normalizeBody } from './pageFormat';
 import { findSecrets } from './secretScan';
 import { WikiError, type PageContent, type ProposalInput, type SecretFinding } from './wikiTypes';

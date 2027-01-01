@@ -53,7 +53,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null, parent: null, subthreads: [],
-  openActions: { confirm: 2, todo: 1 }, conversationList: [chat(1), chat(2)], ...more,
+  openActions: { confirm: 2, todo: 1 }, conversationList: [chat(1), chat(2)], hasAutomation: false, doneFireSubthreads: 0, ...more,
 }) as unknown as ThreadDetail;
 const atWork = (number: number): ActiveConversation => ({ number, title: `Talk ${number}`, running: ['responding'] });
 const refused = (conversations: ActiveConversation[]) => ({ status: 409, body: { error: 'at work', code: 'conversations_active', conversations } });
@@ -138,7 +138,7 @@ it('says which automation archiving would turn off', async () => {
 });
 
 it('names the workflow run and its conversation that archiving would stop', async () => {
-  current = thread({ run: { id: 9, status: 'running', engine: 'steps' } });
+  current = thread({ run: { id: 9, status: 'running', engine: 'steps', stoppedByPerson: false, nothingMerged: false } });
   answers['GET /api/threads/:id/workflow-runs/:runId'] = [{
     status: 200,
     body: {

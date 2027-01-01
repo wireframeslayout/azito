@@ -18,10 +18,10 @@ vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.
 vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: mocks.requestOpen }) }));
 vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 
-const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
+const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
-  runId: 9, number: 2, status: 'running', active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
+  runId: 9, number: 2, status: 'running', stoppedByPerson: false, nothingMerged: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
   worktreePath: '/p/.worktrees/g2-612', branch: 'task/g2-612', startedAt: '2026-12-31 00:00:00', endedAt: null, steps, ...more,
 });
 
@@ -71,6 +71,15 @@ it('shows where the run stands and opens the item that waits', async () => {
   expect(open).toHaveBeenCalledWith('chat', { projectId: 1, sessionId: 41 });
 });
 
+it.each([
+  [true, 'Stopped'],
+  [false, 'Ended (stopped or failed)'],
+])('says of a run that is over whether a person stopped it (%s)', async (stoppedByPerson, said) => {
+  detail = progress([step('plan', { status: 'stopped', partners: [partner(1, { state: 'cancelled' })] })], { active: false, status: 'failed', stoppedByPerson });
+  await mount();
+  expect(screen.getByRole('status').textContent).toBe(said);
+});
+
 it('says that it is stopping, and waits for the same stop when pressed again', async () => {
   let answer!: (value: { status: number; body: unknown }) => void;
   stop = () => new Promise((resolve) => { answer = resolve; });
@@ -118,4 +127,29 @@ it('does not open another conversation when a step grows between the press and t
   fireEvent.pointerDown(screen.getByRole('button', { name: /Conversation W-1/ }), { pointerId: 2, isPrimary: true });
   await act(async () => { fireEvent.click(second); });
   expect(open).not.toHaveBeenCalled();
+});
+
+it('says that a push is being checked only while the step runs, and what was left unchecked after it', async () => {
+  detail = progress([step('push', { partners: [partner(1, { pushCheck: 'checking' })] })]);
+  await mount();
+  expect(screen.getByText('Checking the push')).toHaveAttribute('aria-live', 'polite');
+  for (const [more, said] of [
+    [{ state: 'done', pushCheck: 'pr_not_checked' }, 'The pull request was not checked'],
+    [{ state: 'done', pushCheck: 'accepted_unchecked' }, 'Counted as done without a check'],
+    [{ state: 'cancelled', pushCheck: 'checking' }, null],
+  ] as const) {
+    detail = progress([step('push', { partners: [partner(1, more)] })]);
+    await act(async () => { for (const notify of mocks.notify) notify(612); });
+    await wait(1_000);
+    await wait();
+    expect(screen.queryByText('Checking the push')).toBeNull();
+    if (said) expect(screen.getByText(said)).toBeInTheDocument();
+  }
+});
+
+it('says at the head that the PR that was there goes into another branch than was shown, and quotes no code for it', async () => {
+  detail = progress([step('push', { status: 'done', partners: [partner(1, { state: 'done', reason: 'pr_other_base: 3 main release', pushCheck: 'verified' })] })], { status: 'review', active: false });
+  await mount();
+  expect(screen.getByText('PR #3 goes into main (the check showed release). Its target was not changed.')).toBeInTheDocument();
+  expect(screen.queryByText(/pr_other_base/)).toBeNull();
 });

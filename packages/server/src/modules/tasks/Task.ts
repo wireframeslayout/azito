@@ -367,6 +367,10 @@ export interface ITaskRepository {
   /** A task or cross-project thread by id, without the project condition `findById` has. */
   findThreadTask(id: number): ThreadTask | null;
   /** The title given to the task itself. Null while it follows a chat's, and without such a task. */
+  /** The thread whose batch is carrying this one out, or null. */
+  batchOwner(taskId: number): number | null;
+  /** Whether a batch of this thread still holds sub-threads. */
+  holdsBatch(taskId: number): boolean;
   /** What the workflow runs of the task hold; null when it has none. */
   stepsHold(taskId: number): StepsHold | null;
   findOwnTitle(id: number): string | null;

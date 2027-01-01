@@ -24,16 +24,75 @@ const runStepDetailSchema = z.object({
   attempt: z.number(),
   question: z.string().nullable(),
   choices: z.array(z.string()).nullable(),
+  /** A push the hub has not found done: `recheck` and `stop` can be answered. */
+  canRecheck: z.boolean(),
   partners: z.array(z.object({
     name: z.string().nullable(),
     profile: z.string().nullable(),
     state: z.string(),
     reason: z.string().nullable(),
     summary: z.string().nullable(),
+    byHub: z.boolean(),
     choice: z.string().nullable(),
     sessionNumber: z.number().nullable(),
   })),
-  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable() })),
+  previous: z.array(z.object({ name: z.string(), summary: z.string().nullable(), byHub: z.boolean() })),
+});
+
+const folderSchema = z.object({ path: z.string().nullable(), branch: z.string().nullable() });
+
+const runItemDetailSchema = z.object({
+  reason: z.string(),
+  parentThreadId: z.number(),
+  threadId: z.number(),
+  /** 0 where no run was asked for yet. */
+  attempt: z.number(),
+  /** The one run that resolves a conflict has been made: merging again starts none. */
+  fixUsed: z.boolean(),
+  /** The sub-threads that wait for this one, directly or through others: what `skip_dependents` skips too. */
+  dependents: z.array(z.object({ threadId: z.number(), title: z.string() })),
+  /** There when the sub-thread stopped at its merge. */
+  merge: z.object({
+    parent: folderSchema,
+    sub: folderSchema,
+    /** The commit the batch takes the parent's branch to be at. */
+    knownHead: z.string().nullable(),
+    /** The commit it was found at instead: what merging again accepts. */
+    seenHead: z.string().nullable(),
+  }).nullable(),
+  retry: z.object({
+    /** A new attempt goes on in the worktree of the one before. */
+    continues: z.boolean(),
+    /** That worktree; null for a new one. */
+    path: z.string().nullable(),
+    /** The files there that are not committed; null for a new worktree, or where they cannot be read. */
+    uncommittedFiles: z.number().nullable(),
+    /** A folder that is not this item's where the new worktree would be: a new attempt is refused while it is there. */
+    takenPath: z.string().nullable(),
+    /** A branch of an earlier attempt that holds work: a new worktree is refused until it is renamed, in `repository`. */
+    heldBranch: z.object({
+      branch: z.string(),
+      repository: z.string(),
+      /** A name no branch has, and that the start does not take for an attempt's branch; null where none was found. */
+      renameTo: z.string().nullable(),
+    }).nullable(),
+  }),
+});
+
+const automationFireDetailSchema = z.object({
+  automationId: z.number(),
+  automationName: z.string(),
+  /** `label` is null where the workflow cannot be read now. */
+  workflow: z.object({ name: z.string(), label: z.string().nullable() }),
+  issue: z.object({ repository: z.string(), number: z.number(), title: z.string(), author: z.string().nullable(), url: z.string().nullable() }),
+  /** What the run is given, character for character: the number, the title and the body. */
+  text: z.string(),
+  /** The issue read differently when it was about to be started. */
+  bodyChanged: z.boolean(),
+  /** Why an issue of an allowed author is asked about, or why one is asked about again. A code; null otherwise. */
+  reason: z.string().nullable(),
+  /** Whether what would run is still what was approved when the automation was turned on. */
+  settings: z.enum(['same', 'changed', 'unknown']),
 });
 
 const detailSchema = z.union([
@@ -66,6 +125,8 @@ const detailSchema = z.union([
     ]),
   }),
   z.object({ item: itemOf('run_step'), detail: runStepDetailSchema }),
+  z.object({ item: itemOf('run_item'), detail: runItemDetailSchema }),
+  z.object({ item: itemOf('automation_fire'), detail: automationFireDetailSchema }),
 ]);
 
 export const waitingItemRouteContract = {

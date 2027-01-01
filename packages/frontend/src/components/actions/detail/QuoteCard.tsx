@@ -65,9 +65,11 @@ interface QuoteCardProps {
   /** When the content is from. */
   when?: string;
   url?: string;
+  /** Shown as it is written, nothing of it drawn: a text of the hub's own that quotes others. */
+  plain?: boolean;
 }
 
-export default function QuoteCard({ label, content, source, when, url }: QuoteCardProps) {
+export default function QuoteCard({ label, content, source, when, url, plain }: QuoteCardProps) {
   const { t } = useTranslation('workspace');
   const [full, setFull] = useState(false);
   const [unshown, setUnshown] = useState(false);
@@ -97,14 +99,16 @@ export default function QuoteCard({ label, content, source, when, url }: QuoteCa
       </figcaption>
       {unshown && <Unshown />}
       <div ref={body} id={bodyId} className={full ? 'action-quote-body' : 'action-quote-body is-clamped'}>
-        <AgentMarkdown content={content} onUnshown={setUnshown} />
+        {plain
+          ? <p className="action-quote-plain"><VisibleText text={content} /></p>
+          : <AgentMarkdown content={content} onUnshown={setUnshown} />}
       </div>
       {cut && (
         <Button size="sm" variant="ghost" aria-expanded={full} aria-controls={bodyId} onClick={() => setFull((value) => !value)}>
           {t(full ? 'actions.detail.showLess' : 'actions.detail.showAll')}
         </Button>
       )}
-      <SourceText text={content} />
+      {!plain && <SourceText text={content} />}
       {url && (
         <a className="action-quote-link" href={url} target="_blank" rel="noopener noreferrer"><VisibleText text={url} oneLine /></a>
       )}

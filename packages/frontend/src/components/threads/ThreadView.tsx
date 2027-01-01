@@ -7,7 +7,11 @@ import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import ReadScopeGate from '../ReadScopeGate';
+import AutomationBar from '../automations/AutomationBar';
+import FireList from '../automations/fires/FireList';
+import { useThreadAutomation } from '../automations/useThreadAutomation';
 import { ThreadActivityContext, type ActivityHost } from './activity/threadActivityContext';
+import BatchOwnerNotice from './BatchOwnerNotice';
 import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
@@ -24,6 +28,7 @@ import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
+import { useShownRun } from './useShownRun';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -36,6 +41,9 @@ interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
   /** The conversation the tab remembers or was asked for. */
   sessionId?: number;
+  /** A run asked for with the tab: its tab inside the thread is brought to the front. */
+  showRun?: number;
+  onRunShown?: () => void;
   isVisible: boolean;
   /** `undefined`: the thread has none to show, and the tab keeps none. */
   onSelectSession: (sessionId: number | undefined) => void;
@@ -78,7 +86,8 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+  const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
   // Asked for as search does: the request finds the conversation's thread, this one or another.
@@ -87,6 +96,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   const shown = useShownConversation(detail, sessionId, onSelectSession);
   const { data, error, refresh } = detail;
   const readOnly = useIsReadOnly();
+  const automation = useThreadAutomation(threadId, data?.hasAutomation === true, isVisible);
   const compose = useThreadCompose(data, sessionId, readOnly);
   const archive = useThreadArchive(refresh);
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
@@ -109,6 +119,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
     innerTabs: tabs.items.length,
     canAdd,
   });
+  useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown });
   // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
   const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
   useEffect(() => {
@@ -182,7 +193,9 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
           hasRow={conversationRow}
           headerSlot={headerSlot}
         />
-        {selected === null && !compose.front && <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />}
+        {selected === null && !compose.front && (automation.automation && data.conversationList.length === 0
+          ? <FireList automation={automation.automation} isVisible={chatVisible} open={tabs.open} />
+          : <NoConversation thread={data} onOpenRun={() => tabs.open('workflow', { threadId })} />)}
         {selected === undefined && !error && <LoadingState />}
         {compose.front && (
           <div ref={compose.ref} className="thread-layer thread-compose">
@@ -213,7 +226,7 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
   };
 
   return (
-    <div className="thread-view">
+    <div className="thread-view" ref={root} tabIndex={-1}>
       <ThreadHeader
         thread={data}
         shown={selected ?? null}
@@ -228,6 +241,15 @@ function Thread({ threadId, sessionId, isVisible, onSelectSession, onTitle, onCl
         onOpenTabList={hidesRow ? openTabList : undefined}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
+      {data.batch?.held && data.parent && (
+        <BatchOwnerNotice threadId={threadId} parent={data.parent} batch={data.batch} isVisible={isVisible} />
+      )}
+      <AutomationBar
+        state={automation}
+        open={open}
+        onDeleted={() => root.current?.focus()}
+        onShowFires={hasConversations ? () => tabs.open('automation-fires', { threadId }) : undefined}
+      />
       {error && (
         <div className="thread-notice">
           {gone

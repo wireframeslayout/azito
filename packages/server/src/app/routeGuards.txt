@@ -7,6 +7,8 @@ GET /api/actions/:id preHandler=1
 GET /api/auth/me classes=client operation=auth.me
 GET /api/automations preHandler=1
 GET /api/automations/:id preHandler=1
+GET /api/automations/:id/fires preHandler=1
+GET /api/automations/repository-check preHandler=1
 GET /api/clients preHandler=1
 GET /api/execution-profiles preHandler=1
 GET /api/held-answers preHandler=1
@@ -36,6 +38,7 @@ GET /api/threads preHandler=1
 GET /api/threads/:id preHandler=1
 GET /api/threads/:id/activity preHandler=1
 GET /api/threads/:id/artifacts preHandler=1
+GET /api/threads/:id/batch-candidates preHandler=1
 GET /api/threads/:id/changes preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
@@ -65,8 +68,13 @@ PATCH /api/threads/:id preHandler=1
 PATCH /api/threads/:id/references/:referenceId preHandler=1
 POST /api/actions/:id/withdraw preHandler=1
 POST /api/automations preHandler=1
+POST /api/automations/:id/disable preHandler=1
 POST /api/automations/:id/enable preHandler=1
+POST /api/automations/:id/fires/:fireId/cancel preHandler=1
 POST /api/automations/:id/preview preHandler=1
+POST /api/automations/:id/trial preHandler=1
+POST /api/automations/:id/trial/preview preHandler=1
+POST /api/automations/next-runs preHandler=1
 POST /api/browser/close-group classes=task operation=browser.close_group
 POST /api/browser/open classes=task operation=browser.open
 POST /api/clients preHandler=1
@@ -112,6 +120,7 @@ POST /api/threads/:id/archive preHandler=1
 POST /api/threads/:id/conversations preHandler=1
 POST /api/threads/:id/references preHandler=1
 POST /api/threads/:id/subthreads preHandler=1
+POST /api/threads/:id/subthreads/from-issue preHandler=1
 POST /api/threads/:id/unarchive preHandler=1
 POST /api/threads/:id/workflow-runs preHandler=1 bodyLimit=16777216
 POST /api/threads/:id/workflow-runs/:runId/stop preHandler=1

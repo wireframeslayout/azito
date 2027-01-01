@@ -1,13 +1,12 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyMigrations } from '../../../shared/db/Database';
-import { KindStepRuntime, type StepPartner } from './KindStepRuntime';
+import { KindStepRuntime, type BatchStepPartner, type StepPartner } from './KindStepRuntime';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
 import { evaluate, step } from './testing/snapshotSteps';
 import { makeStepsRun } from './testing/stepRunFixture';
-import { unavailableStepPartner } from './unavailableStepPartner';
 
 let db: InstanceType<typeof Database>;
 let agent: FakeStepRuntime;
@@ -16,13 +15,16 @@ let runtime: KindStepRuntime;
 let runner: StepRunner;
 
 const over = (partners: Record<'agent' | 'evaluate', StepPartner>): void => {
-  runtime = new KindStepRuntime({ db, partners: { ...partners, threads: unavailableStepPartner }, worktree: agent });
+  runtime = new KindStepRuntime({
+    db, partners: { ...partners, threads: {} as BatchStepPartner }, worktree: agent,
+    trail: { starting: async () => undefined, ending: async () => undefined },
+  });
   runner = new StepRunner(db, runtime, () => undefined);
 };
 
-function makeRun(steps: Parameters<typeof makeStepsRun>[2], batch?: Parameters<typeof makeStepsRun>[3]) {
+function makeRun(steps: Parameters<typeof makeStepsRun>[2]) {
   const task = Number(db.prepare("INSERT INTO tasks (project_id, title) VALUES (1, 't')").run().lastInsertRowid);
-  return makeStepsRun(db, task, steps, batch);
+  return makeStepsRun(db, task, steps);
 }
 
 const rowIds = () => (db.prepare('SELECT id FROM run_steps ORDER BY id').all() as Array<{ id: number }>).map((row) => row.id);
@@ -60,13 +62,17 @@ describe('KindStepRuntime', () => {
     const [first] = rowIds();
     await runner.onEnd(first, done);
     const [, second] = rowIds();
+    await runtime.release(first);
+    await runtime.releaseAfterStep(second);
     await runtime.answer(second, 'q1', 'yes');
     await runtime.release(second);
+    await runtime.releaseAfterStep(second);
     await runtime.resume(second, { told: null, requestId: null, answer: null });
     await runtime.cancel(second);
     judge.facts.set(second, { busy: true });
     expect(runtime.isBusy(second)).toBe(true);
     expect([agent.asked(), judge.asked()]).toEqual([['a#1.0'], ['q#1.0']]);
+    expect([agent.released, judge.releasedAfterStep]).toEqual([[first], [second, second]]);
     expect([judge.answers, judge.cancels, judge.resumes.map(([id]) => id)]).toEqual([[[second, 'q1', 'yes']], [second], [second]]);
     expect([agent.answers, agent.cancels, agent.resumes]).toEqual([[], [], []]);
   });
@@ -109,23 +115,6 @@ describe('KindStepRuntime', () => {
     await runtime.cancel(row);
     expect([agent.cancels, judge.cancels]).toEqual([[row], [row]]);
     expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it('starts no conversation for a threads step: its row waits for a person with the reason', async () => {
-    over({ agent, evaluate: judge });
-    const copy = { workflow: { name: 'flow', layer: 'builtin' as const, version: 'v', label: 'Flow' }, steps: [step('p')] };
-    const run = makeRun(
-      [{ id: 'items', kind: 'threads', label: 'items', after: [], confirm: false, writes: true, workflow: 'flow', profiles: [] }],
-      {
-        maxParallel: 1, skipPr: true, child: copy, fix: copy,
-        items: [{ threadId: 9, title: 't', request: 'r', after: [], inputTrust: 'trusted', selfReviewMaxAttempts: null }],
-      },
-    );
-    await runner.begin(run);
-    expect([agent.asked(), judge.asked()]).toEqual([[], []]);
-    expect(db.prepare('SELECT state, reason FROM run_steps').all()).toEqual([{ state: 'confirm', reason: 'batch_not_available' }]);
-    expect(await runner.stop(run)).toEqual([]);
-    expect([agent.cancels, judge.cancels]).toEqual([[], []]);
   });
 
   it('cleans up after a row that is gone as a conversation\'s', async () => {

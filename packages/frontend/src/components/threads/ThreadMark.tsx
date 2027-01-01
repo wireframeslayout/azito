@@ -14,9 +14,12 @@ export default function ThreadMark({ signals }: { signals: ThreadSignals }) {
     <span className={`thread-mark is-${kind}`} title={label}>
       <span className="thread-mark-visual" aria-hidden="true">
         {kind === 'stopped' && <Icon name="warning" size={14} />}
+        {kind === 'halted' && <Icon name="circle-stop" size={14} />}
         {kind === 'mine' && <Badge tone="orange">{signals.mine}</Badge>}
         {kind === 'working' && <BrailleSpinner />}
         {kind === 'fresh' && <FinishedIndicator />}
+        {kind === 'nothingMerged' && <Icon name="info" size={14} />}
+        {kind === 'batchDone' && <Icon name="check" size={14} />}
       </span>
       <span className="sr-only">{label}</span>
     </span>

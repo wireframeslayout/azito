@@ -118,9 +118,38 @@ describe('StepRunner', () => {
 
     await runner.onEnd(idOf('a'), done);
     expect(runtime.starts[1].previous).toEqual([{ stepId: 'a', lane: 0, lanes: 1, profile: 'p1', summary: 'ok', approvedDespite: null, choice: null }]);
+    expect(runtime.releasedAfterStep).toContain(idOf('a'));
     await runner.onEnd(idOf('b'), done);
+    await Promise.resolve();
+    expect(runtime.releasedAfterStep).toContain(idOf('b'));
     expect(runRow(run).status).toBe('review');
     expect(states()).toEqual(['a#1.0:done', 'b#1.0:done']);
+  });
+
+  it('does not wait for a failed release before the next step is started', async () => {
+    const run = makeRun([step('a'), step('b', ['a'])]);
+    runtime.onRelease = async (rowId) => {
+      if (rowId === idOf('a')) throw new Error('could not end idle process');
+    };
+    await runner.begin(run);
+    await runner.onEnd(idOf('a'), done);
+    expect(runtime.asked()).toEqual(['a#1.0', 'b#1.0']);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not end idle process'));
+  });
+
+  it('releases a conversation after a person approves a waiting step', async () => {
+    const run = makeRun([step('a', [], { confirm: true })]);
+    await runner.begin(run);
+    const rowId = idOf('a');
+    await runner.onEnd(rowId, done);
+    expect(rows()[0].state).toBe('confirm');
+    expect(runtime.releasedAfterStep).toEqual([]);
+
+    await runner.confirm(run, shown('a', 1), { type: 'approve' });
+    await Promise.resolve();
+    expect(rows()[0].state).toBe('done');
+    expect(runtime.releasedAfterStep).toContain(rowId);
   });
 
   it('hands what every partner of a step returned to the next one', async () => {
@@ -936,10 +965,14 @@ describe('StepRunner: a read-only step that changed files', () => {
   it('is compared with the same state again when the person sends it back', async () => {
     const run = makeRun([step('a'), step('b', ['a'])]);
     await runner.begin(run);
+    const firstAttempt = idOf('a');
     take(run);
     changed();
-    await runner.onEnd(idOf('a'), done);
+    await runner.onEnd(firstAttempt, done);
+    expect(runtime.releasedAfterStep).toEqual([]);
     await runner.confirm(run, shown('a', 1), { type: 'reject', comment: 'undo' });
+    await Promise.resolve();
+    expect(runtime.releasedAfterStep).toContain(firstAttempt);
     expect(runtime.asked()).toEqual(['a#1.0', 'a#2.0']);
     expect(flagged(run)).toHaveLength(1);
 

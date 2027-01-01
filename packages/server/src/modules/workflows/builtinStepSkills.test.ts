@@ -15,8 +15,10 @@ describe('the skills of the builtin workflows', () => {
   const skills = [...new Set(filesUnder(path.join(harness, 'workflows'))
     .flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/^skill = "([^"]+)"/gm)].map((match) => match[1])))];
 
-  it('are the five phase packages', () => {
-    expect(skills.sort()).toEqual(['implementing-default', 'planning-default', 'pushing-default', 'reviewing-default', 'testing-default']);
+  it('are the five phase packages and the review of a batch', () => {
+    expect(skills.sort()).toEqual([
+      'batch-review-default', 'implementing-default', 'planning-default', 'pushing-default', 'reviewing-default', 'testing-default',
+    ]);
   });
 
   it('use no key to the hub', () => {

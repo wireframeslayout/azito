@@ -67,12 +67,24 @@ export class SqliteThreadRepository {
         if (!project) throw new ThreadError('project_not_found', `Project ${input.projectId} does not exist`);
       }
       const made = this.db
-        .prepare("INSERT INTO tasks (project_id, parent_id, title, thread_origin) VALUES (?, ?, ?, 'thread')")
-        .run(input.projectId, parentId, input.title);
+        .prepare("INSERT INTO tasks (project_id, parent_id, title, description, source, source_ref, thread_origin, input_trust) VALUES (?, ?, ?, ?, ?, ?, 'thread', ?)")
+        .run(
+          input.projectId, parentId, input.title, input.description ?? null, input.issue?.source ?? 'local', input.issue?.url ?? null,
+          input.outside ? 'untrusted' : 'trusted',
+        );
       const thread = this.find(Number(made.lastInsertRowid));
       if (!thread) throw new Error('Inserted thread is missing');
       return thread;
     })();
+  }
+
+  /** The sub-threads that say what they were made from, those put away last. */
+  madeFrom(parentId: number): Array<{ id: number; source: string; sourceRef: string; archived: boolean }> {
+    const rows = this.db
+      .prepare(`SELECT id, source, source_ref, archived_at FROM tasks WHERE parent_id = ? AND source != 'local' AND source_ref IS NOT NULL
+        ORDER BY (archived_at IS NOT NULL), id`)
+      .all(parentId) as { id: number; source: string; source_ref: string; archived_at: string | null }[];
+    return rows.map(({ id, source, source_ref, archived_at }) => ({ id, source, sourceRef: source_ref, archived: archived_at !== null }));
   }
 
   /** A chat's thread stops being one: it is no longer removed or put away along with its last conversation. */

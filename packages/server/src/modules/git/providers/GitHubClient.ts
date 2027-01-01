@@ -3,8 +3,12 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
+  RequestOptions,
 } from './types';
+import { readGitHubProvenance } from './githubProvenance';
+import { GitProviderHttpError } from './types';
+import { retryAfterMs, watchInit } from './watchRead';
 
 export type { RemoteIssue, ListIssuesOptions, ListIssuesResult };
 
@@ -52,6 +56,10 @@ export class GitHubClient implements IGitProviderClient {
     } catch {
       return dotCom;
     }
+  }
+
+  hasCredential(ref: RepoRef): boolean {
+    return this.resolveToken(ref.token, this.getEndpoint(ref.url).host) !== null;
   }
 
   private getCached<T>(key: string): T | null {
@@ -104,7 +112,7 @@ export class GitHubClient implements IGitProviderClient {
     const res = await fetch(`${baseUrl}${path}`, { ...init, headers });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`GitHub API ${res.status}: ${body}`);
+      throw new GitProviderHttpError(`GitHub API ${res.status}: ${body}`, res.status, retryAfterMs(res.headers, 'x-ratelimit'));
     }
     return res.json() as Promise<T>;
   }
@@ -122,7 +130,11 @@ export class GitHubClient implements IGitProviderClient {
       user: {
         login: raw.user?.login || '',
         avatarUrl: raw.user?.avatar_url || '',
+        id: typeof raw.user?.id === 'number' ? raw.user.id : null,
       },
+      viaApp: raw.performed_via_github_app !== null,
+      fromElsewhere: false,
+      isPullRequest: !!raw.pull_request,
       createdAt: raw.created_at,
       updatedAt: raw.updated_at,
       htmlUrl: raw.html_url,
@@ -138,7 +150,8 @@ export class GitHubClient implements IGitProviderClient {
     const labels = opts.labels || '';
 
     const params = new URLSearchParams({
-      state, page: String(page), per_page: String(perPage), sort: 'updated', direction: 'desc',
+      state, page: String(page), per_page: String(perPage),
+      sort: opts.oldestFirst ? 'created' : 'updated', direction: opts.oldestFirst ? 'asc' : 'desc',
     });
     if (labels) params.set('labels', labels);
 
@@ -151,9 +164,10 @@ export class GitHubClient implements IGitProviderClient {
     }
 
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/issues?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/issues?${params.toString()}`, resolvedToken, watchInit(opts));
     const issues = raw.filter((i: any) => !i.pull_request).map((i) => this.toRemoteIssue(i));
-    const result: ListIssuesResult = { issues, page, hasMore: issues.length === perPage };
+    // Pull requests are on the same pages: whether there is more is told by the page before they are taken out.
+    const result: ListIssuesResult = { issues, page, hasMore: raw.length === perPage };
 
     this.setCache(cacheKey, result, LIST_CACHE_TTL);
     return result;
@@ -185,16 +199,36 @@ export class GitHubClient implements IGitProviderClient {
     if (cached) return cached;
 
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/issues/${issueNumber}`, resolvedToken);
+    const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/issues/${issueNumber}`, resolvedToken, watchInit(opts));
     const issue = this.toRemoteIssue(raw);
 
     this.setCache(cacheKey, issue);
     return issue;
   }
 
-  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+  async getUserByLogin(ref: RepoRef, login: string, opts: WatchReadOptions = {}): Promise<RemoteUser | null> {
     const { baseUrl, host } = this.getEndpoint(ref.url);
-    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, this.resolveToken(ref.token, host));
+    let raw: any;
+    try {
+      raw = await this.request<any>(baseUrl, `/users/${encodeURIComponent(login)}`, this.resolveToken(ref.token, host), watchInit(opts));
+    } catch (err) {
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
+      throw err;
+    }
+    const kind = raw.type === 'User' ? 'user' : raw.type === 'Bot' ? 'bot' : null;
+    return kind && typeof raw.id === 'number' && typeof raw.login === 'string' ? { id: raw.id, login: raw.login, kind } : null;
+  }
+
+  async getIssueProvenance(ref: RepoRef, issueNumber: number, opts: WatchReadOptions = {}): Promise<IssueProvenance> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    // github.com's API has a host of its own; an instance's is under `/api`, beside `/api/v3`.
+    const url = `${baseUrl.replace(/\/v3$/, '')}/graphql`;
+    return readGitHubProvenance(url, this.resolveToken(ref.token, host), ref, issueNumber, opts);
+  }
+
+  async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, this.resolveToken(ref.token, host), watchInit(opts));
     // `internal` (GitHub Enterprise) is private and yet open to everyone of the enterprise.
     return raw.private !== true || raw.visibility === 'internal';
   }
@@ -275,47 +309,61 @@ export class GitHubClient implements IGitProviderClient {
 
   // findPullRequestByBranch is not cached: it backs push-completion verification,
   // which must observe the PR the instant it lands.
-  async findPullRequestByBranch(ref: RepoRef, branch: string): Promise<RemotePullRequest | null> {
+  async findPullRequestByBranch(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null> {
     const { owner, repoName: repo } = ref;
     const { baseUrl, host } = this.getEndpoint(ref.url);
     const resolvedToken = this.resolveToken(ref.token, host);
 
     const params = new URLSearchParams({ head: `${owner}:${branch}`, state: 'open', per_page: '1' });
-    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/pulls?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/repos/${owner}/${repo}/pulls?${params.toString()}`, resolvedToken, opts);
     return raw[0] ? this.toRemotePullRequest(raw[0]) : null;
   }
 
-  private async getDefaultBranch(ref: RepoRef, baseUrl: string, resolvedToken: string | null): Promise<string> {
-    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, resolvedToken);
+  async getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string> {
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    const resolvedToken = this.resolveToken(ref.token, host);
+    const raw = await this.request<any>(baseUrl, `/repos/${ref.owner}/${ref.repoName}`, resolvedToken, opts);
     return raw.default_branch;
   }
 
-  async getBranchHeadSha(ref: RepoRef, branch: string): Promise<string | null> {
+  async getBranchHeadSha(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<string | null> {
     const { owner, repoName: repo } = ref;
     const { baseUrl, host } = this.getEndpoint(ref.url);
     const resolvedToken = this.resolveToken(ref.token, host);
     try {
-      const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}`, resolvedToken);
+      const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}`, resolvedToken, opts);
       return raw?.commit?.sha ?? null;
     } catch (err) {
-      if (err instanceof Error && err.message.includes('404')) return null;
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
       throw err;
     }
   }
 
-  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams): Promise<RemotePullRequest> {
+  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest> {
     const { owner, repoName: repo } = ref;
     const { baseUrl, host } = this.getEndpoint(ref.url);
     const resolvedToken = this.resolveToken(ref.token, host);
 
-    const base = params.base || await this.getDefaultBranch(ref, baseUrl, resolvedToken);
+    const base = params.base || await this.getDefaultBranch(ref, opts);
     const raw = await this.request<any>(baseUrl, `/repos/${owner}/${repo}/pulls`, resolvedToken, {
+      ...opts,
       method: 'POST',
       body: JSON.stringify({ head: params.head, base, title: params.title, body: params.body }),
     });
 
     this.invalidatePullsCache(baseUrl, owner, repo);
     return this.toRemotePullRequest(raw);
+  }
+
+  async updatePullRequestBody(ref: RepoRef, number: number, body: string, opts?: RequestOptions): Promise<void> {
+    const { owner, repoName: repo } = ref;
+    const { baseUrl, host } = this.getEndpoint(ref.url);
+    await this.request<unknown>(baseUrl, `/repos/${owner}/${repo}/pulls/${number}`, this.resolveToken(ref.token, host), {
+      ...opts,
+      method: 'PATCH',
+      body: JSON.stringify({ body }),
+    });
+    this.invalidatePullsCache(baseUrl, owner, repo);
   }
 
   private toRemoteRepositorySummary(raw: any): RemoteRepositorySummary {

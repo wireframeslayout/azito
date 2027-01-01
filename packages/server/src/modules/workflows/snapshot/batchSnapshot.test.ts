@@ -136,6 +136,18 @@ describe('the run snapshot of a threads step', () => {
     expect(new Set([base, ...hashes]).size).toBe(changed.length + 1);
   });
 
+  it('is not read back with a step that writes after a batch whose sub-threads nobody confirms', () => {
+    const writes = { ...world(), workflows: { ...world().workflows, batch: `${PARENT.replace('conversation = "new"\nconfirm = true\n', 'conversation = "new"\n')}writes = true\n` } };
+    const snapshot = built({ items: items() }, writes);
+    expect(() => parseRunSnapshot(JSON.stringify(snapshot))).not.toThrow();
+    const unconfirmed = structuredClone(snapshot);
+    for (const step of unconfirmed.batch!.child.steps) {
+      step.confirm = false;
+      if ('writes' in step) (step as { writes: boolean }).writes = false;
+    }
+    expect(() => parseRunSnapshot(JSON.stringify(unconfirmed))).toThrow('writes = true needs a confirm = true step');
+  });
+
   it('says which item cannot be carried out and why', () => {
     expect(problemsOf(undefined)).toEqual([['items_required', null]]);
     expect(problemsOf({ items: [] })).toEqual([['items_required', null]]);

@@ -24,7 +24,13 @@ const transport = {
   hostProfile: profile,
   execMux: async () => ok('tmux 3.4'),
   exec: async () => ok('/usr/bin/chromium\n1.0'),
-  run: async () => ({ exitCode: 0, stdout: 'main\norigin/main\norigin/HEAD\nfeat\n', stderr: '' }),
+  // The branch list asks for full refs; every other command answers the same lines by their short names.
+  run: async (spec: { args?: readonly string[] }) => ({
+    exitCode: 0, stderr: '',
+    stdout: spec.args?.includes('--format=%(refname)')
+      ? 'refs/heads/main\nrefs/remotes/origin/main\nrefs/remotes/origin/HEAD\nrefs/heads/feat\n'
+      : 'main\norigin/main\norigin/HEAD\nfeat\n',
+  }),
   files: () => ({}),
 };
 const steps = [{ step: 'ssh', status: 'ok', message: 'm' }];

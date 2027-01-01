@@ -4,7 +4,7 @@ import {
 } from '../StepRuntime';
 
 /** A reason written on a `running` row before it is called off: the row is being given up. */
-const GIVING_UP = /^(start|answer|resume|recovery)_failed: /;
+const GIVING_UP = /^(start|answer|resume|recovery|push_tell)_failed: /;
 
 export interface StepRecoveryInput extends StepRecoveryRow {
   facts: StepRecoveryFacts;

@@ -156,6 +156,8 @@ In a thread of a project, "Start a workflow" in "+" or in the header's "⋯" sta
 - The keyboard (Ctrl/Cmd+Enter) starts it only while the Start button is on screen; otherwise it moves to the list of steps.
 - The request stays in the browser until the run starts. When a start has no answer, what was sent stands in place of the form. "Send this again" sends it without starting it twice; "Cancel and go back" opens the run if it did start, and otherwise puts what was sent back into the fields.
 - Starting opens the "Workflow" tab: where each step stands, its attempt, links to the conversations and to the item to decide. "Stop" asks first; the worktree and branch stay.
+- Where a step pushes and the repository has no `origin`, or no PR can be opened on it (or that cannot be told), a warning says before the start which step is concerned. It can still be started.
+- A run you stopped reads "Stopped" in the Workflow tab and in the activity history. In the thread list it has a quiet stop mark ("Stopped"), not the failure mark.
 - Earlier runs are chosen at the top of the tab, or from "Workflow" in the activity.
 - Worktrees kept when a thread is archived are listed with the reason and a path to copy.
 
@@ -263,6 +265,12 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 ### The detail
 
 Reads one item and answers it there. From 900px of panel width it stands beside the list; narrower, it takes the place of the list, and "Back to the list" (`Esc`) returns to the row.
+
+Up to 768px wide ([On a phone](#on-a-phone-new-screen)) the list and the detail take turns.
+
+- The browser's "back" and "Back to the list" both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
+- The detail of an item that was answered (here or elsewhere) has "Next item" at its foot, or "Back to the list" where nothing else waits. After going on, "back" still goes to the list.
+- A reload opens the same detail while the item is still listed, and the list otherwise. The history holds only the list's thread number and the item's kind and number.
 
 - Beside the list, the detail follows the row you are on. **Being shown is not being opened.** What cannot be undone, and what is answered only once opened, cannot be answered until you press "Open" or `Enter` and the content has been read. This is not saved: after a reload it is opened again.
 - When the content changes after it was opened, the changed fields are named and it is no longer opened. What you chose and wrote stays, but nothing is sent until you choose again. An item that is opened first is read once more just before it is sent.
@@ -373,6 +381,10 @@ Project configuration panel with sections for:
 - **Servers** -- Configure per-server working directories and branches
 - **Secrets** -- Manage project secrets (injected as `AZITO_SECRET_*` environment variables during task execution)
 - **Danger Zone** -- Delete the project
+
+Deleting a project first stops its runs and conversations. A workflow run's work folder is removed only when it is certain to hold no change and no conversation, window (also one that stays on its server), registered folder or thread works in it. The records of the project's threads, tasks and conversations are deleted with it. The folders kept, and the work folders and windows of Units (which the deletion does not touch), are listed in a dialog afterwards. While something does not stop, nothing is deleted: the dialog says why and leads to the conversation or terminal. When only a conversation's server cannot be reached, you can choose "Delete without checking".
+
+A project made without a slug gets one from its name (`project` when the name has no letter or digit), with `-2`, `-3` when it is taken. A slug you name yourself that another project uses is refused.
 
 ## Switching projects
 

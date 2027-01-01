@@ -88,7 +88,7 @@ export interface FirewallDiagnosis {
 
 export interface HeldAnswerUpdatedPayload {
   id: string;
-  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step';
+  source: 'action' | 'session_request' | 'wiki_proposal' | 'run_decision' | 'execution_approval' | 'run_step' | 'run_item' | 'automation_fire';
   itemId: string;
   state: 'held' | 'sending' | 'sent' | 'cancelled' | 'returned' | 'closed';
 }
@@ -103,6 +103,7 @@ export type NotificationEvent =
   | { type: 'held-answer:updated'; payload: HeldAnswerUpdatedPayload }
   | { type: 'agent-session:waiting'; payload: SessionWaitingPayload }
   | { type: 'thread:updated'; payload: { threadId: number } }
+  | { type: 'automation:paused'; payload: { automationId: number; threadId: number; projectId: number; reason: 'changed' | 'failures' } }
   | { type: 'task:status'; payload: { taskId: number; status: string; title?: string; projectId?: number; reason?: string; waitNo?: number } }
   | { type: 'phase:completed'; payload: { taskId: number; unitId: number; phase: string; summary: Record<string, unknown> | null } }
   | { type: 'window:created'; payload: { serverName: string; sessionName: string; windowName: string } }

@@ -7,6 +7,11 @@
 .thread-header-item { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-1); }
 .thread-header-item:empty { display: none; }
 .thread-notice { padding: 0 var(--space-4) var(--space-2); }
+.thread-batch-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+@media (max-width: 768px) {
+  .thread-batch-actions { gap: var(--space-4); }
+  .thread-batch-actions .btn { min-height: var(--touch-target); }
+}
 .thread-conversations { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-4); background: var(--bg-card); }
 .thread-conversation-row { display: flex; flex: 1; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--surface-fg) 22%, transparent) transparent; }
 .thread-conversation {

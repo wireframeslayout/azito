@@ -43,7 +43,7 @@ let changes: number;
 function serviceOn(stepRunner: StepRunner): HeldAnswerService {
   source = runStepSource({ waiting: new WaitingSteps(db, () => {}), runner: stepRunner });
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, execution_approval: source },
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, run_step: source, run_item: source, automation_fire: source, execution_approval: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 }
@@ -184,6 +184,7 @@ describe('a confirmation in the list', () => {
     await act(run);
     await send();
     expect(stateOf(id)).toEqual({ state: 'returned', code: 'already_answered' });
+    expect(listed()).toEqual([]);
   });
 
   it('leaves nothing behind when the write fails, and can be given again', async () => {
@@ -323,7 +324,7 @@ describe('a question in the list', () => {
         session_request: sessionRequestSource({
           requests, sessions: new SqliteSessionRepository(db), warn: () => {}, service: { answer: async () => { throw new Error('not used'); } },
         }),
-        run_step: source, execution_approval: source,
+        run_step: source, run_item: source, automation_fire: source, execution_approval: source,
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn: () => {},
     });
@@ -418,5 +419,45 @@ describe('a run that cannot be moved on, or is put away', () => {
     expect(body.safeParse({ ...input, answer: { action: 'answer', text: '' } }).success).toBe(false);
     expect(body.safeParse({ ...input, answer: { action: 'reject' } }).success).toBe(false);
     expect(body.safeParse({ ...input, answer: { action: 'approve' } }).success).toBe(true);
+  });
+});
+
+describe('a push the hub has not found done', () => {
+  const pushStep = [step('push', [], { verify: 'push' })];
+  async function unchecked(): Promise<{ run: RunRef; item: SourceItem }> {
+    runtime.push = async () => ({ type: 'unverifiable', code: 'origin_unreadable' });
+    const run = await begin(pushStep);
+    await runner.onEnd(rowId('push'), done);
+    return { run, item: only() };
+  }
+
+  it('can be looked at again, and is a new thing to answer when it is found as before', async () => {
+    const { item } = await unchecked();
+    expect(await source.detail(item.itemId)).toMatchObject({ canRecheck: true, reasons: ['push_unverifiable: origin_unreadable'] });
+    const id = held(item, { action: 'recheck' });
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    await vi.waitFor(() => expect(rows()).toEqual(['push#1.0:confirm']));
+    expect(runtime.pushChecks).toHaveLength(2);
+    expect(only().rev).not.toBe(item.rev);
+  });
+
+  it('can stop the run from where it is asked', async () => {
+    const { run, item } = await unchecked();
+    const id = held(item, { action: 'stop' });
+    await send();
+    expect(stateOf(id)).toMatchObject({ state: 'sent' });
+    expect(rows()).toEqual(['push#1.0:cancelled']);
+    expect(new SqliteRunRepository(db).current(run.taskId)).toEqual(run);
+    expect(listed()).toEqual([]);
+  });
+
+  it('is not what a confirmation of another step can be answered with', async () => {
+    await begin([step('a', [], { confirm: true })]);
+    await runner.onEnd(rowId('a'), done);
+    const item = only();
+    for (const action of ['recheck', 'stop'] as const) {
+      expect(() => held(item, { action })).toThrow(expect.objectContaining({ code: 'answer_mismatch' }));
+    }
   });
 });

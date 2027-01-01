@@ -4,10 +4,11 @@ import type { WorkflowRunProgress } from '@azito/contract';
 import { useHeldStill } from '../../../hooks/useHeldStill';
 import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { useToast } from '../../../hooks/useToast';
-import { formatWindowId } from '@azito/shared';
+import { formatWindowId, readPrOtherBase } from '@azito/shared';
 import QuoteCard from '../../actions/detail/QuoteCard';
 import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } from '../../ui';
 import { Icon, type IconName } from '../../ui/Icon';
+import BatchItems, { type BatchItemsProps } from './batch/BatchItems';
 import { readReason } from './reasonText';
 import StepCondition from './StepCondition';
 import { byLevel } from '../../workflows/stepLevels';
@@ -28,8 +29,11 @@ const STATUS: Record<Status, { tone: ChipTone; icon: IconName | null }> = {
 
 export interface RunStepsProps {
   steps: WorkflowRunProgress['steps'];
+  /** The run may still move on. */
+  active: boolean;
   onOpenChat: (sessionId: number) => void;
-  onOpenItem: (item: NonNullable<Step['waitingItem']>) => void;
+  /** An item that awaits the person, for a step or a sub-thread of a batch. */
+  onOpenItem: BatchItemsProps['onOpenItem'];
 }
 
 function StepStatusChip({ status }: { status: Status }) {
@@ -44,10 +48,16 @@ function StepStatusChip({ status }: { status: Status }) {
   );
 }
 
-function PartnerRow({ partner, onOpenChat }: { partner: Step['partners'][number]; onOpenChat: RunStepsProps['onOpenChat'] }) {
+function PartnerRow({ partner, summarized, onOpenChat }: {
+  partner: Step['partners'][number];
+  /** Its summary is said otherwise: the hub's own count of the sub-threads, which are listed. */
+  summarized: boolean;
+  onOpenChat: RunStepsProps['onOpenChat'];
+}) {
   const { t } = useTranslation('workspace');
-  const { sessionId, sessionNumber, name, choice, summary, reason, state } = partner;
-  const why = reason === null ? null : readReason(reason);
+  const { sessionId, sessionNumber, name, choice, summary, reason, state, pushCheck } = partner;
+  // What is said of a PR that goes elsewhere is said at the head of the run.
+  const why = reason === null || readPrOtherBase(reason) ? null : readReason(reason);
   return (
     <li className="workflow-run-partner">
       <div className="workflow-run-partner-head">
@@ -60,15 +70,19 @@ function PartnerRow({ partner, onOpenChat }: { partner: Step['partners'][number]
           </Button>
         )}
       </div>
-      {summary !== null && <QuoteCard label={t('workflow.run.summary')} content={summary} />}
-      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`)).join(' ')}</p>}
+      {summary !== null && !summarized && <QuoteCard label={t('workflow.run.summary')} content={summary} />}
+      {/* Always there while the step runs, so that what appears in it is read out. */}
+      <p className="workflow-meta workflow-push" aria-live="polite">
+        {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
+      </p>
+      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`, { n: why.numbers?.[word] })).join(' ')}</p>}
       {why && why.quoted !== '' && <QuoteCard label={t('workflow.run.reason')} content={why.quoted} />}
     </li>
   );
 }
 
 /** The steps of a run in the order they can begin, with who carries each out. */
-export default function RunSteps({ steps, onOpenChat, onOpenItem }: RunStepsProps) {
+export default function RunSteps({ steps, active, onOpenChat, onOpenItem }: RunStepsProps) {
   const { t } = useTranslation('workspace');
   const { showToast } = useToast();
   const { pressed, handlers } = useHeldStill();
@@ -100,8 +114,13 @@ export default function RunSteps({ steps, onOpenChat, onOpenItem }: RunStepsProp
                     <StepCondition step={step} labelOf={labelOf} />
                     {step.partners.length > 0 && (
                       <ul className="workflow-run-partners">
-                        {step.partners.map((partner) => <PartnerRow key={partner.rowId} partner={partner} onOpenChat={onOpenChat} />)}
+                        {step.partners.map((partner) => (
+                          <PartnerRow key={partner.rowId} partner={partner} summarized={(step.items?.length ?? 0) > 0} onOpenChat={onOpenChat} />
+                        ))}
                       </ul>
+                    )}
+                    {step.items && step.items.length > 0 && (
+                      <BatchItems items={step.items} active={active} onOpenItem={onOpenItem} />
                     )}
                     {step.waitingItem && (
                       <Button size="sm" variant="primary" data-press={pressValue('item', step.id, step.waitingItem.source, step.waitingItem.id)}

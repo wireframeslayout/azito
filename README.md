@@ -175,6 +175,7 @@ See [docs/en/](./docs/en/) for detailed guides ([日本語版](./docs/ja/)).
 | [Installation and updates](./docs/en/install-and-update.md) | Release install, config locations, Tailscale access, updating |
 | [Security & environment setup](./docs/en/security-setup.md) | Environment variables, tokens, hardening, troubleshooting |
 | [Chat](./docs/en/chat.md) | Talk with Claude Code in the browser (starting, questions and permissions, background work, to and from the CLI) (v0.14 and later) |
+| [Batches](./docs/en/batch.md) | Carry out several sub-threads and end in one pull request (v0.15 and later) |
 | [Wiki](./docs/en/wiki.md) | Knowledge agents read and propose to, and people apply (v0.14 and later) |
 | [Registering devices](./docs/en/devices.md) | Pairing, read-only devices, revoking (v0.14 and later) |
 | [Updating to v0.14.0](./docs/en/upgrade-0.14.md) | What to know before updating, and how to go back |

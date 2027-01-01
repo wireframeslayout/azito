@@ -17,6 +17,8 @@ export interface ThreadView {
   openSubthreads: number;
   openActions: { confirm: number; todo: number };
   run: ThreadViewRow['run'];
+  batch: ThreadViewRow['batch'];
+  automation: ThreadViewRow['automation'];
 }
 
 export interface ThreadDetailView extends ThreadView {
@@ -31,6 +33,9 @@ export interface ThreadDetailView extends ThreadView {
     archivedAt: string | null;
     updatedAt: string;
   }>;
+  hasAutomation: boolean;
+  /** The subthreads of fires that are over, which `subthreads` leaves out. */
+  doneFireSubthreads: number;
 }
 
 export class ThreadViews {
@@ -71,6 +76,8 @@ export class ThreadViews {
       parent: parent ? { id: parent.id, title: parent.title } : null,
       subthreads: subthreads.map((child) => this.view(child, conversations.get(child.id) ?? [], activities)),
       conversationList,
+      hasAutomation: this.repository.hasAutomation(id),
+      doneFireSubthreads: this.repository.doneFireChildren(id),
     };
   }
 
@@ -113,6 +120,8 @@ export class ThreadViews {
       openSubthreads: thread.openSubthreads,
       openActions: thread.openActions,
       run: thread.run,
+      batch: thread.batch,
+      automation: thread.automation,
     };
   }
 }

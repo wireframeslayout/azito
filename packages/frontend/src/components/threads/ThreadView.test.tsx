@@ -7,6 +7,9 @@ import { callApiWithStatus } from '../../api/contractClient';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
 import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
+import { TAB_KINDS } from '../frame/next/tabs/tabKinds';
+import { emptyState, openTab, setTabData } from '../frame/next/tabs/tabsState';
+import type { TabData } from '../frame/next/tabs/tabTypes';
 import ThreadView from './ThreadView';
 import { RELOAD_DELAY_MS } from './useThreadDetail';
 import type { ThreadConversation, ThreadDetail } from './threadTypes';
@@ -24,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   views: new Map<number, { isVisible: boolean; threadTitle?: string; onOpenSession: (id: number, title: string | null) => void }>(),
 }));
 
+vi.mock('../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: vi.fn() }) }));
 vi.mock('../../hooks/useServerStatuses', () => ({ useServerStatuses: () => ({ servers: [], serversLoaded: false }) }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: vi.fn() }));
 // More than one hook of the view listens: a notice goes to each.
@@ -69,7 +73,7 @@ const chat = (id: number, more: Partial<ThreadConversation> = {}): ThreadConvers
 });
 const thread = (more: Partial<ThreadDetail> = {}) => ({
   id: 612, title: 'Secret plan', projectId: 1, parentId: null, mainSessionId: 1, archivedAt: null, run: null,
-  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], ...more,
+  parent: null, subthreads: [], conversationList: [chat(1), chat(2)], hasAutomation: false, doneFireSubthreads: 0, ...more,
 }) as ThreadDetail;
 
 let answer: { status: number; body: unknown };
@@ -90,6 +94,25 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
           open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
           threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
           onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
+        />
+      </HotkeyProvider>
+    </MemoryRouter>
+  );
+}
+/** The screen's tab of the thread as it is kept, with a button that asks for a run as a press on a fire does. */
+function KeptTab() {
+  const asked = { key: 'thread:612', kind: 'thread' as const, title: null, data: { threadId: 612, showRun: 5 } };
+  const [state, setState] = useState(() => openTab(emptyState(), { ...asked, data: { threadId: 612 } }));
+  const Body = TAB_KINDS.thread.Body;
+  const data = (state.tabs[0] as { data: TabData['thread'] }).data;
+  return (
+    <MemoryRouter>
+      <HotkeyProvider>
+        <button type="button" onClick={() => setState((current) => openTab(current, asked))}>open run 5</button>
+        <Body
+          data={data} isVisible open={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}}
+          setData={(next) => setState((current) => setTabData(current, 'thread:612', next))}
+          setWatched={() => {}} setHidesRow={() => {}}
         />
       </HotkeyProvider>
     </MemoryRouter>
@@ -296,7 +319,7 @@ it('shows only the failure when nothing was read', async () => {
 });
 
 it('shows the form in a thread with no conversation, and opens its run in the current screen', async () => {
-  answer.body = thread({ conversationList: [], run: { id: 1, status: 'review', engine: 'legacy' } });
+  answer.body = thread({ conversationList: [], run: { id: 1, status: 'review', engine: 'legacy', stoppedByPerson: false, nothingMerged: false } });
   await mount();
   expect(screen.getByText('new conversation form')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Open in the current screen' }));
@@ -411,4 +434,75 @@ it('leaves the row of two tabs of the screen where the thread has no other row',
   const { setHidesRow } = await mountNarrow(2);
   expect(setHidesRow).toHaveBeenLastCalledWith(false);
   expect(screen.queryByRole('button', { name: 'List of tabs' })).toBeNull();
+});
+
+it('says a batch holds the thread and refuses to start or archive it, until a notice says it has let go', async () => {
+  const parent = { id: 5, title: 'Whole' };
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: true, state: 'running' } }) };
+  let item: object = { threadId: 612, current: { label: 'plan', status: 'confirm' }, waitingItem: { source: 'run_step', id: '9' } };
+  vi.mocked(callApiWithStatus).mockImplementation(((route: string) => Promise.resolve(
+    route === 'GET /api/threads/:id/workflow-runs/:runId' ? { status: 200, body: { steps: [{ items: [item] }] } } : answer
+  )) as never);
+  await mount(1);
+  // Where the batch is with it, and the answer it waits for.
+  expect(screen.getByText('Now: plan')).toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'Answer' }));
+  expect(mocks.openActions).toHaveBeenCalledWith({ threadId: 5 });
+  expect(screen.getByText('The batch “Whole” is carrying this out')).toBeInTheDocument();
+  await click(screen.getByRole('button', { name: 'Open the batch' }));
+  expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 5, title: 'Whole', showRun: 2, focus: true });
+
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  for (const name of [/Start a workflow \(held by a batch\)/, /Archive \(held by a batch\)/]) {
+    expect(screen.getByRole('menuitem', { name })).toBeDisabled();
+  }
+  await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }); });
+
+  // Done with it and not over yet: it only has to end.
+  item = { threadId: 612, current: null, waitingItem: null };
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: true, state: 'done' } }) };
+  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
+  expect(screen.getByText('Done in the batch “Whole”. Starting a workflow and archiving are available once the batch ends')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
+
+  answer = { status: 200, body: thread({ parentId: 5, parent, batch: { parentThreadId: 5, runId: 2, held: false, state: 'done' } }) };
+  await act(async () => { mocks.notify.onThreadUpdated!(5); await vi.advanceTimersByTimeAsync(1_100); });
+  expect(screen.queryByText(/available once the batch ends/)).toBeNull();
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  expect(screen.getByRole('menuitem', { name: 'Start a workflow' })).toBeEnabled();
+});
+
+it('reads once a second at most while notices keep coming, and once after the last of them', async () => {
+  await mount(1);
+  const before = reads();
+  for (let n = 0; n < 20; n += 1) await act(async () => { mocks.notify.onThreadUpdated!(612); await vi.advanceTimersByTimeAsync(100); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(reads() - before).toBeGreaterThanOrEqual(2);
+  expect(reads() - before).toBeLessThanOrEqual(4);
+});
+
+it('shows the form of a plain thread with no conversation without asking about automations', async () => {
+  vi.mocked(callApiWithStatus).mockImplementation(((route: string) => (
+    route === 'GET /api/automations' ? new Promise(() => {}) : Promise.resolve(answer)
+  )) as never);
+  answer.body = thread({ conversationList: [] });
+  await mount();
+  expect(screen.getByText('new conversation form')).toBeInTheDocument();
+  expect(vi.mocked(callApiWithStatus).mock.calls.map(([route]) => route)).not.toContain('GET /api/automations');
+});
+
+it('brings the run of a fire to the front again after its tab was closed', async () => {
+  // Only the thread itself is there to be read: what its workflow tab reads is not what is looked at.
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => (
+    route === 'GET /api/threads/:id' ? answer : { status: 404, body: { error: 'none' } }
+  )) as never);
+  render(<KeptTab />);
+  await act(async () => {});
+  const runTab = () => screen.queryByRole('tab', { name: /Workflow/ });
+  await click(screen.getByRole('button', { name: 'open run 5' }));
+  expect(runTab()).toHaveAttribute('aria-selected', 'true');
+  await click(screen.getByRole('button', { name: /^Close Workflow/ }));
+  expect(runTab()).toBeNull();
+  await click(screen.getByRole('button', { name: 'open run 5' }));
+  expect(runTab()).toHaveAttribute('aria-selected', 'true');
 });

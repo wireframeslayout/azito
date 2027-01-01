@@ -248,11 +248,23 @@ export class SessionService {
    * One at work is left alone, and the next message starts a process again.
    */
   async release(id: number): Promise<void> {
+    await this.releaseConversation(id, false);
+  }
+
+  /** Releases a completed step's idle conversation only when no scheduled work or open request needs it. */
+  async releaseAfterStep(id: number): Promise<void> {
+    await this.releaseConversation(id, true);
+  }
+
+  private async releaseConversation(id: number, keepConversationWork: boolean): Promise<void> {
     if (!this.hasToHalt(id) || !this.deps.runners.get(id)) return;
     await this.deps.delivery.exclusive(id, async () => {
       if (this.isBusy(id)) return;
+      if (keepConversationWork) {
+        const work = this.deps.runners.work(id);
+        if (hasSchedules(work) || this.deps.requests.list(id).some((request) => request.state === 'open')) return;
+      }
       await this.deps.runners.endForRestart(id);
-      // Its process is gone: what it wrote is taken in now. Until then it counts as lost, which is taken to be at work.
       await this.deps.delivery.catchUp(this.require(id));
     });
   }
@@ -415,6 +427,7 @@ export class SessionService {
     // And again after the last wait: of two that come at once, the second finds what the first wrote.
     const made = createRequest && this.madeBy(createRequest);
     if (made) return this.madeAgain(made, input);
+    this.deps.runners.assertFolderStays(location.server.name, location.cwd);
     const place = { threadId: input.taskId, projectId: input.projectId, forStep: input.step !== undefined, newThread };
     const session = addToThread(this.deps.threads, place, (threadId) => this.deps.sessions.create({
       ...asked,
@@ -479,6 +492,7 @@ export class SessionService {
       conversationHarness(this.require(sessionId).harness);
       this.requireChat(sessionId);
       this.deps.runners.assertNotBlocked();
+      this.deps.runners.assertProjectOpen(this.require(sessionId).projectId);
       await this.deps.delivery.catchUp(this.require(sessionId));
       const session = this.require(sessionId);
       assertNoProblem(session);

@@ -20,6 +20,12 @@ export interface NewThread {
   title: string;
   projectId: number | null;
   parentId?: number | null;
+  /** The title was written by someone outside: the thread is `untrusted`. */
+  outside?: boolean;
+  /** What the thread is about, where it comes with a text of its own. */
+  description?: string | null;
+  /** The issue it is made from, by its URL: what tells it from a thread that only refers to one. */
+  issue?: { source: 'github' | 'gitlab'; url: string };
 }
 
 /** Which threads to list. For both fields `undefined` means no condition, `null` means `IS NULL`, and a number means equality. */
@@ -37,6 +43,7 @@ export type ThreadErrorCode =
   | 'too_deep'
   | 'project_required'
   | 'project_not_found'
+  | 'repository_not_registered'
   | 'thread_not_found'
   | 'session_not_found'
   | 'session_not_in_thread'
@@ -48,7 +55,8 @@ export type ThreadErrorCode =
   | 'conversations_require_operator'
   | 'conversations_left'
   | 'steps_still_running'
-  | 'project_closing';
+  | 'project_closing'
+  | 'thread_closing';
 
 export class ThreadError extends Error {
   readonly code: ThreadErrorCode;

@@ -67,6 +67,12 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(statusOf(run.id)).toBe('review');
   });
 
+  it('keeps the task PR setting separate from the value requested for this preview', async () => {
+    const threadId = newThread();
+    const preview = await starter.preview(threadId, asked({ skipPr: true }));
+    expect(preview.target).toMatchObject({ taskSkipPr: false, skipPr: true });
+  });
+
   it('refuses a start when what was shown has changed', async () => {
     const threadId = newThread();
     const changes: Array<() => void> = [
@@ -169,6 +175,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked()))).not.toEqual([]);
     await stops;
     await starter.stop(threadId, first.id);
+    expect(starter.progress(threadId, first.id)).toMatchObject({ status: 'failed', stoppedByPerson: true });
     expect(statusOf(first.id)).toBe('failed');
     expect(rowOf(first.id, 'plan')!.state).toBe('cancelled');
     await until(() => harness.sessions.service.detail(plan.sessionId!).turns[0].state === 'interrupted', 'the turn to be interrupted');
@@ -181,6 +188,8 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     // A Unit execution would make the worktree anew: refused, with nothing written or removed.
     const unit = Object.assign(Object.create(ExecuteTaskUseCase.prototype) as object, {
       threadGate: new ThreadGate(threads, new KeyedMutex()),
+      startingExecutions: new Map(),
+      unclosedWindows: new Map(),
       unitRepo: { findById: () => ({ id: 1 }) },
       taskRepo: new SqliteTaskRepository(harness.db, null as never),
       serverRepo: harness.serverRepo,
@@ -192,7 +201,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(fs.readFileSync(path.join(worktree, 'kept.txt'), 'utf8')).toBe('not committed');
 
     const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
-    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1 });
+    expect(preview.target.continues).toEqual({ path: worktree, branch, uncommittedFiles: 1, hasPullRequest: false });
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue', workBranch: 'other' })))).toEqual(['branch_changed']);
     const second = await begin(threadId, { workspace: 'continue' });
     await handedOver(second.id, 'plan');
@@ -219,7 +228,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     const closer = new TaskThreadRunCloser({
       taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
       taskCleanupService: { assertWindowCloseable: () => {}, closeWindow: async () => {}, cleanup: async () => ({ kept: null }) },
-      executeTaskUseCase: { stopByTaskId: () => false },
+      executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
       windowRepo: new SqliteWindowRepository(harness.db),
       log: { warn: () => {} },
       stopStepRuns: (taskId: number) => execution.runner.stopTask(taskId),
@@ -253,6 +262,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
 
   it('says where each step stands, without the extra arguments of a profile or the repository', async () => {
     const threadId = newThread();
+    harness.db.prepare('UPDATE tasks SET skip_pr = 1 WHERE id = ?').run(threadId);
     const run = await begin(threadId);
     const plan = await handedOver(run.id, 'plan');
     const atWork = starter.progress(threadId, run.id);
@@ -272,7 +282,7 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(stopped).toMatchObject({ active: false, unstopped: false });
     expect(stopped.steps.map((step) => [step.status, step.waitingItem])).toEqual([['stopped', null], ['not_run', null], ['not_run', null]]);
     const next = await starter.preview(threadId, asked({ workspace: 'continue' }));
-    expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local' });
+    expect(next.previousWorktree).toMatchObject({ path: worktreeOf(run.id), serverName: 'local', skipPr: true });
     expect(() => starter.progress(newThread(), run.id)).toThrowError(expect.objectContaining({ code: 'run_not_found' }));
   });
 

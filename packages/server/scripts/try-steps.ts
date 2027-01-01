@@ -19,6 +19,7 @@ import Fastify from 'fastify';
 import { PERMISSION_MODES, type PermissionMode } from '@azito/contract';
 import { registerAuthHook } from '../src/app/authHook';
 import { createStepExecution, DEFAULT_STEP_TIMING } from '../src/app/createStepExecution';
+import { DEFAULT_BATCH_TIMING } from '../src/modules/workflows/batch/BatchCoordinator';
 import { GitDiffService } from '../src/modules/git/GitDiffService';
 import { AuditLogService } from '../src/shared/audit/AuditLogService';
 import { SqliteAuditLogRepository } from '../src/shared/audit/AuditLogRepository';
@@ -137,7 +138,7 @@ async function startHub(db: SqliteDatabase, dataDir: string, claudeEnv: Record<s
     resourceGuard: { check: async () => ({ ok: true, skipped: null }) } as unknown as ResourceGuard,
     transcriptSourceProvider: new HostTranscriptSourceProvider(TRANSCRIPT_SOURCES, transportFactory),
     windows: new SqliteWindowRepository(db), cliStarts: { settle: async () => true },
-    threads: new ThreadConversations(db), threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
+    threads: new ThreadConversations(db), assertProjectOpen: () => {}, folders: { assertStays: () => {} }, threadChanged: () => {}, hasPendingQuestion: () => false, appControlBlocksMisao: async () => false, composeReferences: (text) => ({ text }), answerContinued: () => {}, notify: () => {}, tools: mcp.tools, claudeEnv: () => claudeEnv, waiting: () => {}, warn,
   });
   const app = Fastify();
   registerAuthHook(app, {
@@ -263,6 +264,10 @@ async function main(): Promise<void> {
     asked_again AS askedAgain, session_id AS sessionId, command_id AS commandId FROM run_steps ORDER BY id`).all() as StepRecord[];
   const gaps = measureOwnTurns(hub.sessions, rows);
   const execution = createStepExecution({
+    pullRequests: { projectRepo: { findRepositoryById: () => null, findById: () => null }, gitProvider: { findPullRequestByBranch: async () => null, createPullRequest: async () => { throw new Error('unused'); }, getBranchHeadSha: async () => null, getDefaultBranch: async () => 'main', updatePullRequestBody: async () => {}, hasCredential: () => false } },
+    folders: { assertStays: () => {} },
+    // No workflow here has a `threads` step.
+    batch: { merge: {} as never, gate: {} as never, starter: () => ({}) as never, timing: DEFAULT_BATCH_TIMING },
     db,
     sessions: hub.sessions,
     taskRepo: new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db)),

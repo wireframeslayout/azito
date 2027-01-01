@@ -1,13 +1,16 @@
 import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
+import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart } from '../StepRuntime';
 
 /** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
 export class FakeStepRuntime implements StepRuntime {
   readonly starts: StepStart[] = [];
   readonly answers: Array<[number, string, string]> = [];
   readonly cancels: number[] = [];
+  readonly released: number[] = [];
+  readonly releasedAfterStep: number[] = [];
   readonly resumes: Array<[number, RestoredStep]> = [];
   /** What is known of a row's conversation; a row not named here was never given one. */
   readonly facts = new Map<number, Partial<StepRecoveryFacts>>();
@@ -18,12 +21,36 @@ export class FakeStepRuntime implements StepRuntime {
   onStart: (start: StepStart) => Promise<void> = async () => undefined;
   onAnswer: () => Promise<void> = async () => undefined;
   onCancel: (stepRowId: number) => Promise<void> = async () => undefined;
+  onRelease: (stepRowId: number) => Promise<void> = async () => undefined;
   /** The rows the worktree was compared for. */
   readonly compared: number[] = [];
   changes: (stepRowId: number) => Promise<string | null> = async () => null;
   now: TreeState | null = null;
 
-  async start(step: StepStart): Promise<void> {
+  /** The runs whose push was checked. */
+  readonly pushChecks: number[] = [];
+  readonly told: Array<[number, PushLack[]]> = [];
+  push: (calledOff: AbortSignal) => Promise<PushVerdict> = async () => ({ type: 'verified', prUrl: null });
+  /** What the real runtime writes with the message it hands over. */
+  onTell: (stepRowId: number) => Promise<void> = async () => undefined;
+
+  async checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+    this.pushChecks.push(run.runId);
+    return this.push(calledOff);
+  }
+
+  async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
+    this.told.push([stepRowId, lacks]);
+    await this.onTell(stepRowId);
+  }
+
+  record(_start: BatchStart): void {}
+
+  async ending(_run: RunRef, _stepRowId: number): Promise<void> {}
+
+  async start(partnerStart: PartnerStart): Promise<void> {
+    // The batch's own rows are not among what these tests ask of conversations.
+    const step = partnerStart as StepStart;
     this.starts.push(step);
     await this.onStart(step);
     const failure = this.failStart(step);
@@ -36,7 +63,15 @@ export class FakeStepRuntime implements StepRuntime {
     this.answers.push([stepRowId, questionId, answer]);
   }
 
-  async release(): Promise<void> {}
+  async release(stepRowId: number): Promise<void> {
+    this.released.push(stepRowId);
+    await this.onRelease(stepRowId);
+  }
+
+  async releaseAfterStep(stepRowId: number): Promise<void> {
+    this.releasedAfterStep.push(stepRowId);
+    await this.onRelease(stepRowId);
+  }
 
   async cancel(stepRowId: number): Promise<void> {
     this.cancels.push(stepRowId);

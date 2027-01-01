@@ -71,21 +71,13 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
 
     await refused(prepared(snapshot, { baseCommit: 'f'.repeat(40) }), 'base_commit_missing');
     await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
+    await refused(prepared(snapshot, { work: 'HEAD', baseCommit: tip }), 'invalid_branch');
     await refused({ ...prepared(snapshot), fingerprint: 'a'.repeat(64) }, 'invalid_snapshot');
     await refused({ ...prepared(snapshot), serverName: 'elsewhere' }, 'invalid_snapshot');
     await refused(prepared(snapshot, { baseCommit: 'main' }), 'invalid_snapshot');
     const unknown = { ...snapshot, steps: snapshot.steps.map((s) => ({ ...s, kind: 'mystery' })) } as unknown as WorkflowRunSnapshot;
     await refused(prepared(unknown), 'unknown_step_kind');
     await refused({ ...prepared(snapshot), projectId: 2 }, 'project_mismatch');
-    const copy = { workflow: snapshot.workflow, steps: snapshot.steps };
-    await refused(prepared({
-      ...snapshot,
-      steps: [{ id: 'items', kind: 'threads', label: 'items', after: [], confirm: false, writes: true, workflow: 'flow', profiles: [] }],
-      batch: {
-        maxParallel: 1, skipPr: true, child: copy, fix: copy,
-        items: [{ threadId: 9, title: 't', request: 'r', after: [], inputTrust: 'trusted', selfReviewMaxAttempts: null }],
-      },
-    }), 'batch_not_available');
     // A tag of the branch's name that holds the commit does not speak for the branch.
     git(fixture.project, 'tag', 'behind', tip);
     await refused(prepared(snapshot, { work: 'behind', baseCommit: tip }), 'base_commit_not_in_branch');
@@ -166,6 +158,7 @@ describe('WorkflowRunStarter.startFromSnapshot', { timeout: 120_000 }, () => {
 
 describe('StepWorkspace.ensureWorktree', { timeout: 120_000 }, () => {
   const workspace = (): StepWorkspace => new StepWorkspace({
+    folders: { assertStays: () => {} },
     db: harness.db,
     taskRepo: new SqliteTaskRepository(harness.db, null as never),
     serverRepo: harness.serverRepo,

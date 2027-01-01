@@ -1,4 +1,4 @@
-import type { AutomationTarget, AutomationTrigger, AutomationView } from '@azito/contract';
+import type { AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrialPreview, AutomationTrigger, AutomationView } from '@azito/contract';
 import type { Principal } from '../../shared/auth/Principal';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { nextRunAt } from './nextRunAt';
@@ -26,16 +26,24 @@ export interface Automation extends AutomationSettings {
   updatedAt: string;
 }
 
+/** Why the hub turned an automation off. */
+export type PausedReason = 'changed' | 'failures';
+
 export interface FieldProblem {
   field: string;
   code: string;
   message: string;
+  /** Which of several entries of the field it is of. */
+  value?: string;
 }
 
 export class AutomationError extends Error {
   constructor(
     readonly status: number, readonly code: string, message: string,
-    readonly details: { fields?: FieldProblem[]; automation?: AutomationView } = {},
+    readonly details: {
+      fields?: FieldProblem[]; automation?: AutomationView; preview?: AutomationTrialPreview; current?: AutomationPreviewView;
+      fires?: AutomationFireView[]; fire?: AutomationFireView;
+    } = {},
   ) {
     super(message);
     this.name = 'AutomationError';
@@ -52,10 +60,12 @@ export function automationView(automation: Automation, now: Date): AutomationVie
 export type AutomationAudit = Pick<AuditLogService, 'record'>;
 
 /** The request text is never in the record. A failed write does not undo what was done. */
-export function auditAutomation(audit: AutomationAudit, actor: Principal, event: string, automation: Automation): void {
+export function auditAutomation(
+  audit: AutomationAudit, actor: Principal, event: string, automation: Automation, more?: Record<string, unknown>,
+): void {
   const { id, name, workflow, target } = automation;
   try {
-    audit.record({ actorClass: actor.class, actorId: actor.id ?? null, event, detail: { automationId: id, name, workflow, targetKind: target.kind } });
+    audit.record({ actorClass: actor.class, actorId: actor.id ?? null, event, detail: { automationId: id, name, workflow, targetKind: target.kind, ...more } });
   } catch (err) {
     console.warn(`[automations] ${event} of automation ${id} was not recorded: ${err instanceof Error ? err.message : String(err)}`);
   }

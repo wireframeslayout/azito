@@ -14,7 +14,8 @@ const VAPID = { publicKey: 'pub', privateKey: 'priv' };
 
 let subId = 0;
 function makeSub(endpoint: string): PushSubscriptionRecord {
-  return { id: ++subId, endpoint, keysP256dh: 'p', keysAuth: 'a', createdAt: '2026-01-01', lang: 'en' };
+  return { id: ++subId, endpoint, keysP256dh: 'p', keysAuth: 'a', createdAt: '2026-01-01', clientId: null,
+    lang: 'en' };
 }
 
 describe('PushNotificationService.sendToAll — dead subscription pruning', () => {

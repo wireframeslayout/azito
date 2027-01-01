@@ -45,12 +45,13 @@ describe('thread visibility and batched activity', () => {
     const notifications = new NotificationBus();
     const gate = new ThreadGate(threads, new KeyedMutex());
     await app.register(threadRoutes, {
-      threadArchiveService: new ThreadArchiveService(threads, { assertCloseable() {}, async stopSteps() { return []; }, async close() {}, reopen() {} }, NO_CONVERSATIONS, gate),
+      threadArchiveService: new ThreadArchiveService(threads, { holdsBatch: () => false, assertCloseable() {}, async stopSteps() { return []; }, async close() {}, reopen() {} }, NO_CONVERSATIONS, gate),
       threadRepo: threads,
       threadViews: views,
       sessionService: harness.sessions.service,
       notificationBus: notifications,
       referenceRepo: new SqliteThreadReferenceRepository(db),
+      projectRepo: { findById: () => null },
     });
     await app.register(tasksRoutes, {
       taskRepo, windowRepo,

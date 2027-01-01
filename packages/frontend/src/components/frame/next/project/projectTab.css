@@ -33,3 +33,5 @@
 .list-detail.is-narrow { position: relative; }
 .list-detail.is-narrow > * { position: absolute; inset: 0; border-right: 0; }
 .list-detail.is-narrow > .is-away { visibility: hidden; pointer-events: none; }
+.project-automate { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+@media (max-width: 768px) { .project-automate .btn { min-height: var(--touch-target); } }

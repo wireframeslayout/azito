@@ -33,6 +33,7 @@ export function stepConversations(service: SessionService, events: SessionEvents
       await service.halt(sessionId, haltMs);
     },
     release: (sessionId) => service.release(sessionId),
+    releaseAfterStep: (sessionId) => service.releaseAfterStep(sessionId),
     stopMessage: async (sessionId, commandId) => { await service.interrupt(sessionId, commandId); },
     onChanged: (listener) => events.subscribe(listener),
   };

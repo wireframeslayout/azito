@@ -21,6 +21,7 @@ import type { IExecutionLogRepository } from './ExecutionLog';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import type { ExecuteTaskUseCase } from './execution/ExecuteTaskUseCase';
 import { NO_CONVERSATIONS } from './testing/noConversations';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 let db: SqliteDatabase;
 let taskRepo: SqliteTaskRepository;
@@ -71,6 +72,7 @@ function makeCleanup(): TaskCleanupService {
     logRepo: logRepo as unknown as IExecutionLogRepository,
     taskRepo: { stepsHold: () => null },
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
   };
   return new TaskCleanupService(deps);
 }
@@ -131,6 +133,7 @@ function makeRestore(serverPresent: boolean): TaskRestoreService {
     fetchDistributionService: null,
     distributionStateRepo: null,
     hubGitIdentity: null,
+    folders: UNGUARDED_FOLDERS,
     threadGate: gate,
   };
   return new TaskRestoreService(deps as unknown as TaskRestoreDeps);

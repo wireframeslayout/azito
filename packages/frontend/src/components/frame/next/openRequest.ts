@@ -25,6 +25,8 @@ export interface ThreadRequest {
   threadId: number;
   /** Not set: the conversation the thread's tab already had, or the thread's own first one. */
   sessionId?: number;
+  /** A run of the thread to be brought to the front of it. */
+  showRun?: number;
   title?: string | null;
   /** The keyboard goes to the tab: what asked for it is gone. */
   focus?: boolean;

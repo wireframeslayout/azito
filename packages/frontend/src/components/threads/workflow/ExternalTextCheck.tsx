@@ -5,6 +5,8 @@ import { Notice, VisibleText } from '../../ui';
 
 interface ExternalTextCheckProps {
   text: NonNullable<WorkflowRunPreview['externalText']>;
+  /** What is sent for a sub-thread of a batch: read as well where it is not the description as it is. */
+  request?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   /** The head of the text: where the person is taken to read it. */
@@ -12,7 +14,7 @@ interface ExternalTextCheckProps {
 }
 
 /** What someone outside wrote on the thread, with the person's word that they read it right under it. */
-export default function ExternalTextCheck({ text, checked, onChange, headRef }: ExternalTextCheckProps) {
+export default function ExternalTextCheck({ text, request, checked, onChange, headRef }: ExternalTextCheckProps) {
   const { t } = useTranslation('workspace');
   const headId = useId();
   const textId = useId();
@@ -20,9 +22,16 @@ export default function ExternalTextCheck({ text, checked, onChange, headRef }: 
     <div role="group" aria-labelledby={headId} className="workflow-external-group">
       <Notice tone="warning">
         <p ref={headRef} id={headId} tabIndex={-1} className="workflow-external-label">{t('workflow.start.external')}</p>
-        <div id={textId} className="workflow-external">
-          <p><VisibleText text={text.title} /></p>
+        {/* In a card the text scrolls inside it, which the keyboard has to reach. */}
+        <div id={textId} className="workflow-external" tabIndex={request === undefined ? undefined : 0}>
+          {text.title !== '' && <p><VisibleText text={text.title} /></p>}
           <p><VisibleText text={text.description} /></p>
+          {request !== undefined && request !== text.description.trim() && (
+            <>
+              <p className="workflow-external-label">{t('workflow.batchStart.sent')}</p>
+              <p><VisibleText text={request} /></p>
+            </>
+          )}
         </div>
       </Notice>
       <label className="workflow-option">

@@ -18,6 +18,7 @@ import QuickAddWindowModal from '../../../workspace/QuickAddWindowModal';
 import { panelDomId } from '../tabs/domIds';
 import { focusWhenUsable } from '../tabs/focusWhenUsable';
 import { terminalDataId, terminalTabData } from './terminalTabData';
+import './newTerminal.css';
 
 /** "+" → Terminal: a new window of the chosen project, in the chosen folder. */
 export default function NewTerminal({ thread, open, place: where, onClose }: PlusPickerProps) {
@@ -99,7 +100,7 @@ export default function NewTerminal({ thread, open, place: where, onClose }: Plu
         onMuxKindChange={add.setAwMuxChoice}
         header={(
           // The place cannot change under a window that is being made.
-          <div inert={add.addWindowLoading}>
+          <div className="new-terminal" inert={add.addWindowLoading}>
             <FormField label={t('thread.project')}>
               <PlaceProject place={place} context={context} onChange={setPlace} />
             </FormField>

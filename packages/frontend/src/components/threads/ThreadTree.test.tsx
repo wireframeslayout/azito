@@ -14,6 +14,13 @@ const mocks = vi.hoisted(() => ({
   targets: { activeTabId: null as string | null, watchedThreadId: null as number | null },
   open: vi.fn(),
   refresh: vi.fn(),
+  read: vi.fn(),
+  listeners: new Set<(id: number) => void>(),
+}));
+vi.mock('../../api/contractClient', () => ({ callApiWithStatus: mocks.read }));
+// More than one hook of the list listens: a notice goes to each.
+vi.mock('../../hooks/useNotificationChannel', () => ({
+  useNotificationChannel: (handlers: { onThreadUpdated?: (id: number) => void }) => { if (handlers.onThreadUpdated) mocks.listeners.add(handlers.onThreadUpdated); },
 }));
 vi.mock('../../hooks/useThreads', () => ({ useThreads: () => mocks.list }));
 vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => mocks.chats }));
@@ -385,4 +392,81 @@ it('lists the threads of one project, or of none, without repeating its name, an
   expect(list('none').queryByText('Cross-project')).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(list('one').getByRole('treeitem').querySelector('.thread-row-toggle')!); });
   expect(list('all').getByRole('treeitem', { name: /thread 1/ })).toHaveAttribute('aria-expanded', 'true');
+});
+
+const anAutomation = (over: object = {}) => ({
+  enabled: true, pausedReason: null, nextRunAt: null, timeZone: null, waitingApproval: 0, lastFailure: null, ...over,
+});
+
+it('lists automations apart and says in words how each stands', async () => {
+  mocks.list = listed([
+    aThread(1),
+    aThread(5, { title: 'nightly', automation: anAutomation({ waitingApproval: 2, lastFailure: 'failed' }) }),
+    aThread(6, { title: 'halted', automation: anAutomation({ enabled: false, pausedReason: 'failures' }) }),
+    aThread(8, { parentId: 5, title: 'run at work' }),
+  ]);
+  const view = await mount();
+  // What moved last stands first: a run counts for its automation.
+  expect(names()).toEqual(['thread 1', 'nightly', 'halted']);
+  expect(view.container.querySelector('.thread-group-heading')).toHaveTextContent('Automations');
+  expect(item('nightly')).toHaveTextContent('On');
+  expect(item('nightly')).toHaveTextContent('2 to approve');
+  expect(item('nightly')).toHaveTextContent('Last run failed');
+  expect(item('halted')).toHaveTextContent('Turned off after a problem');
+  expect(item('nightly')).toHaveAttribute('aria-posinset', '2');
+  expect(item('nightly')).toHaveAttribute('aria-setsize', '3');
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(names()).toContain('run at work');
+});
+
+it('hides nothing of what the hub lists: which runs stay is the hub\'s to say', async () => {
+  mocks.list = listed([
+    aThread(5, { title: 'nightly', automation: anAutomation() }),
+    aThread(7, { parentId: 5, title: 'a run the hub kept' }),
+  ]);
+  await mount();
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(names()).toContain('a run the hub kept');
+});
+
+it('adds the run being looked at under its automation, where the list does not hold it', async () => {
+  mocks.list = listed([aThread(5, { title: 'nightly', automation: anAutomation() })]);
+  mocks.targets = { activeTabId: 'thread:7', watchedThreadId: 7 };
+  mocks.read.mockResolvedValue({ status: 200, body: aThread(7, { parentId: 5, title: 'a finished run' }) });
+  await mount();
+  await act(async () => {});
+  await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });
+  expect(mocks.read).toHaveBeenCalledWith('GET /api/threads/:id', { params: { id: '7' } });
+  expect(item('a finished run')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('reads the run being looked at no more than once a second however often it is told, and not while unseen', async () => {
+  vi.useFakeTimers();
+  mocks.list = listed([aThread(5, { title: 'nightly', automation: anAutomation() })]);
+  mocks.targets = { activeTabId: 'thread:7', watchedThreadId: 7 };
+  mocks.read.mockReset().mockResolvedValue({ status: 200, body: aThread(7, { parentId: 5, title: 'a finished run' }) });
+  // Of the lists drawn by earlier tests too.
+  mocks.listeners.clear();
+  await mount();
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  const reads = () => mocks.read.mock.calls.length;
+  const passed = () => act(() => vi.advanceTimersByTimeAsync(1_000));
+  const tell = (times: number) => act(() => { for (let n = 0; n < times; n += 1) mocks.listeners.forEach((listener) => listener(7)); });
+  let before = reads();
+  await tell(5);
+  expect(reads()).toBe(before);
+  await passed();
+  expect(reads()).toBe(before + 1);
+
+  const shown = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  before = reads();
+  await tell(3);
+  await passed();
+  expect(reads()).toBe(before);
+  shown.mockReturnValue('visible');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(reads()).toBe(before + 1);
+  shown.mockRestore();
+  vi.useRealTimers();
 });

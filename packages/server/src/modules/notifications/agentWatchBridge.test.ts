@@ -23,6 +23,7 @@ function makeSub(overrides: Partial<PushSubscriptionRecord> = {}): PushSubscript
     keysP256dh: 'p256dh',
     keysAuth: 'auth',
     createdAt: '2026-01-01T00:00:00.000Z',
+    clientId: null,
     lang: 'en',
     ...overrides,
   };

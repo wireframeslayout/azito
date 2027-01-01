@@ -61,15 +61,21 @@ export function batchView(
   };
   return {
     maxParallel: maxParallel ?? workflow.run.maxParallel,
+    pushes: workflow.steps.some((each) => 'verify' in each && each.verify === 'push'),
+    // What is made of work from before is filled in once the sub-threads are read (`resumeBatch`).
     items: items.map(({ threadId, title, request, after, external }) => (
-      { threadId, title, request, after, external: external ?? null }
+      { threadId, title, request, after, external: external ?? null, resume: null }
     )),
+    previous: [],
     workflow: copy(step.workflow),
     fix: copy(MERGE_FIX_WORKFLOW),
   };
 }
 
-export function targetView(target: RunTarget, uncommittedFiles: number | null): WorkflowRunPreview['target'] {
+/** `hasPullRequest`: a PR of the branch a run goes on in is on record. */
+export function targetView(
+  target: RunTarget, uncommittedFiles: number | null, taskSkipPr = target.task.skipPr, hasPullRequest = false,
+): WorkflowRunPreview['target'] {
   const { repository, continues } = target;
   return {
     serverName: target.server.name,
@@ -77,8 +83,9 @@ export function targetView(target: RunTarget, uncommittedFiles: number | null): 
     baseBranch: target.branches.base,
     targetBranch: target.branches.target || null,
     workBranch: target.branches.work || null,
+    taskSkipPr,
     skipPr: target.task.skipPr,
-    continues: continues && uncommittedFiles !== null ? { ...continues, uncommittedFiles } : null,
+    continues: continues && uncommittedFiles !== null ? { ...continues, uncommittedFiles, hasPullRequest } : null,
     repository: repository && {
       provider: repository.provider,
       url: sanitizeDiscoveredRemoteUrl(repository.url),

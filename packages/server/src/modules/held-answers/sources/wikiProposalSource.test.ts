@@ -31,7 +31,7 @@ function over(wiki: WikiModule): void {
     sessions: { placesOf: (ids) => new Map(ids.flatMap((id) => (conversations.has(id) ? [[id, conversations.get(id)!]] : []))) },
   });
   service = new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source },
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source, automation_fire: source },
     blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
   });
 }

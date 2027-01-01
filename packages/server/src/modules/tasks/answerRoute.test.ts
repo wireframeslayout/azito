@@ -11,6 +11,8 @@ import { OutdatedStartError } from './execution/OutdatedStartError';
 import { TaskNotFoundError } from './execution/TaskNotFoundError';
 import { ThreadError } from '../threads/Thread';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 // POST /api/tasks/:id/answer — Issue #328 sixth-round review finding 1:
 // the route used to clear task.pendingQuestions and fire followUp()
@@ -114,6 +116,8 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
       countChildrenInGeneration: vi.fn(() => 0),
       clearTmuxWindowIfMatches: vi.fn(() => true),
       stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
       updateStatusIfWindowMatches: vi.fn(() => true),
     },
     projectRepo: {
@@ -220,10 +224,12 @@ function makeOpts(existingTask: Task, opts: { gateAllows: boolean }): { opts: Wi
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
   return { opts: routeOpts, task };
 }

@@ -15,6 +15,8 @@ import type { SqliteThreadReferenceRepository } from './references/SqliteThreadR
 import type { AddReferenceBody } from '@azito/contract';
 import { ThreadReferenceError } from './references/ThreadReference';
 import { issueReferenceOf } from './references/referenceTarget';
+import { addIssueSubthread } from './issueSubthread';
+import type { IProjectRepository } from '../projects/Project';
 
 export interface ThreadRouteOptions {
   threadArchiveService: ThreadArchiveService;
@@ -22,7 +24,8 @@ export interface ThreadRouteOptions {
   threadViews: ThreadViews;
   sessionService: SessionService;
   notificationBus: NotificationBus;
-  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads'>;
+  referenceRepo: Pick<SqliteThreadReferenceRepository, 'findIssueThreads' | 'add' | 'syncAutomatic'>;
+  projectRepo: Pick<IProjectRepository, 'findById'>;
 }
 
 type Answered<T> = T | FastifyReply;
@@ -40,7 +43,7 @@ async function answer<T>(reply: FastifyReply, work: () => T | Promise<T>): Promi
     if (!(err instanceof ThreadError)) throw err;
     const status = err.code === 'thread_not_found' || err.code === 'session_not_found' || err.code === 'project_not_found' || err.code === 'parent_not_found'
       ? 404
-      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' || err.code === 'conversations_left' || err.code === 'steps_still_running' || err.code === 'project_closing' ? 409
+      : err.code === 'parent_archived' || err.code === 'thread_archived' || err.code === 'approval_conflict' || err.code === 'conversations_left' || err.code === 'steps_still_running' || err.code === 'project_closing' || err.code === 'thread_closing' ? 409
         : err.code === 'conversations_require_operator' ? 403 : 400;
     return reply.status(status).send({ error: err.message, code: err.code });
   }
@@ -92,7 +95,7 @@ async function withChangedArchiveNotifications(work: () => Promise<void>, id: nu
   }
 }
 
-const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus, referenceRepo }, done) => {
+const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { threadArchiveService, threadRepo, threadViews, sessionService, notificationBus, referenceRepo, projectRepo }, done) => {
   const options = { preHandler: requireOperator('threads.manage') };
 
   registerRoute(fastify, 'GET /api/threads', async (request, reply) => answer(reply, () => {
@@ -103,6 +106,8 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
       archived: query.archived === 'true',
       limit: query.limit === undefined ? 200 : Number(query.limit),
       offset: query.offset === undefined ? 0 : Number(query.offset),
+      // Only a screen that needs every thread asks for those of fires that are over; the archive lists all it holds.
+      withoutDoneFires: query.doneFires !== 'include' && query.archived !== 'true',
     });
   }), options);
 
@@ -186,6 +191,18 @@ const threadRoutes: FastifyPluginCallback<ThreadRouteOptions> = (fastify, { thre
     emitUpdated(notificationBus, thread.id);
     reply.status(201);
     return detail;
+  }), options);
+
+  registerRoute(fastify, 'POST /api/threads/:id/subthreads/from-issue', async (request, reply) => answer(reply, async () => {
+    const parent = requireThread(threadRepo, Number(request.params.id));
+    const made = await addIssueSubthread(parent, request.body, {
+      threads: threadRepo, archive: threadArchiveService, references: referenceRepo, projects: projectRepo,
+    });
+    if (made.created) {
+      emitUpdated(notificationBus, parent.id);
+      emitUpdated(notificationBus, made.threadId);
+    }
+    return made;
   }), options);
 
   registerRoute(fastify, 'POST /api/threads/:id/conversations', async (request, reply) => answer(reply, async () => {

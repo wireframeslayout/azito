@@ -4,13 +4,16 @@ import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { ITaskRepository } from '../../../tasks/Task';
 import { laneName } from '../laneName';
+import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
+import type { StepPartner } from '../KindStepRuntime';
 import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
 import type { StepEndWatcher } from './StepEndWatcher';
-import { answerMessage, stepPrompt } from './stepPrompt';
+import type { PushCheck } from './PushCheck';
+import { answerMessage, pushMissingMessage, stepPrompt } from './stepPrompt';
 import type { StepSender } from './StepSender';
 import { stopWithin } from './stopWithin';
 import type { PreparedWorkspace, StepWorkspace } from './StepWorkspace';
@@ -25,6 +28,7 @@ export interface SessionStepRuntimeDeps {
   watcher: StepEndWatcher;
   workspace: Pick<StepWorkspace, 'prepare' | 'assertPlace'>;
   guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
+  push: Pick<PushCheck, 'check'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
   stopMs: number;
@@ -37,7 +41,7 @@ function assertSupported(step: StepStart): void {
 }
 
 /** Carries the steps out as headless Claude Code conversations. */
-export class SessionStepRuntime implements StepRuntime {
+export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeChanges' | 'treeNow' | 'checkPush' | 'tellMissing'> {
   private store: SqliteStepsRunStore;
   /** Kept here too: a row may be gone with its task while its conversation still works. */
   private sessions = new Map<number, number>();
@@ -73,6 +77,22 @@ export class SessionStepRuntime implements StepRuntime {
     const text = answerMessage(row.report.question!, answer, row.reportCode!);
     await this.assertPlaceOf(row.run);
     if (!this.deps.rows.nextCommand(row.run, stepRowId, commandId, false, text)) return;
+    await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
+    this.deps.watcher.watch(stepRowId, row.sessionId);
+  }
+
+  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+    return this.deps.push.check(run, calledOff);
+  }
+
+  async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
+    const row = this.deps.rows.get(stepRowId);
+    if (!row || row.sessionId === null) throw new Error('conversation_gone: the step has no conversation to be told in');
+    const commandId = randomUUID();
+    const text = pushMissingMessage(lacks, row.reportCode!);
+    await this.assertPlaceOf(row.run);
+    if (!this.deps.rows.tellMissing(row.run, stepRowId, commandId, text)) return;
+    this.sessions.set(stepRowId, row.sessionId);
     await this.deps.sender.send({ run: row.run, rowId: stepRowId, sessionId: row.sessionId, commandId, text });
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
@@ -142,8 +162,21 @@ export class SessionStepRuntime implements StepRuntime {
   }
 
   async release(stepRowId: number): Promise<void> {
-    const sessionId = this.sessions.get(stepRowId) ?? this.deps.rows.get(stepRowId)?.sessionId ?? null;
+    const row = this.deps.rows.get(stepRowId);
+    const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;
     if (sessionId !== null) await this.deps.conversations.release(sessionId);
+  }
+
+  async releaseAfterStep(stepRowId: number): Promise<void> {
+    const row = this.deps.rows.get(stepRowId);
+    const sessionId = this.sessions.get(stepRowId) ?? row?.sessionId ?? null;
+    if (!row || row.state === 'running' || row.state === 'confirm' || sessionId === null) return;
+    if (this.deps.rows.running(sessionId) !== null || row.commandText !== null || row.deliveringAnswer !== null) return;
+    if (row.commandId !== null) {
+      const turn = this.deps.conversations.look(sessionId, row.commandId);
+      if (turn.working || turn.background || turn.scheduled || turn.requestId !== null) return;
+    }
+    await this.deps.conversations.releaseAfterStep(sessionId);
   }
 
   async cancel(stepRowId: number): Promise<void> {

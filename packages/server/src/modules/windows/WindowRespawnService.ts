@@ -19,7 +19,7 @@ import { muxRefFromTmuxTarget, type MuxDriverKind, type MuxRef, type PaneHandle 
 import type { ISessionStrategyFactory } from '../agents/SessionStrategy';
 import type { ITaskRepository, Task } from '../tasks/Task';
 import type { RunRef } from '../runs/Run';
-import { assertLegacyContinuation } from '../runs/runEngine';
+import { assertLegacyContinuation, assertNotOwnedByBatch } from '../runs/runEngine';
 import type { ExecResult } from '../servers/transport/ServerTransport';
 import type { IUnitRepository } from '../units/Unit';
 import type { IProjectRepository } from '../projects/Project';
@@ -60,6 +60,7 @@ import {
 } from '../tasks/execution/WindowRotation';
 import type { KeyedMutex } from '../../shared/keyedMutex';
 import type { ThreadGate } from '../threads/ThreadGate';
+import type { FolderGuard } from '../tasks/FolderGuard';
 import { resolveKillOutcome } from '../tmux/killOutcome';
 import { labelRegisteredWindow } from '../tmux/labelRegisteredWindow';
 import { muxWindowTarget } from '../tmux/muxWindowTarget';
@@ -231,6 +232,8 @@ export class WindowRespawnService {
     private daemonSessionChecker: DaemonSessionChecker,
     // Serializes a start of a task's window against archiving its thread. Required: a forgotten wiring would let a start race an archive.
     private threadGate: ThreadGate,
+    // Refuses to bring a window back into a folder being removed, and keeps its folders while it is brought back.
+    private folders: Pick<FolderGuard, 'resuming'>,
     private sessionCaptureService?: SessionCaptureService,
     // The waits of the post-launch verification, injectable for tests (production uses a real timer).
     private verifySleep?: (ms: number) => Promise<void>,
@@ -247,7 +250,10 @@ export class WindowRespawnService {
   async respawn(windowId: number, server: ServerConfig, opts?: RespawnOptions): Promise<RespawnResult> {
     const win = this.windowRepo.findById(windowId);
     if (!win) throw new Error('Window not found');
-    if (win.taskId === null || opts?.threadGateHeld) return this.respawnLocked(windowId, server, opts);
+    if (win.taskId === null) return this.respawnLocked(windowId, server, opts);
+    // A batch works in the sub-thread's folder: nothing else is brought up beside it.
+    assertNotOwnedByBatch(win.taskId, this.taskRepo.batchOwner(win.taskId));
+    if (opts?.threadGateHeld) return this.respawnLocked(windowId, server, opts);
     return this.threadGate.withActive(win.taskId, () => this.respawnLocked(windowId, server, opts));
   }
 
@@ -257,7 +263,10 @@ export class WindowRespawnService {
     // Every conversation this window would resume goes through the one gate, and cannot change hands while it is made.
     const task = win.taskId !== null && isPrimaryTaskWindow(win) ? this.taskRepo.findById(win.taskId) : null;
     const ids = [win.agentSessionId ?? task?.agentSessionId, ...(win.paneLayout?.panes.map((pane) => pane.agentSessionId) ?? [])];
-    return this.sessionStrategyFactory.conversations.launching({ ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts));
+    const saved = [win.workingDirectory, ...(win.paneLayout?.panes.map((pane) => pane.workingDirectory) ?? []), task?.worktreePath];
+    return this.folders.resuming(server.name, saved, () => this.sessionStrategyFactory.conversations.launching(
+      { ids, windowId }, (held) => this.respawnHeld(windowId, server, held, opts),
+    ));
   }
 
   private async respawnHeld(windowId: number, server: ServerConfig, held: HeldConversation | null, opts?: RespawnOptions): Promise<RespawnResult> {
@@ -1048,12 +1057,16 @@ export class WindowRespawnService {
    * caller for the bug this pattern avoids.
    */
   async resumeLegacySession(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
-    return this.threadGate.withActive(taskId, () => this.resumeLegacySessionLocked(taskId, server));
+    const task = this.taskRepo.findById(taskId);
+    return this.threadGate.withActive(taskId, () => this.folders.resuming(
+      server.name, [task?.worktreePath, task?.workingDirectory], () => this.resumeLegacySessionLocked(taskId, server),
+    ));
   }
 
   private async resumeLegacySessionLocked(taskId: number, server: ServerConfig): Promise<{ windowName: string }> {
     const task = this.taskRepo.findById(taskId);
     if (task) assertLegacyContinuation(task);
+    assertNotOwnedByBatch(taskId, this.taskRepo.batchOwner(taskId));
     // A task without a window record predates Windows support: there is no such task to recover on a host that starts a worker as a program.
     if (this.startsWorkerAsProgram(server)) {
       throw new HostProfileError('unsupported_os', 'Resuming a session of a task that has no window record is not available on Windows hosts: such tasks predate Windows support.');

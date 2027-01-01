@@ -11,6 +11,8 @@ import type { TaskPaneEnvironmentService } from './execution/TaskPaneEnvironment
 import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import { mapAppError } from '../../app/mapAppError';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { noAutomation } from '../../app/testing/noAutomation';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 /**
  * Wires `destroyPrimaryTaskWindow` (kill → reread-gated revoke → cleanup,
@@ -113,6 +115,8 @@ function makeOpts(
       return true;
     }),
     stepsHold: vi.fn(() => null),
+    batchOwner: vi.fn(() => null),
+    holdsBatch: vi.fn(() => false),
     updateStatusIfWindowMatches: vi.fn((id: number, expectedWindowName: string, status: TaskStatus) => {
       if (id !== task.id || task.tmuxWindow !== expectedWindowName) return false;
       task.status = status;
@@ -149,6 +153,7 @@ function makeOpts(
     },
     executeTaskUseCase: {
       stopByTaskId: vi.fn(() => false),
+      stopSettled: vi.fn(async () => null),
       execute: vi.fn(),
       followUp: vi.fn(),
       events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
@@ -230,10 +235,12 @@ function makeOpts(
     paneEnvService,
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },
+    deleteThread: noAutomation,
   };
 }
 

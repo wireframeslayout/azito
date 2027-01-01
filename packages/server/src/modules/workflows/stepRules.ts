@@ -21,6 +21,11 @@ export interface StepRuleInput {
    * (`childWorkflowProblem`), so it needs no confirmation before it.
    */
   runsThreads?: boolean;
+  /**
+   * Of a `threads` step: a person confirms something in every route of the workflow its sub-threads are carried out with
+   * (`childConfirms`), so what follows the step may write. Absent where that is not so.
+   */
+  childConfirms?: boolean;
   /** What the definition has but could not be read: the rules that rest on it say nothing of this step. */
   unread?: ReadonlySet<UnreadField>;
 }
@@ -148,10 +153,13 @@ function resolveStepDependencies(
   return { idIndex, after: deps, ancestors, unknownAfter, unknownAncestry };
 }
 
+/** Whether a step lets what follows it write: a person confirms it, or has confirmed each sub-thread it carried out. */
+const approvesWrites = (step: StepRuleInput): boolean => step.confirm || step.childConfirms === true;
+
 function hasConfirmAncestor(i: number, steps: readonly StepRuleInput[], deps: StepDependencies): boolean {
   for (const id of deps.ancestors[i]) {
     const idx = deps.idIndex.get(id);
-    if (idx !== undefined && idx < i && steps[idx].confirm) return true;
+    if (idx !== undefined && idx < i && approvesWrites(steps[idx])) return true;
   }
   return false;
 }
@@ -294,7 +302,7 @@ function checkStepAlongRoutes(
     }
   }
   if (step.writes && !step.runsThreads && hasConfirmAncestor(i, steps, deps)) {
-    const confirms = [...deps.ancestors[i]].filter((id) => steps[deps.idIndex.get(id)!].confirm);
+    const confirms = [...deps.ancestors[i]].filter((id) => approvesWrites(steps[deps.idIndex.get(id)!]));
     const unconfirmed = running.find((route) => !confirms.some((id) => route.running.has(id)));
     if (unconfirmed) {
       addIssue({

@@ -5,7 +5,12 @@ import fs from 'fs';
 import path from 'path';
 import { expect, vi } from 'vitest';
 import type { WorkflowRunPreview, WorkflowRunStart } from '@azito/contract';
-import { createStepExecution, type StepExecution } from '../createStepExecution';
+import { createStepExecution, type BatchExecutionDeps, type StepExecution } from '../createStepExecution';
+import { testHubGitSupport } from '../../modules/git/testHubGitSupport';
+import { DEFAULT_BATCH_TIMING } from '../../modules/workflows/batch/BatchCoordinator';
+import { BatchMerge, DEFAULT_MERGE_TIMEOUT_MS } from '../../modules/workflows/batch/BatchMerge';
+import { SqliteRunItemRepository } from '../../modules/workflows/batch/SqliteRunItemRepository';
+import type { GitProviderService } from '../../modules/git/providers/GitProviderService';
 import { projectFolderRefusal } from '../projectFolderRefusal';
 import { KeyedMutex } from '../../shared/keyedMutex';
 import { GitDiffService } from '../../modules/git/GitDiffService';
@@ -15,6 +20,7 @@ import type { IContentExtractor } from '../../modules/llm/ContentExtractor';
 import { SqliteExecutionProfileRepository } from '../../modules/profiles/SqliteExecutionProfileRepository';
 import { SqliteProjectRepository } from '../../modules/projects/SqliteProjectRepository';
 import { SqliteProjectServerRepository } from '../../modules/projects/SqliteProjectServerRepository';
+import type { RunRef } from '../../modules/runs/Run';
 import { SqliteRunRepository } from '../../modules/runs/SqliteRunRepository';
 import { createFixture, destroyFixture, startHarness, until, type Fixture, type Harness } from '../../modules/sessions/testing/sessionHarness';
 import { SqliteSessionRepository } from '../../modules/sessions/SqliteSessionRepository';
@@ -105,11 +111,16 @@ export async function setUp(): Promise<void> {
   writeSkill('plan-skill', `hold:${flag('plan')} {{task.description}}`);
   writeSkill('impl-skill', `hold:${flag('implement')}`);
   writeSkill('review-skill', `hold:${flag('review')}`);
-  harness = await startHarness(fixture, {});
+  harness = await startHarness(fixture, { assertProjectOpen: (projectId) => gate.assertProjectOpen(projectId) });
   await harness.sessions.service.trust(1, 'local', fixture.project);
   announced = [];
   announcingFails = false;
   duringResourceCheck = () => undefined;
+  runChanged = () => undefined;
+  findPullRequest = async () => null;
+  createPullRequest = async () => { throw new Error('no PR is expected to be opened'); };
+  getBranchHeadSha = async () => null;
+  hubHasKey = true;
   duringTrustCheck = () => undefined;
   executing = new Set();
   attach();
@@ -123,15 +134,34 @@ export async function tearDown(): Promise<void> {
 }
 
 /** Run while a start is measuring the machine's resources. */
+/** What the git provider of the hub answers when asked for a branch's pull request. */
+export let findPullRequest: GitProviderService['findPullRequestByBranch'] = async () => null;
+export function setFindPullRequest(next: GitProviderService['findPullRequestByBranch']): void {
+  findPullRequest = next;
+}
+
+export let createPullRequest: GitProviderService['createPullRequest'] = async () => { throw new Error('no PR is expected to be opened'); };
+export function setCreatePullRequest(next: GitProviderService['createPullRequest']): void { createPullRequest = next; }
+export let getBranchHeadSha: GitProviderService['getBranchHeadSha'] = async () => null;
+export function setGetBranchHeadSha(next: GitProviderService['getBranchHeadSha']): void { getBranchHeadSha = next; }
+export let hubHasKey = true;
+export function setHubHasKey(next: boolean): void { hubHasKey = next; }
+
 export let duringResourceCheck: () => void | Promise<void> = () => undefined;
 export function whileResourcesAreMeasured(work: () => void): void { duringResourceCheck = work; }
 
+/** Told of every change of a run, as the hub tells what waits for one. */
+let runChanged: (run: RunRef) => void = () => undefined;
+export function whenRunChanges(work: (run: RunRef) => void): void { runChanged = work; }
 /** Run while a start asks whether the project's folder is trusted, after the answer is found. */
 let duringTrustCheck: () => void = () => undefined;
 export function whileTrustIsAsked(work: () => void): void { duringTrustCheck = work; }
 
+/** What a test of the batches puts in place of the hub's merge and intervals. */
+export type TestBatch = Pick<BatchExecutionDeps, 'merge' | 'timing'>;
+
 /** The hub's parts over the harness, as `wiring.ts` puts them together. */
-export function attach(): void {
+export function attach(batch?: TestBatch): void {
   const { db } = harness;
   const tasks = new SqliteTaskRepository(db, null as never);
   const sidekickLoader = new SidekickPackageLoader(path.join(fixture.root, 'skills'), path.join(fixture.root, 'user-skills'));
@@ -143,8 +173,34 @@ export function attach(): void {
   if (!profiles.findByName('std')) {
     profiles.create({ name: 'std', label: 'std', harness: 'claude', model: null, effort: null, permissionMode: 'bypassPermissions', extraArgs: [] });
   }
+  gate = new ThreadGate(threads, new KeyedMutex());
+  const carried: TestBatch = batch ?? {
+    merge: new BatchMerge({
+      db,
+      serverRepo: harness.serverRepo,
+      transportFactory: harness.transportFactory,
+      hooksArgs: testHubGitSupport(fixture.root).hooksPathArgs(),
+      hubGitIdentity: null,
+      timeoutMs: DEFAULT_MERGE_TIMEOUT_MS,
+      warn: () => undefined,
+    }),
+    timing: DEFAULT_BATCH_TIMING,
+  };
   execution = createStepExecution({
+    folders: { assertStays: () => {} },
+    batch: { ...carried, gate, starter: () => starter },
     db,
+    pullRequests: {
+      projectRepo: new SqliteProjectRepository(db, new SqliteWindowRepository(db)),
+      gitProvider: {
+        findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch),
+        createPullRequest: (repo, params) => createPullRequest(repo, params),
+        getBranchHeadSha: (repo, branch) => getBranchHeadSha(repo, branch),
+        getDefaultBranch: async () => 'main',
+        updatePullRequestBody: async () => {},
+        hasCredential: () => hubHasKey,
+      },
+    },
     sessions: harness.sessions,
     taskRepo: tasks,
     serverRepo: harness.serverRepo,
@@ -156,14 +212,19 @@ export function attach(): void {
     contentExtractor: { generateSlug: async () => 'slug' } as unknown as IContentExtractor,
     dataDir: fixture.dataDir,
     warn: () => undefined,
-    changed: (run, moved) => { if (moved) announced.push([run.taskId, moved]); },
+    changed: (run, moved) => {
+      if (moved) announced.push([run.taskId, moved]);
+      runChanged(run);
+    },
     timing: { quietMs: 300, scheduleMs: 60_000, retryMs: 200, haltMs: process.platform === 'win32' ? 10_000 : 2000, stopMs: 40_000 },
   });
-  gate = new ThreadGate(threads, new KeyedMutex());
   const folderRefusal = projectFolderRefusal(new StartLocationPolicy({
     serverRepo: harness.serverRepo, projectServerRepo, transportFactory: harness.transportFactory, worktreeServiceFactory,
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
+    gitProvider: { hasCredential: () => hubHasKey },
+    folders: { assertStays: () => {} },
+    items: new SqliteRunItemRepository(db),
     threads,
     tasks,
     runs,

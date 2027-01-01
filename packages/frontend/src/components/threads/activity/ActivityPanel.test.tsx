@@ -77,7 +77,7 @@ const requests = (name: Name) => vi.mocked(callApiWithStatus).mock.calls.filter(
 
 const open = vi.fn();
 const detail = {
-  ...aThread(612), parent: null, subthreads: [], conversationList: [],
+  ...aThread(612), parent: null, subthreads: [], conversationList: [], hasAutomation: false, doneFireSubthreads: 0,
 } as ThreadDetail;
 const host = (threadId = 612): ActivityHost => ({
   threadId,
@@ -126,6 +126,19 @@ describe('the activity panel', () => {
     expect(rows.map((row) => row.textContent!.split(' ')[0])).toEqual(['#3', '#2']);
     await act(async () => { fireEvent.click(rows[1]); });
     expect(open).toHaveBeenCalledWith('workflow', { threadId: 612, runId: 2 });
+  });
+
+  it.each([
+    ['a person stopped it', 'failed', true, 'Run ended: Stopped'],
+    ['the hub ended it', 'failed', false, 'Run ended: Failed'],
+    ['it finished', 'review', false, 'Run ended: Review'],
+  ])('says in the history how a run ended: %s', async (_name, status, stoppedByPerson, said) => {
+    answers.activity = ok({
+      events: [{ id: 'run_ended:2', cursor: 'c', at: '2027-01-01T00:00:00.000Z', kind: 'run_ended', runId: 2, number: 2, status, endReason: null, stoppedByPerson }],
+      next: null,
+    });
+    await mount();
+    expect(section('History')).toHaveTextContent(said);
   });
 
   it('says what is said of each empty section', async () => {
@@ -325,6 +338,14 @@ describe('the activity panel', () => {
     answers.note = ok({ body: '', version: 3, updatedBy: { kind: 'operator' }, updatedAt: '2027-01-01T00:00:00Z' });
     await mount();
     expect(section('References and note')).toHaveTextContent('URLs and files added to a chat appear here');
+  });
+
+  it('leads from a sub-thread of a batch in the history to that sub-thread', async () => {
+    const event = { id: 'batch_item:3', at: '2027-01-01T00:00:01.000Z', kind: 'batch_item', runId: 1, threadId: 7, title: 'sub 7', outcome: 'conflict' };
+    answers.activity = ok({ events: [event], next: null });
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: /sub 7/ }));
+    expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 7, title: 'sub 7', focus: true });
   });
 
   it('reads older history on request', async () => {

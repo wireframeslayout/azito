@@ -55,7 +55,7 @@ let userSkills: string;
 async function startHub(): Promise<void> {
   const source = executionApprovalSource(deps);
   const sources = {
-    action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source,
+    action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source, automation_fire: source,
   };
   service = new HeldAnswerService({
     repo: new SqliteHeldAnswerRepository(db), sources, blocked: () => null, clock, delayMs: 5000, changed: () => {}, warn: () => {},
@@ -63,7 +63,7 @@ async function startHub(): Promise<void> {
   // Only the one under test lists anything.
   const none = { list: () => [], read: () => null, detail: async () => null, check: () => {}, answer: async () => {} };
   waiting = new WaitingItems({
-    sources: { action: none, session_request: none, wiki_proposal: none, run_decision: none, execution_approval: source, run_step: none },
+    sources: { action: none, session_request: none, wiki_proposal: none, run_decision: none, execution_approval: source, run_step: none, run_item: none, automation_fire: none },
     names: new SqliteWaitingNamesRepository(db), held: () => service.list(), warn: () => {},
   });
   app = Fastify();

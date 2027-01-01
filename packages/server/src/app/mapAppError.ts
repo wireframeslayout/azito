@@ -8,11 +8,12 @@ import { ConversationCheckError } from '../modules/agents/ConversationCheckError
 import { GitNotFoundError } from '../shared/exec/commandSpec';
 import { WorktreeError } from '../modules/git/GitDiffService';
 import { ExecutionBlockedError } from '../modules/system/generation/ExecutionBlockedError';
-import { RunEngineUnsupportedError, RunWorktreeKeptError, StepsStillRunningError, RUN_ENGINE_UNSUPPORTED_CODE } from '../modules/runs/runEngine';
+import { OwnedByBatchError, RunEngineUnsupportedError, RunWorktreeKeptError, StepsStillRunningError, RUN_ENGINE_UNSUPPORTED_CODE } from '../modules/runs/runEngine';
 import { WikiError } from '../modules/wiki/wikiTypes';
 import { ExecutionProfileError } from '../modules/profiles/ExecutionProfile';
 import { ThreadError } from '../modules/threads/Thread';
 import { StepRequestOutdatedError } from '../modules/workflows/steps/errors';
+import { FolderBeingRemovedError } from '../shared/folderBeingRemoved';
 
 export interface AppErrorResponse {
   status: number;
@@ -21,10 +22,12 @@ export interface AppErrorResponse {
 
 /** Maps domain errors that have a dedicated HTTP answer; null means "use the default error handler". */
 export function mapAppError(err: unknown): AppErrorResponse | null {
+  if (err instanceof FolderBeingRemovedError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof ExecutionBlockedError) return { status: 409, body: { error: err.message, code: err.reason } };
   if (err instanceof RunEngineUnsupportedError) return { status: 409, body: { error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE } };
   if (err instanceof RunWorktreeKeptError || err instanceof StepsStillRunningError) return { status: 409, body: { error: err.message, code: err.code } };
-  if (err instanceof ThreadError && err.code === 'project_closing') return { status: 409, body: { error: err.message, code: err.code } };
+  if (err instanceof OwnedByBatchError) return { status: 409, body: { error: err.message, code: err.code, parentThreadId: err.parentThreadId } };
+  if (err instanceof ThreadError && (err.code === 'project_closing' || err.code === 'thread_closing' || err.code === 'steps_still_running')) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof StepRequestOutdatedError) return { status: 409, body: { error: err.message, code: err.code } };
   if (err instanceof LocalNetworkPermissionError) return { status: 503, body: { error: err.message, code: err.code, detail: err.detail } };
   if (err instanceof MuxDriverUnavailableError) {

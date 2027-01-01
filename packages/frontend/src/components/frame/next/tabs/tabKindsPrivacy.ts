@@ -12,6 +12,7 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   diff: false,
   git: false,
   actions: false,
+  'automation-fires': false,
   conversations: false,
   'new-chat': false,
   'thread-archive': false,
@@ -20,6 +21,8 @@ export const TAB_TITLE_IS_PRIVATE: Record<TabKindName, boolean> = {
   workflow: false,
   files: false,
   'new-thread': false,
+  // Numbers only, and a title that names no automation.
+  automation: false,
   project: false,
   browser: true,
   terminal: true,

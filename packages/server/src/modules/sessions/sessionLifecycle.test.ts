@@ -322,7 +322,7 @@ describe.skipIf(ON_AGENT)('going back to an earlier version', () => {
   it('is refused while a conversation works, and ends the idle runners it leaves behind', async () => {
     await send(`hold:${file('release')}`);
     await until(() => turns()[0].state === 'running', 'the work');
-    expect(await work()).toEqual([expect.stringContaining(`conversation ${session}`)]);
+    expect(await work()).toEqual([expect.stringMatching(/^chat W-1 ".+" is working: stop it in the chat$/)]);
     // Work that began after the look is not cut off by the stop.
     await expect(hub.sessions.stopRunners()).rejects.toThrow(/did not end/);
     expect(liveClaudes(fixture)).toHaveLength(1);
@@ -650,6 +650,16 @@ describe('what a subagent schedules', () => {
     await send('cron-list');
     await finished();
     expect(detail().session.schedules).toHaveLength(1);
+  });
+});
+
+describe('releasing an idle conversation', () => {
+  it('still ends a conversation with a schedule when its task is being removed', async () => {
+    await send('cron:3600000');
+    await finished();
+    const { pid } = runnerRecord(fixture, session);
+    await service().release(session);
+    await until(() => !isAlive(pid), 'the released conversation process to end');
   });
 });
 

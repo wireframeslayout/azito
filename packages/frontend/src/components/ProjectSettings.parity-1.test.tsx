@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { SettingsContent, useProjectSettings } from './ProjectSettings';
+import { ProjectDeletionProvider } from '../hooks/useProjectDeletion';
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), apiWithStatus: vi.fn(), confirm: vi.fn(async (_options: { message?: string; later?: Promise<string> }) => false), data: {} as Record<string, unknown> }));
 vi.mock('../api/client', () => ({ api: mocks.api, apiWithStatus: mocks.apiWithStatus }));
@@ -17,6 +18,7 @@ vi.mock('../hooks/useApi', () => ({
 vi.mock('../hooks/useAddWindowModal', () => ({ useAddWindowModal: () => ({ addWindowOpen: false, awResourceWarning: null }) }));
 vi.mock('./workspace/AddWindowModal', () => ({ default: () => null }));
 vi.mock('./ResourceWarningDialog', () => ({ default: () => null }));
+vi.mock('../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn(), openTerminal: vi.fn() }) }));
 
 function Screen({ section = 'general' }: { section?: 'general' | 'danger' }) {
   const settings = useProjectSettings(1, [] as never, vi.fn());
@@ -42,7 +44,7 @@ it('names the automations that deleting the project would delete, and deletes no
   mocks.data = { '/projects/1': { id: 1, name: 'demo', slug: 'demo', windows: [], repositories: [] } };
   mocks.api.mockReset().mockImplementation(async () => []);
   mocks.apiWithStatus.mockResolvedValue({ status: 200, body: { automations: [{ name: 'Nightly' }] } });
-  await act(async () => { render(<Screen section="danger" />); });
+  await act(async () => { render(<ProjectDeletionProvider><Screen section="danger" /></ProjectDeletionProvider>); });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'settings.danger.deleteProject' })); });
   expect(mocks.apiWithStatus.mock.calls[0][0]).toBe('/automations?projectId=1');
   await expect(mocks.confirm.mock.calls[0][0].later).resolves.toBe('settings.danger.deleteConfirmMessage\n\nautomationNotice.deleted');

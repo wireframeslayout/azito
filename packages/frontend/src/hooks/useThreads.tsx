@@ -159,6 +159,7 @@ export function ThreadsProvider({ enabled, children }: { enabled: boolean; child
   const refresh = useCallback(() => request.current(), []);
   useNotificationChannel({
     onThreadUpdated: refresh,
+    onAutomationPaused: refresh,
     onActionUpdated: refresh,
     onAgentSessionUpdated: refresh,
     onTaskStatus: refresh,

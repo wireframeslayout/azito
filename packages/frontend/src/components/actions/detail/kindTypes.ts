@@ -14,6 +14,8 @@ export interface DetailProps<D, A extends Answer = Answer> {
   /** The `data-press` of a button of the answer: a press begun on other content is not taken. */
   press: (what: string) => string;
   disabled: boolean;
+  /** The exact missing answer part currently computed by this kind. */
+  missing: MissingKey | null;
   /** The draft was written on content that has changed since. */
   outdated: boolean;
   submit: () => void;

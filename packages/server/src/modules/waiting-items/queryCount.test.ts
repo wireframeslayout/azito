@@ -13,6 +13,11 @@ import { SessionRequests } from '../sessions/requests/SessionRequests';
 import { SqliteRequestRepository } from '../sessions/requests/SqliteRequestRepository';
 import { SqliteSessionRepository } from '../sessions/SqliteSessionRepository';
 import { SqliteThreadRepository } from '../threads/SqliteThreadRepository';
+import { SqliteAutomationFireRepository } from '../automations/SqliteAutomationFireRepository';
+import { SqliteAutomationRepository } from '../automations/SqliteAutomationRepository';
+import { automationFireSource } from '../held-answers/sources/automationFireSource';
+import { runItemSource } from '../held-answers/sources/runItemSource';
+import { WaitingBatchItems } from '../workflows/batch/waitingBatchItems';
 import { runStepSource } from '../held-answers/sources/runStepSource';
 import { step } from '../workflows/steps/testing/snapshotSteps';
 import { makeStepsRun } from '../workflows/steps/testing/stepRunFixture';
@@ -65,7 +70,16 @@ describe('reading the list', () => {
         execution_approval: executionApprovalSource({ db, warn } as never),
         run_step: runStepSource({
           waiting: new WaitingSteps(db, warn),
-          runner: { decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); } },
+          runner: {
+            decide: async () => { throw new Error('not used'); }, takeAnswer: async () => { throw new Error('not used'); },
+            stop: async () => { throw new Error('not used'); },
+          },
+        }),
+        run_item: runItemSource({ waiting: new WaitingBatchItems(db), batch: {} as never }),
+        automation_fire: automationFireSource({
+          fires: new SqliteAutomationFireRepository(db), automations: new SqliteAutomationRepository(db), warn,
+          approval: { decide: () => { throw new Error('not used'); } },
+          preview: { look: async () => { throw new Error('not used'); } },
         }),
       },
       names: new SqliteWaitingNamesRepository(db), held: () => [], warn,
@@ -79,6 +93,21 @@ describe('reading the list', () => {
       db.prepare("UPDATE runs SET status = 'phase_review' WHERE id = ?").run(run.runId);
       db.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, session_id, started_at) VALUES (?, 'a', 1, 0, 'confirm', ?, datetime('now'))")
         .run(run.runId, sessionId);
+    };
+
+    const addWaitingIssue = (n: number): void => {
+      const automation = new SqliteAutomationRepository(db).insert(threads.create({ title: `a${n}`, projectId: 1 }).id, 1, {
+        name: `a${n}`, workflow: 'w', defaultProfile: 'p', serverName: null, baseBranch: null, maxParallel: 1,
+        trigger: { kind: 'issue' }, target: { kind: 'issues', repositoryId: 1, labels: ['ready'], allowedAuthors: [] },
+      });
+      new SqliteAutomationFireRepository(db).insertIssue({
+        automationId: automation.id, number: 1, automationRev: 1, approvalNo: 1, dueAt: null, sourceKey: `issue:1#${n}`, unattendedAuthorId: null,
+        input: {
+          title: `#${n} t`, request: `#${n} t\n\nb`, author: 'x', fetchedAt: '2026-01-01T00:00:00Z',
+          issue: { repositoryId: 1, repository: 'o/r', number: n, title: 't', body: 'b', url: 'https://example.test/1' },
+        },
+        startRequestId: crypto.randomUUID(),
+      }, 'waiting_approval', null);
     };
 
     /** One more of each kind, each with a thread, a conversation and (for the proposal) a page with an unseen update. */
@@ -101,6 +130,7 @@ describe('reading the list', () => {
         pageId, baseVersion: version, body: 'b\nbad\n', conflict: 'unknown', provenance: { by: 'agent', source: 'chat', sessionId: String(sessionId) },
       }));
       addWaitingRun(threadId, sessionId);
+      addWaitingIssue(n);
       pages.push(pageId);
     };
 
@@ -108,7 +138,7 @@ describe('reading the list', () => {
     const queriesOfOneRead = (): number => {
       const all = vi.spyOn(statement, 'all');
       const get = vi.spyOn(statement, 'get');
-      expect(items.list().total).toBe(pages.length * 4 + decisionCount * 2);
+      expect(items.list().total).toBe(pages.length * 5 + decisionCount * 2);
       const count = all.mock.calls.length + get.mock.calls.length;
       vi.restoreAllMocks();
       return count;

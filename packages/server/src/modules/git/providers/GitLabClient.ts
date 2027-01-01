@@ -3,8 +3,12 @@ import type {
   RemoteIssue, ListIssuesOptions, ListIssuesResult, GetIssueOptions,
   RemotePullRequest, ListPullRequestsOptions, ListPullRequestsResult,
   IGitProviderClient, RepoRef, CreatePullRequestParams,
-  RemoteRepositorySummary, ListAccessibleRepositoriesResult,
+  RemoteRepositorySummary, ListAccessibleRepositoriesResult, WatchReadOptions, RemoteUser, IssueProvenance,
+  RequestOptions,
 } from './types';
+import { readGitLabProvenance } from './gitlabProvenance';
+import { GitProviderHttpError } from './types';
+import { retryAfterMs, watchInit } from './watchRead';
 
 interface CacheEntry<T> {
   data: T;
@@ -42,6 +46,10 @@ export class GitLabClient implements IGitProviderClient {
     } catch {
       return 'https://gitlab.com';
     }
+  }
+
+  hasCredential(ref: RepoRef): boolean {
+    return this.resolveToken(ref.token, new URL(this.getBaseUrl(ref.url)).host) !== null;
   }
 
   private getCached<T>(key: string): T | null {
@@ -90,7 +98,7 @@ export class GitLabClient implements IGitProviderClient {
     const res = await fetch(`${baseUrl}/api/v4${path}`, { ...init, headers });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`GitLab API ${res.status}: ${body}`);
+      throw new GitProviderHttpError(`GitLab API ${res.status}: ${body}`, res.status, retryAfterMs(res.headers, 'ratelimit'));
     }
     return res.json() as Promise<T>;
   }
@@ -105,7 +113,11 @@ export class GitLabClient implements IGitProviderClient {
       user: {
         login: raw.author?.username || '',
         avatarUrl: raw.author?.avatar_url || '',
+        id: typeof raw.author?.id === 'number' ? raw.author.id : null,
       },
+      viaApp: false,
+      fromElsewhere: raw.imported !== false || raw.service_desk_reply_to !== null,
+      isPullRequest: false,
       createdAt: raw.created_at,
       updatedAt: raw.updated_at,
       htmlUrl: raw.web_url || `${baseUrl}/${owner}/${repo}/-/issues/${raw.iid}`,
@@ -127,7 +139,8 @@ export class GitLabClient implements IGitProviderClient {
 
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const params = new URLSearchParams({
-      page: String(page), per_page: String(perPage), order_by: 'updated_at', sort: 'desc',
+      page: String(page), per_page: String(perPage),
+      order_by: opts.oldestFirst ? 'created_at' : 'updated_at', sort: opts.oldestFirst ? 'asc' : 'desc',
     });
     if (state !== 'all') params.set('state', this.mapState(state));
     if (opts.labels) params.set('labels', opts.labels);
@@ -142,7 +155,7 @@ export class GitLabClient implements IGitProviderClient {
 
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/issues?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/issues?${params.toString()}`, resolvedToken, watchInit(opts));
     const issues = raw.map((i) => this.toRemoteIssue(i, baseUrl, owner, repo));
     const result: ListIssuesResult = { issues, page, hasMore: issues.length === perPage };
 
@@ -180,18 +193,36 @@ export class GitLabClient implements IGitProviderClient {
 
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/issues/${issueNumber}`, resolvedToken);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/issues/${issueNumber}`, resolvedToken, watchInit(opts));
     const issue = this.toRemoteIssue(raw, baseUrl, owner, repo);
 
     this.setCache(cacheKey, issue);
     return issue;
   }
 
-  async isPublicRepository(ref: RepoRef): Promise<boolean> {
+  async getUserByLogin(ref: RepoRef, login: string, opts: WatchReadOptions = {}): Promise<RemoteUser | null> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const token = this.resolveToken(ref.token, new URL(baseUrl).host);
+    const found = await this.request<any[]>(baseUrl, `/users?${new URLSearchParams({ username: login })}`, token, watchInit(opts));
+    const id: unknown = found[0]?.id;
+    if (typeof id !== 'number') return null;
+    // The list does not say whether it is a bot.
+    const raw = await this.request<any>(baseUrl, `/users/${id}`, token, watchInit(opts));
+    return typeof raw.bot === 'boolean' && typeof raw.username === 'string'
+      ? { id, login: raw.username, kind: raw.bot ? 'bot' : 'user' }
+      : null;
+  }
+
+  async getIssueProvenance(ref: RepoRef, issueNumber: number, opts: WatchReadOptions = {}): Promise<IssueProvenance> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    return readGitLabProvenance(`${baseUrl}/api/graphql`, this.resolveToken(ref.token, new URL(baseUrl).host), ref, issueNumber, opts);
+  }
+
+  async isPublicRepository(ref: RepoRef, opts: WatchReadOptions = {}): Promise<boolean> {
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
     const token = this.resolveToken(ref.token, new URL(baseUrl).host);
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, token);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, token, watchInit(opts));
     // `internal` lets every signed-in user write an issue, and no visibility at all is not known to be private.
     return raw.visibility !== 'private';
   }
@@ -283,7 +314,7 @@ export class GitLabClient implements IGitProviderClient {
 
   // findPullRequestByBranch is not cached: it backs push-completion verification,
   // which must observe the MR the instant it lands.
-  async findPullRequestByBranch(ref: RepoRef, branch: string): Promise<RemotePullRequest | null> {
+  async findPullRequestByBranch(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<RemotePullRequest | null> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
@@ -291,39 +322,43 @@ export class GitLabClient implements IGitProviderClient {
     const resolvedToken = this.resolveToken(ref.token, host);
 
     const params = new URLSearchParams({ state: 'opened', source_branch: branch, per_page: '1' });
-    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/merge_requests?${params.toString()}`, resolvedToken);
+    const raw = await this.request<any[]>(baseUrl, `/projects/${projectPath}/merge_requests?${params.toString()}`, resolvedToken, opts);
     return raw[0] ? this.toRemotePullRequest(raw[0], baseUrl, owner, repo) : null;
   }
 
-  private async getDefaultBranch(projectPath: string, baseUrl: string, resolvedToken: string | null): Promise<string> {
-    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, resolvedToken);
+  async getDefaultBranch(ref: RepoRef, opts?: RequestOptions): Promise<string> {
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${ref.owner}/${ref.repoName}`);
+    const resolvedToken = this.resolveToken(ref.token, new URL(baseUrl).host);
+    const raw = await this.request<any>(baseUrl, `/projects/${projectPath}`, resolvedToken, opts);
     return raw.default_branch;
   }
 
-  async getBranchHeadSha(ref: RepoRef, branch: string): Promise<string | null> {
+  async getBranchHeadSha(ref: RepoRef, branch: string, opts?: RequestOptions): Promise<string | null> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
     try {
-      const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/repository/branches/${encodeURIComponent(branch)}`, resolvedToken);
+      const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/repository/branches/${encodeURIComponent(branch)}`, resolvedToken, opts);
       return raw?.commit?.id ?? null;
     } catch (err) {
-      if (err instanceof Error && err.message.includes('404')) return null;
+      if (err instanceof GitProviderHttpError && err.status === 404) return null;
       throw err;
     }
   }
 
-  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams): Promise<RemotePullRequest> {
+  async createPullRequest(ref: RepoRef, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest> {
     const { owner, repoName: repo } = ref;
     const baseUrl = this.getBaseUrl(ref.url);
     const projectPath = encodeURIComponent(`${owner}/${repo}`);
     const host = new URL(baseUrl).host;
     const resolvedToken = this.resolveToken(ref.token, host);
 
-    const target = params.base || await this.getDefaultBranch(projectPath, baseUrl, resolvedToken);
+    const target = params.base || await this.getDefaultBranch(ref, opts);
     const raw = await this.request<any>(baseUrl, `/projects/${projectPath}/merge_requests`, resolvedToken, {
+      ...opts,
       method: 'POST',
       body: JSON.stringify({
         source_branch: params.head,
@@ -335,6 +370,18 @@ export class GitLabClient implements IGitProviderClient {
 
     this.invalidateMrCache(baseUrl, owner, repo);
     return this.toRemotePullRequest(raw, baseUrl, owner, repo);
+  }
+
+  async updatePullRequestBody(ref: RepoRef, number: number, body: string, opts?: RequestOptions): Promise<void> {
+    const { owner, repoName: repo } = ref;
+    const baseUrl = this.getBaseUrl(ref.url);
+    const projectPath = encodeURIComponent(`${owner}/${repo}`);
+    await this.request<unknown>(baseUrl, `/projects/${projectPath}/merge_requests/${number}`, this.resolveToken(ref.token, new URL(baseUrl).host), {
+      ...opts,
+      method: 'PUT',
+      body: JSON.stringify({ description: body }),
+    });
+    this.invalidateMrCache(baseUrl, owner, repo);
   }
 
   private toRemoteRepositorySummary(raw: any): RemoteRepositorySummary {

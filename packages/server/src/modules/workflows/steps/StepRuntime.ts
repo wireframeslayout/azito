@@ -1,7 +1,8 @@
 import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
-import type { RunTarget, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
+import type { RunTarget, SnapshotBatch, SnapshotProfile, SnapshotSkill } from '../snapshot/RunSnapshotContent';
+import type { PushLack, PushVerdict } from './pushVerdict';
 import type { StepRow } from './StepRow';
 
 /** What one partner of an earlier step returned. */
@@ -39,6 +40,8 @@ export interface StepStart {
   lanes: number;
   /** Another step in the snapshot can run alongside this one against the same folder. */
   parallel: boolean;
+  /** The run has a batch of sub-threads. */
+  ofBatch: boolean;
   skill: SnapshotSkill & { name: string };
   modules: Record<string, string>;
   profile: SnapshotProfile & { name: string };
@@ -52,6 +55,23 @@ export interface StepStart {
   comment: string | null;
   previous: PreviousResult[];
   retry: RetryCause[];
+}
+
+/** What the row of a `threads` step is given: it has no partner of its own, only the sub-threads to carry out. */
+export interface BatchStart {
+  stepRowId: number;
+  runId: number;
+  taskId: number;
+  stepId: string;
+  writes: true;
+  target: RunTarget;
+  batch: SnapshotBatch;
+}
+
+export type PartnerStart = StepStart | BatchStart;
+
+export function isBatchStart(start: PartnerStart): start is BatchStart {
+  return 'batch' in start;
 }
 
 /** What is written down about a row beyond the row itself, and where its conversation stands. */
@@ -102,11 +122,15 @@ export type StepRecoveryDecision =
 
 /** Who carries the steps out. */
 export interface StepRuntime {
+  /** Writes what goes with the row of a `threads` step, in the transaction that records the row. */
+  record(start: BatchStart): void;
   /**
    * Called once, after the request is recorded. Resolving means "handed over"; the end arrives at `StepRunner.onEnd`.
    * The message of a rejection is recorded: it must not hold secrets (such as a profile's extra arguments).
    */
-  start(step: StepStart): Promise<void>;
+  start(step: PartnerStart): Promise<void>;
+  /** Told before the end of a running row is written down. Does not reject. */
+  ending(run: RunRef, stepRowId: number): Promise<void>;
   /** A rejection's message is recorded, under the same rule as `start`. */
   answer(stepRowId: number, questionId: string, answer: string): Promise<void>;
   /**
@@ -117,6 +141,8 @@ export interface StepRuntime {
   cancel(stepRowId: number): Promise<void>;
   /** Ends what the row's partner keeps running while it does nothing, so that the worktree can be removed. */
   release(stepRowId: number): Promise<void>;
+  /** Ends a completed row's idle partner only when no conversation work must stay attached. */
+  releaseAfterStep(stepRowId: number): Promise<void>;
   /** What a restart of the hub does about a row. Writes nothing. */
   decideRecovery(found: StepRecoveryRow): StepRecoveryDecision;
   /** Whether the row's partner is still at its work. */
@@ -128,6 +154,10 @@ export interface StepRuntime {
   treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
   /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
   treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
+  /** Whether the push step of a running row is done, opening its PR where that is the hub's to do. Does not reject. */
+  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict>;
+  /** Tells the row's conversation what its push still lacks; the row is no longer being checked once that is written. */
+  tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void>;
   /**
    * Takes a row up after a restart of the hub: hands over its answer, or sends its message if the conversation does not
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.

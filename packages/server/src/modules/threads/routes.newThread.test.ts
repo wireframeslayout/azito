@@ -35,7 +35,7 @@ beforeEach(async () => {
   notificationBus = new NotificationBus();
   updated = [];
   notificationBus.on((event) => { if (event.type === 'thread:updated') updated.push(event.payload.threadId); });
-  const archive = new ThreadArchiveService(threadRepo, { assertCloseable: vi.fn(), stopSteps: vi.fn(async () => []), close: vi.fn(), reopen: vi.fn() },
+  const archive = new ThreadArchiveService(threadRepo, { holdsBatch: () => false, assertCloseable: vi.fn(), stopSteps: vi.fn(async () => []), close: vi.fn(), reopen: vi.fn() },
     NO_CONVERSATIONS, new ThreadGate(threadRepo, new KeyedMutex()));
   app = Fastify();
   app.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
@@ -46,6 +46,7 @@ beforeEach(async () => {
     sessionService: hub.sessions.service,
     notificationBus,
     referenceRepo: new SqliteThreadReferenceRepository(hub.db),
+    projectRepo: { findById: () => null },
   });
 });
 

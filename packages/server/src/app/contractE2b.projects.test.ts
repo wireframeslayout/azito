@@ -19,10 +19,11 @@ const issue = {
   createdAt: 'c', updatedAt: 'u', htmlUrl: 'h',
 };
 const pull = { ...issue, state: 'merged', headBranch: 'h', fromFork: false, baseBranch: 'main', draft: false };
+const remoteIssue = { ...issue, user: { ...issue.user, id: 9 }, viaApp: false, fromElsewhere: false, isPullRequest: false };
 const gitProvider = {
-  listIssues: async () => ({ issues: [issue], page: 1, hasMore: false }),
-  searchIssues: async () => [issue],
-  getIssue: async (_repo: unknown, n: number) => { if (n === 9) throw new Error('gone'); return issue; },
+  listIssues: async () => ({ issues: [remoteIssue], page: 1, hasMore: false }),
+  searchIssues: async () => [remoteIssue],
+  getIssue: async (_repo: unknown, n: number) => { if (n === 9) throw new Error('gone'); return remoteIssue; },
   listPullRequests: async () => ({ pullRequests: [pull], page: 2, hasMore: true }),
   getPullRequest: async () => pull,
 };

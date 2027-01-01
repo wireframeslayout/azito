@@ -27,7 +27,7 @@ const partsOf = (detail: Detail, item: WaitingItem): Record<string, string> => {
 
 const isAnswered = ({ value }: Value) => typeof value === 'number' || written(value) !== undefined;
 
-function Question({ number, text, options, value, onChange, disabled, press }: {
+function Question({ number, text, options, value, onChange, disabled, press, answerMissing }: {
   number: number;
   text: string;
   options?: string[];
@@ -35,6 +35,7 @@ function Question({ number, text, options, value, onChange, disabled, press }: {
   onChange: (value: string | number) => void;
   disabled: boolean;
   press: (what: string) => string;
+  answerMissing: boolean;
 }) {
   const id = useId();
   return (
@@ -42,10 +43,10 @@ function Question({ number, text, options, value, onChange, disabled, press }: {
       <h4 id={id}>{number > 0 && `${number}. `}<VisibleText text={text} /></h4>
       {options ? (
         <RadioChoices ariaLabel={revealUnusual(text, true)} press={press} choices={options.map((label, index) => ({ value: String(index), label }))}
-          value={typeof value === 'number' ? String(value) : null} onSelect={(chosen) => onChange(Number(chosen))} disabled={disabled}
+          value={typeof value === 'number' ? String(value) : null} onSelect={(chosen) => onChange(Number(chosen))} disabled={disabled} answerMissing={answerMissing}
         />
       ) : (
-        <FormTextarea rows={3} aria-labelledby={id} value={typeof value === 'string' ? value : ''} disabled={disabled}
+        <FormTextarea rows={3} aria-labelledby={id} value={typeof value === 'string' ? value : ''} disabled={disabled} data-answer-missing={answerMissing ? '' : undefined}
           onChange={(e) => onChange(e.target.value)}
         />
       )}
@@ -53,11 +54,15 @@ function Question({ number, text, options, value, onChange, disabled, press }: {
   );
 }
 
-function Content({ item, detail, draft, setDraft, holds, press, disabled }: DetailProps<Detail, DecisionDraft>) {
+function Content({ item, detail, draft, setDraft, holds, press, disabled, missing }: DetailProps<Detail, DecisionDraft>) {
   const { t } = useTranslation('workspace');
   const answers = answersOf(draft);
+  const answered = new Set(answers.filter(isAnswered).map(({ index }) => index));
+  const firstMissingQuestion = missing === 'answerAll' || missing === 'reselect'
+    ? Array.from({ length: askedCount(detail) }, (_, index) => index).find((index) => !answered.has(index) || !holds(`q${index}`))
+    : undefined;
   const question = (index: number, number: number, text: string, options?: string[]) => (
-    <Question key={index} number={number} text={text} options={options} disabled={disabled} press={press}
+    <Question key={index} number={number} text={text} options={options} disabled={disabled} press={press} answerMissing={firstMissingQuestion === index}
       value={holds(`q${index}`) ? answers.find((answer) => answer.index === index)?.value : undefined}
       onChange={(value) => setDraft({
         action: 'answer',
@@ -78,7 +83,7 @@ function Content({ item, detail, draft, setDraft, holds, press, disabled }: Deta
   );
 }
 
-function Answer({ item, draft, setDraft, holds, press, disabled }: DetailProps<Detail, DecisionDraft>) {
+function Answer({ item, draft, setDraft, holds, press, disabled, missing }: DetailProps<Detail, DecisionDraft>) {
   const { t } = useTranslation('workspace');
   if (item.kind !== 'confirm') return null;
   const decision = draft && draft.action !== 'answer' ? draft : null;
@@ -92,11 +97,12 @@ function Answer({ item, draft, setDraft, holds, press, disabled }: DetailProps<D
         value={value}
         onSelect={(action) => setDraft({ action: action as Decision['action'], comment: decision?.comment }, ['decision'])}
         disabled={disabled}
+        answerMissing={missing === 'choose' || missing === 'reselect'}
       />
       {decision && (decision.action !== 'reject' || decision.comment) && (
         <FormTextarea rows={2} aria-label={t(`actions.detail.plan.${decision.action === 'approve' ? 'approve' : 'revise'}Comment`)}
           placeholder={t(`actions.detail.plan.${decision.action === 'approve' ? 'approve' : 'revise'}Comment`)}
-          value={decision.comment ?? ''} disabled={disabled} onChange={(e) => setDraft({ ...decision, comment: e.target.value }, [])}
+          value={decision.comment ?? ''} disabled={disabled} data-answer-missing={missing === 'comment' ? '' : undefined} onChange={(e) => setDraft({ ...decision, comment: e.target.value }, [])}
         />
       )}
     </>

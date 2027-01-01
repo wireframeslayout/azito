@@ -20,9 +20,14 @@ import { describeRun } from '../workflows/start/describeRun';
 import { WorkflowLoader } from '../workflows/WorkflowLoader';
 import { AutomationPreview } from './AutomationPreview';
 import { AutomationService } from './AutomationService';
+import { AutomationTrial } from './AutomationTrial';
 import automationRoutes from './routes';
 import { hashAutomationSettings } from './settingsFingerprint';
 import { SqliteAutomationRepository } from './SqliteAutomationRepository';
+import { IssueBaseline } from './issues/enableBaseline';
+import { SqliteAutomationIssueRepository } from './issues/SqliteAutomationIssueRepository';
+import { FakeIssues } from './testing/fakeIssues';
+import { fireParts, newWorld } from './testing/fireParts';
 
 const AUTO = `
 name = "auto"
@@ -53,7 +58,7 @@ let recorded: { event: string; detail: unknown }[];
 let isPublic: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
 let secrets: string[];
 let sidekickLoader: SidekickPackageLoader;
-let sources: ConstructorParameters<typeof AutomationPreview>[0];
+let sources: Omit<ConstructorParameters<typeof AutomationPreview>[0], 'baseline'>;
 
 const workflowFile = (name: string) => path.join(fixture.root, 'workflows', `${name}.toml`);
 
@@ -76,7 +81,7 @@ beforeEach(async () => {
   const repo = new SqliteAutomationRepository(db);
   const auditLog = { record: (entry: { event: string; detail?: unknown }) => { recorded.push({ event: entry.event, detail: entry.detail }); return recorded.length; } };
   const workflowLoader = new WorkflowLoader({ builtin: path.join(fixture.root, 'workflows'), global: path.join(fixture.root, 'user-workflows') });
-  const gitProvider = { isPublicRepository: isPublic };
+  const gitProvider = { isPublicRepository: isPublic, getUserByLogin: async () => null };
   sources = {
     repo, threads, runs, projectRepo, projectServerRepo, serverRepo: harness.serverRepo, projectSecretRepo: { findByProject: () => secrets.map((name) => ({ name })) as never },
     folderRefusal: projectFolderRefusal(new StartLocationPolicy({
@@ -84,15 +89,22 @@ beforeEach(async () => {
     }), new SqliteSessionRepository(db)),
     transportFactory: harness.transportFactory, worktreeServiceFactory, workflowLoader, profiles, sidekickLoader, gitProvider, auditLog,
   };
+  const baseline = new IssueBaseline({
+    reader: new FakeIssues(), projectRepo, issues: new SqliteAutomationIssueRepository(db), warn: () => undefined,
+  });
+  const preview = new AutomationPreview({ ...sources, baseline });
+  const { fires, runner, issues } = fireParts(newWorld(), preview);
   const service = new AutomationService({
-    repo, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    repo, fires, runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    preview, issues, baseline, now: () => Date.now(),
   });
   app = Fastify();
   app.addHook('onRequest', async (request) => {
     const header = request.headers['x-principal'];
     request.principal = typeof header === 'string' ? JSON.parse(header) as Principal : OPERATOR_PRINCIPAL;
   });
-  await app.register(automationRoutes, { service, preview: new AutomationPreview(sources) });
+  const trial = new AutomationTrial({ ...sources, runs, fires, runner, reader: new FakeIssues(), gate, now: () => 0 });
+  await app.register(automationRoutes, { service, preview, trial });
 });
 
 afterEach(async () => {
@@ -204,7 +216,8 @@ describe('automations', { timeout: 120_000 }, () => {
     isPublic.mockResolvedValue(true);
     expect((await post(issues([]))).json().fields).toMatchObject([{ field: 'target.labels', code: 'public_repository_needs_label' }]);
     isPublic.mockRejectedValue(new Error('GitHub API 404'));
-    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'public_repository_needs_label' }]);
+    // Not read is refused as that, not as public.
+    expect((await post(issues([]))).json().fields).toMatchObject([{ code: 'repository_unreadable' }]);
     await created(issues(['ready']));
   });
 
@@ -220,15 +233,16 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(second.json()).toMatchObject({ code: 'rev_conflict', automation: { name: 'First', rev: 2 } });
   });
 
-  it('does not turn anything on yet, and deletes the automation without its thread', async () => {
+  it('deletes the automation without its thread, and turns on only what was shown', async () => {
     const automation = await created();
-    const enable = await app.inject({ method: 'POST', url: `/api/automations/${automation.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
+    const watching = await created(issues(['ready']));
+    const enable = await app.inject({ method: 'POST', url: `/api/automations/${watching.id}/enable`, payload: { fingerprint: 'a'.repeat(64) } });
     expect(enable.statusCode).toBe(409);
-    expect(enable.json()).toMatchObject({ code: 'automations_not_available' });
+    expect(enable.json()).toMatchObject({ code: 'settings_changed' });
     expect((await app.inject({ method: 'DELETE', url: `/api/automations/${automation.id}` })).statusCode).toBe(200);
     expect((await app.inject(`/api/automations/${automation.id}`)).statusCode).toBe(404);
     expect(threads.find(automation.threadId)).not.toBeNull();
-    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.deleted']);
+    expect(recorded.map((entry) => entry.event)).toEqual(['automation.created', 'automation.created', 'automation.deleted']);
   });
 
   it('shows what would run, with a fingerprint that a run of a new subthread would have too', async () => {
@@ -294,7 +308,7 @@ describe('automations', { timeout: 120_000 }, () => {
     fs.writeFileSync(workflowFile('auto'), fs.readFileSync(workflowFile('many'), 'utf8')
       .replace('name = "many"', 'name = "auto"').replace('workflow = "auto"', 'workflow = "part"'));
     const batch = await previewOf(automation.id);
-    expect([codes(batch), batch.fingerprint]).toEqual([expect.arrayContaining(['workflow_many_targets', 'batch_not_available']), null]);
+    expect([codes(batch), batch.fingerprint]).toEqual([expect.arrayContaining(['workflow_many_targets', 'items_required']), null]);
     fs.writeFileSync(workflowFile('auto'), AUTO.replace('name = "auto"', 'name = "auto"\nstandalone = false'));
     const part = await previewOf(automation.id);
     expect([codes(part), part.fingerprint]).toEqual([['workflow_not_standalone'], null]);
@@ -338,12 +352,36 @@ describe('automations', { timeout: 120_000 }, () => {
     expect(codes(await previewOf(automation.id))).toEqual(['public_repository_needs_label']);
   });
 
+  it('says the next three times of a schedule across a clock change, and refuses a zone there is not', async () => {
+    const nextRuns = (body: object) => app.inject({ method: 'POST', url: '/api/automations/next-runs', payload: body });
+    const trigger = { kind: 'schedule', days: 'daily', times: ['02:30'], timeZone: 'America/New_York' };
+    const { times } = (await nextRuns(trigger)).json() as { times: string[] };
+    expect(times).toHaveLength(3);
+    expect(times.map((time) => Date.parse(time))).toEqual([...times].map((time) => Date.parse(time)).sort((a, b) => a - b));
+    expect((await nextRuns({ ...trigger, timeZone: 'Asia/Nowhere' })).json()).toMatchObject({ code: 'unknown_time_zone' });
+  });
+
+  it('says whether a repository of the project is public, and nothing when it cannot be read', async () => {
+    const check = (projectId: number, id: number) => app.inject({ method: 'GET', url: `/api/automations/repository-check?projectId=${projectId}&repositoryId=${id}` });
+    expect((await check(1, repositoryId)).json()).toEqual({ public: false });
+    isPublic.mockResolvedValue(true);
+    expect((await check(1, repositoryId)).json()).toEqual({ public: true });
+    isPublic.mockRejectedValue(new Error('GitHub API 404'));
+    expect((await check(1, repositoryId)).json()).toEqual({ public: null });
+    expect((await check(2, repositoryId)).statusCode).toBe(404);
+    expect((await check(1, 999)).json()).toMatchObject({ code: 'repository_not_found' });
+  });
+
   it('is for operators only', async () => {
     const automation = await created();
     const routes = [
       ['GET', '/api/automations'], ['POST', '/api/automations'], ['GET', `/api/automations/${automation.id}`],
+      ['POST', '/api/automations/next-runs'], ['GET', `/api/automations/repository-check?projectId=1&repositoryId=${repositoryId}`],
       ['PUT', `/api/automations/${automation.id}`], ['DELETE', `/api/automations/${automation.id}`],
       ['POST', `/api/automations/${automation.id}/preview`], ['POST', `/api/automations/${automation.id}/enable`],
+      ['POST', `/api/automations/${automation.id}/disable`],
+      ['POST', `/api/automations/${automation.id}/trial/preview`], ['POST', `/api/automations/${automation.id}/trial`],
+      ['GET', `/api/automations/${automation.id}/fires`], ['POST', `/api/automations/${automation.id}/fires/1/cancel`],
     ] as const;
     for (const principal of [{ class: 'client', id: 1, scope: 'read' }, { class: 'task', id: 1 }, { class: 'session', id: 1 }]) {
       for (const [method, url] of routes) {

@@ -129,14 +129,14 @@ describe('GET /api/servers/:name/branches', () => {
   const url = '/api/servers/srv/branches?project_id=1';
 
   it('lists branches from git run in the working directory, without the remote prefix and HEAD', async () => {
-    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('main\nfeature/x\norigin/HEAD\norigin/main\norigin/dev\n'));
+    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('(HEAD detached at 1a2b3c4)\nrefs/heads/main\nrefs/heads/feature/x\nrefs/heads/heads/y\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/remotes/origin/dev\nrefs/remotes/upstream/dev\n'));
     const body = (await app.inject({ method: 'GET', url })).json();
-    expect(body).toEqual({ branches: ['main', 'feature/x', 'dev'] });
-    expect(specs[0]).toMatchObject({ file: 'git', cwd: '/work', args: ['branch', '-a', '--format=%(refname:short)'] });
+    expect(body).toEqual({ branches: ['main', 'feature/x', 'heads/y', 'dev', 'upstream/dev'] });
+    expect(specs[0]).toMatchObject({ file: 'git', cwd: '/work', args: ['branch', '-a', '--format=%(refname)'] });
   });
 
   it('runs git in a working directory with spaces and Japanese characters', async () => {
-    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('main\n'));
+    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('refs/heads/main\n'));
     const dir = '/home/u/my repo/日本語';
     const res = await app.inject({ method: 'GET', url: `/api/servers/srv/branches?working_directory=${encodeURIComponent(dir)}` });
     expect(res.json()).toEqual({ branches: ['main'] });
@@ -144,7 +144,7 @@ describe('GET /api/servers/:name/branches', () => {
   });
 
   it('resolves a ~ working directory against the host home before running git', async () => {
-    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('main\ndev\n'));
+    const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('refs/heads/main\nrefs/heads/dev\n'));
     const res = await app.inject({ method: 'GET', url: `/api/servers/srv/branches?working_directory=${encodeURIComponent('~/repo')}` });
     expect(res.json()).toEqual({ branches: ['main', 'dev'] });
     expect(specs[0]).toMatchObject({ file: 'git', cwd: '/home/u/repo' });
@@ -167,6 +167,6 @@ describe('GET /api/servers/:name/branches', () => {
   it.skipIf(process.platform === 'win32')('runs the same argv as the old shell string', async () => {
     const { app, specs } = await build(server(), { platform: 'linux', arch: 'x64' }, () => ok('main\n'));
     await app.inject({ method: 'GET', url });
-    expect(argvOfSpec(specs[0])).toEqual(argvOfShellLine("git branch -a --format='%(refname:short)'"));
+    expect(argvOfSpec(specs[0])).toEqual(argvOfShellLine("git branch -a --format='%(refname)'"));
   });
 });

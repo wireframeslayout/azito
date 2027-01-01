@@ -117,7 +117,10 @@ What was asked and answered is text of the conversation, so it is removed from t
 
 ### Held answers (sent 5 seconds later)
 
-An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), approvals of task executions (`execution_approval`), and the confirmations and questions of workflows (`run_step`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+An answer can be left with the hub for 5 seconds, during which it can be taken back. It covers the questions and permission requests of conversations (`session_request`), the confirmations and to-dos of threads (`action`), proposals to the wiki (`wiki_proposal`), approvals of task executions (`execution_approval`), the confirmations and questions of workflows (`run_step`), and the sub-threads of a batch that wait (`run_item`). `POST /api/sessions/:id/requests/:requestId/answer` is a separate route and still sends at once. Operator only (no task key, conversation key or read-only device).
+
+- An answer of `run_item` (a sub-thread a batch waits about) is `{ action }`: `remerge` (only for one that stopped at its merge: merge again), `retry` (a new attempt), `skip`, `stop` (the whole batch), and where other sub-threads wait for it `skip_dependents` (skip them too) or `skip_unlink` (start them anyway) in place of `skip`. The detail names those sub-threads, and says whether a new attempt goes on in the worktree and how many files there are not committed. A skipped or retried sub-thread is kept, and no new attempt of it is made, until its run is seen to have stopped (the parent's progress says it waits for that).
+- While a batch holds a sub-thread, starting a run of it, archiving it and deleting it are refused with 409 `owned_by_batch` (`parentThreadId`). Archiving or deleting the parent stops the batch first.
 
 | API | What it does |
 |---|---|
@@ -256,16 +259,82 @@ The API that makes a `steps` run on a thread. Operator only (conversation keys, 
 - A hub that stops right after writing the run goes on with it after the start.
 - Archiving a thread stops its run before closing its conversations.
 - A branch name is checked by the rule of `git check-ref-format --branch` (`invalid_branch`).
+- A `verify = "push"` step that reports done is not done until the hub has looked (see "Checking a push" below). When a run is over (`review` or `failed`), and such a step is done and `skipPr` is not set, the hub also asks for the open pull request whose head is the work branch and records it in `runs.pr_url` only where that branch is at the worktree's head (for a run a person let count as done)
+- **The branch the pull request goes into** (the snapshot's `branches.target`) is what the thread names (`target_branch`), else the base branch chosen, where `origin` has it. For a branch `origin` does not have, a tag or a commit it is empty, which is the repository's default branch. The same for ordinary workflows, batches and automations; Unit runs are unchanged
+- An open pull request that is there already is used as it is (its target is not changed, no second one is made). Where it goes into another branch than the run was shown (the default branch where empty), the push step's row keeps `pr_other_base: number actual shown`, which the screen words (`prOtherBase.ts` of `@azito/shared`). Where it cannot be opened because the target branch is not in the repository: `push_unverifiable: pr_base_missing: branch`. In a run without a batch whose request is from outside (an automation's issue too), neither the title nor the body of a PR the hub opens holds its words: they name the issue only
+- Letting an item go clears `stop_pending` of its attempts, whose runs have been seen to stop. A mark left behind is looked at again when a run goes on from the batch, and passes where the run is seen to have stopped
+- Where the definition has a step that pushes (`verify = "push"`), `notices` of the preview says what is to be known before the start. It refuses nothing, is not part of the fingerprint and asks nothing of the network: `push_no_remote` (there is no `origin`, so that step waits for a person), `pr_not_possible` (`origin` is a folder on this machine), `pr_uncertain` (`origin` cannot be told to be what the tool that opens the PR works with), `pr_by_hub` / `pr_by_agent` (who opens the PR: the hub where it has a key to the registered repository). With `skipPr` the four about the PR are left out, and nothing is said where `origin` cannot be read. A remote URL can hold a token, so it is neither answered nor logged.
+- A run a person stopped keeps the status `failed` (`archived` once its thread is put away) and has `stoppedByPerson: true` (run progress, `run` of a thread, `run_ended` of the history; told by the reason the stop leaves on the step rows). The screens say "Stopped" and do not mark it as a failure.
 
 Main reasons it cannot start: `thread_archived`, `project_required`, `run_active`, `trust_required`, `outside_project`, `no_base_branch`, `worktree_exists` (the place is taken, `new`), `branch_exists` / `branch_in_use`, `no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed` (`continue`), `server_unsupported`, `isolated_server`, `harness_unsupported`, `extra_args_unsupported`, `unknown_variables`, `input_policy_deny`.
 
-#### Carrying out several sub-threads (cannot be started yet)
+#### Checking a push
 
-A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`) has its definition and preview only. **This version does not start it** (409 `batch_not_available`).
+When a `verify = "push"` step reports done, its row stays running (`pushCheck: "checking"` in the progress, "Checking the push" on screen) while the hub looks at the worktree. `origin` is only read (`ls-remote`).
 
-- Definition: `workflow` (the workflow each sub-thread is run with) is required, and a `target.many = true` workflow has exactly one such step. That workflow takes `input.kind = "request"` and has no `threads` step. `on_fail` cannot go back to a `threads` step or before it.
-- A conflicting merge is put right by the built-in `merge-fix` (`standalone = false`: other workflows use it and it cannot be started by itself, 409 `workflow_not_standalone`).
-- The preview and start bodies take `items` (`threadId`, `request`, and `after`, what has to be done first) and `maxParallel` (1 to 3). The preview answers `batch` with each item's request and outside text, and the workflows run for an item and for a conflict (with the layer each comes from). A problem of one sub-thread carries its `threadId`.
+1. The worktree is still where the run left it, on the run's branch
+2. No file is left uncommitted (the number is shown; untracked files inside a submodule are not counted)
+3. There is a commit the base branch does not have. With neither a commit nor a change, a person is asked ("no change"); a sub-thread of a batch is done as it is, and its row in the batch says it brought no change
+4. The head `origin` has for the work branch is the local head
+5. Without `skipPr`, a pull request. **First the registered repository itself is asked, through the service's API, whether its branch is at the local head** (the remote URL of `origin` is not compared). A push can take a moment to be seen, so a mismatch is read again after 2 s and 5 s. Where it still differs or the branch is not there, no PR is looked for or opened and a person is asked (where there is no branch and the repository itself cannot be read, the reason is the key and its permissions); the same when the registered URL, service, owner or name is not what it was at the start. An open one of the same repository is used (a fork's branch of the same name and a closed one do not count). Where there is none and the hub has a key to the registered repository, **the hub opens it** (by the rules of a Unit's automatic creation after a push: the thread's title, the first 500 characters of its description, the target branch as base or else the default branch)
+
+What follows:
+
+- Passed: the step is done (one with `confirm = true` then waits for approval) and the PR's URL is recorded
+- No registered repository: done on 1–4, shown as "The pull request was not checked" (`pr_not_checked`). No key and no PR to be seen: the conversation is told once to open one, and after its next report the step is done the same way
+- A commit or a push is missing: the same conversation is told once what is missing; after that a person is asked
+- A PR found without a key in a public repository passes the same test of the head; where the branch cannot be read it is "not checked"
+- It cannot be checked (`origin` cannot be read, the lookup or creation of the PR is refused or does not get through, the answer has no `http(s)` URL, the registration changed since the start): a person is asked. Lookups are tried three times on network failures, 5xx and 429, 15 seconds each. **A PR is asked to be opened once per check**: after a timeout or failure it is looked for again, and without one a person is asked. Only codes are kept: no error text of git or of the service, and no remote URL, reaches a row, a log, the screen or the API
+
+What the person can answer (`run_step`): have it done again (`reject`, with an instruction), look again after doing it themselves (`recheck`; the agent is not told), count it as done (`approve`; the progress and the activity keep "counted as done without a check"), or stop the run (`stop`).
+
+The check runs outside the run's lock, so other answers of the run are taken meanwhile. A stop calls it off (the git running `ls-remote` and the requests to the service are ended, and a creation not yet sent is not sent) and nothing is written. After a hub restart a row that was being checked is checked again by the hub, without asking the conversation.
+
+#### Carrying out several sub-threads
+
+A step that carries out several sub-threads in order and merges them into one branch (`kind = "threads"`). It is started from “Start workflow” on the screen, or through the API.
+
+What it takes for granted:
+
+- The merges are made with git on the hub's machine, and only the hub's own server is worked on
+- A step with `writes = true` needs a `confirm = true` step before it. A `threads` step counts as one only where the workflow the sub-threads are carried out with has a `confirm = true` step on **every route**; one that is missing, broken, or has it on some routes only does not count (checked when a definition is read and when a run's snapshot is read back)
+- Where every sub-thread was skipped and nothing was taken in, nothing behind the `threads` step runs, whatever else it waits for
+- No PR is made per sub-thread (their runs always have `skipPr`). There is one PR, at the parent's own push step
+- The sub-threads' commits and the merges need a git identity, of the repository or of the hub (else `merge_check: identity_missing`)
+
+Rules:
+
+- Definition: `workflow` (the workflow each sub-thread is run with) is required, and a `target.many = true` workflow has exactly one such step. That workflow takes `input.kind = "request"` and has no `threads` step. `on_fail` cannot go back to a `threads` step or before it
+- The preview and start bodies take `items` (`threadId`, `request`, `after`: what has to be done first, and `previous`) and `maxParallel` (1 to 3). The preview answers `batch` with each item's request and outside text, the workflows run for an item and for a conflict (with the layer each comes from), and `resume` and `previous` below. A problem of one sub-thread carries its `threadId`
+- Not started: on a machine other than the hub's (`server_unsupported`), on an isolated server, with no sub-thread (`items_required`), a sub-thread of another project, one another batch holds, an archived one, one with a run at work, an order that goes in a circle, a batch inside a batch. Automations do not start one
+- Merging (`merge --no-ff`) is one item at a time. Nothing is done and a person is asked (`merge_check: …`) when the sub-thread's folder has uncommitted changes or is on another branch, when the parent has a change in a tracked file, its head is at a commit the batch does not know, or git is in the middle of an operation there, when there is a file git could lose without saying so (untracked or ignored), or when a file marked `assume-unchanged` / `skip-worktree` is edited. No hook, signature, editor, autostash or rerere of the repository takes part. Directory renames are not followed: a file added to a renamed folder stays under the old name. While the git of a merge is not known to have ended, the item stays held and is looked at again every 60 seconds
+- A conflicting merge is taken back (`merge --abort`) and the built-in `merge-fix` (`standalone = false`: it cannot be started by itself) is run once per item; the second conflict is `merge_conflict`. Such a confirmation offers `remerge` (merge again, no new run); where the parent's head had moved, this accepts the commit that was shown. When `merge --abort` itself fails and the merge is left, the reason is `merge_left_in_progress`
+- In the run's progress (`GET …/workflow-runs/:runId`) the `threads` step has `items`: each one's state (`waiting`, `running`, `merging`, `confirm`, `done`, `skipped`, `carried`, `deleted`), what it waits for, its attempt, the sub-thread's run, the merged commit, the confirmation that waits (the batch's, or one of the sub-thread's run), the step the run is at (`current`), whether it is archived, and whether it is not known to have stopped (`unstopped`). The parent thread's activity keeps what was taken in, gone on without and conflicted (`batch_item`)
+
+How to use the screens is in [Carrying out several sub-threads together](./batch.md). `POST /api/threads/:id/subthreads/from-issue { url, title, body }` returns the child **made from** the same issue (host, repository, number) where there is one (`archived: true` if it is put away; a child holding the short form `owner/repo#12` counts, one that only refers to the issue does not). A new child is `untrusted`, with the issue's body as its description, and is not returned to a read-only device before it has a run. The candidates are `GET /api/threads/:id/batch-candidates` (git is not read, so the preview decides whether a run can start). The mark of a sub-thread a batch holds is `batch` of `GET /api/threads`.
+
+##### Going on from the batch before
+
+Starting the parent with `workspace: "continue"` looks at the batches that worked in that worktree and decides what is made of each sub-thread. `batch.previous` of the preview lists those of before (state, request, what each waited for); `batch.items[].resume.verdict` says what happens, and `resume.choices` the values of `previous` that make something else of it. `batch.pushes` says whether the parent's workflow has a step that pushes, which is what makes the one PR. To **leave one out**, do not list it in `items`.
+
+| How it was | `verdict` | `previous` it takes |
+|---|---|---|
+| Done, same request, workflow and settings; its merged commit is in the parent's branch | `carry` (not run) | none, `redo` |
+| Done, but the request or the like changed | `carry` (`changed: ["fingerprint"]`) | none, `redo` |
+| Done, but the sub-thread has had another run since (`ran_since`), or its branch has commits that were not taken in (`committed_since`) | `choose` | `carry`, `redo` (required) |
+| Done, but the merged commit is not in the parent's branch | `merge` when merging is enough, else `continue` | none, `redo` |
+| Skipped, waiting for a person, failed, stopped, or not yet started | `continue` (`new` without a worktree) | none, `continue` |
+| Not in the batch before, with a worktree of a run of its own | `choose` | `continue` (required) |
+| Not in the batch before, with nothing | `new` | none |
+
+- `resume.worktree` gives the sub-thread's branch, the branch it started from, how many commits would come into the parent's, and `otherBase` when it started from another branch than the parent's. It is not refused for that
+- `resume.laterCommits` is how many commits (merges left out) were made on the parent's branch after a carried item was taken in. **It is carried over also when a `git revert` has undone it**, so look at them when there are any
+- What is made of each, and the heads of the sub-threads and the parent, are in the snapshot and its fingerprint: a change after the preview answers 409 `workflow_changed`
+- As the batch step begins, each carried sub-thread's merged commit is looked for in the history of the parent's head. When it is not there (`merge_check: carried_missing`) or that cannot be read (`merge_check: carried_unreadable`), a person is asked, and can `remerge`, `retry` or `skip`
+- Commits the steps before the batch made on the parent's branch are accepted: the head at the start and the end of each step is recorded and followed. A commit a person added or removed while a confirmation waited is not, and is asked about (`parent_moved`) before a merge. A commit a person makes while a step is at work cannot be told from that step's
+- When a sub-thread's worktree (place, branch, head, number of uncommitted files) has changed while its item waited for its turn, nothing is done and a person is asked: `merge_check: sub_changed` for one that was only to be merged (`remerge` takes the head as it is now), `resume_changed` for one that was to go on. `retry` goes on with it as it is
+- While a sub-thread or a git of the batch before is not known to have ended: `previous_batch_unsettled`
+- An earlier version cannot read the progress of a run that went on from a batch (lists and threads still open)
 
 #### What a workflow run leaves
 

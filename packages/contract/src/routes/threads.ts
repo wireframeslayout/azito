@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema } from '../common';
+import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, invalidRequestSchema, batchOwnerShape } from '../common';
 import { keptWorktreeSchema } from '../keptWorktree';
 import type { RouteDefinition } from '../route';
 import { createSessionBodySchema, sessionRefusalSchema, sessionResourceErrorSchema, sessionSchema } from './agentSessions';
@@ -31,7 +31,30 @@ export const threadSchema = z.object({
   openSubthreads: z.number().int().nonnegative(),
   /** The thread's own confirmations and to-dos that nobody has answered yet. */
   openActions: z.object({ confirm: z.number().int().nonnegative(), todo: z.number().int().nonnegative() }),
-  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']) }).nullable(),
+  run: z.object({ id: z.number().int().positive(), status: taskStatusSchema, engine: z.enum(['legacy', 'steps']), stoppedByPerson: z.boolean(), nothingMerged: z.boolean() }).nullable(),
+  /**
+   * A sub-thread as a batch of its parent has it. `held`: the batch has not let go of it. Once it has, this is there only
+   * while the sub-thread's newest run is one a batch made. `confirm`: the batch asks a person about it.
+   */
+  batch: z.object({
+    parentThreadId: z.number().int().positive(),
+    /** The parent's run the batch is a step of. */
+    runId: z.number().int().positive(),
+    held: z.boolean(),
+    state: z.enum(['waiting', 'running', 'confirm', 'done', 'skipped']),
+  }).nullable(),
+  /** Of a thread that has an automation. */
+  automation: z.object({
+    enabled: z.boolean(),
+    /** Why the hub turned it off by itself; null when it did not. */
+    pausedReason: z.string().nullable(),
+    nextRunAt: z.string().nullable(),
+    /** The zone of its schedule; null for one no time starts. */
+    timeZone: z.string().nullable(),
+    waitingApproval: z.number().int().nonnegative(),
+    /** How the fire that ended last came out, where it did not come out well. */
+    lastFailure: z.enum(['failed', 'stopped']).nullable(),
+  }).nullable(),
 });
 
 const conversationListItemSchema = z.object({
@@ -48,6 +71,10 @@ export const threadDetailSchema = threadSchema.extend({
   parent: z.object({ id: z.number().int().positive(), title: z.string() }).nullable(),
   subthreads: z.array(threadSchema),
   conversationList: z.array(conversationListItemSchema),
+  /** Whether the thread has an automation: a screen asks about it only then. */
+  hasAutomation: z.boolean(),
+  /** The subthreads of automation fires that are over, which `subthreads` leaves out. */
+  doneFireSubthreads: z.number().int().nonnegative(),
 });
 
 const threadErrorSchema = apiErrorSchema.extend({ code: z.string() });
@@ -72,11 +99,13 @@ const threadReferenceErrorSchema = apiErrorSchema.extend({ code: z.enum(['refere
 
 export const threadRouteContract = {
   'GET /api/threads': {
-    summary: 'Threads ordered by recent activity. `none` selects threads without a project or parent.',
+    summary: 'Threads ordered by recent activity. `none` selects threads without a project or parent. The subthreads of automation '
+      + 'fires that are over and hold nothing for a person are left out unless `doneFires` is `include`.',
     query: z.object({
       projectId: filterId.optional(),
       parentId: filterId.optional(),
       archived: z.enum(['true', 'false']).optional(),
+      doneFires: z.literal('include').optional(),
       limit: z.string().regex(/^[1-9][0-9]*$/).refine((value) => Number(value) <= 500).optional(),
       offset: z.string().regex(/^(0|[1-9][0-9]*)$/).refine((value) => Number.isSafeInteger(Number(value))).optional(),
     }),
@@ -122,7 +151,7 @@ export const threadRouteContract = {
       /** Worktrees of workflow runs that were not removed, so that nothing in them is lost. */
       keptWorktrees: z.array(keptWorktreeSchema.extend({ threadId: z.number().int().positive() })).optional(),
     }),
-    errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ conversations: z.array(activeConversationSchema).optional() }) },
+    errors: { ...commonThreadErrors, 409: threadErrorSchema.extend({ ...batchOwnerShape, conversations: z.array(activeConversationSchema).optional() }) },
     validateInput: true,
   },
   'POST /api/threads/:id/unarchive': {
@@ -133,6 +162,15 @@ export const threadRouteContract = {
     summary: 'Create a subthread.', params: idParam,
     body: z.object({ title: titleSchema, projectId: z.number().int().positive().optional() }),
     status: 201, response: threadDetailSchema, errors: commonThreadErrors, validateInput: true,
+  },
+  'POST /api/threads/:id/subthreads/from-issue': {
+    summary: 'The subthread of the thread for an issue of one of its project\'s repositories: the one there is, or a new one. '
+      + 'A new one is `untrusted`, with the issue\'s text as its description.',
+    params: idParam,
+    body: z.object({ url: z.string().url().max(2048), title: z.string().trim().min(1), body: z.string().nullable() }).strict(),
+    response: z.object({ threadId: z.number().int().positive(), created: z.boolean(), archived: z.boolean() }),
+    errors: commonThreadErrors,
+    validateInput: true,
   },
   'POST /api/threads/:id/conversations': {
     summary: 'Add a conversation to a thread. It does not run until a message is sent.',

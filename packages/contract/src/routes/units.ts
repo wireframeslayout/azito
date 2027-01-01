@@ -1,5 +1,6 @@
+import { unclosedWindowSchema } from '../projectDeletion';
 import { z } from 'zod';
-import { apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
+import { apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, batchOwnerShape } from '../common';
 import type { RouteDefinition } from '../route';
 
 const subagentSchema = z.object({ enabled: z.boolean(), provider: z.string(), model: z.string() });
@@ -80,10 +81,10 @@ export const unitRouteContract = {
       403: z.object({ error: z.string(), message: z.string().optional(), operation: z.string().optional() }),
       404: apiErrorSchema,
       /**
-       * `parent_archived`, `thread_archived`, `project_closing`, `run_engine_unsupported` (a steps run), `insufficient_resources` (with the
+       * `parent_archived`, `thread_archived`, `project_closing`, `start_stopped`, `run_engine_unsupported` (a steps run), `insufficient_resources` (with the
        * measurement) or `execution_pending_approval` (with a message).
        */
-      409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional(), resources: z.unknown().optional() }),
+      409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional(), resources: z.unknown().optional() }),
       501: apiErrorSchema,
       503: z.object({ error: z.literal('mux_driver_unavailable'), kind: z.string() }),
     },
@@ -93,13 +94,15 @@ export const unitRouteContract = {
     params: id,
     body: z.object({ taskId: z.number(), comment: z.string(), phaseNames: z.array(z.string()).optional() }),
     response: okSchema,
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 501: apiErrorSchema },
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, runEngineErrorCodeSchema]).optional() }), 501: apiErrorSchema },
   },
   'POST /api/units/:id/stop': {
     summary: "Stop the Unit's runs (of one task, with `taskId`).",
     params: id,
     body: z.object({ taskId: z.number().optional() }).optional(),
     response: z.object({ ok: z.literal(true), stopped: z.boolean() }),
+    /** `start_not_stopped`: the task was still starting, and its window was not seen to close. */
+    errors: { 409: apiErrorSchema.extend({ window: unclosedWindowSchema.optional() }) },
   },
   'POST /api/units/:id/approve-plan': {
     summary: 'Approve or refuse the plan of a task in `phase_review`.',
@@ -107,7 +110,7 @@ export const unitRouteContract = {
     body: z.object({ taskId: z.number(), approved: z.boolean(), feedback: z.string().optional() }),
     response: okSchema,
     /** 409 `plan_outdated` when the task, its run or its plan changed while waiting for the thread lock, or a thread archive refusal. */
-    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }) },
+    errors: { 400: apiErrorSchema, 403: apiErrorSchema, 404: apiErrorSchema, 409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.union([startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, runEngineErrorCodeSchema]).optional() }) },
   },
   'GET /api/units/:id/logs': { summary: "The Unit's execution log.", params: id, response: z.array(logSchema), errors: { 404: apiErrorSchema } },
 } satisfies Record<string, RouteDefinition>;

@@ -5,6 +5,7 @@ import { MuxDriverUnavailableError } from '../tmux/MuxCapabilityError';
 import type { IMuxClient } from '../tmux/IMuxClient';
 import type { Task } from './Task';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
+import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 const WINDOW_ID = 'w_01M3XFD8H97JCPKS5Y5BH3JZQH';
 const ok = { stdout: '', stderr: '', code: 0 };
@@ -26,6 +27,7 @@ function setup(opts: { windows?: unknown[]; closeWindow?: ReturnType<typeof vi.f
     logRepo: { findByTask: () => [] } as never,
     taskRepo: { stepsHold: () => null },
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
+    folders: UNGUARDED_FOLDERS,
     // By default the misao task has its primary row with a misao ref (stored data without a ref is tmux).
     windowRepo: { findByTask: () => opts.windows ?? [{ isPrimary: true, ownerType: 'task', tmuxTarget: `azito:${WINDOW_ID}`, muxRef: { kind: 'misao', workspace: 'azito', window: WINDOW_ID } }] } as never,
   });

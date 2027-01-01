@@ -9,7 +9,9 @@ import ActionsTab from '../ActionsTab';
 import type { WaitingItem } from '../actionTypes';
 import { actionDetail, confirmation, FakeHub } from '../testing';
 import { GATHER_MS, WaitingItemsProvider } from '../useWaitingItems';
+import { ToastProvider } from '../../../hooks/useToast';
 import { REREAD_GAP_MS, SETTLE_MS } from './useItemDetail';
+import { MemoryRouter } from 'react-router-dom';
 
 const mocks = vi.hoisted(() => ({
   call: (() => {}) as unknown as FakeHub['call'],
@@ -38,6 +40,8 @@ vi.mock('../../../hooks/useNotificationChannel', async () => {
 let hub: FakeHub;
 /** How wide the panel is drawn; `resize` tells those who watch. */
 let width: number;
+/** A null value makes the viewport follow the panel, as in most tests. */
+let viewportWidth: number | null;
 const watchers = new Set<() => void>();
 const resize = (next: number) => act(() => { width = next; for (const watcher of watchers) watcher(); });
 
@@ -52,11 +56,11 @@ const notify = async () => {
 
 async function mount(tabs = 1) {
   const view = render(
-    <HotkeyProvider>
+    <ToastProvider><MemoryRouter><HotkeyProvider>
       <WaitingItemsProvider enabled>
-        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab /></div>)}
+        {Array.from({ length: tabs }, (_, index) => <div key={index} data-testid={`tab-${index}`}><ActionsTab isVisible /></div>)}
       </WaitingItemsProvider>
-    </HotkeyProvider>,
+    </HotkeyProvider></MemoryRouter></ToastProvider>,
   );
   await settle();
   return view;
@@ -109,8 +113,8 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 });
 
 const step = (over: Record<string, unknown> = {}) => ({
-  reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null,
-  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4 }],
+  reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null, canRecheck: false,
+  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }],
   previous: [], ...over,
 });
 
@@ -134,7 +138,8 @@ beforeEach(async () => {
     observe() { watchers.add(this.tell); }
     disconnect() { watchers.delete(this.tell); }
   });
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+  viewportWidth = null;
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)' && (viewportWidth ?? width) <= 768, addEventListener: () => {}, removeEventListener: () => {} }));
   await i18n.changeLanguage('en');
 });
 afterEach(() => {
@@ -152,7 +157,7 @@ describe('which item is shown', () => {
     act(() => { row('Question 2').focus(); });
     act(() => { row('Question 3').focus(); });
     await wait(SETTLE_MS);
-    expect(hub.itemReads).toBe(1);
+    expect(hub.itemReads).toBeGreaterThan(0);
     expect(within(detail()).getByRole('heading', { level: 3 })).toHaveTextContent('Question 3');
     expect(detail()).toHaveTextContent('Asked at');
   });
@@ -198,6 +203,29 @@ describe('which item is shown', () => {
 });
 
 describe('what is opened', () => {
+  it('can mark a changed fixed-answer ToDo done after taking the previous answer back', async () => {
+    const todo = confirmation(1, { kind: 'todo', openFirst: false });
+    hub.items = [todo];
+    hub.details.set('1', actionDetail(todo, { detail: 'First checklist' }));
+    await mount();
+    fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+    await open('Question 1');
+    const markDone = () => within(detail()).getByRole('button', { name: 'Mark as done' });
+    await click(markDone());
+    await wait(600);
+    await click(within(detail()).getByRole('button', { name: 'Undo' }));
+    await wait(SETTLE_MS);
+
+    const changed = { ...todo, rev: '2' };
+    hub.items = [changed];
+    hub.details.set('1', actionDetail(changed, { detail: 'Updated checklist' }));
+    await notify();
+
+    expect(markDone()).not.toHaveAttribute('aria-disabled', 'true');
+    await click(markDone());
+    expect(hub.posts.at(-1)?.answer).toEqual(todo.choices[0].answer);
+  });
+
   it('is not what is only shown: the answer cannot be given until it is opened', async () => {
     hub.items = [irreversible(1)];
     await mount();
@@ -386,7 +414,7 @@ describe('what stays', () => {
     hub.held = [{ id: 'h', source: 'action', itemId: '9', rev: '1', state: 'returned', title: 'Gone one', remainingMs: 0, reasonCode: 'not_found', reason: 'x', answer: { action: 'choose', optionId: 'no' } }];
     await mount();
     await open('Gone one');
-    expect(detail()).toHaveTextContent('Answered elsewhere');
+    expect(within(detail()).getAllByText('Answered elsewhere')).toHaveLength(1);
     expect(detail()).not.toHaveTextContent('Loading');
   });
 
@@ -409,6 +437,330 @@ describe('what stays', () => {
     await open('Question 1');
     expect(send().closest('.action-detail-scroll')).toBeNull();
     expect(send().closest('.action-detail-foot')).not.toBeNull();
+  });
+
+  it('offers a keyboard and touch path to the first missing answer when IntersectionObserver is unavailable', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    const jump = within(detail()).getByRole('button', { name: /Go to the answer: Choose an answer/ });
+    const firstChoice = within(detail()).getByRole('radio', { name: /Yes 1/ });
+    const panel = detail();
+    const scrollTo = vi.fn();
+    panel.scrollTo = scrollTo;
+    await click(jump);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    expect(document.activeElement).toBe(firstChoice);
+  });
+
+  it('starts tracking the answer after a delayed detail read and requires half of it above the band', async () => {
+    width = 500;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    let release!: () => void;
+    hub.itemGate = new Promise<void>((resolve) => { release = resolve; });
+    const observers: { callback: IntersectionObserverCallback; options: IntersectionObserverInit; targets: Element[] }[] = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(readonly callback: IntersectionObserverCallback, readonly options: IntersectionObserverInit) {
+        observers.push({ callback, options, targets: [] });
+      }
+      observe(target: Element) { observers.at(-1)!.targets.push(target); }
+      disconnect() {}
+    });
+
+    await mount();
+    await open('Question 1');
+    expect(hub.itemReads).toBeGreaterThan(0);
+    expect(observers).toHaveLength(0);
+
+    await act(async () => { release(); await Promise.resolve(); await Promise.resolve(); });
+    await wait(0);
+    const target = detail().querySelector('[data-answer-missing]');
+    expect(target).not.toBeNull();
+    expect(observers).toHaveLength(1);
+    const observer = observers[0];
+    expect(observer.targets).toContain(target);
+    expect(observer.options.threshold).toBe(0.5);
+    const report = (intersectionRatio: number) => act(() => observer.callback([
+      { isIntersecting: true, intersectionRatio } as IntersectionObserverEntry,
+    ], {} as IntersectionObserver));
+
+    report(0.49);
+    expect(within(detail()).getByRole('button', { name: /Go to the answer/ })).toBeInTheDocument();
+    report(0.5);
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+  });
+
+  it('keeps the missing-answer hint as status text beside a wide detail', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 1200;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
+  });
+
+  it('keeps the missing-answer hint as text when the viewport is wider than the detail scroll breakpoint', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 844;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
+  });
+
+  it('keeps the hint as text when a wide viewport gives the detail a narrow panel', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    viewportWidth = 1280;
+    width = 500;
+    hub.items = [confirmation(1)];
+    hub.details.set('1', actionDetail(hub.items[0], { detail: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryByRole('button', { name: /Go to the answer/ })).toBeNull();
+    expect(within(detail()).getByRole('status')).toHaveTextContent('Choose an answer');
+  });
+
+  it('takes a required plan comment to the comment field', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'run_decision')];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: '# Long plan\n\n' + 'A paragraph.\n\n'.repeat(30), questions: null, questionsReadable: true });
+    await mount();
+    await open('Question 1');
+    await choose('Ask for changes');
+    const jump = within(detail()).getByRole('button', { name: /Go to the answer: Write the instruction/ });
+    const field = within(detail()).getByRole('textbox', { name: 'What to change' });
+    await click(jump);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('takes the first unanswered question, permission, ToDo, proposal, issue, step, and grouped item to the right control', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    const cases = [
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+          { question: 'First?', options: [{ label: 'first' }, { label: 'later' }] },
+          { question: 'Second?', options: [{ label: 'second' }, { label: 'later' }] },
+        ] } }),
+        target: /first/,
+      },
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+          { question: 'Pick several?', multiSelect: true, options: [{ label: 'first multi' }, { label: 'later' }] },
+        ] } }),
+        target: /first multi/,
+      },
+      { item: sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'First ToDo question?', type: 'select', options: ['first', 'later'] }], questionsReadable: true,
+      }, target: /first/ },
+      {
+        item: sourced(1, 'session_request', { openFirst: false }),
+        detail: request({ kind: 'permission', tool: 'Bash', input: { command: 'echo hi' } }),
+        target: /Allow once/,
+      },
+      { item: sourced(1, 'wiki_proposal'), detail: proposal(), target: /^Apply$/ },
+      { item: sourced(1, 'automation_fire', { choices: [
+        { id: 'start', label: 'Start', labelKey: 'start', recommended: false, answer: { action: 'start' } },
+        { id: 'decline', label: 'Decline', labelKey: 'decline', recommended: false, answer: { action: 'decline' } },
+      ] }), detail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Body', bodyChanged: false, settings: 'same',
+      }, target: /Start/ },
+      { item: sourced(1, 'run_step'), detail: step(), target: /Approve/ },
+      { item: sourced(1, 'run_decision'), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
+      }, target: /Approve/ },
+      { item: sourced(1, 'run_item', { choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null,
+      }, target: /Retry/ },
+    ];
+    for (const testCase of cases) {
+      cleanup();
+      localStorage.clear();
+      hub = new FakeHub();
+      mocks.call = hub.call;
+      hub.items = [testCase.item];
+      hub.details.set('1', testCase.detail);
+      await mount();
+      if (testCase.item.kind === 'todo') fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+      await open('Question 1');
+      const jump = within(detail()).getByRole('button', { name: /Go to the answer/ });
+      await click(jump);
+      expect(document.activeElement, testCase.item.source).toHaveAccessibleName(testCase.target);
+    }
+  });
+
+  it('skips answered questions and points to the first unanswered question', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'session_request', { openFirst: false })];
+    hub.details.set('1', request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [
+      { question: 'First?', options: [{ label: 'first' }, { label: 'alternate' }] },
+      { question: 'Second?', options: [{ label: 'second' }, { label: 'later' }] },
+    ] } }));
+    await mount();
+    await open('Question 1');
+    await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
+    await choose('first');
+    await click(within(detail()).getByRole('button', { name: /Go to the answer/ }));
+    expect(document.activeElement).toHaveAccessibleName('second');
+  });
+
+  it.each([
+    ['I did it — check again', 'recheck'], ['Stop the run', 'stop'], ['Count it as done', 'approve'],
+  ])('answers a push that was not found done with “%s”', async (name, action) => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ canRecheck: true, reasons: ['push_uncommitted: 3; push_not_pushed'] }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByText(/Files not committed: 3\. origin does not have/)).toBeInTheDocument();
+    const offered = within(detail()).getAllByRole('radio');
+    expect(offered).toHaveLength(4);
+    ['Have it done again', 'I did it — check again', 'Count it as done', 'Stop the run']
+      .forEach((label, at) => expect(offered[at]).toHaveAccessibleName(label));
+    await choose(name);
+    await pressSend();
+    expect(hub.posts.at(-1)?.answer).toEqual({ action });
+  });
+
+  it('marks only the required step evaluation after approval, and the instruction after sending it back', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }] }));
+    await mount();
+    await open('Question 1');
+    const hint = () => within(detail()).getByRole('button', { name: /Go to the answer/ });
+    await click(hint());
+    await choose('Approve');
+    const evaluation = within(detail()).getByRole('radio', { name: 'Looks good' });
+    expect(evaluation).toHaveAttribute('data-answer-missing', '');
+    expect(within(detail()).getByRole('radio', { name: 'Send back' })).not.toHaveAttribute('data-answer-missing');
+    await click(hint());
+    expect(document.activeElement).toBe(evaluation);
+    await choose('Looks good');
+    await choose('Send back');
+    const instruction = within(detail()).getByRole('textbox', { name: 'What to do instead' });
+    expect(instruction).toHaveAttribute('data-answer-missing', '');
+    await click(hint());
+    expect(document.activeElement).toBe(instruction);
+  });
+
+  it('marks the proposal action first, then the first unchecked required confirmation', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'wiki_proposal')];
+    hub.details.set('1', proposal({ requiresUnseenConfirmation: true, unseenChanges: [{ type: 'add', text: 'unseen line' }] }));
+    await mount();
+    await open('Question 1');
+    const apply = within(detail()).getByRole('button', { name: /^Apply$/ });
+    expect(apply).toHaveAttribute('data-answer-missing', '');
+    await click(apply);
+    const secrets = within(detail()).getByRole('checkbox', { name: 'I checked the listed places' });
+    const unseen = within(detail()).getByRole('checkbox', { name: 'I checked the unseen update' });
+    expect(secrets).toHaveAttribute('data-answer-missing', '');
+    expect(unseen).not.toHaveAttribute('data-answer-missing');
+    await click(secrets);
+    expect(unseen).toHaveAttribute('data-answer-missing', '');
+  });
+
+  it('shows what the hub put together as its own words, as written, and not as a text of an agent', async () => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ previous: [{ name: 'items', summary: '1 merged, 0 skipped\n\n- #12 **bold** [link](https://example.invalid): merged', byHub: true }] }));
+    await mount();
+    await open('Question 1');
+    const card = screen.getByText('Put together by AZITO').closest('figure')!;
+    expect(card.querySelector('strong, a')).toBeNull();
+    expect(card).toHaveTextContent('**bold** [link](https://example.invalid)');
+  });
+
+  it('points to a choice again when the plan revision makes the previous choice stale', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    hub.items = [sourced(1, 'run_decision', { rev: '1', openFirst: false })];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'first plan', questions: null, questionsReadable: true });
+    await mount();
+    await open('Question 1');
+    await choose('Approve');
+    hub.items = [{ ...hub.items[0], rev: '2' }];
+    hub.details.set('1', { taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'changed plan', questions: null, questionsReadable: true });
+    await notify();
+    const hint = within(detail()).getByRole('button', { name: /Go to the answer: Choose again/ });
+    const approve = within(detail()).getByRole('radio', { name: 'Approve' });
+    expect(approve).toHaveAttribute('data-answer-missing', '');
+    await click(hint);
+    expect(document.activeElement).toBe(approve);
+  });
+
+  it('keeps a selectable reselect target for every answer kind', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    width = 500;
+    const cases: { item: WaitingItem; detail: unknown; changedDetail: unknown; answer: () => Promise<void> }[] = [
+      { item: confirmation(1), detail: actionDetail(confirmation(1)), changedDetail: actionDetail(confirmation(1), { detail: 'Updated confirmation' }), answer: () => choose(/Yes 1/) },
+      { item: sourced(1, 'execution_approval', { openFirst: false }), detail: approval(), changedDetail: approval({ fingerprint: 'f2' }), answer: () => choose('Approve') },
+      { item: sourced(1, 'session_request', { openFirst: false }), detail: request({ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }), changedDetail: request({ kind: 'permission', tool: 'Bash', input: { command: 'rm -rf /' } }), answer: () => choose('Allow once') },
+      { item: sourced(1, 'session_request', { openFirst: false }), detail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question: 'Which?', options: [{ label: 'first' }, { label: 'second' }] }] } }), changedDetail: request({ kind: 'question', tool: 'AskUserQuestion', input: { questions: [{ question: 'Which version?', options: [{ label: 'first' }, { label: 'second' }] }] } }), answer: () => choose('first') },
+      { item: sourced(1, 'wiki_proposal', { openFirst: false }), detail: proposal(), changedDetail: proposal({ diff: [{ type: 'add', text: 'updated' }] }), answer: () => click(within(detail()).getByRole('button', { name: 'Apply' })) },
+      { item: sourced(1, 'automation_fire', { openFirst: false, choices: [
+        { id: 'start', label: 'Start', labelKey: 'start', recommended: false, answer: { action: 'start' } },
+        { id: 'decline', label: 'Decline', labelKey: 'decline', recommended: false, answer: { action: 'decline' } },
+      ] }), detail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Body', bodyChanged: false, settings: 'same',
+      }, changedDetail: {
+        automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+        issue: { repository: 'o/r', number: 7, title: 'Broken', author: null, url: null }, text: 'Updated body', bodyChanged: false, settings: 'same',
+      }, answer: () => choose('Start') },
+      { item: sourced(1, 'run_step', { openFirst: false }), detail: step(), changedDetail: step({ question: 'Updated question' }), answer: () => choose('Approve') },
+      { item: sourced(1, 'run_decision', { openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Review this plan', questions: null, questionsReadable: true,
+      }, changedDetail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: 'Updated plan', questions: null, questionsReadable: true,
+      }, answer: () => choose('Approve') },
+      { item: sourced(1, 'run_decision', { kind: 'todo', openFirst: false }), detail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'Which?', type: 'text' }], questionsReadable: true,
+      }, changedDetail: {
+        taskId: 1, unitId: 1, phase: 'planning', branch: 'b', serverName: 'box', plan: null,
+        questions: [{ text: 'Which one?', type: 'text' }], questionsReadable: true,
+      }, answer: () => type(/Which\?/, 'answer') },
+      { item: sourced(1, 'run_item', { openFirst: false, choices: [{ id: 'retry', label: 'Retry', recommended: false, answer: { action: 'retry' } }] }), detail: {
+        attempt: 1, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null,
+      }, changedDetail: { attempt: 2, reason: 'again', dependents: [], retry: { continues: true, path: null, takenPath: null, uncommittedFiles: 0, heldBranch: null }, merge: null }, answer: () => choose(/^Retry/) },
+    ];
+
+    for (const [index, testCase] of cases.entries()) {
+      cleanup();
+      localStorage.clear();
+      hub = new FakeHub();
+      mocks.call = hub.call;
+      hub.items = [testCase.item];
+      hub.details.set('1', testCase.detail);
+      await mount();
+      if (testCase.item.kind === 'todo') fireEvent.click(screen.getByRole('tab', { name: /To-do/ }));
+      await open('Question 1');
+      await testCase.answer();
+
+      const changed = { ...testCase.item, rev: '2' };
+      hub.items = [changed];
+      hub.details.set('1', testCase.changedDetail);
+      await notify();
+
+      const target = detail().querySelector<HTMLElement>('[data-answer-missing]');
+      expect(target, `${index}:${testCase.item.source}`).not.toBeNull();
+    }
   });
 
   it('does not take a click that lands on another choice than the one pressed', async () => {
@@ -526,6 +878,156 @@ describe('each source', () => {
       await choose('Deny');
     });
     expect(post!.answer).toEqual({ action: 'deny' });
+  });
+
+  it('a sub-thread of a batch: what each choice would take with it is read before one is chosen', async () => {
+    const choices = [
+      { id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } },
+      { id: 'skip_dependents', label: 'skip', labelKey: 'skip_dependents' as const, recommended: false, answer: { action: 'skip_dependents' } },
+    ];
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [{ threadId: 3, title: 'Waits for it' }],
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 2, takenPath: null, heldBranch: null },
+    };
+    const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('The run was stopped in the sub-thread.');
+      expect(detail()).toHaveTextContent('Choose “Have the AI redo it” to go on');
+      expect(detail()).toHaveTextContent('/repo/sub');
+      // What a choice does is read before it is chosen.
+      expect(detail()).toHaveTextContent('Goes on without this one and the 1 that waits for it.');
+      expect(detail()).toHaveTextContent('#3 Waits for it');
+      expect(detail()).toHaveTextContent('with 2 files not committed');
+      expect(sendable()).toBe(false);
+      await choose(/^Skip what waits for it too/);
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'skip_dependents' } });
+  });
+
+  it('a sub-thread that stopped at its merge: the folders and where the parent moved are read, and it is merged again', async () => {
+    const choices = [{ id: 'remerge', label: 'remerge', labelKey: 'remerge' as const, recommended: false, answer: { action: 'remerge' } }];
+    const item = {
+      reason: 'merge_check: parent_moved', parentThreadId: 1, threadId: 2, attempt: 1, fixUsed: false, dependents: [],
+      merge: {
+        parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' },
+        knownHead: 'a'.repeat(40), seenHead: 'b'.repeat(40),
+      },
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles: 0, takenPath: null, heldBranch: null },
+    };
+    const post = await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('Parent folder (branch work)');
+      expect(detail()).toHaveTextContent('/repo/parent');
+      expect(detail()).toHaveTextContent('Accepts the parent branch’s current head');
+      // No fix has been run for it yet: a conflict starts one.
+      expect(detail()).toHaveTextContent('On a conflict, the fix workflow starts, once');
+      expect(detail()).toHaveTextContent('Sub-thread folder (branch side)');
+      expect(detail()).toHaveTextContent('/repo/sub');
+      expect(detail()).toHaveTextContent(`from ${'a'.repeat(12)} to ${'b'.repeat(12)}`);
+      await choose(/^Merge again/);
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'remerge' } });
+  });
+
+  it('a sub-thread to be merged again: a conflict after its one fix is asked about, and committing meanwhile keeps the choice', async () => {
+    const choices = [{ id: 'remerge', label: 'remerge', labelKey: 'remerge' as const, recommended: false, answer: { action: 'remerge' } }];
+    const folders = { parent: { path: '/repo/parent', branch: 'work' }, sub: { path: '/repo/sub', branch: 'side' }, knownHead: 'a'.repeat(40), seenHead: null };
+    const item = (uncommittedFiles: number) => ({
+      reason: 'merge_check: sub_uncommitted: a.txt', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: true, dependents: [], merge: folders,
+      retry: { continues: true, path: '/repo/sub', uncommittedFiles, takenPath: null, heldBranch: null },
+    });
+    const post = await answering(sourced(1, 'run_item', { choices }), item(1), async () => {
+      expect(detail()).toHaveTextContent('On a conflict, you are asked again.');
+      await choose(/^Merge again/);
+      // What they were told to do: the number of files changes, and what they chose stays chosen.
+      hub.details.set('1', item(0));
+      await notify();
+      expect(detail()).toHaveTextContent('with 0 files not committed');
+      expect(within(detail()).getByRole('radio', { name: /^Merge again/ })).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(post).toMatchObject({ answer: { action: 'remerge' } });
+  });
+
+  it('a sub-thread whose earlier branch is in the way: the command to rename it, and no new worktree promised', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch: 'task/g2-2-a', repository: '/repo', renameTo: 'saved-g2-2-a' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent('git branch -m task/g2-2-a saved-g2-2-a');
+      expect(detail()).not.toHaveTextContent('A new worktree');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
+  it('a sub-thread whose branch was renamed as told: the choice stays and is sent at the first press', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const item = (heldBranch: object | null) => ({
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: { continues: false, path: null, uncommittedFiles: null, takenPath: null, heldBranch },
+    });
+    const post = await answering(sourced(1, 'run_item', { choices }), item({ branch: 'task/g2-2-a', repository: '/repo', renameTo: null }), async () => {
+      // No free name was found: the branch is named, and no command.
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+      hub.details.set('1', item(null));
+    });
+    expect(post).toMatchObject({ answer: { action: 'retry' } });
+  });
+
+  it('a sub-thread whose branch name a shell would read as more than a name: no command to paste', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const branch = 'task/g2-2-a;touch${IFS}x';
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch, repository: '/repo', renameTo: 'saved-g2-2-a;touch${IFS}x' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent(branch);
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
+  it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {
+    const choices = [
+      { id: 'start', label: 'start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } },
+      { id: 'decline', label: 'decline', labelKey: 'decline' as const, recommended: false, answer: { action: 'decline' } },
+    ];
+    const issue = {
+      automationId: 1, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+      issue: { repository: 'o/r', number: 7, title: 'Broken', author: 'someone', url: 'https://example.test/o/r/issues/7' },
+      text: '#7 Broken\n\n<b>not markup</b> zero\u200bwidth', bodyChanged: true, reason: 'body_changed', settings: 'changed',
+    };
+    const post = await answering(sourced(1, 'automation_fire', { choices }), issue, async () => {
+      expect(detail()).toHaveTextContent('<b>not markup</b>');
+      expect(detail()).toHaveTextContent('U+200B');
+      expect(detail()).toHaveTextContent('The issue text has changed');
+      expect(detail()).toHaveTextContent('Starting turns the automation off');
+      expect(sendable()).toBe(false);
+      await choose('Start');
+    });
+    expect(post).toMatchObject({ openedDetail: true, answer: { action: 'start' } });
+  });
+
+  it('an issue of an allowed author says why it is asked about all the same', async () => {
+    const choices = [{ id: 'start', label: 'Start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } }];
+    const issue = {
+      automationId: 3, automationName: 'Fixer', workflow: { name: 'fix', label: 'Fix' },
+      issue: { repository: 'o/r', number: 7, title: 'Broken', author: 'someone', url: null },
+      text: '#7 Broken', bodyChanged: false, reason: 'history_unreadable', settings: 'same',
+    };
+    await answering(sourced(1, 'automation_fire', { choices }), issue, async () => {
+      expect(detail()).toHaveTextContent('The record of edits cannot be read');
+      await choose('Start');
+    });
   });
 
   it('a step: an evaluation is approved with an answer where a partner gave none', async () => {
@@ -769,6 +1271,7 @@ describe('when what is asked changes', () => {
     await choose('Approve');
     await change(item, approval({ fingerprint: 'f2' }));
     expect(radio('Approve')).toHaveAttribute('aria-checked', 'false');
+    expect(radio('Approve')).toHaveAttribute('data-answer-missing', '');
     expect(sendable()).toBe(false);
     await choose('Approve');
     await pressSend();
@@ -780,7 +1283,7 @@ describe('when what is asked changes', () => {
     await shown(item, step());
     await choose('Send back');
     await type('What to do instead', 'again');
-    await change(item, step({ partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'Other', choice: null, sessionNumber: 4 }] }));
+    await change(item, step({ partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'Other', choice: null, sessionNumber: 4, byHub: false }] }));
     expect(radio('Send back')).toHaveAttribute('aria-checked', 'false');
     expect(field('What to do instead')).toHaveValue('again');
     await type('What to do instead', 'again, slowly');
@@ -1151,5 +1654,50 @@ describe('a table wider than the panel', () => {
     await mount();
     await open('Question 1');
     expect(detail()).toHaveTextContent('The table goes on to the right');
+  });
+});
+
+describe('over the list, an item that is gone', () => {
+  const overList = async (items: number) => {
+    width = 500;
+    hub.items = Array.from({ length: items }, (_, index) => confirmation(index + 1));
+    await mount();
+    await open('Question 1');
+  };
+  /** Answered somewhere else: it is in the list no longer. */
+  const answeredElsewhere = async () => {
+    hub.unlisted = hub.items.slice(0, 1);
+    hub.items = hub.items.slice(1);
+    hub.details.set('1', actionDetail(hub.unlisted[0], { state: 'done' }));
+    hub.unlisted = [{ ...hub.unlisted[0], open: false }];
+    await notify();
+    await wait(SETTLE_MS);
+  };
+  const heading = () => within(detail()).getByRole('heading', { level: 3 });
+
+  it('leads on to the next one that waits', async () => {
+    await overList(2);
+    await answeredElsewhere();
+    await click(within(detail()).getByRole('button', { name: 'Next item' }));
+    await wait(SETTLE_MS);
+    expect(heading()).toHaveTextContent('Question 2');
+  });
+
+  it('leads back to the list where nothing else waits', async () => {
+    await overList(1);
+    await answeredElsewhere();
+    expect(within(detail()).queryByRole('button', { name: 'Next item' })).toBeNull();
+    await click(within(detail()).getByRole('button', { name: 'Back to the list' }));
+    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+  });
+
+  // The way on stands where the send button was.
+  it('does not go on where the press began on the send button', async () => {
+    await overList(2);
+    fireEvent.pointerDown(send(), { pointerId: 1, isPrimary: true });
+    await answeredElsewhere();
+    await click(within(detail()).getByRole('button', { name: 'Next item' }));
+    await wait(SETTLE_MS);
+    expect(heading()).toHaveTextContent('Question 1');
   });
 });

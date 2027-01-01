@@ -89,9 +89,9 @@ export function FileSearchPanel({ serverName, projectId, root, onOpenHit, onClos
     <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <button type="button" onClick={() => setDetailsOpen(!detailsOpen)} aria-expanded={detailsOpen} aria-label={t('search.toggleDetails')} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 16, padding: 0, border: 'none', background: 'transparent', color: 'var(--text-dim)', cursor: 'pointer', borderRadius: 2, flexShrink: 0, transform: detailsOpen ? 'rotate(90deg)' : 'rotate(0deg)', transition: 'transform 0.15s ease' }}><Icon name="chevron-right" size={14} /></button>
-        <div style={{ position: 'relative', flex: 1, display: 'flex', alignItems: 'center' }}>
-          <input ref={inputRef} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={handleKeyDown} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} style={{ width: '100%', padding: '5px 72px 5px 8px', background: 'var(--input-bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', fontSize: 'var(--font-sm)', outline: 'none' }} />
-          <div style={{ position: 'absolute', right: 4, display: 'flex', gap: 2, alignItems: 'center' }}>
+        <div className="file-search-box">
+          <input ref={inputRef} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={handleKeyDown} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} style={{ width: '100%', background: 'var(--input-bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', color: 'var(--text)', fontSize: 'var(--font-sm)', outline: 'none' }} />
+          <div className="file-search-toggles">
             {loading && <div style={{ width: 14, height: 14, border: '2px solid var(--border)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'spin 0.6s linear infinite', marginRight: 2 }} />}
             <InlineToggle active={caseSensitive} onClick={() => setCaseSensitive(!caseSensitive)} title={t('search.caseSensitiveTitle')}>Aa</InlineToggle>
             <InlineToggle active={wholeWord} onClick={() => setWholeWord(!wholeWord)} title={t('search.wholeWordTitle')} style={{ textDecoration: 'underline' }}>ab</InlineToggle>

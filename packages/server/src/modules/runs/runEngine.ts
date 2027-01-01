@@ -51,10 +51,28 @@ export class StepsStillRunningError extends Error {
   }
 }
 
+/** A sub-thread a batch of another thread is carrying out was asked for something that would take it away from the batch. */
+export class OwnedByBatchError extends Error {
+  readonly code = 'owned_by_batch';
+
+  constructor(readonly taskId: number, readonly parentThreadId: number) {
+    super(`Thread ${taskId} is being carried out by the batch of thread ${parentThreadId}: stop the batch, or wait for it to end`);
+    this.name = 'OwnedByBatchError';
+  }
+}
+
+export function assertNotOwnedByBatch(taskId: number, parentThreadId: number | null): void {
+  if (parentThreadId !== null) throw new OwnedByBatchError(taskId, parentThreadId);
+}
+
 /** Translates the errors of this module for routes whose catch turns unknown errors into 400/500. */
 export function replyToRunEngineError(err: unknown, reply: { status: (code: number) => { send: (body: unknown) => unknown } }): boolean {
   if (err instanceof RunEngineUnsupportedError) {
     reply.status(409).send({ error: err.message, code: RUN_ENGINE_UNSUPPORTED_CODE });
+    return true;
+  }
+  if (err instanceof OwnedByBatchError) {
+    reply.status(409).send({ error: err.message, code: err.code, parentThreadId: err.parentThreadId });
     return true;
   }
   if (err instanceof RunWorktreeKeptError || err instanceof StepsStillRunningError) {

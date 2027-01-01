@@ -1,10 +1,11 @@
+import { readPrOtherBase } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import type { NewStepRow, SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { lanesOf, stepKindOf } from './stepKinds';
 import { stepProgress } from './stepStatus';
 import type { StepAction, StepRow } from './StepRow';
-import type { PreviousResult, StepStart } from './StepRuntime';
+import type { PartnerStart, PreviousResult } from './StepRuntime';
 
 /** What a person wrote when sending a step back, for the attempt that follows. */
 export interface SendBack {
@@ -14,7 +15,7 @@ export interface SendBack {
 
 export interface AppliedDecision {
   /** Recorded as running; to be asked once, after the transaction. */
-  starts: StepStart[];
+  starts: PartnerStart[];
   finished: boolean;
 }
 
@@ -57,7 +58,8 @@ function previousOf(step: SnapshotStep, rows: StepRow[], steps: readonly Snapsho
       lanes: lanesOf(earlier),
       profile: row.profile,
       summary: row.summary,
-      approvedDespite: row.reason,
+      // A remark of the hub's on a push that went through is not a failure a person let pass.
+      approvedDespite: row.reason !== null && readPrOtherBase(row.reason) ? null : row.reason,
       choice: row.choice,
     }));
   });
@@ -70,7 +72,7 @@ export function startOfRow(
   rows: StepRow[],
   row: StepRow,
   { comment, causes }: { comment: string | null; causes: number[] },
-): StepStart {
+): PartnerStart {
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const retry = causes.map((id) => {
     const cause = rows.find((other) => other.id === id)!;
@@ -88,7 +90,7 @@ function startsFor(
   snapshot: WorkflowRunSnapshot,
   asked: Array<{ action: AskAction; rowIds: number[] }>,
   sendBack: SendBack | undefined,
-): StepStart[] {
+): PartnerStart[] {
   const rows = repository.list(run.runId);
   return asked.flatMap(({ action, rowIds }) => {
     if (action.type !== 'start') return [];

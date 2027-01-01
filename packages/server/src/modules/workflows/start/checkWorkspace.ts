@@ -1,6 +1,7 @@
 import { hostPathFor } from '@azito/shared';
 import { taskResourceName } from '../../../shared/resourceNames';
 import type { IWorktreeService, WorktreeEntry } from '../../git/IWorktreeService';
+import { baseBranchRef, namedBranchRef, UnusableBranchNameError } from '../../git/namedBranchRef';
 import { leftoverBranch } from '../../git/leftoverBranch';
 import { assertDirectoryContained } from '../../git/PathContainment';
 import { combinedOutput, runGit } from '../../git/runGit';
@@ -57,9 +58,33 @@ export async function checkRepository(
     const valid = await runGit(transport, workingDir, ['check-ref-format', '--branch', branch]);
     if (valid.exitCode !== 0) return { problem: problem('invalid_branch', `${branch} is not a branch name git takes`, branch) };
   }
-  const base = await runGit(transport, workingDir, ['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`]);
-  if (base.exitCode !== 0) return { problem: problem('no_base_branch', `There is no branch ${baseBranch} to work from`, baseBranch) };
+  if (await baseBranchRef(transport, workingDir, baseBranch) === null) {
+    return { problem: problem('no_base_branch', `There is no branch ${baseBranch} to work from`, baseBranch) };
+  }
+  if (workBranch !== null) {
+    try {
+      await namedBranchRef(transport, workingDir, workBranch);
+    } catch (err) {
+      if (!(err instanceof UnusableBranchNameError)) throw err;
+      return { problem: problem('invalid_branch', err.message, workBranch) };
+    }
+  }
   return { entries };
+}
+
+/**
+ * A branch of an earlier run of the thread that holds work: the name a run gives its branch is made when it starts, and
+ * one of these would be refused then. Null: none.
+ */
+export async function heldBranch(transport: IServerTransport, dir: string, taskId: number, baseBranch: string): Promise<string | null> {
+  const own = await runGit(transport, dir, ['for-each-ref', '--format=%(refname:short)', `refs/heads/task/${taskResourceName(taskId)}-*`]);
+  if (own.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(own)}`);
+  const base = await baseBranchRef(transport, dir, baseBranch);
+  if (base === null) throw new Error(`There is no branch ${baseBranch} to work from`);
+  for (const branch of own.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
+    if (await leftoverBranch(transport, dir, branch, base.ref) === 'ahead') return branch;
+  }
+  return null;
 }
 
 /**
@@ -94,17 +119,11 @@ async function readWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Pr
       const holder = entries.find((entry) => entry.branch === workBranch);
       return holder ? refused('branch_in_use', `Branch ${workBranch} is checked out in ${holder.path}`, `${workBranch} (${holder.path})`) : { continues: null, problems: [] };
     }
-    // The name a run gives its branch is made when it starts: one of this thread's that holds work would be refused then.
-    const own = await runGit(transport, request.workingDir, [
-      'for-each-ref', '--format=%(refname:short)', `refs/heads/task/${taskResourceName(request.taskId)}-*`,
-    ]);
-    if (own.exitCode !== 0) throw new Error(`git for-each-ref failed: ${combinedOutput(own)}`);
-    for (const branch of own.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '')) {
-      if (await leftoverBranch(transport, request.workingDir, branch, baseBranch) === 'ahead') {
-        return refused('branch_exists',
-          `The branch of an earlier run still holds work (${branch} has commits that are not in ${baseBranch}): `
-          + 'choose another work branch name to start, or rename or delete that branch', branch);
-      }
+    const held = await heldBranch(transport, request.workingDir, request.taskId, baseBranch);
+    if (held !== null) {
+      return refused('branch_exists',
+        `The branch of an earlier run still holds work (${held} has commits that are not in ${baseBranch}): `
+        + 'choose another work branch name to start, or rename or delete that branch', held);
     }
     return { continues: null, problems: [] };
   }

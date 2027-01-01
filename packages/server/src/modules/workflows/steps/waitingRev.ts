@@ -11,6 +11,8 @@ const hash = (value: unknown): string => createHash('sha256').update(JSON.string
 export interface PreviousSummary {
   name: string;
   summary: string | null;
+  /** The hub put the summary together itself (the count of a batch), with titles in it as they were written. */
+  byHub: boolean;
 }
 
 export function previousSummaries(snapshot: WorkflowRunSnapshot, step: SnapshotStep, rows: readonly StepRow[]): PreviousSummary[] {
@@ -20,13 +22,16 @@ export function previousSummaries(snapshot: WorkflowRunSnapshot, step: SnapshotS
     return earlier.rows.map((row) => ({
       name: laneName({ stepId: id, lane: row.lane, lanes: lanesOf(earlier.step), profile: row.profile }) ?? earlier.step.label,
       summary: row.summary,
+      byHub: earlier.step.kind === 'threads',
     }));
   });
 }
 
 /** Text that changes when what a confirmation asks changes: the rows, what a person reads of each, and of the steps before. */
 export function confirmRev(rows: readonly StepRow[], previous: readonly PreviousSummary[]): string {
-  const shown = [...rows].sort((a, b) => a.id - b.id).map((row) => [row.id, row.reason, row.summary, row.choice]);
+  // A push that was looked at again and found as before is a new thing to answer.
+  const shown = [...rows].sort((a, b) => a.id - b.id)
+    .map((row) => [row.id, row.reason, row.summary, row.choice, ...(row.pushTold ? [row.decisionAnswerId] : [])]);
   return hash(['confirm', shown, previous.map(({ name, summary }) => [name, summary])]);
 }
 

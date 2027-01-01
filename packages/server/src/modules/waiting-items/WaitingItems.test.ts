@@ -69,7 +69,7 @@ beforeEach(() => {
     wiki_proposal: stub(),
     run_decision: stub(),
     execution_approval: stub(),
-    run_step: stub(),
+    run_step: stub(), run_item: stub(), automation_fire: stub(),
   };
   warnings = [];
   items = new WaitingItems({ sources, names: new SqliteWaitingNamesRepository(db), held: () => [], warn: (message) => warnings.push(message) });

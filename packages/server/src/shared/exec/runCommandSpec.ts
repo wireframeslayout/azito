@@ -53,6 +53,8 @@ export type RunCommandOptions = RunHost & {
   isolatedEnv?: boolean;
   /** Also return the output bytes untouched (`stdoutBytes` / `stderrBytes`); `stdout` / `stderr` stay the UTF-8 text. */
   rawOutput?: boolean;
+  /** Stops the command as the deadline does; the call then fails. */
+  signal?: AbortSignal;
 };
 
 /** One output stream, kept as bytes and cut at the byte limit (`exceeded`: more than the limit was written). */
@@ -200,6 +202,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     ));
   }
   const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+  if (options.signal?.aborted) return Promise.reject(new CommandSpawnError('ABORT_ERR', 'The command was called off before it started'));
 
   return new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
@@ -215,7 +218,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     const stdout = new Capture(spec.maxOutputBytes);
     const stderr = new Capture(spec.maxOutputBytes);
     const timers: NodeJS.Timeout[] = [];
-    let stopReason: 'timeout' | 'output_limit' | null = null;
+    let stopReason: 'timeout' | 'output_limit' | 'called_off' | null = null;
     let settled = false;
     let stdinClosed = false;
     const closeStdin = (): void => {
@@ -228,6 +231,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
       if (settled) return;
       settled = true;
       timers.forEach(clearTimeout);
+      options.signal?.removeEventListener('abort', callOff);
       closeStdin();
       finish();
     };
@@ -238,6 +242,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
         const err = stderr.text(cutShort);
         if (stopReason === 'timeout') reject(new CommandTimeoutError(spec.timeoutMs, out, err));
         else if (stopReason === 'output_limit') reject(new CommandOutputLimitError(spec.maxOutputBytes, out, err));
+        else if (stopReason === 'called_off') reject(new Error('The command was called off'));
         else {
           const raw = options.rawOutput ? { stdoutBytes: stdout.raw(), stderrBytes: stderr.raw() } : {};
           if (exitCode !== null) resolve({ exitCode, signal: null, stdout: out, stderr: err, ...raw });
@@ -246,7 +251,7 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
       });
     };
 
-    const stop = (reason: 'timeout' | 'output_limit'): void => {
+    const stop = (reason: NonNullable<typeof stopReason>): void => {
       if (stopReason) return;
       stopReason = reason;
       closeStdin();
@@ -266,6 +271,8 @@ function spawnSpec(spec: CommandSpec, options: RunCommandOptions): Promise<Comma
     };
 
     timers.push(setTimeout(() => stop('timeout'), spec.timeoutMs));
+    const callOff = (): void => stop('called_off');
+    options.signal?.addEventListener('abort', callOff, { once: true });
     const marker = spec.closeStdinWhen ? Buffer.from(spec.closeStdinWhen.stdoutIncludes, 'utf8') : null;
     let scanTail: Buffer = Buffer.alloc(0);
     child.stdout?.on('data', (chunk: Buffer) => {

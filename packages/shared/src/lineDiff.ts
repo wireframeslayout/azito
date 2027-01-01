@@ -1,4 +1,4 @@
-import { codePointName } from './hiddenChars';
+import { codePointName } from './codePointName';
 
 export interface DiffLine {
   type: 'same' | 'add' | 'remove';
@@ -35,13 +35,25 @@ function diffMiddle(a: string[], b: string[]): DiffLine[] {
   return [...out, ...whole.slice(i, a.length), ...whole.slice(a.length + j)];
 }
 
-export function diffLines(before: string, after: string): DiffLine[] {
+/** The two texts as lines, with how many are alike at the start and at the end: only what is between is matched. */
+function trimmed(before: string, after: string): { a: string[]; b: string[]; start: number; end: number } {
   const a = splitLines(before);
   const b = splitLines(after);
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let end = 0;
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return { a, b, start, end };
+}
+
+/** What matching the two costs, so that a caller can tell beforehand that it is too much. */
+export function diffCells(before: string, after: string): number {
+  const { a, b, start, end } = trimmed(before, after);
+  return (a.length - start - end) * (b.length - start - end);
+}
+
+export function diffLines(before: string, after: string): DiffLine[] {
+  const { a, b, start, end } = trimmed(before, after);
   const same = (text: string): DiffLine => ({ type: 'same', text });
   return [
     ...a.slice(0, start).map(same),

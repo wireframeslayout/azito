@@ -32,6 +32,7 @@ import operationsRoutes from '../modules/operations/routes';
 import runsRoutes from '../modules/runs/routes';
 import auditLogRoutes from '../modules/audit/routes';
 import tasksRoutes from '../modules/tasks/routes';
+import { threadDeletion } from './threadDeletion';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
 import threadActivityRoutes from '../modules/threads/activity/routes';
@@ -104,8 +105,10 @@ import { handleNotificationStream } from '../modules/notifications/ws/notificati
 import sessionRoutes from '../modules/sessions/routes';
 import threadRoutes from '../modules/threads/routes';
 import { closeProjectForDeletion } from './projectClosing';
+import { remainingUnitPlaces } from '../modules/tasks/remainingUnitPlaces';
 import workflowRunRoutes from '../modules/workflows/start/workflowRunRoutes';
 import automationRoutes from '../modules/automations/routes';
+import { notifyApprovalWaiting, notifyAutomationPaused, notifyIssuesUnreadable } from '../modules/automations/automationPush';
 import threadReferenceRoutes from '../modules/threads/references/routes';
 import threadChangeRoutes from '../modules/threads/changes/routes';
 import threadArtifactRoutes from '../modules/threads/artifacts/routes';
@@ -208,6 +211,18 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   notificationBus.on((event) => {
     if (event.type !== 'server:firewall') return;
     void notifyFirewallPush(event.payload.serverName, event.payload.diagnosis, pushSubRepo, pushService).catch((err: unknown) => app.log.warn({ err }, 'Firewall push failed'));
+  });
+
+  notificationBus.on((event) => {
+    if (event.type !== 'automation:paused' && event.type !== 'automation:approval_waiting'
+      && event.type !== 'automation:issues_unreadable') return;
+    // Read now: the event holds no name, which not every holder of a socket may be given.
+    const { name } = wiring.automationService.get(event.payload.automationId);
+    const to = { push: pushService, subscriptions: pushSubRepo, clients: clientService };
+    const sent = event.type === 'automation:paused' ? notifyAutomationPaused(event.payload, name, to)
+      : event.type === 'automation:approval_waiting' ? notifyApprovalWaiting(event.payload, name, to)
+        : notifyIssuesUnreadable(event.payload, name, to);
+    void sent.catch((err: unknown) => app.log.warn({ err }, 'Automation push failed'));
   });
 
   // ─── A headless conversation waits for the user (question / permission request) ───
@@ -581,6 +596,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   };
   await app.register(sessionsRoutes, {
     serverRepo, tmux: tmuxClient, uiToken: wiring.uiToken, muxDriverRegistry, windowRepo, notificationBus, resourceGuard, serverIsolationMutex,
+    appControlBlocksMisao: wiring.appControlBlocksMisao,
     // A host that starts a worker as a program (Windows) gets the agent as its new window's first pane; any other types it into a shell.
     hostFiles: (server) => transportFactory.getFileOps(server),
     planNewWindowProgram: async (server, request) => (
@@ -633,7 +649,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(fileUploadRoutes, { serverRepo, projectServerRepo, transportFactory, uploadSettingsRepo: wiring.uploadSettingsRepo, stagingRepo: wiring.uploadStagingRepo });
   registerMediaRoutes(app, mediaService);
   await app.register(gitRoutes, { serverRepo, transportFactory, taskRepo, projectServerRepo, worktreeServiceFactory, projectRepo, gitProvider });
-  await app.register(projectsRoutes, { closeProject: closeProjectForDeletion({ gate: threadGate, runner: wiring.stepExecution.runner, tasks: taskRepo, threads: threadRepo, executions: executeTaskUseCase }), projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
+  await app.register(projectsRoutes, { closeProject: closeProjectForDeletion({
+    gate: threadGate, runner: wiring.stepExecution.runner, tasks: taskRepo, threads: threadRepo, executions: executeTaskUseCase, conversations: wiring.sessions.putAway, worktrees: wiring.taskCleanupService,
+    unitPlaces: (taskId) => remainingUnitPlaces({ taskRepo, serverRepo, transportFactory, muxDriverRegistry, windowRepo, projectServerRepo }, taskId),
+  }), projectRepo, projectServerRepo, taskRepo, gitProvider, tmux: tmuxClient, muxDriverRegistry, serverRepo, transportFactory, projectSecretRepo, originationService, serverIsolationMutex, repoDiscovery, localRepoCloneService, distributionStateRepo, fetchDistributionService, movableToChat: (window) => wiring.sessions.adoption.movable(window) });
   await app.register(unitsRoutes, { unitRepo, taskRepo, logRepo, executeTaskUseCase, projectRepo, projectServerRepo, serverRepo, sidekickLoader: sidekickPackageLoader, unitTypeLoader, muxDriverRegistry });
   await app.register(operationsRoutes, { executeTaskUseCase, agentActivityMonitor, supervisorRegistry, windowRepo, taskRepo, paneHandleResolver });
   await app.register(auditLogRoutes, { auditLogService });
@@ -651,7 +670,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,
-    taskRepo, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
+    taskRepo, folders: wiring.folderGuard, threadArchiveService, stopStepRuns: (taskId) => wiring.stepExecution.runner.stopAndLetGo(taskId), threadGate, deleteThread: threadDeletion(wiring.automationService), auditLogService, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService: windowRespawnService, taskRestoreService, unitTypeLoader, sidekickLoader: sidekickPackageLoader, projectSecretRepo, originationService, taskTokenRepo, scopedAuthEnabled, taskTempFiles: wiring.taskTempFiles, threadConversations: wiring.threadConversations,
     destroyPrimaryTaskWindow: (taskId, windowName, serverName, target, reason, kill, onDestroyed) => {
       // Issue #28 third-party review, D-track fix 2 — see the identical
       // wiring on sessionsRoutes above for the rationale.
@@ -773,9 +792,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
     sessionService: wiring.sessions.service,
     notificationBus,
     referenceRepo: wiring.threadReferenceRepo,
+    projectRepo,
   });
   await app.register(workflowRunRoutes, { starter: wiring.workflowRunStarter });
-  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview });
+  await app.register(automationRoutes, { service: wiring.automationService, preview: wiring.automationPreview, trial: wiring.automationTrial });
   await app.register(subagentRoutes, { sessionService: wiring.sessions.service, serverRepo, sourceProvider: transcriptSourceProvider });
   await app.register(sessionBrowseRoutes, {
     sessionService: wiring.sessions.service,
@@ -800,7 +820,10 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   });
   app.addHook('onClose', async () => {
     wiring.messages.dispatcher.stop();
-    // Before the conversations: what stopping them makes fail is not written on a step.
+    // Before the conversations: what stopping them makes fail is not written on a step, nor on a fire.
+    wiring.automationSchedule.close();
+    wiring.automationIssueWatch.close();
+    wiring.automationFires.close();
     wiring.stepExecution.close();
     wiring.waitingItemsWatcher.stop();
     await wiring.sessions.stop();

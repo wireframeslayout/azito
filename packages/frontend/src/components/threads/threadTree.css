@@ -24,6 +24,9 @@
 .thread-mark { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--space-4); }
 .thread-mark-visual { display: inline-flex; align-items: center; }
 .thread-mark.is-stopped { color: var(--danger); }
+.thread-mark.is-halted,
+.thread-mark.is-nothingMerged { color: var(--text-dim); }
+.thread-mark.is-batchDone { color: var(--success); }
 .thread-more-label { flex: 1; min-width: 0; }
 .thread-more { min-height: var(--row-height); padding: 0 var(--space-2) 0 var(--space-6); font-size: var(--font-sm); color: var(--text-dim); }
 
@@ -41,3 +44,11 @@
   .thread-row, .thread-more { min-height: var(--touch-target); }
   .thread-row-more { width: var(--touch-target); }
 }
+.thread-group-heading { padding: var(--space-3) var(--space-2) var(--space-1) var(--space-6); color: var(--text-dim); font-size: var(--font-xs); font-weight: 600; }
+/* How an automation stands is not cut off: it wraps. */
+.thread-row-detail:has(> .thread-automation) { white-space: normal; }
+.thread-automation { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
+.thread-automation-state { display: inline-flex; align-items: center; gap: var(--space-1); }
+.thread-automation-state.is-on { color: var(--text); }
+.thread-automation-state.is-paused, .thread-automation .is-failed { color: var(--danger); }
+.thread-automation .is-urgent { color: var(--warning); }

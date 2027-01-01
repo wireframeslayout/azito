@@ -1,9 +1,13 @@
 import type { SqliteDatabase } from '../../../shared/db/Database';
-import type { StepRow, StepState } from './StepRow';
+import type { PushCheckState, StepRow, StepState } from './StepRow';
 
 const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, choice, comment,
   caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId,
-  decision_answer_id AS decisionAnswerId`;
+  decision_answer_id AS decisionAnswerId, push_check AS pushCheck, push_told AS pushTold`;
+
+type Stored<R extends StepRow> = Omit<R, 'pushTold'> & { pushTold: number };
+
+const toRow = <R extends StepRow>(row: Stored<R>): R => ({ ...row, pushTold: row.pushTold === 1 }) as R;
 
 export interface NewStepRow {
   runId: number;
@@ -26,6 +30,8 @@ export interface StepRowChange {
   decisionAnswerId?: string;
   /** The question and answer being handed over (JSON); cleared by `markDelivered`. Says so only while the row is `running`: one that was given up or stopped keeps it for a person to read. */
   deliveringAnswer?: string;
+  pushCheck?: PushCheckState | null;
+  pushTold?: 1;
   /** Marks now as the time the partner's result arrived. */
   ended?: true;
 }
@@ -33,7 +39,7 @@ export interface StepRowChange {
 const CHANGE_COLUMNS = [
   ['state', 'state'], ['reason', 'reason'], ['summary', 'summary'], ['choice', 'choice'],
   ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
-  ['decisionAnswerId', 'decision_answer_id'],
+  ['decisionAnswerId', 'decision_answer_id'], ['pushCheck', 'push_check'], ['pushTold', 'push_told'],
 ] as const;
 
 /** A row with what a person who is asked about it is shown. */
@@ -49,17 +55,17 @@ export class SqliteRunStepRepository {
   constructor(private db: SqliteDatabase) {}
 
   list(runId: number): StepRow[] {
-    return this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE run_id = ? ORDER BY id`).all(runId) as StepRow[];
+    return (this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE run_id = ? ORDER BY id`).all(runId) as Stored<StepRow>[]).map(toRow);
   }
 
   /** The rows of several runs with the conversation of each, in one query. */
   listWaiting(runIds: readonly number[]): WaitingStepRow[] {
-    return this.db.prepare(`
+    return (this.db.prepare(`
       SELECT ${COLUMNS.split(',').map((column) => `s.${column.trim()}`).join(', ')}, s.started_at AS startedAt,
         s.session_id AS sessionId, c.number AS sessionNumber
       FROM run_steps s LEFT JOIN sessions c ON c.id = s.session_id
       WHERE s.run_id IN (SELECT value FROM json_each(?)) ORDER BY s.id
-    `).all(JSON.stringify(runIds)) as WaitingStepRow[];
+    `).all(JSON.stringify(runIds)) as Stored<WaitingStepRow>[]).map(toRow);
   }
 
   /** The rows of the run whose partner is not known to have stopped. */
@@ -73,7 +79,8 @@ export class SqliteRunStepRepository {
   }
 
   get(id: number): StepRow | null {
-    return (this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE id = ?`).get(id) as StepRow | undefined) ?? null;
+    const row = this.db.prepare(`SELECT ${COLUMNS} FROM run_steps WHERE id = ?`).get(id) as Stored<StepRow> | undefined;
+    return row ? toRow(row) : null;
   }
 
   insert(row: NewStepRow): number {

@@ -61,7 +61,7 @@ let service: HeldAnswerService;
 /** A service over the same database, as the hub makes one when it starts. */
 function makeService(): HeldAnswerService {
   return new HeldAnswerService({
-    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source }, blocked: () => blocked,
+    repo: new SqliteHeldAnswerRepository(db), sources: { action: source, session_request: source, wiki_proposal: source, run_decision: source, execution_approval: source, run_step: source, run_item: source, automation_fire: source }, blocked: () => blocked,
     clock, delayMs: 5000, warn: (message) => warnings.push(message),
     changed: (answer) => {
       if (listenerFails) throw new Error(`listener broke on ${SECRET}`);

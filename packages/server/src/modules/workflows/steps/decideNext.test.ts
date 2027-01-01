@@ -25,7 +25,7 @@ function scripted(
 
 function row(rows: readonly StepRow[], data: Pick<StepRow, 'stepId' | 'attempt' | 'lane' | 'state' | 'reason' | 'causedBy'>): StepRow {
   const id = rows.length + 1;
-  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, ...data };
+  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, ...data };
 }
 
 function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
@@ -172,6 +172,27 @@ function asked(rows: StepRow[]): Record<string, number> {
 }
 
 describe('decideNext', () => {
+  it('runs nothing that waits for a batch that took nothing in, and finishes', () => {
+    const batch: SnapshotStep = { id: 'items', kind: 'threads', label: 'items', workflow: 'flow', writes: true, after: [], confirm: false, profiles: [] };
+    const steps = [batch, step('review', ['items'], { confirm: true }), step('push', ['review'])];
+    const done = (reason: string | null): StepRow[] => [row([], { stepId: 'items', attempt: 1, lane: 0, state: 'done', reason, causedBy: null })];
+
+    expect(decideNext(steps, done('nothing_merged'))).toEqual([{ type: 'finish' }]);
+    expect([...stepProgress(steps, done('nothing_merged')).values()].map(({ status }) => status)).toEqual(['complete', 'skipped', 'skipped']);
+    expect(decideNext(steps, done(null))).toMatchObject([{ type: 'start', stepId: 'review' }]);
+  });
+
+  it('does not go on behind a batch that took nothing in, though another step it waits for is done', () => {
+    const batch: SnapshotStep = { id: 'items', kind: 'threads', label: 'items', workflow: 'flow', writes: true, after: ['plan'], confirm: false, profiles: [] };
+    const steps = [step('plan'), batch, step('review', ['plan', 'items']), step('push', ['review']), step('note', ['plan'])];
+    const rows = [row([], { stepId: 'plan', attempt: 1, lane: 0, state: 'done', reason: null, causedBy: null })];
+    rows.push(row(rows, { stepId: 'items', attempt: 1, lane: 0, state: 'done', reason: 'nothing_merged', causedBy: null }));
+
+    // What does not wait for the batch goes on as it would.
+    expect(decideNext(steps, rows)).toMatchObject([{ type: 'start', stepId: 'note' }]);
+    expect([...stepProgress(steps, rows).values()].map(({ status }) => status)).toEqual(['complete', 'complete', 'skipped', 'skipped', 'ready']);
+  });
+
   it('starts the first steps only, then what follows them', () => {
     const steps = [step('a'), step('b', ['a'])];
     expect(decideNext(steps, [])).toEqual([{ type: 'start', stepId: 'a', attempt: 1, profiles: ['p1'], causes: [] }]);

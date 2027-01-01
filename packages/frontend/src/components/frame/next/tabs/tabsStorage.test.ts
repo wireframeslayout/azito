@@ -20,9 +20,11 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   conversations: { threadId: 612 },
   'thread-archive': {},
   activity: { threadId: 612 },
+  'automation-fires': { threadId: 612 },
   workflow: { threadId: 612, runId: 4 },
   references: { threadId: 612 },
   'new-thread': { projectId: 1 },
+  automation: { automationId: 3, projectId: 1, workflow: 'fix' },
   project: { projectId: 1, section: 'git', files: { source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts' }, git: { serverName: 'local', path: '/work' } },
   'new-chat': { threadId: 612 },
   browser: { serverName: 'local', groupId: 'g-1', pageId: 't2' },
@@ -30,7 +32,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   files: { id: 'a1', threadId: 612, source: 'folder', place: { projectId: 1, serverName: 'local', root: '/work' }, path: '/work/a.ts', listWidth: 300 },
 };
 /** Kinds whose data may be empty. */
-const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread'];
+const ALL_OPTIONAL: TabKindName[] = ['actions', 'thread-archive', 'new-thread', 'automation'];
 const KINDS = Object.keys(TAB_KINDS) as TabKindName[];
 /** What a project's tab cannot read is left out field by field, not the whole tab (its own tests). */
 const READ_WHOLE = KINDS.filter((kind) => kind !== 'project');
