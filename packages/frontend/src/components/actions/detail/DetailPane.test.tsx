@@ -951,6 +951,24 @@ describe('each source', () => {
     expect(post).toMatchObject({ answer: { action: 'retry' } });
   });
 
+  it('a sub-thread whose branch name a shell would read as more than a name: no command to paste', async () => {
+    const choices = [{ id: 'retry', label: 'retry', labelKey: 'retry' as const, recommended: false, answer: { action: 'retry' } }];
+    const branch = 'task/g2-2-a;touch${IFS}x';
+    const item = {
+      reason: 'child_stopped', parentThreadId: 1, threadId: 2, attempt: 2, fixUsed: false, dependents: [], merge: null,
+      retry: {
+        continues: false, path: null, uncommittedFiles: null, takenPath: null,
+        heldBranch: { branch, repository: '/repo', renameTo: 'saved-g2-2-a;touch${IFS}x' },
+      },
+    };
+    await answering(sourced(1, 'run_item', { choices }), item, async () => {
+      expect(detail()).toHaveTextContent(branch);
+      expect(detail()).toHaveTextContent('Rename or delete the branch in this folder.');
+      expect(detail()).not.toHaveTextContent('git branch -m');
+      await choose(/^Have the AI redo it/);
+    });
+  });
+
   it('an issue of an automation: the whole text is shown, with what cannot be seen named, before it is started', async () => {
     const choices = [
       { id: 'start', label: 'start', labelKey: 'start' as const, recommended: false, answer: { action: 'start' } },

@@ -28,9 +28,20 @@ function workFolders({ reason, merge, retry }: Detail): Array<{ name: 'parentFol
   return (inSub ? [sub, parent] : [parent, sub]).flatMap(({ path, ...rest }) => (path === null ? [] : [{ ...rest, path }]));
 }
 
+/**
+ * A branch name that reads as one word in every shell the command may be pasted into. git also takes `;`, `$` and the like
+ * in a name: no command is offered for one of those.
+ */
+const PLAIN_NAME = /^[\p{L}\p{M}\p{N}._/-]+$/u;
+
+function renameCommand({ branch, renameTo }: NonNullable<Detail['retry']['heldBranch']>): string | null {
+  return renameTo !== null && PLAIN_NAME.test(branch) && PLAIN_NAME.test(renameTo) ? `git branch -m ${branch} ${renameTo}` : null;
+}
+
 function Content({ detail }: DetailProps<Detail, ItemDraft>) {
   const { t } = useTranslation('workspace');
   const { retry, merge } = detail;
+  const rename = retry.heldBranch && renameCommand(retry.heldBranch);
   return (
     <>
       {detail.attempt > 0 && <p className="action-meta-line">{t('actions.detail.step.attempt', { attempt: detail.attempt })}</p>}
@@ -74,12 +85,10 @@ function Content({ detail }: DetailProps<Detail, ItemDraft>) {
         {retry.heldBranch !== null && (
           <>
             <p className="action-meta-line">
-              <VisibleText text={t(`actions.detail.item.${retry.heldBranch.renameTo === null ? 'heldBranchByHand' : 'heldBranch'}`, { branch: retry.heldBranch.branch })} />
+              <VisibleText text={t(`actions.detail.item.${rename === null ? 'heldBranchByHand' : 'heldBranch'}`, { branch: retry.heldBranch.branch })} />
             </p>
             <CopyableCommand command={retry.heldBranch.repository} />
-            {retry.heldBranch.renameTo !== null && (
-              <CopyableCommand command={`git branch -m ${retry.heldBranch.branch} ${retry.heldBranch.renameTo}`} />
-            )}
+            {rename !== null && <CopyableCommand command={rename} />}
           </>
         )}
       </section>
