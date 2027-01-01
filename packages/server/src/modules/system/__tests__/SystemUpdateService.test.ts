@@ -138,6 +138,18 @@ describe('SystemUpdateService', () => {
     expect(status).toMatchObject({ status: 'check-failed', checkError: { code: 'github_rate_limited', retryAt: '2030-03-17T17:46:40.000Z' } });
   });
 
+  it('identifies a secondary 403 rate limit from retry-after even without the primary reset headers', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'retry-after': '90' }),
+    } as Response)));
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(0), null, host);
+    const status = await service.checkForUpdate();
+    expect(status).toMatchObject({ status: 'check-failed', checkError: { code: 'github_rate_limited' } });
+    expect(Date.parse(status.checkError?.retryAt ?? '')).toBeGreaterThan(Date.now());
+  });
+
   it('startUpdate refuses when non-terminal tasks are running', async () => {
     const work = [{ kind: 'batch' as const, threadId: 12, title: 'Batch title', status: 'running' as const, subThreadIds: [13, 14] }];
     const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(2), null, host, { githubApiBase: 'https://api.github.com', windowsUpdate: null, runningWork: async () => work });

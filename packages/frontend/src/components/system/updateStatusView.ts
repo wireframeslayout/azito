@@ -43,7 +43,7 @@ export interface UpdateStatusNotice {
 export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset' | 'checkError'>): UpdateStatusNotice | null {
   if (status.status === 'check-failed') {
     if (status.checkError?.code === 'github_rate_limited') {
-      return { severity: 'danger', key: status.checkError.retryAt === null ? 'system.githubRateLimited' : 'system.githubRateLimitedUntil', values: status.checkError.retryAt === null ? {} : { retryAt: status.checkError.retryAt } };
+      return { severity: 'danger', key: status.checkError.retryAt === null ? 'system.githubRateLimited' : 'system.githubRateLimitedUntil', values: status.checkError.retryAt === null ? {} : { retryAt: new Date(status.checkError.retryAt).toLocaleString() } };
     }
     return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
   }

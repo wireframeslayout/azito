@@ -100,7 +100,7 @@ type TargetResolution =
 const FAILED: TargetResolution = { kind: 'failed' };
 
 function failedResponse(res: Response): TargetResolution {
-  const limited = res.status === 429 || res.headers.get('x-ratelimit-remaining') === '0';
+  const limited = res.status === 429 || (res.status === 403 && res.headers.has('retry-after')) || res.headers.get('x-ratelimit-remaining') === '0';
   if (!limited) return FAILED;
   const retryAfter = res.headers.get('retry-after');
   const reset = res.headers.get('x-ratelimit-reset');

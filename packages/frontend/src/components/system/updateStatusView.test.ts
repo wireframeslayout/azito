@@ -43,7 +43,7 @@ describe('update status view', () => {
 
   it('uses the rate-limit wording and preserves the supplied retry time', () => {
     expect(updateStatusNotice({ status: 'check-failed', latestVersion: null, missingAsset: null, checkError: { code: 'github_rate_limited', retryAt: '2030-03-17T17:46:40.000Z' } }))
-      .toEqual({ severity: 'danger', key: 'system.githubRateLimitedUntil', values: { retryAt: '2030-03-17T17:46:40.000Z' } });
+      .toEqual({ severity: 'danger', key: 'system.githubRateLimitedUntil', values: { retryAt: new Date('2030-03-17T17:46:40.000Z').toLocaleString() } });
     expect(updateStatusNotice({ status: 'check-failed', latestVersion: null, missingAsset: null, checkError: { code: 'github_rate_limited', retryAt: null } }))
       .toEqual({ severity: 'danger', key: 'system.githubRateLimited', values: {} });
   });
