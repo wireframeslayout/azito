@@ -76,9 +76,11 @@ describe('a workflow run of sub-threads', { timeout: 120_000 }, () => {
     harness.db.prepare("UPDATE tasks SET description = 'what to do' WHERE id = ?").run(free);
     harness.db.prepare("UPDATE tasks SET archived_at = datetime('now'), updated_at = datetime('now', '+1 day') WHERE id = ?").run(archived);
 
+    harness.db.prepare("UPDATE tasks SET source = 'github', source_ref = 'https://github.com/acme/app/issues/12' WHERE id = ?").run(free);
+
     expect(starter.candidates(parent)).toEqual([
-      { threadId: free, title: 'Free', description: 'what to do', unavailable: null },
-      { threadId: archived, title: 'Archived', description: null, unavailable: { code: 'item_archived' } },
+      { threadId: free, title: 'Free', description: 'what to do', issueNumber: 12, unavailable: null },
+      { threadId: archived, title: 'Archived', description: null, issueNumber: null, unavailable: { code: 'item_archived' } },
     ]);
     expect(starter.candidates(newThread())).toEqual([]);
   });

@@ -47,7 +47,7 @@ let previousWorktree: WorkflowRunPreview['previousWorktree'];
 let asked: WorkflowRunRequest[];
 
 const candidate = (threadId: number, more: Partial<BatchCandidate> = {}): BatchCandidate => (
-  { threadId, title: `Sub ${threadId}`, description: `text of ${threadId}`, unavailable: null, ...more }
+  { threadId, title: `Sub ${threadId}`, description: `text of ${threadId}`, issueNumber: null, unavailable: null, ...more }
 );
 
 const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
@@ -197,6 +197,12 @@ describe('choosing the sub-threads', () => {
     await press(screen.getByRole('button', { name: 'Cancel and go back' }));
     expect(open).toHaveBeenCalled();
     expect(localStorage.getItem('azito.workflow.batch.612')).toBeNull();
+  });
+
+  it('says the issue a sub-thread was made from', async () => {
+    candidates = [candidate(1, { issueNumber: 12 })];
+    await mount();
+    expect(within(card(1)).getByText('#12')).toBeInTheDocument();
   });
 
   it('keeps the choice until it starts, and takes out what is no longer there', async () => {

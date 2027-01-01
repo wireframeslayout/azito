@@ -249,6 +249,8 @@ const batchCandidateSchema = z.object({
   threadId: z.number(),
   title: z.string(),
   description: z.string().nullable(),
+  /** The number of the issue it is made from; null where it is not. */
+  issueNumber: z.number().nullable(),
   /** Why it cannot be chosen; null when nothing known without reading its files says it cannot. */
   unavailable: z.object({ code: z.string(), detail: z.string().optional() }).nullable(),
 });

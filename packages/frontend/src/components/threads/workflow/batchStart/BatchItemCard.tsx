@@ -64,6 +64,7 @@ export default function BatchItemCard(props: BatchItemCardProps) {
             onChange={(event) => props.onToggle(event.target.checked)} />
           <span id={ids.title} className="batch-item-title"><VisibleText text={candidate.title} /></span>
         </label>
+        {candidate.issueNumber !== null && <span className="workflow-meta">#{candidate.issueNumber}</span>}
         {changed && <Chip tone="red">{t('workflow.start.mark.changed')}</Chip>}
         <Button size="sm" data-press={press('open')} onClick={props.onOpen}>{t('workflow.batchStart.open')}</Button>
       </div>

@@ -62,7 +62,7 @@ describe('the batch before', () => {
   });
 
   it('gives its request where the person wrote none', () => {
-    const candidates = [{ threadId: 1, title: 'one', description: 'its text', unavailable: null }];
+    const candidates = [{ threadId: 1, title: 'one', description: 'its text', issueNumber: null, unavailable: null }];
     const item = { threadId: 1, request: null, after: [] };
     expect(requestOf(item, [previous(1)], candidates)).toBe('did 1');
     expect(requestOf(item, [], candidates)).toBe('its text');
