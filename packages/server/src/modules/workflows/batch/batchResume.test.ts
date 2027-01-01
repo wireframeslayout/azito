@@ -8,11 +8,14 @@ import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 import { atWork, base, commit, head, parentDir, work, write } from '../../../app/testing/batchGit';
 import {
   assembleWithGit, childRuns, finish, item, itemOf, itemsOf, items, parentIs, parentRow, setUpBatch, startBatch, stateIs, sub,
-  tearDownBatch,
+  childRow, started, stubborn, tearDownBatch,
 } from '../../../app/testing/batchHarness';
 import { asked, execution, fixture, git, harness, newThread, starter, threads } from '../../../app/testing/workflowStartHarness';
 import { SqliteThreadActivityRepository } from '../../threads/activity/SqliteThreadActivityRepository';
 import { ThreadActivity } from '../../threads/activity/ThreadActivity';
+import { OPERATOR_PRINCIPAL } from '../../../shared/auth/Principal';
+import { runItemSource } from '../../held-answers/sources/runItemSource';
+import { WaitingBatchItems } from './waitingBatchItems';
 import { findRunningTasks } from '../../system/generation/activeWork';
 import { until } from '../../sessions/testing/sessionHarness';
 import type { RunRef } from '../../runs/Run';
@@ -202,11 +205,49 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
     expect(itemsOf(run)).toEqual([]);
   });
 
+  /** The mark on the item's attempts that a run of it was not seen to have stopped. */
+  const mark = (run: RunRef, threadId: number): void => {
+    harness.db.prepare('UPDATE run_item_attempts SET stop_pending = 1 WHERE item_id = ?').run(itemOf(run, threadId).id);
+  };
+  const marked = (run: RunRef, threadId: number): number => (harness.db.prepare(
+    'SELECT COUNT(*) AS n FROM run_item_attempts WHERE item_id = ? AND stop_pending = 1',
+  ).get(itemOf(run, threadId).id) as { n: number }).n;
+
   it('is not started while the batch before is not known to be over with a sub-thread', async () => {
     const { parent, a, run } = await takenIn();
-    harness.db.prepare('UPDATE run_item_attempts SET stop_pending = 1 WHERE item_id = ?').run(itemOf(run, a).id);
+    mark(run, a);
+    // Nor is the partner of its step seen to have stopped.
+    harness.db.prepare('UPDATE run_steps SET stop_pending = 1 WHERE id = ?').run(childRow(a).id);
 
     expect(problemsOf(await previewOf(parent, [listed(sub(parent, 'b'))]))).toContainEqual(['previous_batch_unsettled', a]);
+  });
+
+  it('is started over a mark left behind once the run is seen to have stopped', async () => {
+    const { parent, run, a } = await takenIn();
+    mark(run, a);
+
+    expect((await previewOf(parent, [listed(sub(parent, 'b'))])).problems).toEqual([]);
+  });
+
+  it('goes on from a batch that skipped a sub-thread which had not been seen to stop', async () => {
+    const parent = newThread();
+    const a = sub(parent, 'a');
+    const run = await begin(parent, [listed(a)], 'new');
+    await started(a);
+    stubborn.add(childRow(a).id);
+    await expect(starter.stop(a, childRuns(a)[0].id)).rejects.toMatchObject({ code: 'steps_still_running' });
+    await stateIs(run, a, 'confirm');
+    const source = runItemSource({ waiting: new WaitingBatchItems(harness.db), batch: execution.batch });
+    const { rev } = source.read(String(itemOf(run, a).id))!;
+    await source.answer(String(itemOf(run, a).id), { rev, answer: { action: 'skip' }, answerId: randomUUID(), actor: OPERATOR_PRINCIPAL });
+    await until(() => marked(run, a) === 1, 'the batch to have found the sub-thread not stopped');
+    // It stops, and a person's second stop sees it: the batch need not ask again.
+    stubborn.clear();
+    await starter.stop(a, childRuns(a)[0].id);
+    await parentIs(run, 'done');
+
+    expect(marked(run, a)).toBe(0);
+    expect((await previewOf(parent, [listed(a)])).problems).toEqual([]);
   });
 });
 
