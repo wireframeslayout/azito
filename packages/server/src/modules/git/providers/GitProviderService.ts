@@ -83,6 +83,11 @@ export class GitProviderService {
     return this.getClient(ref.provider).findPullRequestByBranch(ref, branch, opts);
   }
 
+  async getDefaultBranch(repo: ProjectRepository, opts?: RequestOptions): Promise<string> {
+    const ref = this.toRepoRef(repo);
+    return this.getClient(ref.provider).getDefaultBranch(ref, opts);
+  }
+
   async createPullRequest(repo: ProjectRepository, params: CreatePullRequestParams, opts?: RequestOptions): Promise<RemotePullRequest> {
     const ref = this.toRepoRef(repo);
     return this.getClient(ref.provider).createPullRequest(ref, params, opts);

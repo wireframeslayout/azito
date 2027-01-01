@@ -196,6 +196,7 @@ export function attach(batch?: TestBatch): void {
         findPullRequestByBranch: (repo, branch) => findPullRequest(repo, branch),
         createPullRequest: (repo, params) => createPullRequest(repo, params),
         getBranchHeadSha: (repo, branch) => getBranchHeadSha(repo, branch),
+        getDefaultBranch: async () => 'main',
         hasCredential: () => hubHasKey,
       },
     },

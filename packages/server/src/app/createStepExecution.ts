@@ -14,6 +14,7 @@ import { SqliteStepSessionRepository } from '../modules/workflows/steps/runtime/
 import { StepEndWatcher } from '../modules/workflows/steps/runtime/StepEndWatcher';
 import { StepSender } from '../modules/workflows/steps/runtime/StepSender';
 import { StepWorkspace, type StepWorkspaceDeps } from '../modules/workflows/steps/runtime/StepWorkspace';
+import { runGit } from '../modules/git/runGit';
 import { recordPullRequest } from '../modules/workflows/steps/recordPullRequest';
 import { recoverRuns } from '../modules/workflows/steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../modules/workflows/steps/SqliteStepsRunStore';
@@ -141,6 +142,12 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     warn,
     timing: deps.batch.timing,
   });
+  const headOf = async (serverName: string, path: string): Promise<string> => {
+    const transport = deps.transportFactory.getTransport(deps.serverRepo.findByName(serverName)!);
+    const found = await runGit(transport, path, ['rev-parse', 'HEAD']);
+    if (found.exitCode !== 0) throw new Error('HEAD cannot be read');
+    return found.stdout.trim();
+  };
   const runtime = new KindStepRuntime({
     db,
     partners: { agent: conversation, evaluate: conversation, threads: batchPartner(coordinator) },
@@ -152,7 +159,7 @@ export function createStepExecution(deps: StepExecutionDeps): StepExecution {
     coordinator.runChanged(run);
     if (moved === 'review' || moved === 'failed') {
       // Nothing waits for it: the provider may be slow, and the run is over whatever it answers.
-      recordPullRequest(db, run, deps.pullRequests)
+      recordPullRequest(db, run, { ...deps.pullRequests, headOf })
         .then((written) => { if (written) deps.changed(run, null); })
         // Only the status: what the provider answered may hold what is not to be logged.
         .catch((err: unknown) => warn(`[steps] the pull request of run ${run.runId} could not be looked up: ${err instanceof GitProviderHttpError ? err.status : 'no answer'}`));
