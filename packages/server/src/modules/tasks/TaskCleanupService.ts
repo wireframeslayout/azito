@@ -211,10 +211,11 @@ export class TaskCleanupService {
     const serverName = made?.serverName ?? resolveTaskServerName(task, projectServerRepo);
     const server = serverName ? serverRepo.findByName(serverName) : null;
     if (!worktreePath || !server) return null;
-    if (taskIdOfWorktreePath(platformOfProfile(transportFactory.hostProfileFor(server)), worktreePath) !== task.id) return null;
     const closing = windowRepo.findByTask(task.id).find((w) => isPrimaryTaskWindow(w));
     try {
       const files = transportFactory.getTransport(server).files();
+      // By the host's own path rules, as the removal judges it: otherwise it would be refused only after the task was stopped.
+      if (taskIdOfWorktreePath(files.platform, worktreePath) !== task.id) return null;
       const held = await folders.holderOf(server.name, files, worktreePath, { taskId: task.id, closingWindowId: closing?.id });
       return held && { path: worktreePath, ...held, unverifiable: false };
     } catch (err) {
