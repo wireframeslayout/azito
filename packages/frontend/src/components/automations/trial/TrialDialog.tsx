@@ -147,7 +147,6 @@ export default function TrialDialog({ automation, rerun, onClose, onGo }: TrialD
                   {outdated && <ChangeList changes={changesBetween(t, outdated, view)} />}
                   {issue && (
                     <>
-                      <p className="automation-strong"><VisibleText text={`#${issue.number} ${issue.title}`} /></p>
                       {issue.author !== null && <p className="automation-meta"><VisibleText text={t('fires.author', { author: issue.author })} /></p>}
                       {issue.notes.map((note) => <Notice key={note} tone="warning">{t(`trial.note.${note}`)}</Notice>)}
                       <ExternalTextCheck

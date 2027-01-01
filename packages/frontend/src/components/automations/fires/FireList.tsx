@@ -136,62 +136,64 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
   }
 
   return (
-    <section
-      ref={root}
-      className="fire-list"
-      aria-label={t('fires.label')}
-      {...{ [OWN_GUARD]: true }}
-      {...guard.handlers}
-      {...stillHandlers}
-      onPointerDownCapture={(event) => {
-        guard.handlers.onPointerDownCapture(event);
-        stillHandlers.onPointerDownCapture();
-      }}
-    >
-      <h2 className="fire-list-title">{t('fires.label')}</h2>
-      {error && (
-        <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => refresh()}>{t('retry')}</Button>}>
-          <VisibleText text={t('fires.stale')} />
-        </Notice>
-      )}
-      {group.rows.length === 0 && <EmptyState title={t('fires.empty')} />}
-      <ul className="fire-rows">
-        {group.rows.map((row) => (row.kind === 'fire' ? (
-          <li key={row.key} data-fire={row.fire.id}>
-            <FireRow
-              fire={row.fire}
-              grouped={row.grouped}
-              gone={row.gone}
-              operation={operationOf(row.fire, automation.target.kind)}
-              rerunNumber={list.fires.find((fire) => fire.id === row.fire.rerunOf)?.number}
-              busy={busy.has(row.fire.id)}
-              onOpen={() => void openFire(row.fire)}
-              onOperate={(operation) => operate(row.fire, operation)}
-            />
-          </li>
-        ) : (
-          <li key={row.key}>
-            <button
-              type="button"
-              className={`fire-group row-hover${row.gone ? ' is-gone' : ''}`}
-              aria-expanded={row.open}
-              disabled={row.gone}
-              data-press={pressValue('group', row.key, row.open)}
-              onClick={() => setOpenGroups((now) => new Set(row.open ? [...now].filter((key) => key !== row.key) : [...now, row.key]))}
-            >
-              <Icon name={row.open ? 'chevron-down' : 'chevron-right'} size={14} />
-              {t(row.more ? 'fires.skippedAtLeast' : 'fires.skipped', { count: row.count })}
-              <span className="fire-row-meta">#{row.fires[row.fires.length - 1].number}–#{row.fires[0].number}</span>
-            </button>
-          </li>
-        )))}
-      </ul>
-      {list.nextBefore !== null && (
-        <div className="fire-more">
-          {moreError && <p className="automation-error" role="alert">{refusalText(t, moreError.code, moreError.error)}</p>}
-          <Button size="sm" loading={loadingMore} data-press={pressValue('more', 'more')} onClick={() => void loadMore()}>{t('fires.more')}</Button>
-        </div>
-      )}
+    <>
+      <section
+        ref={root}
+        className="fire-list"
+        aria-label={t('fires.label')}
+        {...{ [OWN_GUARD]: true }}
+        {...guard.handlers}
+        {...stillHandlers}
+        onPointerDownCapture={(event) => {
+          guard.handlers.onPointerDownCapture(event);
+          stillHandlers.onPointerDownCapture();
+        }}
+      >
+        <h2 className="fire-list-title">{t('fires.label')}</h2>
+        {error && (
+          <Notice tone="warning" role="alert" action={<Button size="sm" onClick={() => refresh()}>{t('retry')}</Button>}>
+            <VisibleText text={t('fires.stale')} />
+          </Notice>
+        )}
+        {group.rows.length === 0 && <EmptyState title={t('fires.empty')} />}
+        <ul className="fire-rows">
+          {group.rows.map((row) => (row.kind === 'fire' ? (
+            <li key={row.key} data-fire={row.fire.id}>
+              <FireRow
+                fire={row.fire}
+                grouped={row.grouped}
+                gone={row.gone}
+                operation={operationOf(row.fire, automation.target.kind)}
+                rerunNumber={list.fires.find((fire) => fire.id === row.fire.rerunOf)?.number}
+                busy={busy.has(row.fire.id)}
+                onOpen={() => void openFire(row.fire)}
+                onOperate={(operation) => operate(row.fire, operation)}
+              />
+            </li>
+          ) : (
+            <li key={row.key}>
+              <button
+                type="button"
+                className={`fire-group row-hover${row.gone ? ' is-gone' : ''}`}
+                aria-expanded={row.open}
+                disabled={row.gone}
+                data-press={pressValue('group', row.key, row.open)}
+                onClick={() => setOpenGroups((now) => new Set(row.open ? [...now].filter((key) => key !== row.key) : [...now, row.key]))}
+              >
+                <Icon name={row.open ? 'chevron-down' : 'chevron-right'} size={14} />
+                {t(row.more ? 'fires.skippedAtLeast' : 'fires.skipped', { count: row.count })}
+                <span className="fire-row-meta">#{row.fires[row.fires.length - 1].number}–#{row.fires[0].number}</span>
+              </button>
+            </li>
+          )))}
+        </ul>
+        {list.nextBefore !== null && (
+          <div className="fire-more">
+            {moreError && <p className="automation-error" role="alert">{refusalText(t, moreError.code, moreError.error)}</p>}
+            <Button size="sm" loading={loadingMore} data-press={pressValue('more', 'more')} onClick={() => void loadMore()}>{t('fires.more')}</Button>
+          </div>
+        )}
+      </section>
       {rerun && (
         <TrialDialog
           automation={automation}
@@ -200,6 +202,6 @@ export default function FireList({ automation, isVisible, open }: FireListProps)
           onGo={(destination) => { setRerun(null); goToFix(automation, destination); }}
         />
       )}
-    </section>
+    </>
   );
 }
