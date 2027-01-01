@@ -109,7 +109,7 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
         await card(page, title).getByRole('checkbox', { name: after }).check();
       }
       await expect(dialog(page).getByRole('list', { name: '進む順' }).locator(':scope > li')).toHaveCount(3);
-      await dialog(page).getByRole('textbox', { name: '依頼文', exact: true }).fill('まとめて進める');
+      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('まとめて進める');
       await expect(dialog(page).getByRole('button', { name: '始める', exact: true })).toBeDisabled();
       await readOutsideTexts(page, 2);
       expect(await narrow(dialog(page))).toBe(true);
@@ -121,7 +121,7 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
       fs.writeFileSync(release(String(width)), '');
 
       await openDialog(page);
-      await dialog(page).getByRole('textbox', { name: '依頼文', exact: true }).fill('続きを進める');
+      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('続きを進める');
       await dialog(page).getByRole('radio', { name: /前の続き/ }).check();
       await expect(card(page, '外のイシュー甲').getByText('引き継ぐ（済み）')).toBeVisible();
       await expect(dialog(page).locator('.batch-item[data-chosen]')).toHaveCount(3);

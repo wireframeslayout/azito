@@ -141,7 +141,7 @@ const choose = async (...ids: number[]) => {
   await settle();
 };
 async function writeRequest() {
-  fireEvent.change(screen.getByRole('textbox', { name: 'Request' }), { target: { value: 'Carry them out' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /^Request (for this batch|for after the batch)/ }), { target: { value: 'Carry them out' } });
   await settle();
 }
 const press = async (element: HTMLElement) => {
@@ -256,6 +256,14 @@ describe('what waits for what', () => {
     expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
       .toEqual(['Sub 1Waits for nothing', 'Sub 2After Sub 1']);
     expect(screen.getByText(/2 at a time at most/)).toBeInTheDocument();
+  });
+});
+
+describe('the batch\'s own request', () => {
+  it('is told apart from those of the sub-threads', async () => {
+    await mount();
+    await choose(1);
+    expect(screen.getByRole('textbox', { name: 'Request for this batch (kept with the run)' })).toBeInTheDocument();
   });
 });
 

@@ -287,6 +287,10 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
   const toFix = !many || !current ? 0 : batch.unseenTexts.size
     + (preview?.problems.filter((problem) => problem.threadId !== undefined || !TO_BE_CHOSEN.has(problem.code)).length ?? 0);
   const toFirstFix = () => stepList.current?.closest('.workflow-form')?.querySelector<HTMLElement>('[data-problem], [data-marked]')?.focus();
+  // A batch's own request goes to what comes after it, not to the sub-threads. The hub asks for one also where nothing does.
+  const requestLabel = !many ? t('workflow.start.request')
+    : t(batchPreview && batchPreview.steps.every((step) => step.kind === 'threads')
+      ? 'workflow.batchStart.ownRequest' : 'workflow.batchStart.laterRequest');
   const titleOf = (id: number) => batch.candidates?.find((each) => each.threadId === id)?.title ?? `#${id}`;
   const readError = workflows.error ?? profiles.error ?? rows.error;
   const retry = () => { workflows.refresh(); profiles.refresh(); rows.refresh(); };
@@ -343,7 +347,7 @@ function StartDialog({ thread, open, place, onClose, projectId }: PlusPickerProp
         )}
         {(!workflows.data || !profiles.data || !servers) && !readError && <LoadingState />}
         {offered && <WorkflowField id={ids.workflow} list={offered} value={workflowName} onChange={setWorkflow} />}
-        <FormField label={t('workflow.start.request')} htmlFor={ids.request}>
+        <FormField label={requestLabel} htmlFor={ids.request}>
           <FormTextarea
             id={ids.request}
             rows={5}

@@ -1687,7 +1687,7 @@
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
     "batchStart": {
       "title": "Sub-threads",
-      "requestScope": "This request is used by the steps after the batch. Each sub-thread gets its own request.",
+      "requestScope": "Each sub-thread gets its own request.",
       "nested": "A sub-thread has no sub-threads of its own. Start this on the parent thread.",
       "fromIssues": "Add from issues",
       "kept": "Added sub-threads stay even if you do not start.",
@@ -1779,7 +1779,9 @@
         "onePr": "one PR at the end",
         "noPr": "no PR"
       },
-      "footSeparator": " · "
+      "footSeparator": " · ",
+      "laterRequest": "Request for after the batch (given to the later steps)",
+      "ownRequest": "Request for this batch (kept with the run)"
     }
   }
 }
