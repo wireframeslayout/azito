@@ -110,7 +110,7 @@ used (project, then global, then builtin). The screen does not write definitions
 - A git user name is needed, or the merge stops
 - Where the base branch is not the default branch, `Closes` may not close the issue
 - Where the hub has no token, the agent opens the pull request. The hub gives it the title and body, which only an instruction holds it to
-- After going back to v0.15.0-rc.3 or earlier, the progress of a run that went on from another cannot be read
+- Versions up to v0.15.0-rc.3 have no batches: stop the ones at work before you go back to one
 
 ## From `/azt-mission`
 
