@@ -22,7 +22,8 @@ export default function ExternalTextCheck({ text, request, checked, onChange, he
     <div role="group" aria-labelledby={headId} className="workflow-external-group">
       <Notice tone="warning">
         <p ref={headRef} id={headId} tabIndex={-1} className="workflow-external-label">{t('workflow.start.external')}</p>
-        <div id={textId} className="workflow-external">
+        {/* In a card the text scrolls inside it, which the keyboard has to reach. */}
+        <div id={textId} className="workflow-external" tabIndex={request === undefined ? undefined : 0}>
           <p><VisibleText text={text.title} /></p>
           <p><VisibleText text={text.description} /></p>
           {request !== undefined && request !== text.description.trim() && (

@@ -4,6 +4,8 @@
 .batch-items[aria-busy="true"] { opacity: 0.6; }
 .batch-item { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--bg); }
 .batch-item[data-chosen] { background: var(--bg-card); box-shadow: inset 0 0 0 1px var(--accent-a35); }
+.batch-item .workflow-external { max-height: 40vh; overflow-y: auto; }
+.batch-item .workflow-external:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .batch-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .batch-item-choice, .batch-after-choice, .batch-issue label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-size); cursor: pointer; }
 .batch-item-choice { flex: 1 1 200px; }
