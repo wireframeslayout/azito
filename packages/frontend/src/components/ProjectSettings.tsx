@@ -929,7 +929,7 @@ function WindowsSection({ settings: s, addWindowModal }: { settings: ReturnType<
 
 function DangerSection({ projectId }: { projectId: number }) {
   const { t } = useTranslation(['projects', 'common']);
-  const { deleteProject, deletingId } = useProjectDeletion();
+  const { deleteProject, deletingId, waiting } = useProjectDeletion();
   return (
     <div>
       <p style={{ fontSize: 'var(--font-md)', color: 'var(--text-dim)', marginBottom: 16, lineHeight: 1.5 }}>
@@ -938,6 +938,9 @@ function DangerSection({ projectId }: { projectId: number }) {
       <Button variant="danger" loading={deletingId === projectId} loadingLabel={t('settings.danger.deleting')} onClick={() => void deleteProject(projectId)}>
         {t('settings.danger.deleteProject')}
       </Button>
+      {waiting && deletingId === projectId && (
+        <p role="status" style={{ marginTop: 'var(--space-2)', fontSize: 'var(--font-sm)', color: 'var(--text-dim)' }}>{t('settings.danger.waiting')}</p>
+      )}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { isValidModelId } from '@azito/shared';
 import { HostProfileError } from '../../shared/os/hostProfile';
 import { ResourceExhaustedError } from '../servers/resources/ResourceGuard';
 import { FolderBeingRemovedError } from '../../shared/folderBeingRemoved';
+import { unclosedWindowText } from '../tasks/execution/unclosedWindowText';
 import { StartStoppedError } from '../tasks/execution/StartStoppedError';
 import { replyToExecutionGateError } from '../tasks/execution/ExecutionGate';
 import { assertLegacyContinuation, assertLegacyStart, replyToRunEngineError } from '../runs/runEngine';
@@ -367,7 +368,7 @@ const unitsRoutes: FastifyPluginCallback<UnitsRouteOptions> = (fastify, opts, do
       const stopped = executeTaskUseCase.stop(id, taskId);
       // A start takes back its window itself: whether it could is told here.
       const unstopped = stopped && taskId !== undefined ? await executeTaskUseCase.stopSettled(taskId) : null;
-      if (unstopped !== null) return reply.status(409).send({ error: unstopped, code: 'start_not_stopped' });
+      if (unstopped !== null) return reply.status(409).send({ error: unclosedWindowText(unstopped), code: 'start_not_stopped', window: unstopped });
       return { ok: true as const, stopped };
     },
   );

@@ -28,7 +28,11 @@
       "in_terminal": "open in a terminal (archiving ends Claude Code there)"
     },
     "worktreeLeft": "The work folder {{path}} is left where it is. {{reason}}",
-    "copyPath": "Copy path"
+    "copyPath": "Copy path",
+    "deleted": "Deleted",
+    "waitingForStart": "Waiting for the run that is starting to stop",
+    "openTerminal": "Open terminal",
+    "startNotStopped": "Nothing was deleted: window “{{window}}” on {{server}} of the stopped run of thread #{{thread}} is not known to have closed. Close it, then try again."
   },
   "planReview": {
     "required": "Plan review required",

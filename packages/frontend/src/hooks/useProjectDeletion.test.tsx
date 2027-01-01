@@ -87,6 +87,29 @@ describe('deleting a project', () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
+  it('says it is deleted and closes the project\'s tab when nothing stays behind', async () => {
+    mocks.apiWithStatus.mockResolvedValue({ status: 200, body: { ok: true } });
+    const closed = vi.fn();
+    window.addEventListener('azito:project-deleted', closed);
+
+    await start();
+
+    expect(mocks.toast).toHaveBeenCalledWith('settings.danger.deleted');
+    expect(closed).toHaveBeenCalledWith(expect.objectContaining({ detail: 1 }));
+    window.removeEventListener('azito:project-deleted', closed);
+  });
+
+  it('leads to the terminal of a stopped start whose window did not close', async () => {
+    mocks.apiWithStatus.mockResolvedValue({ status: 409, body: {
+      error: 'no', code: 'start_not_stopped', conversations: [], windows: [{ threadId: 3, serverName: 'local', windowName: 'g2-3', windowId: 8 }],
+    } });
+
+    await start();
+    await press('settings.danger.refused.openTerminal');
+
+    expect(mocks.openTerminal).toHaveBeenCalledWith({ serverName: 'local', windowId: 8, target: '' }, 1);
+  });
+
   it('reports another refusal and stays', async () => {
     mocks.apiWithStatus.mockResolvedValue({ status: 500, body: { error: 'refused by the hub' } });
 

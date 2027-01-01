@@ -1,3 +1,4 @@
+import { unclosedWindowSchema } from '../projectDeletion';
 import { z } from 'zod';
 import { automationFireSchema } from './automations';
 import { activeConversationSchema, archiveThreadBodySchema, apiErrorSchema, okSchema, batchOwnerShape, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema } from '../common';
@@ -168,7 +169,7 @@ export const taskRouteContract = {
     response: z.object({ ok: z.literal(true), keptWorktree: keptWorktreeSchema.optional() }),
     errors: {
       ...notFound,
-      409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.string(), worktree: keptWorktreeSchema.optional(), fires: z.array(automationFireSchema).optional() }),
+      409: apiErrorSchema.extend({ ...batchOwnerShape, code: z.string(), worktree: keptWorktreeSchema.optional(), window: unclosedWindowSchema.optional(), fires: z.array(automationFireSchema).optional() }),
     },
     query: z.object({
       /** After `worktree_unverifiable`: delete the task and leave whatever is at the worktree's place. */

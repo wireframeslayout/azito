@@ -60,7 +60,7 @@ import { threadNoteRouteContract } from './routes/threadNotes';
 export { threadNoteBodySchema, threadNoteWriteSchema } from './routes/threadNotes';
 
 export type { KeptWorktreeCode, KeptWorktreeView } from './keptWorktree';
-export type { UnendedConversationView, UnitPlaceView, ProjectLeftBehindView } from './projectDeletion';
+export type { UnclosedWindowView, UnendedConversationView, UnitPlaceView, ProjectLeftBehindView } from './projectDeletion';
 export { apiErrorSchema, fileField, invalidRequestSchema, type ApiError, type InvalidRequest } from './common';
 export { buildOpenApi, renderOpenApi } from './openapi';
 export { notificationEventSchema, type NotificationEventMessage } from './events';

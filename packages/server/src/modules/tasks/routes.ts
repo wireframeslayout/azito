@@ -17,6 +17,7 @@ import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
 import { TaskCleanupService, type KeptWorktree } from './TaskCleanupService';
+import { unclosedWindowText } from './execution/unclosedWindowText';
 import type { FolderGuard } from './FolderGuard';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
@@ -755,7 +756,9 @@ const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, do
         executeTaskUseCase.stopByTaskId(id);
         // What that start made is taken back by the start itself, which knows it.
         const unstopped = await executeTaskUseCase.stopSettled(id);
-        if (unstopped !== null) return { status: 409 as const, body: { error: `The task was not deleted: ${unstopped}`, code: 'start_not_stopped' } };
+        if (unstopped !== null) {
+          return { status: 409 as const, body: { error: `The task was not deleted: ${unclosedWindowText(unstopped)}`, code: 'start_not_stopped', window: unstopped } };
+        }
         if (!taskRepo.stepsHold(id)) {
           const started = taskRepo.findById(id);
           if (!started) return gone;

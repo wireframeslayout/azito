@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { apiErrorSchema, okSchema } from '../common';
-import { projectLeftBehindSchema, unendedConversationSchema } from '../projectDeletion';
+import { projectLeftBehindSchema, unclosedWindowSchema, unendedConversationSchema } from '../projectDeletion';
 import type { RouteDefinition } from '../route';
 import { repositoryProviderSchema, windowSchema } from './shapes';
 
@@ -90,7 +90,7 @@ export const projectRouteContract = {
     params: id,
     body: z.object({ evenIfUnreachable: z.boolean().optional() }).optional(),
     response: z.object({ ok: z.literal(true), leftBehind: projectLeftBehindSchema.optional() }),
-    errors: { 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string(), conversations: z.array(unendedConversationSchema).optional() }) },
+    errors: { 404: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string(), conversations: z.array(unendedConversationSchema).optional(), windows: z.array(unclosedWindowSchema).optional() }) },
   },
   'POST /api/projects/:id/repositories': {
     summary: 'Register a repository; the row of the same remote is reused (`reused`).',

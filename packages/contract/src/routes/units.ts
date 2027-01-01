@@ -1,3 +1,4 @@
+import { unclosedWindowSchema } from '../projectDeletion';
 import { z } from 'zod';
 import { apiErrorSchema, okSchema, runEngineErrorCodeSchema, startOutdatedErrorCodeSchema, threadArchiveErrorCodeSchema, projectClosingErrorCodeSchema, batchOwnerShape } from '../common';
 import type { RouteDefinition } from '../route';
@@ -101,7 +102,7 @@ export const unitRouteContract = {
     body: z.object({ taskId: z.number().optional() }).optional(),
     response: z.object({ ok: z.literal(true), stopped: z.boolean() }),
     /** `start_not_stopped`: the task was still starting, and its window was not seen to close. */
-    errors: { 409: apiErrorSchema },
+    errors: { 409: apiErrorSchema.extend({ window: unclosedWindowSchema.optional() }) },
   },
   'POST /api/units/:id/approve-plan': {
     summary: 'Approve or refuse the plan of a task in `phase_review`.',

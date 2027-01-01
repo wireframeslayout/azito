@@ -1,4 +1,5 @@
-import type { ProjectLeftBehindView, UnendedConversationView, UnitPlaceView } from '@azito/contract';
+import type { ProjectLeftBehindView, UnclosedWindowView, UnendedConversationView, UnitPlaceView } from '@azito/contract';
+import { unclosedWindowText } from '../modules/tasks/execution/unclosedWindowText';
 import type { ProjectClosing, ProjectClosingOptions, ProjectDeletionRefusal } from '../modules/projects/ProjectClosing';
 import type { SessionPutAway } from '../modules/sessions/SessionPutAway';
 import type { ITaskRepository } from '../modules/tasks/Task';
@@ -29,8 +30,8 @@ const stepsRefusal = (left: string[], conversations: UnendedConversationView[]):
   error: `A workflow run has not stopped: ${left.join('; ')}`, code: 'steps_still_running', conversations,
 });
 
-const startRefusal = (left: string[]): ProjectDeletionRefusal => ({
-  error: `A stopped start has not ended: ${left.join('; ')}`, code: 'start_not_stopped', conversations: [],
+const startRefusal = (windows: UnclosedWindowView[]): ProjectDeletionRefusal => ({
+  error: `A stopped start has not ended: ${windows.map(unclosedWindowText).join('; ')}`, code: 'start_not_stopped', conversations: [], windows,
 });
 
 function conversationsRefusal(left: UnendedConversationView[]): ProjectDeletionRefusal {

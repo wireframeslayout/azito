@@ -577,6 +577,9 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
   },
 };
 
+/** The key of the tab that shows a project. */
+export const projectTabKey = (projectId: number): string => TAB_KINDS.project.idOf({ projectId });
+
 export function isKindName(value: unknown): value is TabKindName {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TAB_KINDS, value);
 }

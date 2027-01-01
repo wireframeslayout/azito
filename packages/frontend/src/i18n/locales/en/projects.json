@@ -317,10 +317,10 @@
       "deleteConfirmMessage": "Delete secret \"{{name}}\"? This cannot be undone."
     },
     "danger": {
-      "description": "Deleting a project will remove all associated windows and server configurations. Tasks will remain but will no longer be linked to this project.",
+      "description": "Deleting the project also deletes the records of its threads, tasks and conversations, its server settings and its window registrations. It cannot be undone. Repositories and work folders with changes are kept.",
       "deleteProject": "Delete Project",
       "deleteConfirm": "Delete Project",
-      "deleteConfirmMessage": "Delete this project? Its conversations and runs are stopped. Work folders with changes are kept. This cannot be undone.",
+      "deleteConfirmMessage": "Delete this project? The records of its threads, tasks and conversations are deleted with it. Its runs and conversations are stopped. Repositories and work folders with changes are kept. This cannot be undone.",
       "deleting": "Deleting…",
       "refused": {
         "title": "The project was not deleted",
@@ -343,7 +343,9 @@
         "unchecked": "(could not check that it is still there)",
         "conversations": "Conversations not stopped",
         "conversation": "W-{{number}} on {{server}} is not stopped. It is ended when this hub is next started and reaches the server."
-      }
+      },
+      "deleted": "Deleted",
+      "waiting": "Waiting for the runs and conversations at work to stop"
     },
     "resourceWarning": {
       "title": "Server resources are running low",

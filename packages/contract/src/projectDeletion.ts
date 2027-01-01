@@ -28,6 +28,14 @@ export const unitPlaceSchema = z.object({
   checked: z.boolean(),
 });
 
+/** The window of a stopped start that was not seen to close (`start_not_stopped`). */
+export const unclosedWindowSchema = z.object({
+  threadId: z.number().int().positive(),
+  serverName: z.string(),
+  windowName: z.string(),
+  windowId: z.number().int().positive().nullable(),
+});
+
 /** What a deleted project has left on its servers. */
 export const projectLeftBehindSchema = z.object({
   worktrees: z.array(keptWorktreeSchema.extend({ threadId: z.number().int().positive() })),
@@ -36,6 +44,7 @@ export const projectLeftBehindSchema = z.object({
   conversations: z.array(unendedConversationSchema),
 });
 
+export type UnclosedWindowView = z.infer<typeof unclosedWindowSchema>;
 export type UnendedConversationView = z.infer<typeof unendedConversationSchema>;
 export type UnitPlaceView = z.infer<typeof unitPlaceSchema>;
 export type ProjectLeftBehindView = z.infer<typeof projectLeftBehindSchema>;

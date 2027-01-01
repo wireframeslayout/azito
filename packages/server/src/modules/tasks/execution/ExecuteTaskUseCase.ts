@@ -61,6 +61,7 @@ import { PhaseLoopRunner } from './PhaseLoopRunner';
 import { appendLogAndEmit } from './AppendLog';
 import { OutdatedStartError } from './OutdatedStartError';
 import { StartStoppedError } from './StartStoppedError';
+import type { UnclosedWindowView } from '@azito/contract';
 import { TaskNotFoundError } from './TaskNotFoundError';
 import { HttpSignalTurnCoordinator } from './HttpSignalTurnCoordinator';
 import type { SupervisorRegistry } from '../../supervisors/SupervisorRegistry';
@@ -1039,16 +1040,18 @@ export class ExecuteTaskUseCase {
    * Once no start of the task is under way and its stopped runs have ended: null, or what of a stopped start is not known to
    * have stopped. Asking again looks again.
    */
-  async stopSettled(taskId: number): Promise<string | null> {
+  async stopSettled(taskId: number): Promise<UnclosedWindowView | null> {
     await this.startingExecutions.get(taskId)?.settled;
     await this.stoppedLoopsEnded(taskId);
     const left = this.unclosedWindows.get(taskId);
     if (!left) return null;
-    const said = `task ${taskId}: its window ${left.ref.window} on ${left.server.name} is not known to have closed`;
+    const row = this.windowRepo.findByTask(taskId).find((w) => isPrimaryTaskWindow(w));
+    const unclosed = { threadId: taskId, serverName: left.server.name, windowName: left.ref.window, windowId: row?.id ?? null };
     try {
-      if (await this.resolveDriver(left.server).windowExists(left.server, left.ref)) return said;
+      if (await this.resolveDriver(left.server).windowExists(left.server, left.ref)) return unclosed;
     } catch (err) {
-      return `${said} (${err instanceof Error ? err.message : String(err)})`;
+      console.warn(`[ExecuteTask] window ${left.ref.window} of task ${taskId} could not be looked for: ${err instanceof Error ? err.message : String(err)}`);
+      return unclosed;
     }
     this.unclosedWindows.delete(taskId);
     return null;
