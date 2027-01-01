@@ -73,6 +73,7 @@ test('is told that no pull request is open, and is done once it is', async ({ pa
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
   await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).tap();
   const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
+  await dialog.getByRole('combobox', { name: 'ワークフロー' }).selectOption({ label: '開発の標準' });
   await dialog.getByRole('textbox', { name: '依頼文' }).fill(`phase:plan ship:made open-pr:${githubUrl}/open`);
   // `origin` is a folder here: the start says so, and nothing of who opens a pull request.
   await expect(dialog.getByText('origin はこのマシンのフォルダーです。', { exact: false })).toBeVisible();
