@@ -177,6 +177,18 @@ describe('the fires of an automation', () => {
     expect(screen.getAllByRole('listitem')[0].getAttribute('data-fire')).toBe('3');
   });
 
+  it('lets go of what it held where so much came that none of it is read any more', async () => {
+    fires = [aFire(2), aFire(1)];
+    await mount();
+    vi.useFakeTimers();
+    fireEvent.pointerDown(row(2), { pointerId: 1, isPrimary: true });
+    fires = Array.from({ length: 202 }, (_, index) => aFire(202 - index));
+    await notice();
+    expect(screen.queryByText('No runs yet')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(PAGE * MAX_REREAD_PAGES);
+    expect(screen.queryByRole('button', { name: 'There are new runs' })).toBeNull();
+  }, 30_000);
+
   it('asks again where the fire started while the person was asked to cancel it', async () => {
     fires = [aFire(1, { state: 'reserved' })];
     await mount();
