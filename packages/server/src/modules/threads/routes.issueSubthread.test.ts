@@ -91,6 +91,17 @@ describe('a subthread from an issue', () => {
     expect(new Set(ids).size).toBe(3);
   });
 
+  it('makes its own beside a subthread that only refers to the issue', async () => {
+    const parent = parentThread();
+    const other = threads.create({ title: 'About something else', projectId: 1, parentId: parent }).id;
+    new SqliteThreadReferenceRepository(harness.db).add(other, { kind: 'issue', target: { url: ISSUE.url } }, { kind: 'operator' });
+
+    const made = (await add(parent)).json();
+    expect(made.created).toBe(true);
+    expect(made.threadId).not.toBe(other);
+    expect((await add(parent)).json()).toEqual({ threadId: made.threadId, created: false, archived: false });
+  });
+
   it('answers the archived one instead of making another', async () => {
     const parent = parentThread();
     const { threadId } = (await add(parent)).json();
