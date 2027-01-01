@@ -1495,7 +1495,8 @@
       "pr_not_possible": "origin is a folder on this machine. The step “{{step}}” can push, but no PR can be opened.",
       "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR.",
       "pr_by_hub": "The hub opens the pull request after the step “{{step}}” (an existing one is used).",
-      "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository."
+      "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository.",
+      "pr_registered_only": "origin is a folder on this machine. The step “{{step}}” pushes there. The hub can open a PR only if the work branch is in the registered repository too."
     },
     "outcome": {
       "running": "Running",
@@ -1994,6 +1995,7 @@
         "each_other": "Each: {{workflow}} ({{count}} steps)",
         "fix_one": "On conflict: {{workflow}} ({{count}} step)",
         "fix_other": "On conflict: {{workflow}} ({{count}} steps)",
+        "maybePr": "No PR for each sub-thread. The one for the whole may not be possible.",
         "uncheckedPr": "The hub checks no PR. The agent may open one."
       },
       "issues": {
@@ -2024,6 +2026,7 @@
       "foot": {
         "onePr": "one PR at the end",
         "noPr": "no PR",
+        "maybePr": "the PR may not be possible",
         "uncheckedPr": "PR not checked by the hub"
       },
       "footSeparator": " · ",

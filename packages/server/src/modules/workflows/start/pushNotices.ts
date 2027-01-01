@@ -90,6 +90,10 @@ export async function pushNotices(snapshot: WorkflowRunSnapshot, deps: PushNotic
   try {
     const code = await withinTimeout(noticeCode(snapshot.target, deps));
     // Neither of the two leaves anything to open a PR for.
+    // A hub with a key asks the registered repository itself: a folder `origin` that is pushed on to it still gets a PR.
+    if (code === 'pr_not_possible' && openerOfPr(snapshot.target, deps) === 'pr_by_hub') {
+      return [{ code: 'pr_uncertain', stepId: step.id, registeredOnly: true }];
+    }
     const opens = !task.skipPr && code !== 'push_no_remote' && code !== 'pr_not_possible';
     return [...(code ? [code] : []), ...(opens ? [openerOfPr(snapshot.target, deps)] : [])]
       .map((said) => ({ code: said, stepId: step.id }));

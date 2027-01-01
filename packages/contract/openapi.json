@@ -121798,6 +121798,10 @@
                               },
                               "stepId": {
                                 "type": "string"
+                              },
+                              "registeredOnly": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -123259,6 +123263,10 @@
                           },
                           "stepId": {
                             "type": "string"
+                          },
+                          "registeredOnly": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [

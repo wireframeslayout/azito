@@ -176,6 +176,8 @@ export const workflowRunPreviewSchema = z.object({
     /** `pr_by_hub` / `pr_by_agent`: who opens the PR. The others say what would not go through. */
     code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain', 'pr_by_hub', 'pr_by_agent']),
     stepId: z.string(),
+    /** With `pr_uncertain`: the hub opens the PR only if the branch gets to the registered repository too. */
+    registeredOnly: z.literal(true).optional(),
   })),
 });
 

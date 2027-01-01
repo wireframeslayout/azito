@@ -23,6 +23,7 @@ import { isToBeRead, outsideKey, useBatchTarget } from './batchStart/useBatchTar
 import ExternalTextCheck from './ExternalTextCheck';
 import PendingStartView from './PendingStartView';
 import PrTarget from './PrTarget';
+import { prOutlook } from './prOutlook';
 import PushNotices from './PushNotices';
 import { problemText } from './problemText';
 import StepPreviewList, { ProblemText } from './StepPreviewList';
@@ -297,6 +298,8 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
     refresh();
   };
 
+  // A hub of before says nothing of pushing: a PR is spoken of as it was.
+  const outlook = preview ? prOutlook(preview, preview.pushes ?? true) : null;
   const stepIds = new Set(preview?.steps.map((step) => step.id));
   // A sub-thread's own reasons are said on its card; a step of a workflow that is run for each is not in the list below.
   const general = preview?.problems.filter((problem) => (problem.threadId === undefined
@@ -480,12 +483,13 @@ function StartDialog({ thread, open, place, onClose, initial, projectId }: Workf
               <BatchSummary preview={batchPreview} items={batch.selection.items} titleOf={titleOf} />
             )}
             <StepPreviewList steps={preview.steps} problems={preview.problems} marks={change?.marks} />
-            {!many && (
+            {/* Where there is nothing to open one from, or it may not come of it, the notice above says so. */}
+            {!many && (preview.target.skipPr || outlook === 'made') && (
               <p className="workflow-meta" role="status">
                 {t(preview.target.skipPr ? 'workflow.start.skipPr' : 'workflow.start.createPr')}
               </p>
             )}
-            {!many && !preview.target.skipPr && <PrTarget target={preview.target} />}
+            {!many && outlook !== 'no' && <PrTarget target={preview.target} />}
             {preview.externalText && (
               <ExternalTextCheck
                 text={preview.externalText}
