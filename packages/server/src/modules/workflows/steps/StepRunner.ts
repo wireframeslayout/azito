@@ -400,6 +400,24 @@ export class StepRunner {
     return left;
   }
 
+  /**
+   * Ends the idle processes of the conversations of a task's finished runs, before their worktree is removed. False when one
+   * of them is not at rest: something was said to it since, or it waits for someone.
+   */
+  async letGoFinished(taskId: number): Promise<boolean> {
+    for (const run of this.store.runsOf(taskId)) {
+      for (const row of this.rows.list(run.runId)) {
+        const letGo = await this.runtime.letGoAtRest(row.id).catch((err: unknown) => {
+          // A process that could not be ended is one still at work.
+          console.warn(`[steps] step row ${row.id} was not let go of: ${messageOf(err)}`);
+          return false;
+        });
+        if (!letGo) return false;
+      }
+    }
+    return true;
+  }
+
   atWorkOn(serverName: string): boolean {
     return this.store.atWorkOn(serverName);
   }
@@ -424,10 +442,13 @@ export class StepRunner {
     this.stopping.add(run.runId);
     this.looks.get(run.runId)?.abort();
     this.checks.abortRun(run.runId);
+    /** Rows that were waiting for a person: no partner of theirs is at work, and theirs may be let go of at once. */
+    const waited: number[] = [];
     await this.turn(run, () => {
       const active = this.store.isActive(run);
       for (const row of this.rows.list(run.runId)) {
         if (row.state !== 'running' && !(active && row.state === 'confirm')) continue;
+        if (row.state === 'confirm') waited.push(row.id);
         const reason = row.reason === null ? STOPPED_BY_PERSON : `${STOPPED_BY_PERSON}; ${row.reason}`;
         this.rows.update(row.id, { state: 'cancelled', reason });
         // With the row, so that a hub that goes away before the partner has stopped does not take it to have.
@@ -439,6 +460,7 @@ export class StepRunner {
       }
       return [];
     }).finally(() => this.stopping.delete(run.runId));
+    this.releaseEnded(waited);
     const left = await Promise.all(this.rows.stopPending(run.runId).map(async (id) => {
       const why = await this.cancel(id);
       const row = this.rows.get(id);
@@ -763,6 +785,8 @@ export class StepRunner {
       why = messageOf(err);
     }
     if (!this.closed) this.setStopPending(stepRowId, why !== null);
+    // Seen to have stopped: its idle process is ended too. A row still running or waiting keeps it.
+    if (why === null) this.releaseEnded([stepRowId]);
     return why;
   }
 

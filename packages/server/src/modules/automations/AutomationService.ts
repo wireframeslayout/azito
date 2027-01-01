@@ -21,6 +21,7 @@ import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationI
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import { isTimeZone, nextRunAt } from './nextRunAt';
 import { READ_REQUEST_MS, readFailure } from './issues/readOpenIssues';
+import type { AutomationWorktreeCleanup } from './AutomationWorktreeCleanup';
 import { recordDueTime } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -31,6 +32,7 @@ export interface AutomationServiceDeps extends SettingsCheckDeps {
     'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped' | 'unstartedDue' | 'cancelUnstartedDue' | 'adoptWaiting'>;
   runner: Pick<AutomationFireRunner, 'locked' | 'hold' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle' | 'discard'>;
   issues: Pick<SqliteAutomationIssueRepository, 'baselineTarget' | 'writeBaseline'>;
+  cleanup: Pick<AutomationWorktreeCleanup, 'settled' | 'worktreesLeft'>;
   baseline: Pick<IssueBaseline, 'keys'>;
   threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
@@ -221,7 +223,11 @@ export class AutomationService {
           if (running === 'stop' || this.deps.runner.runOf(fire) === null) await this.deps.runner.callOff(fire.id);
         }
         const left = running === 'stop' ? this.deps.runner.atWork(id) : [];
-        if (left.length === 0) await remove(automation);
+        if (left.length === 0) {
+          // The record of a removal under way goes with the automation: it is let finish first.
+          await this.deps.cleanup.settled(id);
+          await remove(automation);
+        }
         return left;
       });
       if (toStop.length === 0) return;
@@ -229,12 +235,13 @@ export class AutomationService {
     }
   }
 
-  fires(id: number, limit: number, before: number | null): { fires: AutomationFireView[]; nextBefore: number | null } {
+  async fires(id: number, limit: number, before: number | null): Promise<{ fires: AutomationFireView[]; nextBefore: number | null; worktreesLeft: number }> {
     this.require(id);
+    const worktreesLeft = await this.deps.cleanup.worktreesLeft(id);
     // One more than asked for says whether there is a page after this one.
     const found = this.deps.fires.page(id, limit + 1, before);
     const page = found.slice(0, limit);
-    return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null };
+    return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null, worktreesLeft };
   }
 
   /** `seen`: the state the person was shown; in another, what they agreed to is not what would be done. */

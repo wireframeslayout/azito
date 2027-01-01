@@ -1,4 +1,5 @@
 import type { IServerTransport } from '../servers/transport/ServerTransport';
+import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { combinedOutput, runGit } from './runGit';
 
 /** What is under the name a new worktree's branch would take: nothing, a branch with no commit of its own, or work. */
@@ -34,4 +35,20 @@ export async function bringToBase(transport: IServerTransport, dir: string, bran
   }
   const moved = await runGit(transport, dir, ['update-ref', ref, to, from]);
   if (moved.exitCode !== 0) throw new Error(`branch_moved: branch ${branch} moved while it was looked at. Nothing was changed: ${combinedOutput(moved).trim()}`);
+}
+
+/**
+ * Drops a branch that holds no commit of its own, that no worktree has checked out and that `origin` has not been sent.
+ * git deletes it only while it is still where it was judged. False when it stays.
+ */
+export async function dropIfEmpty(transport: IServerTransport, dir: string, branch: string, baseBranch: string): Promise<boolean> {
+  const ref = `refs/heads/${branch}`;
+  const from = await runGit(transport, dir, ['rev-parse', '--verify', '--quiet', ref]);
+  if (from.exitCode !== 0 || await leftoverBranch(transport, dir, branch, baseBranch) !== 'empty') return false;
+  // 1: `origin` has no such branch. Anything else: it has, or that cannot be told.
+  const sent = await runGit(transport, dir, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]);
+  if (sent.exitCode !== 1) return false;
+  const listed = await runGit(transport, dir, ['worktree', 'list', '--porcelain']);
+  if (listed.exitCode !== 0 || parseWorktreePorcelain(listed.stdout, transport.files().platform).some((entry) => entry.branch === branch)) return false;
+  return (await runGit(transport, dir, ['update-ref', '-d', ref, from.stdout.trim()])).exitCode === 0;
 }

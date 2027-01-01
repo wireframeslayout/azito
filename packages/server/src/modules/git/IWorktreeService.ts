@@ -29,6 +29,8 @@ export interface IWorktreeService {
    * with why it was left where it is, or null when it is gone.
    */
   removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null>;
+  /** Takes a worktree whose folder is gone out of git's list. Nothing is done while there is anything at the path. */
+  forgetMissing(workingDir: string, worktreePath: string): Promise<void>;
   /** `recorded` is what the task's record says it already has: the only folder and branch that may be replaced. */
   create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree, rules?: WorktreeRules): Promise<WorktreeInfo>;
   list(workingDir: string): Promise<WorktreeEntry[]>;

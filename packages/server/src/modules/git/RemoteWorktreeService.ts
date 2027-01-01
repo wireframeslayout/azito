@@ -241,6 +241,18 @@ export class RemoteWorktreeService implements IWorktreeService {
     await runGit(this.transport, dir, ['worktree', 'prune']);
   }
 
+  async forgetMissing(workingDir: string, worktreePath: string): Promise<void> {
+    const platform = this.transport.files().platform;
+    assertGitPathArg(platform, workingDir, 'workingDir');
+    assertGitPathArg(platform, worktreePath, 'worktreePath');
+    const dir = await this.realDirectory(workingDir);
+    if (await this.transport.files().stat(worktreePath) !== null) return;
+    const api = hostPathFor(platform);
+    if (!(await this.list(dir)).some((entry) => api.samePath(entry.path, worktreePath))) return;
+    const removed = await runGit(this.transport, dir, ['worktree', 'remove', worktreePath]);
+    if (removed.exitCode !== 0) throw new Error(`git worktree remove failed: ${combinedOutput(removed).trim()}`);
+  }
+
   async removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');

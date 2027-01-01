@@ -45,6 +45,7 @@ import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
 import { AutomationFireApproval } from '../modules/automations/AutomationFireApproval';
 import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
+import { AutomationWorktreeCleanup } from '../modules/automations/AutomationWorktreeCleanup';
 import { AutomationIssueWatch } from '../modules/automations/issues/AutomationIssueWatch';
 import { IssueBaseline } from '../modules/automations/issues/enableBaseline';
 import { SqliteAutomationIssueRepository } from '../modules/automations/issues/SqliteAutomationIssueRepository';
@@ -1483,6 +1484,22 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
   });
+  const worktreeCleanup = new AutomationWorktreeCleanup({
+    fires: automationFireRepo,
+    automations: automationRepo,
+    worktrees: taskCleanupService,
+    runs: repos.runRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    steps: stepExecution.runner,
+    gate: appServices.threadGate,
+    serverRepo: repos.serverRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    notificationBus: infra.notificationBus,
+    now: Date.now,
+    warn: (message) => console.warn(message),
+  });
   const fireRunner = new AutomationFireRunner({
     fires: automationFireRepo,
     automations: automationRepo,
@@ -1507,6 +1524,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       isBlocked: () => confirmationGate.blockedReason() !== null,
       now: Date.now,
     },
+    cleanup: worktreeCleanup,
     starter: workflowRunStarter,
     runs: repos.runRepo,
     store: new SqliteStepsRunStore(db),
@@ -1530,6 +1548,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
     preview: automationPreview,
+    cleanup: worktreeCleanup,
     issues: automationIssueRepo,
     baseline: issueBaseline,
     now: Date.now,

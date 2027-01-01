@@ -153,6 +153,29 @@ export class SqliteRunRepository {
       .get(taskId, branch) !== undefined;
   }
 
+  /** The commit the run's worktree was made from; null when this run made none, or before it was kept. */
+  worktreeBaseCommit(runId: number): string | null {
+    const row = this.db.prepare('SELECT worktree_base_commit AS commitId FROM runs WHERE id = ?').get(runId) as { commitId: string | null } | undefined;
+    return row?.commitId ?? null;
+  }
+
+  /** Whether a run of another task works, or worked, on the branch. */
+  branchOfAnotherTask(taskId: number, branch: string): boolean {
+    return this.db.prepare('SELECT 1 FROM runs WHERE task_id != ? AND worktree_branch = ? LIMIT 1').get(taskId, branch) !== undefined;
+  }
+
+  /**
+   * Takes a worktree that has been removed off the task's workflow runs, so that nothing goes on in it or points at it.
+   * Its branch stays written down.
+   */
+  forgetWorktree(taskId: number, path: string): void {
+    const found = this.db.prepare("SELECT id FROM runs WHERE task_id = ? AND engine = 'steps' AND worktree_path = ?")
+      .all(taskId, path) as Array<{ id: number }>;
+    for (const { id } of found) {
+      writeStepsRun(this.db, { taskId, runId: id }, () => this.db.prepare('UPDATE runs SET worktree_path = NULL, worktree_planned_branch = NULL WHERE id = ?').run(id));
+    }
+  }
+
   /** The branch the run of `lastWorktree` started from. */
   lastWorktreeBase(taskId: number): string | null {
     const row = this.db.prepare(`SELECT base_branch AS base FROM runs WHERE id = ${lastWorktreeRunSql('?')}`)
