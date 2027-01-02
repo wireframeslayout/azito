@@ -428,3 +428,12 @@ describe('decideNext', () => {
     }
   }, 30_000);
 });
+
+describe('a reason whose writer an earlier version did not keep', () => {
+  it('stays of unknown writer when the hub says something before it, and reads the same', () => {
+    const parts = prefixed('max_retries', reasonPartsOf('something was said', null));
+    expect(parts).toEqual([{ hub: 'max_retries', agent: null, unknown: 'something was said' }]);
+    expect(reasonPartsOf(renderReason(parts), JSON.stringify(parts))).toEqual(parts);
+    expect(renderReason(parts)).toBe('max_retries: something was said');
+  });
+});

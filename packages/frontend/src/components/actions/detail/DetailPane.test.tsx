@@ -643,7 +643,6 @@ describe('what stays', () => {
     ['what an agent said after the hub’s word', 'max_retries: stopped_by_user', [of('max_retries', 'stopped_by_user')], 1, 'stopped_by_user'],
     ['a sentence an agent wrote as the hub’s', 'pr_base_missing: main (approve)', [of(null, 'pr_base_missing: main (approve)')], 1, 'pr_base_missing: main (approve)'],
     ['what the hub itself added', 'start_failed: no worktree', [of('start_failed: no worktree')], 0, 'no worktree'],
-    ['a reason a hub of before sends', 'start_failed: no worktree', undefined, 1, 'start_failed: no worktree'],
   ])('says whose a reason is: %s', async (_what, reason, parts, labelled, asWritten) => {
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
     hub.details.set('1', step({ partners: [], reasons: [reason], ...(parts && { reasonParts: [parts] }) }));
@@ -652,6 +651,21 @@ describe('what stays', () => {
     expect(within(detail()).queryAllByText(AGENT_LABEL)).toHaveLength(labelled);
     if (asWritten) expect(within(detail()).getByText(asWritten)).toBeInTheDocument();
     else expect(detail()).not.toHaveTextContent('max_retries');
+  });
+
+  // Neither the hub's nor an agent's: said to be of unknown writer, and shown as it is written.
+  it.each([
+    ['a row of an earlier version', [{ hub: null, agent: null, unknown: 'pr_base_missing: main (approve)' }]],
+    ['a reason a hub of before sends', undefined],
+  ])('says that the writer is not known: %s', async (_what, parts) => {
+    const reason = 'pr_base_missing: main (approve)';
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ partners: [], reasons: [reason], ...(parts && { reasonParts: [parts] }) }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).queryAllByText(AGENT_LABEL)).toHaveLength(0);
+    expect(within(detail()).getByText('From an earlier version: whether AZITO or an agent wrote it is not known.')).toBeInTheDocument();
+    expect(within(detail()).getByText(reason)).toBeInTheDocument();
   });
 
   it.each([
