@@ -8,10 +8,11 @@ import { misaoTargetFor, readMisaoBundle, type MisaoBundle } from './MisaoBundle
 import { fakeBinaryFor, writeHubBundle as writeBundle } from './misaoBundleFixture';
 import { MisaoServiceService } from './MisaoServiceService';
 import { MisaoServiceError } from './MisaoServiceError';
-import { DuplicateLoadError, serviceManagerOfKind, type LaunchdDomain, type ServiceInspection, type ServiceManager } from '../serviceManager';
+import { DuplicateLoadError, type LaunchdDomain, type ServiceInspection, type ServiceManager } from '../serviceManager';
 import { MISAO_SERVICE, resolveMisaoPaths, type MisaoPaths } from './misaoPaths';
 import { readEnvValue } from '../../../shared/envFile';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
+import { serviceManagerOfKind } from '../createServiceManager';
 
 const writeHubBundle = (root: string, version: string = BUNDLED_VERSION): void => writeBundle(root, version, `#!/bin/sh\n# misao ${version}`);
 

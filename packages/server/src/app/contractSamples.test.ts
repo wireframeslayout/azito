@@ -27,7 +27,7 @@ async function buildApp() {
   apps.push(app);
   installContractCheck(app, (violation) => violations.push(violation));
   const created = vi.fn();
-  await app.register(healthRoutes, { deployModeDetector: new DeployModeDetector('/home/test', false, 'x64'), scopedAuthEnabled: false });
+  await app.register(healthRoutes, { deployModeDetector: new DeployModeDetector(false, 'x64', null), scopedAuthEnabled: false });
   await app.register(notificationRoutes, { pushSubRepo: { create: created } } as unknown as NotificationRouteOptions);
   await app.register(resourceGuardRoutes, {
     settingsRepo: { get: () => settings },

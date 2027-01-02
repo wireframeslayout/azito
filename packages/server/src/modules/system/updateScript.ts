@@ -11,9 +11,9 @@ import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schta
 import { getBundleRoot } from '../../shared/releaseInfo';
 import { UPDATE_RUN_DEADLINE_MS, UpdateStateManager, updateSucceededLine, type UpdateState, type UpdateStep } from './UpdateStateManager';
 import { computeLocalSha256, readSha256FromSumsFile } from '../servers/agent-deploy/integrityVerifier';
-import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind, type ServiceManager } from './serviceManager';
+import { HUB_SERVICE, runCommand, type AnyServiceManagerKind, type ServiceManager } from './serviceManager';
 import { ownershipMessage } from './serviceOwnership';
-import { createServiceManager } from './createServiceManager';
+import { createServiceManager, serviceManagerOfKind } from './createServiceManager';
 import type { UpdateBackend } from './updateBackend';
 import { createUnixUpdateBackend } from './unixUpdateBackend';
 import { healthUrlOf, waitForHealthyVersion } from './updateHealth';

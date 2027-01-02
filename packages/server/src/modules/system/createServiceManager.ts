@@ -4,7 +4,17 @@ import { runCommandSpec, runHostOf } from '../../shared/exec/runCommandSpec';
 import { rawRunnerOf } from '../../shared/os/taskScheduler/schtasks';
 import { MISAO_SERVICE } from './misao/misaoPaths';
 import { DEFAULT_TASK_SCHEDULER_TIMING, createWindowsServiceManager } from './windowsServiceManager';
-import { serviceManagerOfKind, type CommandRunner, type ServiceManager, type ServiceSpec } from './serviceManager';
+import { DEFAULT_LAUNCHD_TIMING, LaunchdServiceManager, SystemdServiceManager, type CommandRunner, type ServiceManager, type ServiceManagerKind, type ServiceSpec } from './serviceManager';
+import { ownedServiceManager } from './serviceOwnership';
+
+/**
+ * The systemd / launchd manager of one service, for the install at `prefix` (the update script is told which kind the hub runs
+ * under). The only way the hub makes one: it refuses to change a service that is not that install's (see `serviceOwnership.ts`).
+ */
+export function serviceManagerOfKind(kind: ServiceManagerKind, spec: ServiceSpec, run: CommandRunner, host: Pick<HostEnv, 'homeDir' | 'uid'>, prefix: string | null): ServiceManager {
+  const manager = kind === 'systemd' ? new SystemdServiceManager(run, spec, host.homeDir) : new LaunchdServiceManager(run, spec, host.homeDir, host.uid, DEFAULT_LAUNCHD_TIMING);
+  return ownedServiceManager(manager, spec, prefix);
+}
 
 export type ServiceManagerResult = { manager: ServiceManager } | { error: HostProfileError };
 

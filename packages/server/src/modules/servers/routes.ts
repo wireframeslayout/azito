@@ -16,6 +16,7 @@ import type { RouteResponse } from '@azito/contract';
 import type { MuxCapabilities, MuxDriverKind, MuxStatusItem, MuxWorkspace } from '@azito/shared';
 import { checkTmuxStatus, describeDefaultMuxProblem, misaoStatusItem } from './muxStatus';
 import { probeOutput, resolveOsName } from './installProbe';
+import { buildCommandSpec } from '../../shared/exec/commandSpec';
 import type { AgentInstaller, InstallProgress } from './agent-deploy/AgentInstaller';
 import type { AgentBundler } from './agent-deploy/AgentBundler';
 import type { AgentHostRecorder } from './agent-deploy/AgentHostRecorder';
@@ -788,7 +789,12 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
           const revision = sameRelease ? getPlaywrightChromiumRevision() : null;
           // A Windows host has no sh: the probe is PowerShell, started as a program.
           const probe = osName === 'Windows_NT'
-            ? (script: string) => transport.run({ file: 'powershell.exe', args: powershellEncodedArgs(script) })
+            ? async (script: string) => {
+              const result = await transport.run(buildCommandSpec('powershell.exe', powershellEncodedArgs(script), { timeoutMs: 20_000, maxOutputBytes: 64 * 1024 }));
+              // A probe that failed says nothing about whether a browser is there.
+              if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `the probe ended with code ${result.exitCode}`);
+              return result;
+            }
             : (command: string) => transport.exec(command);
           const stdout = await probeChromium(probe, osName, revision);
           return parseChromiumInstall(stripTerminalArtifacts(stdout), revision);

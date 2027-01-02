@@ -9,12 +9,12 @@ import {
   SystemdServiceManager,
   isServiceManagerKind,
   limitToBackgroundSession,
-  serviceManagerOfKind,
   type CommandResult,
   type CommandRunner,
   type LaunchdTiming,
 } from '../serviceManager';
 import { MISAO_SERVICE } from '../misao/misaoPaths';
+import { serviceManagerOfKind } from '../createServiceManager';
 
 function recorder(results: Record<string, Partial<CommandResult>> = {}): { run: CommandRunner; calls: string[] } {
   const calls: string[] = [];

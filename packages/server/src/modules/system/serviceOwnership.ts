@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import type { ServiceManager, ServiceSpec } from './serviceManager';
+import type { ServiceManager, ServiceOwnership, ServiceSpec } from './serviceManager';
+
+export type { ServiceOwnership };
 
 /**
  * THE rule for the services of this machine (systemd units and launchd agents of the hub and of misao), whose names are one per
@@ -10,17 +12,11 @@ import type { ServiceManager, ServiceSpec } from './serviceManager';
  * own folder (real paths compared). One that points elsewhere, or that cannot be read, is left alone and both places are named.
  * With no definition, the service is not installed.
  *
- * Every systemd / launchd manager the hub builds is wrapped by {@link ownedServiceManager} (`serviceManagerOfKind` does it), so a
+ * Every systemd / launchd manager the hub builds is wrapped by {@link ownedServiceManager} (`serviceManagerOfKind` in createServiceManager.ts does it), so a
  * caller cannot operate another install's service by forgetting to ask. The shell copy of the rule for what runs without a hub
  * bundle is `service_owner` in install.sh and cli-wrapper.sh. The Windows tasks are judged by their launcher / action
  * (`windowsHubOperations`, `refuseTaskOfAnotherRoot`).
  */
-export type ServiceOwnership =
-  | { kind: 'absent' }
-  | { kind: 'same'; place: string }
-  | { kind: 'different'; registered: string; own: string }
-  | { kind: 'unknown'; reason: string; own: string | null };
-
 export class ServiceOwnershipError extends Error {
   constructor(readonly ownership: ServiceOwnership, message: string) {
     super(message);
@@ -47,7 +43,8 @@ function commandWords(kind: ServiceManager['kind'], definition: string): string[
 
 /** `<place>` of a word naming a program under `<place>/<hub|misao>/<current|version>/`. */
 export function placeOfDefinition(kind: ServiceManager['kind'], folder: ServiceSpec['folder'], definition: string): string | null {
-  const program = new RegExp(`^(/.*)/${folder}/(?:current|v?\\d+\\.\\d+\\.\\d+[^/]*)/[^/]+$`);
+  // Either separator: the same code is exercised on a Windows runner with its paths.
+  const program = new RegExp(`^(.+)[\\\\/]${folder}[\\\\/](?:current|v?\\d+\\.\\d+\\.\\d+[^\\\\/]*)[\\\\/][^\\\\/]+$`);
   for (const word of commandWords(kind, definition)) {
     const place = program.exec(word)?.[1];
     if (place !== undefined) return place;

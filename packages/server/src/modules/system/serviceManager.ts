@@ -4,7 +4,6 @@ import path from 'path';
 import { execFile } from 'child_process';
 import type { MisaoServiceState } from '@azito/shared';
 import type { HostEnv } from '../../shared/os/hostEnv';
-import { ownedServiceManager, type ServiceOwnership } from './serviceOwnership';
 
 /**
  * How a service on THIS host (the one the hub runs on) is managed. 'source' has no service manager, so it is not
@@ -21,6 +20,13 @@ export function isServiceManagerKind(value: string): value is ServiceManagerKind
 
 /** The launchd domain a job lives in: the per-user GUI session (`gui/<uid>`) or the per-user background domain (`user/<uid>`). */
 export type LaunchdDomain = 'gui' | 'user';
+
+/** Whose a registered service definition is, for the install that asks (the rule: `serviceOwnership.ts`). */
+export type ServiceOwnership =
+  | { kind: 'absent' }
+  | { kind: 'same'; place: string }
+  | { kind: 'different'; registered: string; own: string }
+  | { kind: 'unknown'; reason: string; own: string | null };
 
 /** The service definitions of one service: the hub itself, or misao. */
 export interface ServiceSpec {
@@ -392,10 +398,4 @@ export class LaunchdServiceManager implements ServiceManager {
       await this.bootstrapUser();
     }
   }
-}
-
-/** The service manager of a known kind (the update script is told which one the hub runs under). */
-export function serviceManagerOfKind(kind: ServiceManagerKind, spec: ServiceSpec, run: CommandRunner, host: Pick<HostEnv, 'homeDir' | 'uid'>, prefix: string | null): ServiceManager {
-  const manager = kind === 'systemd' ? new SystemdServiceManager(run, spec, host.homeDir) : new LaunchdServiceManager(run, spec, host.homeDir, host.uid, DEFAULT_LAUNCHD_TIMING);
-  return ownedServiceManager(manager, spec, prefix);
 }

@@ -2,9 +2,10 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HUB_SERVICE, serviceManagerOfKind, type ServiceManager, type ServiceSpec } from './serviceManager';
+import { HUB_SERVICE, type ServiceManager, type ServiceSpec } from './serviceManager';
 import { MISAO_SERVICE } from './misao/misaoPaths';
 import { ServiceOwnershipError } from './serviceOwnership';
+import { serviceManagerOfKind } from './createServiceManager';
 
 // POSIX paths: systemd and launchd definitions.
 describe.skipIf(process.platform === 'win32')('a service of this machine and the install that asks', () => {

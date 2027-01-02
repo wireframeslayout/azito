@@ -13,7 +13,8 @@ vi.mock('child_process', () => ({
 
 import { isReleaseMode } from '../../../shared/releaseInfo';
 import { DeployModeDetector } from '../DeployModeDetector';
-import { HUB_SERVICE, serviceManagerOfKind, type ServiceManager } from '../serviceManager';
+import { HUB_SERVICE, type ServiceManager } from '../serviceManager';
+import { serviceManagerOfKind } from '../createServiceManager';
 
 const mockedIsReleaseMode = vi.mocked(isReleaseMode);
 const mockedExecFileSync = vi.mocked(execFileSync);
@@ -91,7 +92,7 @@ describe('DeployModeDetector', () => {
     const detector = new DeployModeDetector(false, 'x64', service(platform === 'linux' ? 'systemd' : 'launchd', '/home/u/.azito'));
     expect(detector.detect()).toBe('source');
     expect(detector.canUpdate()).toBe(false);
-    expect(detector.getDisabledReason()).toContain('/home/u/.azito');
+    expect(detector.getDisabledReason()).toContain(path.resolve('/home/u/.azito'));
   });
 
   it('getDisabledReason explains source, and is null for both service managers', () => {
