@@ -110,15 +110,16 @@ beforeEach(async () => {
 describe('the tabs inside a thread', () => {
   it('draw no row for the conversations alone', async () => {
     await mount([]);
-    // The screen's row and the thread's conversations.
-    expect(screen.getAllByRole('tablist')).toHaveLength(2);
+    // The screen's row alone: one conversation is not a choice.
+    expect(screen.getAllByRole('tablist')).toHaveLength(1);
     expect(screen.queryByRole('tab', { name: 'Chat' })).toBeNull();
     expect(screen.getByText('conversation 1')).toBeInTheDocument();
   });
 
-  it('open a conversation to the right from its menu, with the conversations not closable', async () => {
+  it('open a conversation to the right from the heading\'s menu, with the conversations not closable', async () => {
     await mount([]);
-    await menu('Talk 1', 'Open to the right');
+    await click(screen.getByRole('button', { name: 'Thread menu' }));
+    await click(screen.getByRole('menuitem', { name: 'Open to the right' }));
     expect(tab('Chat')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Close Chat' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close Talk 1' })).toBeInTheDocument();
@@ -131,9 +132,9 @@ describe('the tabs inside a thread', () => {
     const field = input();
     expect(within(tab('Thread 1')).getByText('Unsaved')).toBeInTheDocument();
     expect(getUnsavedWork()).toEqual(['a.md']);
-    await menu('a.md', 'Move down');
+    await menu('a.md', 'Split down');
     await menu('a.md', 'Move up');
-    await menu('a.md', 'Move right');
+    await menu('a.md', 'Split right');
     await click(tab('Thread 2'));
     await click(tab('Thread 1'));
     expect(input()).toBe(field);
@@ -189,7 +190,7 @@ describe('the tabs inside a thread', () => {
   it('watch the whole thread whichever pane is touched, and nothing while a global page covers them', async () => {
     const rendered = await mount();
     await click(tab('a.md'));
-    await menu('a.md', 'Move right');
+    await menu('a.md', 'Split right');
     expect(mocks.setWatchedThreadId).toHaveBeenLastCalledWith(1);
     expect(mocks.setActiveTabId).toHaveBeenLastCalledWith('storage-file:1:a.md');
     await act(async () => { rendered.rerender(view(true)); });

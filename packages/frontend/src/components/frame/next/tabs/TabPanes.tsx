@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { findPaneByTab, listPanes, type DropZone, type PaneNode } from '../../../../hooks/paneLayoutTree';
 import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { usePaneRects } from '../../../../hooks/usePaneRects';
-import ContextMenu, { useContextMenu } from '../../../ContextMenu';
+import ContextMenu, { useContextMenu, type ContextMenuItem } from '../../../ContextMenu';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { hasBackBar } from '../mobile/destinations';
 import MobileBackBar from '../mobile/MobileBackBar';
@@ -16,7 +16,7 @@ import { MIN_PANE_HEIGHT_PX, MIN_PANE_PX, paneView } from './paneView';
 import TabHost from './TabHost';
 import TabListSheet from './TabListSheet';
 import { TabSwitcherContext } from './tabSwitcherContext';
-import type { Side } from './tabsState';
+import { neighborPane, type Side } from './tabsState';
 import { useContainerSize } from './useContainerSize';
 import type { NextTabs } from './useNextTabs';
 import { useTabDrag } from './useTabDrag';
@@ -32,13 +32,16 @@ function RowAction({ icon, label, disabledReason, onClick }: { icon: IconName; l
 }
 
 const EDGES: Record<'row' | 'col', Side[]> = { row: ['left', 'right'], col: ['top', 'bottom'] };
+/** The sides a tab can be split off to: the others only take it back to a pane that is there. */
+const SPLIT_LABELS: Partial<Record<Side, string>> = { right: 'frame.next.tabs.menuSplitRight', bottom: 'frame.next.tabs.menuSplitDown' };
+const SPLIT_ICONS: Partial<Record<Side, IconName>> = { right: 'split-h', bottom: 'split-v' };
 const MOVE_LABELS: Record<Side, string> = {
   right: 'frame.next.tabs.moveRight',
   left: 'frame.next.tabs.moveLeft',
   bottom: 'frame.next.tabs.moveDown',
   top: 'frame.next.tabs.moveUp',
 };
-const MENU_ORDER: Side[] = ['right', 'left', 'bottom', 'top'];
+const MENU_ORDER: Side[] = ['right', 'bottom', 'left', 'top'];
 
 interface TabPanesProps {
   tabs: NextTabs;
@@ -46,12 +49,14 @@ interface TabPanesProps {
   nested?: { scope: string; isVisible: boolean };
   /** At the very end of every pane's row; `isNarrow`: the panes are shown as one. */
   rowEnd?: (paneId: string, isNarrow: boolean) => ReactNode;
+  /** Right after the last tab of every pane's row. */
+  afterTabs?: (paneId: string) => ReactNode;
   /** A global page stands over the tabs: none of them is seen. */
   covered?: boolean;
 }
 
 /** The tabs in one pane or several: a row of tabs for each, and their content laid over them. */
-export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProps) {
+export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: TabPanesProps) {
   const { t } = useTranslation('workspace');
   const rects = usePaneRects();
   const size = useContainerSize(rects.containerRef);
@@ -112,34 +117,60 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
     }
   };
 
-  const openMenu = (key: string, x: number, y: number) => {
-    const { endLabel } = tabs.items.find((item) => item.key === key)!;
-    const moves = MENU_ORDER.filter((side) => sides.includes(side)).map((side) => ({
-      label: t(MOVE_LABELS[side]),
-      disabled: !canMove(key, side),
-      title: view.isNarrow ? t('frame.next.tabs.narrow') : undefined,
+  /** Why a tab cannot go to that side; null when it can. */
+  const moveRefusal = (key: string, side: Side): string | null => (view.isNarrow ? t('frame.next.tabs.narrow')
+    : tabs.items.length < 2 ? t('frame.next.tabs.needTwo')
+      : !tabs.canMove(key, side) ? t('frame.next.tabs.noRoom') : null);
+
+  const menuMove = (key: string, side: Side): ContextMenuItem[] => {
+    const paneId = findPaneByTab(tabs.layout.root, key)!.id;
+    const splits = !neighborPane(tabs.layout.root, paneId, side) ? SPLIT_LABELS[side] : undefined;
+    // With no pane on that side and none to be made there, there is nothing to offer.
+    if (!SPLIT_LABELS[side] && !canMove(key, side)) return [];
+    const refusal = moveRefusal(key, side);
+    return [{
+      label: t(splits ?? MOVE_LABELS[side]),
+      icon: <Icon name={SPLIT_ICONS[side] ?? (side === 'left' ? 'arrow-left' : 'arrow-up')} size={14} />,
+      disabled: refusal !== null,
+      title: refusal ?? undefined,
       onClick: () => moveTo(key, side),
-    }));
+    }];
+  };
+
+  const openMenu = (key: string, x: number, y: number) => {
+    const { closable, endLabel } = tabs.items.find((item) => item.key === key)!;
+    // The row as it is on screen.
+    const pane = findPaneByTab(view.root, key)!;
+    const others = pane.tabIds.filter((other) => other !== key && tabs.items.find((item) => item.key === other)!.closable);
+    const closing: ContextMenuItem[] = [
+      ...(closable ? [{ label: t('frame.next.tabs.menuClose'), icon: <Icon name="close" size={14} />, onClick: () => closeIn(key, pane.id) }] : []),
+      {
+        label: t('frame.next.tabs.closeOthers'),
+        disabled: others.length === 0,
+        onClick: () => {
+          follow.moved(key);
+          tabs.closeOthers(key, others);
+        },
+      },
+    ];
+    const moves = MENU_ORDER.filter((side) => sides.includes(side)).flatMap((side) => menuMove(key, side));
     const end = endLabel === null ? [] : [
       { label: '', separator: true, onClick: () => {} },
       {
         label: endLabel,
         danger: true,
         onClick: () => {
-          follow.closed(key, findPaneByTab(view.root, key)!.id);
+          follow.closed(key, pane.id);
           tabs.end(key);
         },
       },
     ];
-    showAt(x, y, [...moves, ...end]);
+    showAt(x, y, [...closing, ...moves, ...end]);
   };
 
-  const splitAction = (side: Side, icon: IconName, label: string) => {
-    const reason = view.isNarrow ? t('frame.next.tabs.narrow')
-      : tabs.items.length < 2 ? t('frame.next.tabs.needTwo')
-        : !tabs.canMove(tabs.activeId!, side) ? t('frame.next.tabs.noRoom') : null;
-    return <RowAction icon={icon} label={label} disabledReason={reason} onClick={() => moveTo(tabs.activeId!, side)} />;
-  };
+  const splitAction = (side: Side, icon: IconName, label: string) => (
+    <RowAction icon={icon} label={label} disabledReason={moveRefusal(tabs.activeId!, side)} onClick={() => moveTo(tabs.activeId!, side)} />
+  );
 
   const rowAction = (pane: PaneNode) => {
     // A narrow screen has no room for buttons that cannot be used.
@@ -231,6 +262,7 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
             activeId={pane.activeTabId}
             label={rowLabel(pane)}
+            afterTabs={afterTabs?.(pane.id)}
             actions={endOfRow(pane)}
             onSelect={tabs.select}
             onEnter={enter}

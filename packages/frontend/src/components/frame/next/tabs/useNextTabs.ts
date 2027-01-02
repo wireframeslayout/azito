@@ -12,7 +12,7 @@ import type { IconName } from '../../../ui/Icon';
 import { listNames, useReportUnsavedNames } from '../../unsavedWork';
 import { publishTabs, setServerAliases, withdrawTabs } from './openTabs';
 import { publishActiveTab } from '../mobile/activeTabStore';
-import { kindFor, TAB_KINDS, projectTabKey } from './tabKinds';
+import { closeDirtyQuestion, kindFor, TAB_KINDS, projectTabKey } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
 import { UPPER_RULES, type TabRules } from './tabRules';
@@ -57,6 +57,8 @@ export interface NextTabs {
   select: (key: string) => void;
   /** `through`: what takes the tab away once it may go, where something is to be done first. */
   close: (key: string, through?: RemoveThrough) => void;
+  /** Closes those of `keys` that can be closed, asking once for all that is unsaved, and selects `keep`. */
+  closeOthers: (keep: string, keys: readonly string[]) => void;
   /** Closes the tab and ends what it shows (`TabKind.end`), once asked. */
   end: (key: string) => void;
   /** Reorders within the pane of the tab. */
@@ -298,6 +300,23 @@ export function useTabSet(config: TabSetConfig): TabSet {
       .then((ok) => { if (ok) through(() => remove(key)); })
       .finally(() => { asking.current = false; });
   }, [confirm, remove, t]);
+  const closeOthers = useCallback((keep: string, keys: readonly string[]) => {
+    const closing = itemsRef.current.filter((i) => keys.includes(i.key) && i.closable);
+    if (asking.current || closing.length === 0) return;
+    const removeAll = () => {
+      setState((current) => selectTab(closing.reduce((next, item) => closeTab(next, item.key), current), keep));
+      closing.forEach((item) => setDirty(item.key, false));
+    };
+    const unsaved = closing.flatMap((item) => item.unsaved);
+    if (unsaved.length === 0) {
+      removeAll();
+      return;
+    }
+    asking.current = true;
+    void confirm({ ...closeDirtyQuestion(listNames(unsaved, t), t), danger: true })
+      .then((ok) => { if (ok) removeAll(); })
+      .finally(() => { asking.current = false; });
+  }, [confirm, setDirty, setState, t]);
   const end = useCallback((key: string) => {
     const tab = itemsRef.current.find((i) => i.key === key)?.tab;
     if (tab?.status !== 'ok' || asking.current) return;
@@ -322,7 +341,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const watchedId = shown?.status === 'ok' && !failed.has(shown.key) ? watched.get(shown.key) ?? kindFor(shown).watchedId(shown.data) : null;
 
   return {
-    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
+    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, closeOthers, end, move,
     moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setHidesRow, setWatched, setFailed,
   };
 }

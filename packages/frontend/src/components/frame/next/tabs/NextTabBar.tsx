@@ -15,6 +15,8 @@ interface NextTabBarProps {
   activeId: string | null;
   /** Names the row. */
   label: string;
+  /** Right after the last tab. */
+  afterTabs?: ReactNode;
   /** Controls at the end of the row. */
   actions: ReactNode;
   onSelect: (key: string) => void;
@@ -33,7 +35,7 @@ interface NextTabBarProps {
  * reorder, and Shift+F10 opens the menu. Dropping is left to the pane around the row.
  */
 export default function NextTabBar({
-  scope, items, activeId, label, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
+  scope, items, activeId, label, afterTabs, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
 }: NextTabBarProps) {
   const { t } = useTranslation('workspace');
   const { attachRef, elRef } = useTabStripScrolling(activeId);
@@ -130,7 +132,8 @@ export default function NextTabBar({
           );
         })}
       </div>
-    {actions && <div className="next-tabbar-actions">{actions}</div>}
+      {afterTabs}
+      {actions && <div className="next-tabbar-actions">{actions}</div>}
     </div>
   );
 }

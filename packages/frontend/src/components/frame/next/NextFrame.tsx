@@ -63,7 +63,25 @@ export default function NextFrame() {
     <div className={bare ? 'next-frame is-bare' : 'next-frame'} inert={listed}>
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
-          <TabPanes tabs={tabs} covered={covered} />
+          <TabPanes
+            tabs={tabs}
+            covered={covered}
+            afterTabs={isMobile || readOnly ? undefined : (paneId) => (
+              <button
+                type="button"
+                className="next-tab-action icon-btn"
+                aria-label={t('frame.next.newThreadButton')}
+                title={t('frame.next.newThreadButton')}
+                onClick={() => {
+                  // The new one goes to the pane whose "+" this is.
+                  tabs.focusPane(paneId);
+                  openNewThread({});
+                }}
+              >
+                <Icon name="plus" size={16} />
+              </button>
+            )}
+          />
         ) : (
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
             <EmptyState

@@ -103,7 +103,7 @@ describe('two panes of tabs', () => {
     expect(rows()).toEqual([['b.md', 'a.md']]);
     same();
 
-    await menu('a.md', 'Move right');
+    await menu('a.md', 'Split right');
     await click(button('Stop splitting'));
     expect(rows()).toEqual([['b.md', 'a.md']]);
     same();
@@ -151,6 +151,41 @@ describe('two panes of tabs', () => {
     act(() => tabs.moveTo(id('a.md'), 'right'));
     await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard and close' }));
     expect(rows()).toEqual([['b.md', 'c.md']]);
+  });
+});
+
+describe('the menu of a tab closes tabs', () => {
+  it('closes the one it was opened on', async () => {
+    mount('a.md', 'b.md');
+    await menu('b.md', 'Close');
+    expect(rows()).toEqual([['a.md']]);
+  });
+
+  it('closes the others of its row alone, and selects it', async () => {
+    mount('a.md', 'b.md', 'c.md', 'd.md');
+    await click(button('Split right'));
+    await menu('c.md', 'Close other tabs');
+    // 'a.md' went to the pane of its own before: it stays.
+    expect(rows()).toEqual([['c.md'], ['a.md']]);
+    expect(tab('c.md')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('c.md')).toHaveFocus();
+  });
+
+  it('asks once for all that is unsaved, and closes nothing when refused', async () => {
+    mount('a.md', 'b.md', 'c.md');
+    fireEvent.change(input('a.md'), { target: { value: 'half' } });
+    await click(tab('b.md'));
+    fireEvent.change(input('b.md'), { target: { value: 'half' } });
+    await menu('c.md', 'Close other tabs');
+    const question = screen.getByRole('alertdialog');
+    expect(question).toHaveTextContent('a.md');
+    expect(question).toHaveTextContent('b.md');
+    await click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(rows()).toEqual([['a.md', 'b.md', 'c.md']]);
+
+    await menu('c.md', 'Close other tabs');
+    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard and close' }));
+    expect(rows()).toEqual([['c.md']]);
   });
 });
 
@@ -207,13 +242,13 @@ describe('the keyboard alone', () => {
     expect(screen.getByRole('button', { name: 'Split right' })).toBeEnabled();
   });
 
-  const disabledItems = () => screen.getAllByRole('menuitem').map((item) => (item as HTMLButtonElement).disabled);
+  const offered = () => screen.getAllByRole('menuitem').map((item) => [item.textContent, !(item as HTMLButtonElement).disabled]);
 
   it('offers what cannot be done as disabled with one tab', async () => {
     mount('a.md');
     expect(button('Split right')).toBeDisabled();
     await press(tab('a.md'), 'F10', { shiftKey: true });
-    expect(disabledItems()).toEqual([true, true]);
+    expect(offered()).toEqual([['Close', true], ['Close other tabs', false], ['Split right', false]]);
   });
 
   it('opens the menu of a tab on a long press, which moves it', async () => {
@@ -222,7 +257,7 @@ describe('the keyboard alone', () => {
     fireEvent.touchStart(tab('b.md'), { touches: [{ clientX: 5, clientY: 5 }] });
     await act(async () => { vi.advanceTimersByTime(500); });
     vi.useRealTimers();
-    await click(screen.getByRole('menuitem', { name: 'Move right' }));
+    await click(screen.getByRole('menuitem', { name: 'Split right' }));
     expect(rows()).toEqual([['a.md'], ['b.md']]);
   });
 
@@ -231,6 +266,6 @@ describe('the keyboard alone', () => {
     await resizeTo(400);
     expect(button('Split right')).toBeDisabled();
     await act(async () => { fireEvent.contextMenu(tab('b.md')); });
-    expect(disabledItems()).toEqual([true, true]);
+    expect(offered()).toEqual([['Close', true], ['Close other tabs', true], ['Split right', false]]);
   });
 });
