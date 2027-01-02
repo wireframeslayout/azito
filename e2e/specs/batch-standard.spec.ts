@@ -159,7 +159,27 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
   expect(shown('own.txt')).toBe('own\n');
 });
 
-test('keeps leftovers out of the pull request of a repository with no .gitignore, takes the new sources in, and stops for neither', async () => {
+/**
+ * Approves only what this run is meant to ask: the plans, and once `review` says so the review of the whole. Anything else
+ * that waits, a step that failed among them, fails the test.
+ */
+async function approveExpected(answered: string[], review: boolean): Promise<void> {
+  const { items } = await get<{ items: Array<{ source: string; itemId: string; rev: string }> }>('/waiting-items');
+  for (const item of items) {
+    if (answered.includes(`${item.itemId}:${item.rev}`)) continue;
+    if (item.source !== 'run_step') throw new Error(`Unexpected: ${JSON.stringify(item)}`);
+    const { detail } = await get<{ detail: { stepId: string; reasons: string[]; question: string | null } }>(`/waiting-items/run_step/${item.itemId}`);
+    const isReview = detail.stepId === 'review';
+    if ((detail.stepId !== 'plan' && !isReview) || detail.reasons.length > 0 || detail.question !== null) {
+      throw new Error(`Unexpected: ${JSON.stringify(detail)}`);
+    }
+    if (isReview && !review) continue;
+    await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, openedDetail: true, answer: { action: 'approve' } });
+    answered.push(`${item.itemId}:${item.rev}`);
+  }
+}
+
+test('keeps leftovers out of the pull request of a repository with no .gitignore, takes the new sources in, and stops for neither', async ({ page }) => {
   test.setTimeout(900_000);
   const { id: parent } = await post<{ id: number }>('/threads', { title: '残りかす', projectId: hub.projectId });
   const items = [];
@@ -177,15 +197,25 @@ test('keeps leftovers out of the pull request of a repository with no .gitignore
 
   const answered: string[] = [];
   const deadline = Date.now() + 600_000;
-  for (;;) {
-    const now = await progress();
-    if (now.status === 'review') break;
-    if (Date.now() > deadline || now.status === 'failed' || now.steps[0].items?.some((item) => item.state === 'confirm')) {
-      throw new Error(JSON.stringify(now));
+  const until = async (met: (now: Progress) => boolean, review: boolean): Promise<void> => {
+    for (;;) {
+      const now = await progress();
+      if (met(now)) return;
+      if (Date.now() > deadline || now.status === 'failed' || now.steps[0].items?.some((item) => item.state === 'confirm')) {
+        throw new Error(JSON.stringify(now));
+      }
+      await approveExpected(answered, review);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    await answerWaiting(hub, answered);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  };
+  await until((now) => now.steps[1].status === 'confirm', false);
+  // Where the person approves the whole, what each sub-thread left out is to be read.
+  await openThread(page, parent);
+  await page.getByRole('tab', { name: 'ワークフロー' }).click();
+  for (const name of ['c', 'd']) {
+    await expect(page.locator('.batch-run-item').getByText(`__pycache__/${name}.pyc`)).toBeVisible({ timeout: 60_000 });
   }
+  await until((now) => now.status === 'review', true);
 
   expect(github.pulls).toHaveLength(opened + 1);
   const files = execFileSync('git', ['-C', origin, 'ls-tree', '-r', '--name-only', github.pulls.at(-1)!.head], { encoding: 'utf8' }).split('\n');

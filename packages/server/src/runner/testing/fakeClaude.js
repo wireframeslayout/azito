@@ -303,11 +303,12 @@ async function pushStep(message, asked) {
     git('commit', '-qm', 'fake ship');
     git('push', '-q', 'origin', 'HEAD');
   }
-  if (/\brun-push\b/.test(asked)) {
+  // Only a push step names the script.
+  const script = /`([^`]+scripts\/push\.sh)`/.exec(asked)?.[1];
+  if (script && /\brun-push\b/.test(asked)) {
     for (const [, file] of asked.matchAll(/\bforgot:([\w./-]+)/g)) {
       if (message.includes(JSON.stringify(file))) git('add', '--', file);
     }
-    const script = /`([^`]+scripts\/push\.sh)`/.exec(asked)[1];
     log({ push: execFileSync('bash', [script], { encoding: 'utf8', env: { ...process.env, AZITO_COMMIT_MESSAGE: 'fake push', AZITO_SKIP_PR: '1' } }) });
   }
   const openPr = /\bopen-pr:(\S+)/.exec(asked);
