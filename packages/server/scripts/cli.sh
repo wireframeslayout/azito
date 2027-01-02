@@ -13,20 +13,10 @@ case "${1:-}" in
     fi
     exec "${CURRENT}/run.sh"
     ;;
-  stop)
-    if [ "$(uname -s)" = "Linux" ]; then
-      systemctl --user stop azito 2>/dev/null || echo "Service not running or not installed"
-    elif [ "$(uname -s)" = "Darwin" ]; then
-      # The bundled CLI picks the launchd domain (gui/<uid>, or user/<uid> when nobody is logged in on the screen).
-      exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service stop
-    fi
-    ;;
-  status)
-    if [ "$(uname -s)" = "Linux" ]; then
-      systemctl --user status azito --no-pager 2>/dev/null || echo "Service not installed"
-    elif [ "$(uname -s)" = "Darwin" ]; then
-      exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service status
-    fi
+  stop|status)
+    # Through the bundled CLI on Linux too: it refuses to operate a service that is registered for another install
+    # (and picks the launchd domain on macOS).
+    exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service "$1"
     ;;
   token)
     shift

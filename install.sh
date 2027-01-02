@@ -699,7 +699,7 @@ ENVEOF
   chmod 600 "$ENV_TMP"
   mv "$ENV_TMP" "$ENV_FILE"
   ENV_TMP=""
-  if hub_service_runs; then
+  if service_definition_matches_prefix >/dev/null 2>&1 && hub_service_runs; then
     echo "A new .env was created. The running hub uses this token once it is restarted."
   fi
   if [ -n "$TS_DNS" ]; then
@@ -772,15 +772,42 @@ if [ -f "\${CURRENT}/cli.sh" ]; then
   exec bash "\${CURRENT}/cli.sh" "\$@"
 fi
 
+# The service has one name on a machine, and the versions this part runs do not check whose it is.
+require_own_service() {
+  local definition target registered
+  if [ "\$(uname -s)" = "Linux" ]; then
+    definition="\$HOME/.config/systemd/user/azito.service"
+  else
+    definition="\$HOME/Library/LaunchAgents/com.azito.hub.plist"
+  fi
+  if [ ! -f "\$definition" ]; then
+    echo "Service not installed"
+    exit 0
+  fi
+  if [ "\$(uname -s)" = "Linux" ]; then
+    target=\$(sed -n 's/^ExecStart=//p' "\$definition")
+  else
+    target=\$(sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/s#.*<string>\(.*\)</string>.*#\1#p' "\$definition")
+  fi
+  target="\${target%%\$'\n'*}"
+  registered=\$(cd "\${target%/run.sh}" 2>/dev/null && pwd -P) || registered=""
+  if [ "\$registered" != "\$(cd "\$CURRENT" && pwd -P)" ]; then
+    echo "The AZITO service is registered for \${target:-an unknown location}, not this install at \${AZITO_PREFIX}; nothing was done." >&2
+    exit 1
+  fi
+}
+
 case "\${1:-}" in
   start)
     if [ "\$(uname -s)" = "Darwin" ]; then
       # Through the service (the bundled CLI picks the launchd domain), not a second hub in the foreground beside it.
+      require_own_service
       exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service start
     fi
     exec "\${CURRENT}/run.sh"
     ;;
   stop)
+    require_own_service
     if [ "\$(uname -s)" = "Linux" ]; then
       systemctl --user stop azito 2>/dev/null || echo "Service not running or not installed"
     elif [ "\$(uname -s)" = "Darwin" ]; then
@@ -789,6 +816,7 @@ case "\${1:-}" in
     fi
     ;;
   status)
+    require_own_service
     if [ "\$(uname -s)" = "Linux" ]; then
       systemctl --user status azito --no-pager 2>/dev/null || echo "Service not installed"
     elif [ "\$(uname -s)" = "Darwin" ]; then
@@ -805,6 +833,7 @@ case "\${1:-}" in
     ;;
   service)
     shift
+    case "\${1:-}" in start|stop|restart|reload|status) require_own_service ;; esac
     exec "\${CURRENT}/node" "\${CURRENT}/azito-hub.cjs" service "\$@"
     ;;
   version)

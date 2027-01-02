@@ -10,8 +10,13 @@ const SCRIPTS = path.join(REPO, 'packages/server/scripts');
 const read = (file: string): string => fs.readFileSync(file, 'utf-8').replace(/\r\n/g, '\n');
 const sha = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
 const current = read(path.join(SCRIPTS, 'cli-wrapper.sh'));
-/** What install.sh of v0.12 / v0.13 wrote: today's script without the hand-over. */
-const released = current.replace(/# v0\.14 and later carry[\s\S]*?\nfi\n\n/, '');
+/** What install.sh of v0.14 wrote: today's script without the check of whose service it operates. */
+const handOver = current
+  .replace(/# The service has one name[\s\S]*?\n}\n\n/, '')
+  .replace(/^ +require_own_service\n/gm, '')
+  .replace(/^ +case "\$\{1:-}" in start\|.*require_own_service ;; esac\n/m, '');
+/** What install.sh of v0.12 / v0.13 wrote: the same without the hand-over. */
+const released = handOver.replace(/# v0\.14 and later carry[\s\S]*?\nfi\n\n/, '');
 
 let dir: string;
 let host: CliWrapperHost;
@@ -45,6 +50,12 @@ describe('the installed azito script', () => {
     expect(read(installed)).toBe(current);
     expect(inspectCliWrapper(host)).toBe('current');
     if (process.platform !== 'win32') expect(fs.statSync(installed).mode & 0o111).not.toBe(0);
+  });
+
+  it('replaces the hand-over form that v0.14 wrote', () => {
+    fs.writeFileSync(installed, handOver);
+    expect(updateCliWrapper(host)).toBe('outdated');
+    expect(read(installed)).toBe(current);
   });
 
   it('is left alone when it is not one', () => {

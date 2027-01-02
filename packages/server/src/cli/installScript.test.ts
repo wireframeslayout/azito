@@ -699,6 +699,7 @@ chmod +x "$destination/node"
     }
 
     it('stops and reports the status on macOS through the bundled CLI (launchd domain chosen there), not launchctl directly', () => {
+      register('Darwin', path.join(dir, 'prefix'));
       expect(runWrapper('Darwin', 'stop').status).toBe(0);
       expect(runWrapper('Darwin', 'status').status).toBe(0);
       expect(calls()).toEqual([
@@ -710,6 +711,7 @@ chmod +x "$destination/node"
     it('starts through the service on macOS (no second hub in the foreground beside it), and keeps run.sh in the foreground on Linux', () => {
       fs.mkdirSync(path.join(dir, 'prefix', 'hub', 'current'), { recursive: true });
       stub(path.join(dir, 'prefix', 'hub', 'current', 'run.sh'));
+      register('Darwin', path.join(dir, 'prefix'));
       expect(runWrapper('Darwin', 'start').status).toBe(0);
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service start`]);
 
@@ -719,24 +721,50 @@ chmod +x "$destination/node"
       expect(calls()).toEqual(['run.sh ']);
     });
 
-    it('keeps using systemctl on Linux', () => {
+    function register(os_: 'Darwin' | 'Linux', prefix: string): void {
+      fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
+      const run = `${prefix}/hub/current/run.sh`;
+      const file = os_ === 'Linux'
+        ? path.join(dir, '.config', 'systemd', 'user', 'azito.service')
+        : path.join(dir, 'Library', 'LaunchAgents', 'com.azito.hub.plist');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, os_ === 'Linux'
+        ? `[Service]\nExecStart=${run}\n`
+        : `<dict>\n  <key>ProgramArguments</key>\n  <array>\n    <string>${run}</string>\n  </array>\n</dict>\n`);
+    }
+
+    it('keeps using systemctl on Linux for the service registered for its own prefix', () => {
+      register('Linux', path.join(dir, 'prefix'));
       runWrapper('Linux', 'stop');
       runWrapper('Linux', 'status');
       expect(calls()).toEqual(['systemctl --user stop azito', 'systemctl --user status azito --no-pager']);
     });
 
+    it.runIf(process.platform !== 'win32').each([
+      ['Linux', 'stop'], ['Linux', 'status'], ['Linux', 'service restart'], ['Darwin', 'stop'], ['Darwin', 'start'],
+    ] as const)('on %s does not run `%s` against a service registered for another prefix', (os_, command) => {
+      register(os_, path.join(dir, '.azito'));
+      const result = runWrapper(os_, command);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(path.join(dir, '.azito'));
+      expect(calls()).toEqual([]);
+    });
+
     it('passes `azito service ...` to the bundled CLI', () => {
+      register('Darwin', path.join(dir, 'prefix'));
       runWrapper('Darwin', 'service reload');
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
     });
 
     it('uses the prefix captured by the installed wrapper when AZITO_PREFIX is absent, even if ~/.azito also exists', () => {
+      register('Darwin', path.join(dir, 'prefix'));
       runWrapper('Darwin', 'service reload', false);
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
     });
 
     it('keeps spaces in its captured prefix when AZITO_PREFIX is absent', () => {
       const prefix = path.join(dir, 'install prefix');
+      register('Darwin', prefix);
       runWrapper('Darwin', 'service reload', false, prefix);
       expect(calls()).toEqual([`node ${prefix}/hub/current/azito-hub.cjs service reload`]);
     });
@@ -931,6 +959,27 @@ chmod +x "$destination/node"
 });
 
 // No PowerShell runs here: what install.ps1 says is read from its text, and it runs as a whole on Windows CI.
+describe.runIf(process.platform !== 'win32')('cli.sh', () => {
+  it.each([
+    ['Linux', 'stop'], ['Linux', 'status'], ['Darwin', 'stop'], ['Darwin', 'status'],
+  ])('on %s sends `%s` through the bundled CLI, which checks whose service it is', (os_, command) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azc-'));
+    try {
+      const log = path.join(dir, 'calls.log');
+      for (const name of ['node', 'systemctl']) {
+        fs.writeFileSync(path.join(dir, name), `#!/bin/bash\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
+      }
+      fs.writeFileSync(path.join(dir, 'uname'), `#!/bin/bash\necho ${os_}\n`, { mode: 0o755 });
+      fs.copyFileSync(path.resolve(__dirname, '..', '..', 'scripts', 'cli.sh'), path.join(dir, 'cli.sh'));
+      const result = spawnSync('bash', [path.join(dir, 'cli.sh'), command], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, encoding: 'utf-8' });
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.readFileSync(log, 'utf-8').trim()).toBe(`node ${dir}/azito-hub.cjs service ${command}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('install.ps1', () => {
   const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.ps1'), 'utf-8').replaceAll('\r\n', '\n');
 

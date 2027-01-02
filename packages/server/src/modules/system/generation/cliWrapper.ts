@@ -17,12 +17,14 @@ export interface CliWrapperHost {
   bundleRoot: string;
 }
 
-/** SHA-256 (LF line ends) of every released form: install.sh of v0.3, v0.11 and v0.12; install.ps1 of v0.12. */
+/** SHA-256 (LF line ends) of every released form: install.sh of v0.3, v0.11, v0.12 and v0.14; install.ps1 of v0.12. */
 export const RELEASED_WRAPPERS: ReadonlySet<string> = new Set([
   'adcd9e3de2b9869b1f911de61605fbd89204e4df12af27b360a77fe106057783',
   'b8f253bfaec62c61f201d2451a8030b779f5d7370ce5fd9d3c7323462945ab9f',
   'bcb39e052d6ebb20f61748504e8ea4691409faecbabbebc0e47c6a39fd7ec397',
   'bd168b7a07e1118f15e149059e993cbe54580aae3a852749de471d631798ca08',
+  // The hand-over form without the check of whose service an older version would operate.
+  'fa7633560f11f462ac9d23fc082010c8df52e3af2610689cd09692f7adb31f26',
 ]);
 
 function wrapperPaths(host: CliWrapperHost): { installed: string; source: string } | null {
