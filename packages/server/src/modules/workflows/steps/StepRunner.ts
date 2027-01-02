@@ -459,12 +459,15 @@ export class StepRunner {
       }
       return [];
     }).finally(() => this.stopping.delete(run.runId));
-    await this.releaseEnded(waited);
-    const left = await Promise.all(this.rows.stopPending(run.runId).map(async (id) => {
-      const why = await this.cancel(id);
-      const row = this.rows.get(id);
-      return why === null || !row ? null : describeRow(row.stepId, this.store.sessionNumberOfRow(id), why);
-    }));
+    // Beside each other: a process slow to end must not hold up the stop of a partner at work.
+    const [left] = await Promise.all([
+      Promise.all(this.rows.stopPending(run.runId).map(async (id) => {
+        const why = await this.cancel(id);
+        const row = this.rows.get(id);
+        return why === null || !row ? null : describeRow(row.stepId, this.store.sessionNumberOfRow(id), why);
+      })),
+      this.releaseEnded(waited),
+    ]);
     // Told again once partners are seen to have stopped: what waits for that need not look for itself.
     if (!this.closed && left.some((said) => said === null)) this.changed(run, null);
     return left.filter((said) => said !== null);
