@@ -130,7 +130,9 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
   const created = createServiceManager(host, HUB_SERVICE, runCommand, resolveInstallPrefix(context.bundleRoot));
   if ('error' in created) throw created.error;
   const manager: ServiceManager = created.manager;
-  if (!manager.isInstalled()) {
+  // systemd / launchd. A service registered for another install is none of this one's: rolled back like an install without one.
+  const ownership = manager.ownership?.();
+  if (!manager.isInstalled() || ownership?.kind === 'different') {
     return {
       stop: async () => console.log('No hub service is installed: the hub has to be stopped by hand.'),
       start: async () => {
@@ -141,8 +143,7 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
   }
   if (manager.kind !== 'taskscheduler') {
     // Refused before anything is switched, not when the service is to be stopped.
-    const ownership = manager.ownership!();
-    if (ownership.kind !== 'same') throw new Error(ownershipMessage(ownership, 'hub'));
+    if (ownership?.kind !== 'same') throw new Error(ownershipMessage(ownership!, 'hub'));
     return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
   }
   const hub = resolveWindowsHub(host, context);

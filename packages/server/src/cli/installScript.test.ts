@@ -1081,6 +1081,32 @@ describe.runIf(process.platform !== 'win32')('cli.sh', () => {
   });
 });
 
+// The source checkout's daemon scripts write and remove the same unit name as a release install.
+describe.runIf(process.platform !== 'win32')('deploy/daemon-*.sh', () => {
+  it.each(['daemon-install.sh', 'daemon-uninstall.sh'])('%s leaves a unit of another install alone', (script) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azd-'));
+    try {
+      const log = path.join(dir, 'calls.log');
+      for (const name of ['systemctl', 'loginctl', 'npm', 'ss', 'curl', 'sleep']) {
+        fs.writeFileSync(path.join(dir, name), `#!/bin/bash\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
+      }
+      const unit = path.join(dir, '.config', 'systemd', 'user', 'azito.service');
+      fs.mkdirSync(path.dirname(unit), { recursive: true });
+      const theirs = '[Service]\nExecStart=/home/u/.azito/hub/current/run.sh\n';
+      fs.writeFileSync(unit, theirs);
+
+      const result = spawnSync('bash', [path.resolve(path.dirname(INSTALL_PATH), 'deploy', script)], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, encoding: 'utf-8' });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('belongs to another install');
+      expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '').toBe('');
+      expect(fs.readFileSync(unit, 'utf-8')).toBe(theirs);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('install.ps1', () => {
   const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.ps1'), 'utf-8').replaceAll('\r\n', '\n');
 
