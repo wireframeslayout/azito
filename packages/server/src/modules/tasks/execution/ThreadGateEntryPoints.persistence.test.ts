@@ -369,7 +369,7 @@ function buildWorld(): World {
     logRepo,
     routeOptions: () => ({
       taskTempFiles,
-      folders: UNGUARDED_FOLDERS,
+      taskCleanupService: cleanup,
       taskRepo,
       muxDriverRegistry,
       projectRepo,
