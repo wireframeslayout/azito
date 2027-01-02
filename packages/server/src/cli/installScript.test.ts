@@ -907,7 +907,8 @@ chmod +x "$destination/node"
         || ((kind === 'v0.14–rc.4 unmarked wrapper' || kind === 'v0.13 unmarked wrapper') && (defaultPrefix || !homeHub));
       const expectedPath = useGlobal ? globalCli : separateCli;
       expect(fs.existsSync(expectedPath), `${kind}, default=${defaultPrefix}, homeHub=${homeHub}: expected ${expectedPath}`).toBe(true);
-      expect(fs.readFileSync(expectedPath, 'utf-8')).toContain('# AZITO install prefix:');
+      // The script written (or rewritten) names this install.
+      expect(fs.readFileSync(expectedPath, 'utf-8')).toContain(`# AZITO install prefix real: ${canonicalPrefix}\n`);
       if (hasGlobalCli && !useGlobal) expect(fs.readFileSync(globalCli, 'utf-8')).toBe(original);
     }
   }, 60000);
