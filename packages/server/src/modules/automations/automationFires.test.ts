@@ -136,7 +136,7 @@ async function deleteThread(threadId: number, query = '') {
     threadGate: gate,
     threadConversations: new ThreadConversations(db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
-    deleteThread: threadDeletion(service),
+    deleteThread: threadDeletion(service, threads, { emit: () => {} }),
   };
   await routes.register(tasksRoutes, {
     ...options, taskCleanupService: new TaskCleanupService({ ...options, folders: UNGUARDED_FOLDERS } as unknown as TaskCleanupDeps),
