@@ -18,7 +18,8 @@ export default function WaitingBand({ waiting, label, action, onGo }: WaitingBan
         : (
           <div className="waiting-band">
             <span>{label}</span>
-            <Button size="sm" variant="primary" onClick={onGo}>{action}</Button>
+            {/* Not a primary one: its surface is the band's own, and its words would not read on the two of them. */}
+            <Button size="sm" onClick={onGo}>{action}</Button>
           </div>
         ))}
     </div>

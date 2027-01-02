@@ -130,7 +130,8 @@
 .subagent-bar-row > .btn { flex-shrink: 0; min-width: var(--touch-target); }
 .subagent-bar-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .waiting-band-button { width: 100%; margin-top: var(--space-2); }
-.waiting-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); font-size: var(--font-sm); }
+/* The same surface as the band of a subagent's view, which is a primary button (`.btn-primary`). */
+.waiting-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: var(--space-2) var(--space-3) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--accent-a15); font-size: var(--font-sm); }
 .subagent-open { align-self: flex-start; margin-top: var(--space-1); }
 
 /* Who a message names: chips under the input, and tokens inside a sent message. */
