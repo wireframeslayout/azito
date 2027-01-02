@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
 import { pressValue } from '../../hooks/usePressGuard';
-import { SIDEBAR_KEY } from '../frame/next/sidebar/useSidebarLayout';
+import { SIDEBAR_KEY, useClosedSections } from '../frame/next/sidebar/useSidebarLayout';
 import ThreadTree from './ThreadTree';
 import { aChat, aThread, at } from './testThreads';
 
@@ -469,4 +469,49 @@ it('reads the run being looked at no more than once a second however often it is
   expect(reads()).toBe(before + 1);
   shown.mockRestore();
   vi.useRealTimers();
+});
+
+const onAdd = vi.fn();
+function Sectioned() {
+  const sections = useClosedSections();
+  return <ThreadTree sections={{ ...sections, threadsMenu: null, onAddAutomation: onAdd }} />;
+}
+async function mountSectioned() {
+  const router = createMemoryRouter([{ path: '*', element: <Sectioned /> }]);
+  render(<RouterProvider router={router} />);
+  return { redraw: () => act(async () => { await router.navigate(`/?r=${Math.random()}`, { replace: true }); }) };
+}
+const heading = (name: string) => screen.getByRole('button', { name });
+
+it('folds each of its two parts under a heading, and keeps that on the device', async () => {
+  await mountSectioned();
+  expect(screen.getByRole('tree', { name: 'Threads' })).toBeInTheDocument();
+  expect(screen.getByText('No automations')).toBeInTheDocument();
+  await act(async () => { fireEvent.click(heading('Threads')); });
+  expect(heading('Threads')).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('tree')).toBeNull();
+  expect(JSON.parse(localStorage.getItem(SIDEBAR_KEY)!)).toMatchObject({ closedSections: ['threads'] });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add an automation' })); });
+  expect(onAdd).toHaveBeenCalled();
+});
+
+it('names a row by what it shows, and reaches its menu by a button that is no part of the name', async () => {
+  await mountSectioned();
+  const row = screen.getByRole('treeitem', { name: /thread 1/ });
+  expect(row).not.toHaveAccessibleName(/Menu of/);
+  const more = within(row).getByRole('button', { name: 'Menu of thread 1' });
+  expect(more).toHaveAttribute('tabindex', row.getAttribute('tabindex')!);
+  await act(async () => { fireEvent.click(more); });
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(screen.getByRole('menuitem', { name: 'Open' })).toBeInTheDocument();
+});
+
+it('does what the press began on, although a row arrives above and the click lands elsewhere', async () => {
+  const { redraw } = await mountSectioned();
+  fireEvent.pointerDown(heading('Automations'), { pointerId: 1, isPrimary: true });
+  mocks.list = listed([aThread(5), aThread(1)]);
+  await redraw();
+  await act(async () => { fireEvent.click(screen.getByRole('treeitem', { name: /thread 1/ })); });
+  expect(mocks.open).not.toHaveBeenCalled();
+  expect(heading('Automations')).toHaveAttribute('aria-expanded', 'false');
 });

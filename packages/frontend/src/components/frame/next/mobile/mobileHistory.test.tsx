@@ -87,4 +87,23 @@ describe('the history of the narrow screen', () => {
     const { now } = mount('/?thread=3', 0);
     expect(now().list).toBe(false);
   });
+
+  it('goes back once however often "back" is pressed', async () => {
+    const { router, now } = mount();
+    window.history.replaceState({ idx: 1 }, '');
+    await run(() => layers.showList());
+    await run(() => { void router.navigate('/?a', { state: {} }); });
+    await run(() => { layers.back(); layers.back(); });
+    expect(now().list).toBe(true);
+    await run(() => { void router.navigate(-1); });
+    expect(now().list).toBe(false);
+    window.history.replaceState(null, '');
+  });
+
+  it('goes to the list where the app has no entry behind this one', async () => {
+    window.history.replaceState(null, '');
+    const { now } = mount();
+    await run(() => layers.back());
+    expect(now().list).toBe(true);
+  });
 });
