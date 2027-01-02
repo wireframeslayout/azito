@@ -31,28 +31,30 @@ const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
 
 interface TranscriptAnchor {
   uuid: string;
+  blockIndex: number;
   top: number;
   immediate: boolean;
-  startedAt: number;
+  previousScrollHeight: number;
+  previousScrollTop: number;
 }
 
-function transcriptEntryElement(container: HTMLElement, uuid: string): HTMLElement | null {
+function transcriptEntryElement(container: HTMLElement, uuid: string, blockIndex: number): HTMLElement | null {
   return [...container.querySelectorAll<HTMLElement>('[data-transcript-entry]')]
-    .find((element) => element.dataset.transcriptEntry === uuid) ?? null;
+    .find((element) => element.dataset.transcriptEntry === uuid && Number(element.dataset.transcriptBlockIndex) === blockIndex) ?? null;
 }
 
-function findVisibleTranscriptAnchor(container: HTMLElement): { uuid: string; top: number } | null {
+function findVisibleTranscriptAnchor(container: HTMLElement): { uuid: string; blockIndex: number; top: number } | null {
   const bounds = container.getBoundingClientRect();
   const xs = [0.25, 0.5, 0.75].map((part) => bounds.left + bounds.width * part);
-  let first: { uuid: string; top: number } | null = null;
+  let first: { uuid: string; blockIndex: number; top: number } | null = null;
   for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
     for (const x of xs) {
       const hit = document.elementsFromPoint(x, y).find((element) => container.contains(element));
-      const row = hit?.closest<HTMLElement>('[data-transcript-entry]');
+      const row = hit?.closest<HTMLElement>('[data-transcript-entry][data-transcript-block-index]');
       if (!row || !container.contains(row)) continue;
       const rect = row.getBoundingClientRect();
       if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
-      if (!first || rect.top < first.top) first = { uuid: row.dataset.transcriptEntry!, top: rect.top };
+      if (!first || rect.top < first.top) first = { uuid: row.dataset.transcriptEntry!, blockIndex: Number(row.dataset.transcriptBlockIndex), top: rect.top };
     }
     if (first && first.top <= y) break;
   }
@@ -163,7 +165,6 @@ export default function TranscriptLog({
   const anchorObserverRef = useRef<ResizeObserver | null>(null);
   const anchorStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastUserScrollIntentRef = useRef(Number.NEGATIVE_INFINITY);
   const anchorCompensationTopRef = useRef<number | null>(null);
   const [showInherited, setShowInherited] = useState(false);
   // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
@@ -208,14 +209,13 @@ export default function TranscriptLog({
       const container = containerRef.current;
       if (!container) return;
       const visible = findVisibleTranscriptAnchor(container);
-      if (!visible) return;
-      const now = performance.now();
-      const current = pendingAnchorRef.current;
       pendingAnchorRef.current = {
-        uuid: visible.uuid,
-        top: visible.top,
+        uuid: visible?.uuid ?? '',
+        blockIndex: visible?.blockIndex ?? -1,
+        top: visible?.top ?? 0,
         immediate: true,
-        startedAt: current?.startedAt ?? now,
+        previousScrollHeight: container.scrollHeight,
+        previousScrollTop: container.scrollTop,
       };
     },
     appended: (count) => {
@@ -231,18 +231,19 @@ export default function TranscriptLog({
     lastScrollTopRef.current = el.scrollTop;
     const anchor = pendingAnchorRef.current;
     const compensationTop = anchorCompensationTopRef.current;
-    if (compensationTop !== null && Math.abs(el.scrollTop - compensationTop) <= 1) {
+    if (compensationTop !== null && el.scrollTop === compensationTop) {
       anchorCompensationTopRef.current = null;
-    } else if (anchor && lastUserScrollIntentRef.current >= anchor.startedAt) {
+    } else if (anchor) {
+      anchorCompensationTopRef.current = null;
       const visible = findVisibleTranscriptAnchor(el);
-      if (visible) pendingAnchorRef.current = { ...anchor, uuid: visible.uuid, top: visible.top, immediate: false };
+      if (visible) {
+        pendingAnchorRef.current = { ...anchor, ...visible, immediate: false };
+      } else {
+        stopAnchorTracking();
+      }
     }
     if (nearBottomRef.current) setNewCount(0);
-  }, []);
-
-  const noteUserScrollIntent = useCallback(() => {
-    lastUserScrollIntentRef.current = performance.now();
-  }, []);
+  }, [stopAnchorTracking]);
 
   // 上方向ページングのトリガー: センチネル（先頭に置いたダミー要素）がスクロールコンテナ内で
   // 可視になったら loadOlder を呼ぶ。hasOlder/inFlight の判定は loadOlder 内部で行う。
@@ -284,14 +285,15 @@ export default function TranscriptLog({
     if (!anchor?.immediate) return;
     const container = containerRef.current;
     if (!container) return;
-    const row = transcriptEntryElement(container, anchor.uuid);
-    if (!row) {
-      stopAnchorTracking();
-      return;
-    }
-    const delta = row.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(delta) > 0.5) {
-      container.scrollTop += delta;
+    const row = anchor.uuid ? transcriptEntryElement(container, anchor.uuid, anchor.blockIndex) : null;
+    if (row) {
+      const delta = row.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) > 0.5) {
+        container.scrollTop += delta;
+        anchorCompensationTopRef.current = container.scrollTop;
+      }
+    } else {
+      container.scrollTop = anchor.previousScrollTop + (container.scrollHeight - anchor.previousScrollHeight);
       anchorCompensationTopRef.current = container.scrollTop;
     }
     pendingAnchorRef.current = { ...anchor, immediate: false };
@@ -304,7 +306,7 @@ export default function TranscriptLog({
         if (!current || !scrollContainer) return;
         if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
         anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
-        const currentRow = transcriptEntryElement(scrollContainer, current.uuid);
+        const currentRow = transcriptEntryElement(scrollContainer, current.uuid, current.blockIndex);
         if (!currentRow) {
           stopAnchorTracking();
           return;
@@ -396,11 +398,6 @@ export default function TranscriptLog({
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
-        onWheel={noteUserScrollIntent}
-        onTouchMove={noteUserScrollIntent}
-        onKeyDown={(event) => {
-          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) noteUserScrollIntent();
-        }}
         {...markPresses}
       >
         <div className="transcript-column">

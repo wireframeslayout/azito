@@ -52,7 +52,7 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
     uuid: `anchor-${turn}-${role}`,
     type: role,
     timestamp: new Date(Date.UTC(2025, 0, 1, 0, turn % 24)).toISOString(),
-    blocks: [{ kind: 'text', text: role === 'user' ? `question ${turn}` : `${turn === 984 ? marker : `e2e-anchor-line-${turn}`}\n\n\`\`\`ts\n${Array.from({ length: 12 }, (_, line) => `const value${line} = ${turn};`).join('\n')}\n\`\`\`\n\n| turn | value |\n| --- | --- |\n| ${turn} | anchor |` },
+    blocks: role === 'user' ? [{ kind: 'text', text: `question ${turn}` }] : [{ kind: 'text', text: turn === 968 ? '' : `answer ${turn}` }, { kind: 'text', text: `${turn === 968 ? marker : `e2e-anchor-line-${turn}`}\n\n\`\`\`ts\n${Array.from({ length: 12 }, (_, line) => `const value${line} = ${turn};`).join('\n')}\n\`\`\`\n\n| turn | value |\n| --- | --- |\n| ${turn} | anchor |` },
       ...(role === 'assistant' && turn % 2 === 0 ? [{ kind: 'media', mediaId: `anchor-image-${turn}`, mediaType: 'image/png', size: 68, name: 'anchor.png', state: 'ready' }] : [])],
   });
   const pageEntries = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => {
@@ -107,7 +107,7 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
     for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
       for (const x of xs) {
         const hit = document.elementsFromPoint(x, y).find((candidate) => element.contains(candidate));
-        const found = hit?.closest<HTMLElement>('[data-transcript-entry]') ?? null;
+        const found = hit?.closest<HTMLElement>('[data-transcript-entry][data-transcript-block-index]') ?? null;
         if (!found) continue;
         const rect = found.getBoundingClientRect();
         if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
@@ -116,15 +116,15 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
       if (row && row.getBoundingClientRect().top <= y) break;
     }
     if (!row) throw new Error('No visible transcript row can be used as an anchor');
-    if (!row.dataset.transcriptEntry || !row.textContent?.match(/e2e-anchor-line-\d+/)) throw new Error('Visible row has no stable marker');
-    return { uuid: row.dataset.transcriptEntry, top: row.getBoundingClientRect().top };
+    if (!row.dataset.transcriptEntry || !row.textContent?.includes('e2e-anchor-')) throw new Error('Visible row has no stable marker');
+    return { uuid: row.dataset.transcriptEntry, blockIndex: Number(row.dataset.transcriptBlockIndex), top: row.getBoundingClientRect().top };
   });
   const response = app.waitForResponse((candidate) => candidate.url().includes('/transcript?') && new URL(candidate.url()).searchParams.has('before'));
   const imageLoaded = app.waitForResponse((candidate) => candidate.url().endsWith('/e2e-anchor-image'));
   releasePages.shift()?.();
   await response;
   await imageLoaded;
-  const row = log.locator(`[data-transcript-entry="${anchor.uuid}"]`).first();
+  const row = log.locator(`[data-transcript-entry="${anchor.uuid}"][data-transcript-block-index="${anchor.blockIndex}"]`).first();
   await expect(row).toBeVisible();
   await expect.poll(async () => row.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), anchor.top), { timeout: 10_000 })
     .toBeLessThanOrEqual(2);

@@ -12,7 +12,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 const { drawn } = vi.hoisted(() => ({ drawn: vi.fn() }));
 vi.mock('./styles/BubbleEntry', () => ({ default: ({ group }: { group: { entries: Array<{ uuid: string; blocks: Array<{ text?: string }> }> } }) => {
   drawn();
-  return <>{group.entries.map((entry) => <p key={entry.uuid} data-transcript-entry={entry.uuid}>{entry.blocks.map((block) => block.text).join('')}</p>)}</>;
+  return <>{group.entries.flatMap((entry) => entry.blocks.map((block, blockIndex) => <p key={`${entry.uuid}-${blockIndex}`} data-transcript-entry={entry.uuid} data-transcript-block-index={blockIndex}>{block.text}</p>))}</>;
 } }));
 
 it('does not draw the entries again when only what is below them changes', () => {
@@ -33,7 +33,69 @@ it('does not draw the entries again when only what is below them changes', () =>
   vi.unstubAllGlobals();
 });
 
-it('keeps the visible row in place through prepend and later height changes, following user scroll', async () => {
+it('uses the previous height-difference correction when no visible block has a marker', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const ref = createRef<TranscriptLogHandle>();
+  const entry = (uuid: string): TranscriptLogProps['entries'][number] => ({ uuid, type: 'user', timestamp: null, blocks: [{ kind: 'text', text: uuid }] });
+  const props: TranscriptLogProps = {
+    ref, entries: [entry('current')], loading: false, notFound: false, error: null, errorDescription: null,
+    older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE',
+  };
+  const view = render(<TranscriptLog {...props} />);
+  const container = view.container.querySelector<HTMLElement>('.transcript-scroll')!;
+  let scrollHeight = 500;
+  Object.defineProperty(container, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [] });
+  act(() => ref.current?.keepPlace());
+  scrollHeight = 700;
+  view.rerender(<TranscriptLog {...props} entries={[entry('older'), entry('current')]} />);
+  expect(container.scrollTop).toBe(200);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the opened inherited conversation anchored when an older page is added', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const ref = createRef<TranscriptLogHandle>();
+  const entry = (uuid: string): TranscriptLogProps['entries'][number] => ({ uuid, type: 'assistant', timestamp: null, blocks: [{ kind: 'text', text: uuid }] });
+  const fork = (entries: TranscriptLogProps['entries']): NonNullable<TranscriptLogProps['fork']> => ({ divider: <div>fork</div>, folded: { entries, older: NO_OLDER_ENTRIES } });
+  const props: TranscriptLogProps = {
+    ref, entries: [entry('branch-current')], loading: false, notFound: false, error: null, errorDescription: null,
+    older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE', fork: fork([entry('inherited-current')]),
+  };
+  let container: HTMLElement | null = null;
+  let row: HTMLElement | null = null;
+  let naturalTop = 140;
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.classList.contains('transcript-scroll')) return ({ top: 100, bottom: 200, left: 0, right: 300, width: 300, height: 100, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect;
+    if (this.dataset.transcriptEntry === 'inherited-current' && container) {
+      const top = naturalTop - container.scrollTop;
+      return ({ top, bottom: top + 30, left: 0, right: 100, width: 100, height: 30, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    }
+    return originalRect.call(this);
+  };
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [row] });
+  const view = render(<TranscriptLog {...props} />);
+  container = view.container.querySelector<HTMLElement>('.transcript-scroll')!;
+  Object.defineProperty(container, 'clientHeight', { configurable: true, value: 100 });
+  Object.defineProperty(container, 'scrollHeight', { configurable: true, value: 500 });
+  fireEvent.click(screen.getByRole('button', { name: 'fork.showInherited' }));
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="inherited-current"][data-transcript-block-index="0"]')!;
+  act(() => ref.current?.keepPlace());
+  naturalTop += 80;
+  view.rerender(<TranscriptLog {...props} fork={fork([entry('inherited-older'), entry('inherited-current')])} />);
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="inherited-current"][data-transcript-block-index="0"]')!;
+  expect(container.scrollTop).toBe(80);
+  expect(row.getBoundingClientRect().top).toBe(140);
+  HTMLElement.prototype.getBoundingClientRect = originalRect;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the visible block through successive prepends and rebases on a scroll with no input event', async () => {
   const resizeCallbacks: Array<() => void> = [];
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
   vi.stubGlobal('ResizeObserver', class {
@@ -43,7 +105,7 @@ it('keeps the visible row in place through prepend and later height changes, fol
     disconnect() {}
   });
   const ref = createRef<TranscriptLogHandle>();
-  const entry = (uuid: string): TranscriptLogProps['entries'][number] => ({ uuid, type: uuid === 'older' ? 'assistant' : 'user', timestamp: null, blocks: [{ kind: 'text', text: uuid }] });
+  const entry = (uuid: string): TranscriptLogProps['entries'][number] => ({ uuid, type: uuid === 'older' ? 'assistant' : 'user', timestamp: null, blocks: uuid === 'current' ? [{ kind: 'text', text: 'current intro' }, { kind: 'text', text: 'current long block' }] : [{ kind: 'text', text: uuid }] });
   const props: TranscriptLogProps = {
     ref, entries: [entry('current')], loading: false, notFound: false, error: null, errorDescription: null,
     older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE',
@@ -67,12 +129,12 @@ it('keeps the visible row in place through prepend and later height changes, fol
   const actualContainer = container;
   Object.defineProperty(actualContainer, 'clientHeight', { configurable: true, value: 100 });
   Object.defineProperty(actualContainer, 'scrollHeight', { configurable: true, value: 500 });
-  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"]')!;
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"][data-transcript-block-index="1"]')!;
 
   act(() => ref.current?.keepPlace());
   naturalTop += 100;
   view.rerender(<TranscriptLog {...props} entries={[entry('older'), entry('current')]} />);
-  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"]')!;
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"][data-transcript-block-index="1"]')!;
   expect(actualContainer.scrollTop).toBe(100);
   expect(row!.getBoundingClientRect().top).toBe(150);
 
@@ -84,18 +146,17 @@ it('keeps the visible row in place through prepend and later height changes, fol
   act(() => ref.current?.keepPlace());
   naturalTop += 75;
   view.rerender(<TranscriptLog {...props} entries={[entry('older-2'), entry('older'), entry('current')]} />);
-  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"]')!;
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"][data-transcript-block-index="1"]')!;
   expect(actualContainer.scrollTop).toBe(225);
   expect(row.getBoundingClientRect().top).toBe(150);
 
   act(() => ref.current?.keepPlace());
   naturalTop += 90;
   view.rerender(<TranscriptLog {...props} entries={[entry('older-3'), entry('older-2'), entry('older'), entry('current')]} />);
-  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"]')!;
+  row = view.container.querySelector<HTMLElement>('[data-transcript-entry="current"][data-transcript-block-index="1"]')!;
   expect(actualContainer.scrollTop).toBe(315);
   expect(row.getBoundingClientRect().top).toBe(150);
 
-  fireEvent.wheel(actualContainer);
   actualContainer.scrollTop += 40;
   fireEvent.scroll(actualContainer);
   expect(row!.getBoundingClientRect().top).toBe(110);

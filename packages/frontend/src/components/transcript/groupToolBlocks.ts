@@ -5,6 +5,7 @@ export interface ContextBlock {
   block: TranscriptBlock;
   key: string;
   entryKey: string;
+  blockIndex: number;
   entryType: TranscriptEntryType;
   markdownText: boolean;
   thinkingSeconds: number | null;
@@ -56,6 +57,7 @@ export function buildBlockSegments(entries: TranscriptEntry[], prevTimestamp: st
       block,
       key: `${entry.uuid}-${index}`,
       entryKey: entry.uuid,
+      blockIndex: index,
       entryType: entry.type,
       markdownText: entry.type === 'assistant',
       thinkingSeconds,
