@@ -222,3 +222,25 @@ it('says an agent’s words are an agent’s, whatever they read as', async () =
   // Nothing is said in the hub's words, at the head or on the step.
   expect(screen.queryByText(/goes into|Stopped by/)).toBeNull();
 });
+
+it('opens the run that was offered as the press began, not one that has started since', async () => {
+  let ids = [9, 10];
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/tasks/:id/runs') {
+      return { status: 200, body: ids.map((id) => ({ id, number: id - 7, engine: 'steps', startedAt: '2026-12-31 00:00:00' })) };
+    }
+    return { status: 200, body: detail };
+  }) as never);
+  const onSelectRun = vi.fn();
+  render(<ThreadActivityContext.Provider value={host}><WorkflowRunTab runId={9} isVisible onSelectRun={onSelectRun} /></ThreadActivityContext.Provider>);
+  for (let i = 0; i < 4; i++) await wait();
+  const offer = screen.getByRole('button', { name: 'Show it' });
+  fireEvent(offer, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+  ids = [9, 10, 11];
+  await act(async () => { mocks.notify.forEach((notify) => notify(612)); });
+  for (let i = 0; i < 4; i++) await wait(2_000);
+  expect(screen.getByText('A newer run, #4, is there.')).toBeInTheDocument();
+  fireEvent(offer, new MouseEvent('pointerup', { bubbles: true }));
+  fireEvent.click(offer);
+  expect(onSelectRun.mock.calls).toEqual([[10]]);
+});

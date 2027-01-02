@@ -2,7 +2,7 @@ import { readPrOtherBase } from '@azito/shared';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
-import { pressValue } from '../../../hooks/usePressGuard';
+import { pressValue, usePressGuard, type PressValue } from '../../../hooks/usePressGuard';
 import { usePressedTarget } from '../../../hooks/usePressedTarget';
 import { hubTime } from '../../../lib/hubTime';
 import QuoteCard from '../../actions/detail/QuoteCard';
@@ -40,6 +40,7 @@ function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { h
   const { t, i18n } = useTranslation('workspace');
   const { runs, error, refresh } = useWorkflowRuns(host, isVisible);
   const selectId = useId();
+  const guard = usePressGuard(() => {});
   if (!runs) {
     return error
       ? <div role="alert"><EmptyState title={t('workflow.loadFailed')} description={error.error} action={<Button onClick={refresh}>{t('workflow.retry')}</Button>} /></div>
@@ -62,9 +63,17 @@ function Runs({ host, runId, isVisible, onSelectRun }: WorkflowRunTabProps & { h
         </div>
       )}
       {newer && (
-        <Notice tone="info" role="status" action={<Button size="sm" data-press={pressValue('run', String(newer.id))} onClick={() => onSelectRun(newer.id)}>{t('workflow.run.openNewer')}</Button>}>
-          {t('workflow.run.newer', { number: newer.number })}
-        </Notice>
+        <div {...guard.handlers}>
+          <Notice tone="info" role="status" action={(
+            // Another run may start under the finger: what is opened is what was offered as the press began.
+            <Button size="sm" data-press={pressValue('newer', 'run', newer.id)} data-press-snapshot=""
+              onClick={(event) => onSelectRun((JSON.parse(guard.valueAtPress(event.currentTarget)) as PressValue)[2] as number)}>
+              {t('workflow.run.openNewer')}
+            </Button>
+          )}>
+            {t('workflow.run.newer', { number: newer.number })}
+          </Notice>
+        </div>
       )}
       <Run key={selected} host={host} runId={selected} runs={runs} isVisible={isVisible} onSelectRun={onSelectRun} />
     </>
