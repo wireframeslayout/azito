@@ -147,10 +147,11 @@ export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: T
       {
         label: t('frame.next.tabs.closeOthers'),
         disabled: others.length === 0,
-        onClick: () => {
+        // The keyboard is asked to the tab only once the others do go: the person may refuse.
+        onClick: () => tabs.closeOthers(key, others, (removeNow) => {
           follow.moved(key);
-          tabs.closeOthers(key, others);
-        },
+          removeNow();
+        }),
       },
     ];
     const moves = MENU_ORDER.filter((side) => sides.includes(side)).flatMap((side) => menuMove(key, side));

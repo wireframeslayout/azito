@@ -58,7 +58,7 @@ export interface NextTabs {
   /** `through`: what takes the tab away once it may go, where something is to be done first. */
   close: (key: string, through?: RemoveThrough) => void;
   /** Closes those of `keys` that can be closed, asking once for all that is unsaved, and selects `keep`. */
-  closeOthers: (keep: string, keys: readonly string[]) => void;
+  closeOthers: (keep: string, keys: readonly string[], through: RemoveThrough) => void;
   /** Closes the tab and ends what it shows (`TabKind.end`), once asked. */
   end: (key: string) => void;
   /** Reorders within the pane of the tab. */
@@ -300,7 +300,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
       .then((ok) => { if (ok) through(() => remove(key)); })
       .finally(() => { asking.current = false; });
   }, [confirm, remove, t]);
-  const closeOthers = useCallback((keep: string, keys: readonly string[]) => {
+  const closeOthers = useCallback((keep: string, keys: readonly string[], through: RemoveThrough) => {
     const closing = itemsRef.current.filter((i) => keys.includes(i.key) && i.closable);
     if (asking.current || closing.length === 0) return;
     const removeAll = () => {
@@ -309,12 +309,12 @@ export function useTabSet(config: TabSetConfig): TabSet {
     };
     const unsaved = closing.flatMap((item) => item.unsaved);
     if (unsaved.length === 0) {
-      removeAll();
+      through(removeAll);
       return;
     }
     asking.current = true;
     void confirm({ ...closeDirtyQuestion(listNames(unsaved, t), t), danger: true })
-      .then((ok) => { if (ok) removeAll(); })
+      .then((ok) => { if (ok) through(removeAll); })
       .finally(() => { asking.current = false; });
   }, [confirm, setDirty, setState, t]);
   const end = useCallback((key: string) => {
