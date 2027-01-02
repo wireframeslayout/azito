@@ -153,6 +153,7 @@ test('removes only the history row a finger is on although the rows move before 
   await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
   await page.goto(hub.harness.baseUrl);
   const pinned = page.locator('.aw-pinned');
+  await pinned.getByRole('button', { name: /^終わったウィンドウ/ }).tap();
   // The second one: with a row added above, the first one's "×" comes to where the finger is.
   const remove = page.getByRole('button', { name: '履歴から削除' }).nth(1);
   await remove.scrollIntoViewIfNeeded();

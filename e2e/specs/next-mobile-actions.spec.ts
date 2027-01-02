@@ -328,6 +328,9 @@ const tooSmall = (root: Locator) => root.evaluate((element) => {
     // The band with the send button stays at the foot of what scrolls: what passes under it is not pressed there.
     const band = node.closest('.action-detail')?.querySelector('.action-detail-send');
     if (band && !band.contains(node)) bottom = Math.min(bottom, band.getBoundingClientRect().top);
+    // So does the row of "‹" at its top.
+    const up = node.closest('.action-detail')?.querySelector('.action-detail-up');
+    if (up && !up.contains(node)) top = Math.max(top, up.getBoundingClientRect().bottom);
     for (let at = node.parentElement; at; at = at.parentElement) {
       if (getComputedStyle(at).overflowY === 'visible') continue;
       const clip = at.getBoundingClientRect();
