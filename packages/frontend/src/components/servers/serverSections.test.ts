@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { browserSupportState, closedSetupRows, describeMisaoItem, getSetupSummary, type InstallStatusResponse } from './serverSections';
+import { browserSupportState, closedSetupRows, describeMisaoItem, getSetupSummary, serverProblemText, type InstallStatusResponse } from './serverSections';
 
 const base = { node: { installed: true }, aztHarness: { installed: true } };
 
@@ -77,6 +77,21 @@ describe('closedSetupRows', () => {
     expect([...closedSetupRows({ platform: 'win32' })].sort()).toEqual(['chromium', 'tmux']);
     expect(closedSetupRows({ platform: 'darwin' }).size).toBe(0);
     expect(closedSetupRows(undefined).size).toBe(0);
+  });
+});
+
+describe('serverProblemText', () => {
+  const t = ((key: string) => `translated:${key}`) as unknown as TFunction;
+  const down = { message: 'misao: Windows application control is blocking misao', mux: { misao: { available: false, detail: 'app_control_blocked' } } };
+
+  it('words a default misao that is down from its reason, not from the English message', () => {
+    expect(serverProblemText({ defaultMux: 'misao' }, down, t)).toBe('misao: translated:overview.misaoBlocked');
+  });
+
+  it('shows the hub message for another default mux, an unknown reason and a server that did not answer', () => {
+    expect(serverProblemText({ defaultMux: 'tmux' }, { ...down, message: 'tmux not found' }, t)).toBe('tmux not found');
+    expect(serverProblemText({ defaultMux: 'misao' }, { message: 'misao: boom', mux: { misao: { available: false, detail: 'boom' } } }, t)).toBe('misao: boom');
+    expect(serverProblemText({ defaultMux: 'misao' }, { message: 'Agent unreachable: timeout', mux: {} }, t)).toBe('Agent unreachable: timeout');
   });
 });
 

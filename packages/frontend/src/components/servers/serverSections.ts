@@ -96,6 +96,20 @@ export function describeMisaoItem(item: InstallStatusItem, t: TFunction): Instal
   };
 }
 
+/**
+ * The server's problem line. A default misao that is down is worded here from its machine reason (`mux.misao.detail`): the
+ * hub's `message` is English, for clients that only print it.
+ */
+export function serverProblemText(
+  server: { defaultMux?: string },
+  status: { message?: string; mux?: { misao?: { available: boolean; detail?: string } } } | null | undefined,
+  t: TFunction,
+): string | undefined {
+  const misao = server.defaultMux === 'misao' ? status?.mux?.misao : undefined;
+  const key = misao && !misao.available && misao.detail ? MISAO_DETAIL_KEYS[misao.detail] : undefined;
+  return key ? `misao: ${t(key)}` : status?.message;
+}
+
 export interface SectionSummary {
   text: string;
   textParams?: Record<string, string | number>;
