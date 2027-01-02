@@ -237,7 +237,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   // Only where the list stands beside the detail can the view be changed with an item chosen.
   for (const [wide, close] of [
     [{ width: 1400, height: 800 }, async () => { await page.getByRole('tab', { name: /^ToDo/ }).tap(); await page.getByRole('tab', { name: /^確認/ }).tap(); }],
-    [{ width: 844, height: 390 }, async () => { await detail(page).getByRole('button', { name: '戻る', exact: true }).tap(); }],
+    [{ width: 844, height: 390 }, async () => { await detail(page).getByRole('button', { name: /一覧に戻る/ }).tap(); }],
   ] as const) {
     await listRow(page, 'またぎ 1').tap();
     await expectDetail(page, 'またぎ 1');

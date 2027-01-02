@@ -1,10 +1,10 @@
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCrossProjectNavigation } from '../../../hooks/useCrossProjectNavigation';
-import MobileBackButton from '../../frame/next/mobile/MobileBackButton';
 import { hubTime } from '../../../lib/hubTime';
 import { formatDateTime } from '../../storage/entryText';
 import { Button, VisibleText } from '../../ui';
+import DetailBack from './DetailBack';
 import { itemTitle, type WaitingItem } from '../actionTypes';
 import type { ConversationRef } from './useConversationRef';
 
@@ -23,7 +23,7 @@ export default function DetailHeader({ item, headingRef, conversation, onBack }:
   const thread = item.thread && [item.thread.parent?.title, item.thread.title].filter(Boolean).join(' › ');
   return (
     <header className="action-detail-head">
-      {onBack && <MobileBackButton onBack={onBack} />}
+      {onBack && <DetailBack onBack={onBack} />}
       {thread && <p className="action-meta-line"><VisibleText text={thread} oneLine /></p>}
       <h3 ref={headingRef} tabIndex={-1}><VisibleText text={itemTitle(item)} oneLine /></h3>
       <p className="action-meta-line">
