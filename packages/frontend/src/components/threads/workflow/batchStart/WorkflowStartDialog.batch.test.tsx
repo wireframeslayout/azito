@@ -709,6 +709,14 @@ describe('going on from a run', () => {
     expect(within(card(3)).getByText(/A run is at work/)).toBeInTheDocument();
   });
 
+  it('says which sub-threads of the run are no longer there, and whose waiting went with them', async () => {
+    await mount({}, { ...initial, items: [{ threadId: 9, after: [] }, { threadId: 2, after: [9] }] });
+    await settle();
+    expect(screen.getByText('Removed, as they no longer exist: #9')).toBeInTheDocument();
+    expect(screen.getByText('No longer waiting for them: Sub 2')).toBeInTheDocument();
+    expect(chooser(2).checked).toBe(true);
+  });
+
   it('still asks to read what someone outside wrote', async () => {
     ownText = { title: 'Outside', description: 'Do this' };
     await mount({}, initial);

@@ -2036,7 +2036,8 @@
       "reused": "前からあるサブスレッドを使います。",
       "notRun": "直した依頼文は、いまのままでは動きません。動かすには「やり直す」を選んでください。",
       "toLook_one": "確かめるものが {{count}} 件あります。",
-      "toLook_other": "確かめるものが {{count}} 件あります。"
+      "toLook_other": "確かめるものが {{count}} 件あります。",
+      "goneUnlinked": "それらを待つ指定も外しました: {{names}}"
     },
     "push": {
       "checking": "push を確かめています",

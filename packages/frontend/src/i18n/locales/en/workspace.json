@@ -2036,7 +2036,8 @@
       "reused": "Using the sub-thread that is already there.",
       "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
       "toLook_one": "{{count}} thing has to be looked at.",
-      "toLook_other": "{{count}} things have to be looked at."
+      "toLook_other": "{{count}} things have to be looked at.",
+      "goneUnlinked": "No longer waiting for them: {{names}}"
     },
     "push": {
       "checking": "Checking the push",

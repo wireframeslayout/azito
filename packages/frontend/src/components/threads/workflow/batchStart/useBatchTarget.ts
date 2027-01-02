@@ -25,6 +25,8 @@ interface BatchNotice {
   kind: 'left' | 'gone';
   threadId: number;
   others: number[];
+  /** With `gone`: those that waited for one of them. */
+  unlinked?: number[];
 }
 
 /**
@@ -47,7 +49,13 @@ export function useBatchTarget(threadId: number, active: boolean, seed?: Readonl
   useEffect(() => {
     if (!seed || !candidates || seeded.current) return;
     seeded.current = true;
+    const known = new Set(candidates.map((item) => item.threadId));
     update((held) => takePrevious(held, seed, choosable(candidates)));
+    // One that was deleted since is in nothing that could be chosen: said here, or it would go without a word.
+    const gone = seed.filter((item) => !known.has(item.threadId)).map((item) => item.threadId);
+    if (gone.length === 0) return;
+    const unlinked = seed.filter((item) => known.has(item.threadId) && item.after.some((id) => gone.includes(id))).map((item) => item.threadId);
+    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1), unlinked });
   }, [seed, candidates, update]);
 
   const [previous, setPrevious] = useState<PreviousItem[]>([]);
@@ -81,7 +89,8 @@ export function useBatchTarget(threadId: number, active: boolean, seed?: Readonl
     const gone = selection.items.filter((item) => !known.has(item.threadId)).map((item) => item.threadId);
     if (gone.length === 0) return;
     update((held) => gone.reduce((next, id) => leaveOut(next, id).selection, held));
-    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1) });
+    const unlinked = selection.items.filter((item) => known.has(item.threadId) && item.after.some((id) => gone.includes(id))).map((item) => item.threadId);
+    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1), unlinked });
   }, [candidates, adding, selection, update]);
 
   // What each request comes from is seen when it is first on the screen.
