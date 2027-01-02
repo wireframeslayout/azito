@@ -41,7 +41,7 @@ async function printStatus(manager: ServiceManager, windowsHub: WindowsHub | und
   }
   const { state, domains } = await manager.inspect();
   if (ownership && ownership.kind !== 'same') {
-    console.log(`service:   ${manager.kind} (${state}; different install)`);
+    console.log(`service:   ${manager.kind} (${state}; ${ownership.kind === 'different' ? 'different install' : 'install not confirmed'})`);
     if (ownership.kind === 'different') {
       console.log(`registered: ${ownership.prefix}`);
       console.log(`this azito: ${ownership.currentPrefix}`);

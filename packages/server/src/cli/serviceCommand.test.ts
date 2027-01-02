@@ -138,6 +138,20 @@ describe('azito service', () => {
     expect(launchctl.calls.some((call) => /systemctl --user stop|launchctl bootout/.test(call))).toBe(false);
   });
 
+  it('says not installed on Linux too, without calling it another install', async () => {
+    await serviceCommand(['status'], hostOf('linux'), context);
+    expect(out).toEqual(['service:   not installed']);
+  });
+
+  it('does not call a definition it cannot place a different install', async () => {
+    const unit = path.join(home, '.config', 'systemd', 'user', 'azito.service');
+    fs.mkdirSync(path.dirname(unit), { recursive: true });
+    fs.writeFileSync(unit, '[Service]\nExecStart=/bin/bash /src/deploy/run-daemon.sh\n');
+    await serviceCommand(['status'], hostOf('linux'), context);
+    expect(out.join('\n')).toContain('install not confirmed');
+    expect(out.join('\n')).not.toContain('different install');
+  });
+
   it('on Windows, a source checkout has no service to operate: it says so instead of guessing a prefix', async () => {
     await serviceCommand(['status'], { platform: 'win32', homeDir: home, uid: -1, tmpDir: home, systemRoot: 'C:\\Windows' }, { ...context, bundleRoot: null });
     expect(err.join('\n')).toContain('not a release install');
