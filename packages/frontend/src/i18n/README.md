@@ -73,3 +73,13 @@ Use i18next `_one` / `_other` suffixes:
 1. Add keys to both `locales/en/<namespace>.json` and `locales/ja/<namespace>.json`
 2. Run `npx -w packages/frontend vitest run src/i18n/resources.test.ts` to verify key parity
 3. Import `useTranslation` from `react-i18next` in the component
+
+## Words of the new screen (`next.json`)
+
+A text that both screens show, and that the new screen says differently, keeps its key in `<namespace>.json` and
+gets the new screen's words in `locales/{en,ja}/next.json`, under the same namespace and key. `newScreenWording.ts`
+lays them over the base while the new screen is drawn (`FrameProvider`), so components do not ask which screen they
+are in. A text only the new screen shows is written in `<namespace>.json` itself.
+
+Every key in `next.json` has to exist in the base, with the same interpolation, in both languages, and a button name
+quoted by a message has to be the button's own words (`resources.test.ts`).
