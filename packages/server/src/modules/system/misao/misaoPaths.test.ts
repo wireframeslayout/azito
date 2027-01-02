@@ -1,10 +1,12 @@
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseEnv } from 'util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { windowsMisaoPipe } from '../../servers/transport/agentMisaoSocket';
 import { buildServicePath, hasMisaoToRelyOn, resolveInstallPrefix, resolveMisaoPaths } from './misaoPaths';
-import { readEnvValue, upsertEnvValue } from '../../../shared/envFile';
+import { formatEnvValue, readEnvValue, upsertEnvValue } from '../../../shared/envFile';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 
 const secretFileGuard = createSecretFileGuard(process.platform, process.env);
@@ -142,5 +144,27 @@ describe('upsertEnvValue', () => {
     upsertEnvValue(file, 'C', '3', secretFileGuard);
     expect(fs.readFileSync(file, 'utf-8')).toBe('# c\nA=1\nMISAO_SOCKET=/new\nB=2\nC=3\n');
     expect(readEnvValue(file, 'C')).toBe('3');
+  });
+
+  it.skipIf(process.platform === 'win32').each([
+    '/home/u/a b/misao.sock', '/home/u/$(touch PWNED)/`id`/misao.sock', "/home/u/it's here/misao.sock",
+  ])('writes %s so that sh, node and the hub all read the same value', (value) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azenv-'));
+    try {
+      const file = path.join(dir, '.env');
+      upsertEnvValue(file, 'MISAO_SOCKET', value, secretFileGuard);
+      const sourced = spawnSync('bash', ['-c', 'set -a; . "$1"; printf %s "$MISAO_SOCKET"', '_', file], { cwd: dir, encoding: 'utf-8' });
+      expect(sourced.stdout).toBe(value);
+      expect(fs.existsSync(path.join(dir, 'PWNED'))).toBe(false);
+      expect(parseEnv(fs.readFileSync(file, 'utf-8')).MISAO_SOCKET).toBe(value);
+      expect(readEnvValue(file, 'MISAO_SOCKET')).toBe(value);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a value no form of .env carries to every reader', () => {
+    for (const value of ['/a\nb', "/it's $HOME"]) expect(() => formatEnvValue(value)).toThrow(/cannot be written/);
+    expect(formatEnvValue('\\\\.\\pipe\\azito misao')).toBe('\\\\.\\pipe\\azito misao');
   });
 });

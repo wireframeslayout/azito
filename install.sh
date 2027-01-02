@@ -169,6 +169,20 @@ if [ "$(id -u)" -eq 0 ]; then
   fail "installer cannot run as root"
 fi
 
+# env_value <value> — the value as hub/.env has to carry it so that run.sh (sh `.`), systemd's EnvironmentFile, node and the
+# hub's own reader all get it back unchanged: nothing is expanded in single quotes; double quotes serve a value with a `'`
+# that sh would leave alone in them. Fails for a value neither form can carry. (formatEnvValue in the hub is the same rule.)
+env_value() {
+  case "$1" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  case "$1" in
+    *"'"*)
+      case "$1" in *[\"\$\`\\]*) return 1 ;; esac
+      printf '"%s"' "$1"
+      ;;
+    *) printf "'%s'" "$1" ;;
+  esac
+}
+
 # Record the current pointer before resolving a release. A complete version is
 # repaired in place; an incomplete version is replaced only after staging.
 CURRENT="${PREFIX}/hub/current"
@@ -391,6 +405,11 @@ if [ "$CURRENT_COMPLETE" = true ]; then
     echo "  Version: ${CURRENT_VERSION}"
     exit 0
   fi
+fi
+
+# Said before anything is downloaded or made: a new hub/.env has to name the data folder under this prefix.
+if [ ! -f "$ENV_FILE" ] && [ ! -f "${CURRENT}/.env" ] && ! env_value "${PREFIX}/data" >/dev/null; then
+  fail "the prefix cannot be written to hub/.env: it has a line break, or a ' together with one of \" \$ \` \\. Choose another --prefix: ${PREFIX}"
 fi
 
 # Resolve version
@@ -680,9 +699,10 @@ if [ ! -f "$ENV_FILE" ] && [ ! -f "${INSTALL_DIR}/.env" ]; then
     ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${TS_DNS},http://${TS_DNS}:3001"
   fi
 
+  DATA_DIR_VALUE=$(env_value "$DATA_DIR")
   ENV_TMP=$(mktemp "${PREFIX}/hub/.env.tmp.XXXXXX")
   cat > "$ENV_TMP" <<ENVEOF
-AZITO_DATA_DIR=${DATA_DIR}
+AZITO_DATA_DIR=${DATA_DIR_VALUE}
 AZITO_UI_TOKEN=${UI_TOKEN}
 PORT=3001
 # Origins allowed for CORS and WebSocket. Add entries here when you reach AZITO

@@ -2,6 +2,8 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseEnv } from 'util';
+import { readEnvValue } from '../shared/envFile';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // install.sh is a script run once on a user's machine, so its parts are exercised by cutting them out of the file
@@ -772,7 +774,7 @@ chmod +x "$destination/node"
 
   it('runs the full installer for shell-special and relative prefixes without replacing another installation CLI', () => {
     const { home } = prepareInstaller('empty');
-    const prefix = `${path.join(dir, "space ' dollar $ 日本")}/`;
+    const prefix = `${path.join(dir, "space ' quote 日本")}/`;
     const globalCli = path.join(home, '.local', 'bin', 'azito');
     fs.mkdirSync(path.dirname(globalCli), { recursive: true });
     fs.writeFileSync(globalCli, '#!/bin/bash\n# AZITO install prefix: /other/prefix\necho other\n', { mode: 0o755 });
@@ -942,6 +944,32 @@ chmod +x "$destination/node"
     expect(fs.readFileSync(target, 'utf-8')).toContain('keep-me');
     expect(result.stderr).toContain('could not install the CLI');
     expect(result.stderr).toContain(`${prefix}/hub/current/run.sh`);
+  });
+
+  it.each([
+    "data with spaces $(touch SHOULD_NOT_EXIST) `touch SHOULD_NOT_EXIST` $HOME",
+    "operator's 日本 folder",
+  ])('writes a new hub/.env that every reader gets the same data folder from: %s', (name) => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'env-home');
+    const prefix = path.join(dir, name);
+    const result = runFullInstaller(home, prefix);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    const envFile = path.join(prefix, 'hub', '.env');
+    const sourced = spawnSync('bash', ['-c', 'set -a; . "$1"; printf %s "$AZITO_DATA_DIR"', '_', envFile], { cwd: dir, encoding: 'utf-8' });
+    expect(sourced.stdout).toBe(path.join(prefix, 'data'));
+    expect(parseEnv(fs.readFileSync(envFile, 'utf-8')).AZITO_DATA_DIR).toBe(path.join(prefix, 'data'));
+    expect(readEnvValue(envFile, 'AZITO_DATA_DIR')).toBe(path.join(prefix, 'data'));
+    expect(fs.existsSync(path.join(dir, 'SHOULD_NOT_EXIST'))).toBe(false);
+  });
+
+  it('refuses, before installing anything, a prefix that .env cannot carry', () => {
+    prepareInstaller('empty');
+    const prefix = path.join(dir, "it's $HOME");
+    const result = runFullInstaller(path.join(dir, 'refused-home'), prefix);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('cannot be written to hub/.env');
+    expect(fs.existsSync(prefix)).toBe(false);
   });
 
   it('copies a .env under a shell-special prefix as literal data without evaluating its contents', () => {
