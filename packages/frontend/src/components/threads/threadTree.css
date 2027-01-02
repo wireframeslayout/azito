@@ -73,4 +73,3 @@
 .thread-section .icon-btn { padding: 0; border: none; color: var(--text-dim); cursor: pointer; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
 /* What waits in a thread: one short line, the mark and the number in the colour of "waiting". */
 .thread-row-waiting { display: inline-flex; flex-shrink: 0; color: var(--orange); }
-.thread-row-count { flex-shrink: 0; min-width: var(--space-4); text-align: center; font-size: var(--font-xs); font-weight: 600; color: var(--orange); }

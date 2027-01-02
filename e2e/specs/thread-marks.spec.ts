@@ -29,8 +29,8 @@ async function open(browser: Browser, viewport: { width: number; height: number 
 }
 
 const threadRow = (page: Page, name: RegExp) => page.getByRole('treeitem', { name }).filter({ visible: true }).first();
-const mark = (page: Page, name: string | RegExp) => page.locator('.thread-mark').filter({ hasText: name, visible: true });
-const marks = (page: Page) => page.locator('.thread-mark').filter({ visible: true });
+const mark = (page: Page, name: string | RegExp) => page.locator('.conversation-mark').filter({ hasText: name, visible: true });
+const marks = (page: Page) => page.locator('.conversation-mark').filter({ visible: true });
 const replies = (page: Page) => page.getByText('done', { exact: true }).filter({ visible: true });
 const composer = (page: Page) => page.locator('.thread-textarea').filter({ visible: true });
 const panel = (page: Page, list: 'confirm' | 'todo') => page.locator(`[role="tabpanel"][id*="thread-actions"][id$="${list}"]`);
@@ -113,7 +113,7 @@ test('marks what was asked and made, says what is over, and takes to each', asyn
   await expect(mark(page, 'サブスレッド 1 件')).toBeVisible();
 
   // Each row stands after the reply in which it was made.
-  const order = await page.locator('.thread-marks, .transcript-column').filter({ visible: true }).locator('.thread-mark').allInnerTexts();
+  const order = await page.locator('.thread-marks, .transcript-column').filter({ visible: true }).locator('.conversation-mark').allInnerTexts();
   expect(order.map((words) => words.trim())).toEqual(['サブスレッド 4 件', '確認を出しました', '確認を 2 件出しました', 'ToDo を出しました', 'サブスレッド 1 件']);
 
   // One answered of two, without the page read again.

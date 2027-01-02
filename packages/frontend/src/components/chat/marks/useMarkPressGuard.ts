@@ -10,7 +10,7 @@ export function useMarkPressGuard(): PressGuard['handlers'] {
   return {
     ...handlers,
     onClickCapture: (event: MouseEvent) => {
-      if ((event.target as Element).closest('.thread-mark')) handlers.onClickCapture(event);
+      if ((event.target as Element).closest('.conversation-mark')) handlers.onClickCapture(event);
     },
   };
 }

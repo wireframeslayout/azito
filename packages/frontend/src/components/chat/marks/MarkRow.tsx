@@ -71,7 +71,7 @@ export function MarkRow({ actions, subthreads, onAction, onThread }: MarkRowProp
           <button
             key={key}
             type="button"
-            className="thread-mark raised-surface"
+            className="conversation-mark raised-surface"
             data-over={button.over || undefined}
             data-press={pressValue('mark', key, button.key === 'subthread' ? button.threads.map((thread) => thread.threadId) : button.target.id)}
             disabled={gone}

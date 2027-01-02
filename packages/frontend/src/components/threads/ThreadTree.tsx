@@ -18,6 +18,7 @@ import { isGlobalPagePath } from '../../paths';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { useOpenThreads } from '../frame/next/sidebar/useSidebarLayout';
 import { Button } from '../ui/Button';
+import { CountPill } from '../ui/CountPill';
 import { Icon } from '../ui/Icon';
 import { CompactState } from '../ui/EmptyState';
 import ThreadListLoading from './ThreadListLoading';
@@ -275,7 +276,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
           {...common}
           title={t(`actions.kind.${row.list}Unknown`)}
           icon={<span className="thread-row-waiting" aria-hidden="true"><Icon name={row.list === 'confirm' ? 'question' : 'tasks'} size={14} /></span>}
-          mark={!row.gone && <span className="thread-row-count">{row.count}</span>}
+          mark={!row.gone && <CountPill count={row.count} />}
         />
       );
     }
