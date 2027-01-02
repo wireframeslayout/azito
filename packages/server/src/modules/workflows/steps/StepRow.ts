@@ -39,7 +39,7 @@ export type StepAction =
   /** Record a step nothing can carry out, to wait for a person. */
   | { type: 'hold'; stepId: string; attempt: number; reason: string; causes: number[] }
   /** A failed row has no retry left: a person decides. */
-  | { type: 'confirm'; rowId: number; reason: string }
+  | { type: 'confirm'; rowId: number }
   /** A successful partner of a failed step does not wait for an approval. */
   | { type: 'settle'; rowId: number }
   | { type: 'finish' };

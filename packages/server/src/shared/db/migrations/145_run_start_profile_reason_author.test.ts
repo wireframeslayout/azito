@@ -12,7 +12,7 @@ describe('migration 145: the profile of a start and who wrote a reason', () => {
     database.pragma('foreign_keys = OFF');
     database.prepare("INSERT INTO run_steps (run_id, step_id, attempt, lane, state, reason) VALUES (1, 'plan', 1, 0, 'confirm', 'x')").run();
     applyMigrations(database, {}, 146);
-    expect(database.prepare('SELECT reason_by_agent AS byAgent FROM run_steps').get()).toEqual({ byAgent: null });
+    expect(database.prepare('SELECT reason_parts AS parts FROM run_steps').get()).toEqual({ parts: null });
     expect(database.prepare("SELECT name FROM pragma_table_info('runs') WHERE name = 'default_profile'").all()).toHaveLength(1);
   });
 });

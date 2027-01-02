@@ -5,6 +5,7 @@ import { actionSchema } from './actions';
 import { sessionRequestSchema } from './agentSessions';
 import { heldAnswerSchema, heldAnswerSourceSchema, itemSchema } from './heldAnswers';
 import { approvalSchema } from './tasks';
+import { reasonPartSchema } from './workflowRuns';
 import { proposalDetailSchema } from './wiki';
 
 // Everything that waits for the user, wherever it is kept. Answered through `POST /api/held-answers`. `access`: the operator only.
@@ -18,8 +19,8 @@ const itemOf = <S extends z.infer<typeof heldAnswerSourceSchema>>(source: S) => 
 
 const runStepDetailSchema = z.object({
   reasons: z.array(z.string()),
-  /** Of each of `reasons`, by its place, whether it may hold what an agent wrote. */
-  reasonsByAgent: z.array(z.boolean()),
+  /** Of each of `reasons`, by its place, its parts: what is the agent's is told by them, never by what the words say. */
+  reasonParts: z.array(z.array(reasonPartSchema)),
   workflow: z.string().nullable(),
   stepId: z.string(),
   stepLabel: z.string(),

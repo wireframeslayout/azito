@@ -1,3 +1,4 @@
+import { prefixed } from './reasonParts';
 import { readPrOtherBase } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
@@ -116,7 +117,7 @@ export function applyDecision(
         asked.push({ action, rowIds: rowsFor(run, action, sendBack).map((row) => repository.insert(row)) });
         break;
       case 'confirm':
-        repository.update(action.rowId, { state: 'confirm', reason: action.reason });
+        repository.update(action.rowId, { state: 'confirm', reason: prefixed('max_retries', repository.reasonParts(action.rowId)) });
         break;
       case 'settle':
         repository.update(action.rowId, { state: 'done' });

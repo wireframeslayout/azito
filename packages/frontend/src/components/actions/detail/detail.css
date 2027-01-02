@@ -26,6 +26,7 @@
 .action-quote-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .action-quote-body { align-self: stretch; min-width: 0; }
 .action-quote-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.action-quote-name { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--bg); font-family: var(--font-mono); font-size: var(--font-sm); }
 /* Six lines of the body text. */
 .action-quote-body.is-clamped { max-height: calc(6 * 1.8 * var(--font-base)); overflow: hidden; }
 .action-issue-text { margin: 0; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--bg); font-size: var(--font-sm); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -63733,6 +63733,30 @@
                                     "null"
                                   ]
                                 },
+                                "reasonParts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "hub": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "agent": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "hub",
+                                      "agent"
+                                    ]
+                                  }
+                                },
                                 "summary": {
                                   "type": [
                                     "string",
@@ -63779,6 +63803,7 @@
                                 "name",
                                 "state",
                                 "reason",
+                                "reasonParts",
                                 "summary",
                                 "choice",
                                 "pushCheck",
@@ -71592,10 +71617,31 @@
                                 "type": "string"
                               }
                             },
-                            "reasonsByAgent": {
+                            "reasonParts": {
                               "type": "array",
                               "items": {
-                                "type": "boolean"
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "hub": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "agent": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "hub",
+                                    "agent"
+                                  ]
+                                }
                               }
                             },
                             "workflow": {
@@ -71723,7 +71769,7 @@
                           },
                           "required": [
                             "reasons",
-                            "reasonsByAgent",
+                            "reasonParts",
                             "workflow",
                             "stepId",
                             "stepLabel",

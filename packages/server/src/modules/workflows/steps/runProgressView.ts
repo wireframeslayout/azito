@@ -1,3 +1,4 @@
+import { reasonPartsOf } from './reasonParts';
 import type { WorkflowRunProgress } from '@azito/contract';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { laneName } from './laneName';
@@ -61,6 +62,7 @@ export function runProgressView(
         name: laneName({ stepId: step.id, lane: row.lane, lanes: lanesOf(step), profile: row.profile }),
         state: row.state,
         reason: row.reason,
+        reasonParts: reasonPartsOf(row.reason, row.reasonParts),
         summary: row.summary,
         choice: row.choice,
         pushCheck: row.pushCheck,

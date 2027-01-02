@@ -21,8 +21,15 @@ const NAME_LENGTH = 200;
 const UNSHOWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const PEOPLE_TOO = '人が同じ作業ツリーを触ったときも、ここに出ます';
 
-const visible = (name: string): string => [...name].slice(0, NAME_LENGTH).join('')
-  .replace(UNSHOWABLE, (char) => `<U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
+const written = (char: string): string => `<U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`;
+
+const visible = (name: string): string => [...name].slice(0, NAME_LENGTH).join('').replace(UNSHOWABLE, written);
+
+/**
+ * Between backquotes, which the screen draws as a name: one cannot then pass for the sentence it stands in. A backquote of
+ * its own, or a `;` that would split the reason, is written out.
+ */
+const named = (name: string): string => `\`${visible(name).replace(/[`;]/g, written)}\``;
 
 const moved = (what: string, change: { from: string | null; to: string | null } | null, short: (name: string) => string): string[] => {
   if (change === null) return [];
@@ -31,11 +38,11 @@ const moved = (what: string, change: { from: string | null; to: string | null } 
 };
 
 function changedText({ files, branch, head }: TreeChanges): string {
-  const names = files.slice(0, NAMES_SHOWN).map(visible).join(', ');
+  const names = files.slice(0, NAMES_SHOWN).map(named).join(', ');
   const more = files.length > NAMES_SHOWN ? ` ほか ${files.length - NAMES_SHOWN} 件` : '';
   const sentences = [
     `書かないステップがファイルを変えた${files.length > 0 ? `: ${names}${more}` : ''}`,
-    ...moved('ブランチ', branch, visible),
+    ...moved('ブランチ', branch, named),
     ...moved('コミット', head, (commit) => commit.slice(0, 7)),
     PEOPLE_TOO,
   ];
@@ -43,7 +50,7 @@ function changedText({ files, branch, head }: TreeChanges): string {
 }
 
 const unreadable = (err: unknown): string => (
-  `書かないステップの前後を比べられなかった: ${visible(err instanceof Error ? err.message : String(err))}`
+  `書かないステップの前後を比べられなかった: ${named(err instanceof Error ? err.message : String(err))}`
 );
 
 /** Keeps the worktree of a run as it was before its read-only steps, and says what became of it. */

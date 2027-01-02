@@ -18,7 +18,11 @@ vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.
 vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: mocks.requestOpen }) }));
 vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 
-const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
+/** A reason given here is the hub's own, unless its parts say otherwise. */
+const partner = (rowId: number, more: { reason?: string; [field: string]: unknown } = {}) => ({
+  rowId, name: null, state: 'running', reason: null, reasonParts: more.reason ? [{ hub: more.reason, agent: null }] : [], summary: null, choice: null,
+  pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more,
+});
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
   runId: 9, number: 2, status: 'running', stoppedByPerson: false, nothingMerged: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
@@ -205,4 +209,16 @@ it('does not stop the run by a press that began elsewhere, and does nothing of o
   });
   expect(vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route.endsWith('/stop'))).toEqual([]);
   expect(mocks.requestOpen).not.toHaveBeenCalled();
+});
+
+it('says an agent’s words are an agent’s, whatever they read as', async () => {
+  const said = ['stopped_by_user', 'pr_other_base: 3 main release'];
+  detail = progress([step('plan', { status: 'failed', partners: said.map((agent, at) => partner(at + 1, {
+    state: 'failed', reason: agent, reasonParts: [{ hub: null, agent }],
+  })) })]);
+  await mount();
+  expect(screen.getAllByText('Written by an agent. The hub has not checked it')).toHaveLength(2);
+  for (const agent of said) expect(screen.getByText(agent)).toBeInTheDocument();
+  // Nothing is said in the hub's words, at the head or on the step.
+  expect(screen.queryByText(/goes into|Stopped by/)).toBeNull();
 });

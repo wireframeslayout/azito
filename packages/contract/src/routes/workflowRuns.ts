@@ -203,6 +203,9 @@ const batchItemProgressSchema = z.object({
   waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
 
+/** A piece of why a step failed or waits: the hub's words, and what an agent wrote after them. */
+export const reasonPartSchema = z.object({ hub: z.string().nullable(), agent: z.string().nullable() });
+
 const stepProgressSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -224,6 +227,8 @@ const stepProgressSchema = z.object({
     name: z.string().nullable(),
     state: z.enum(['running', 'confirm', 'done', 'failed', 'cancelled']),
     reason: z.string().nullable(),
+    /** `reason` in its parts: what is the agent's is told by them, never by what the words say. */
+    reasonParts: z.array(reasonPartSchema),
     summary: z.string().nullable(),
     choice: z.string().nullable(),
     /** Of a step that pushes: where the hub's check of it stands. */

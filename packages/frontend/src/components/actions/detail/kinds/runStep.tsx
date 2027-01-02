@@ -1,10 +1,9 @@
 import type { RouteResponse } from '@azito/contract';
-import { readPrOtherBase } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
 import QuoteCard from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
-import { readReason } from '../../../threads/workflow/reasonText';
+import StepReason, { partsOf } from '../../../threads/workflow/StepReason';
 import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { stepId: string }>;
@@ -22,23 +21,6 @@ const CHOICES = [['approve', 'approve'], ['reject', 'reject']] as const;
 /** Of a push the hub has not found done. */
 const PUSH_CHOICES = [['reject', 'redo'], ['recheck', 'recheck'], ['approve', 'accept'], ['stop', 'stop']] as const;
 
-/**
- * The hub's words are said in the screen's words. What follows them is quoted as it was written: as an agent's, unless the
- * hub says that all of it is its own, which may name files or an outside title and is not drawn.
- */
-function Reason({ reason, byAgent }: { reason: string; byAgent: boolean }) {
-  const { t } = useTranslation('workspace');
-  const other = readPrOtherBase(reason);
-  if (other) return <p className="action-meta-line"><VisibleText text={t('workflow.run.prOtherBase', { ...other })} /></p>;
-  const { words, quoted, numbers } = readReason(reason);
-  return (
-    <>
-      {words.length > 0 && <p className="action-meta-line"><VisibleText text={words.map((word) => t(`workflow.reason.${word}`, { n: numbers?.[word] })).join(' ')} /></p>}
-      {quoted !== '' && <QuoteCard label={t(byAgent ? 'actions.detail.agentText' : 'actions.detail.hubText')} plain={!byAgent} content={quoted} />}
-    </>
-  );
-}
-
 /** Whether an approval has to name the answer: a partner that waits gave none. */
 const needsChoice = ({ choices, partners }: Detail): boolean => (
   choices !== null && partners.some((partner) => partner.state === 'confirm' && partner.choice === null)
@@ -48,8 +30,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
   const { t } = useTranslation('workspace');
   const agentText = t('actions.detail.agentText');
   const hubText = t('actions.detail.hubText');
-  // Where it is not said (a hub of before), a reason is taken to be an agent's.
-  const reasons = detail.reasons.map((reason, index) => ({ reason, byAgent: detail.reasonsByAgent?.[index] ?? true }))
+  const reasons = detail.reasons.map((reason, index) => ({ reason, parts: partsOf(reason, detail.reasonParts?.[index]) }))
     .filter(({ reason }) => reason !== HELD);
   const text = draft?.action === 'answer' && holds('q0') ? draft.text : '';
   return (
@@ -63,7 +44,7 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
       {reasons.length > 0 && (
         <section className="action-section">
           <h4>{t('actions.detail.step.reasons')}</h4>
-          {reasons.map((entry, index) => <Reason key={index} {...entry} />)}
+          {reasons.map(({ parts }, index) => <StepReason key={index} parts={parts} className="action-meta-line" />)}
         </section>
       )}
       {detail.partners.length > 0 && (

@@ -106,7 +106,7 @@ function Run({ host, runId, runs, isVisible, onSelectRun }: RunProps) {
   const asking = data.active && !stopping && counts.running === 0 ? counts.confirm : 0;
   // A pull request that was there already and goes elsewhere than was shown: said at the head, while and after.
   const otherBases = data.steps.flatMap((step) => step.partners)
-    .flatMap(({ reason }) => (reason === null ? [] : readPrOtherBase(reason) ?? []));
+    .flatMap(({ reasonParts }) => (reasonParts ?? []).flatMap(({ hub }) => (hub === null ? [] : readPrOtherBase(hub) ?? [])));
   // Not said to be over while a partner of it may still be at work.
   const atWork = data.active || stopping || data.unstopped;
   const outcome = stopping ? 'stopping' : data.unstopped ? 'unstopped' : data.active ? data.status : data.status === 'review' ? (data.nothingMerged ? 'nothing_merged' : 'finished') : data.stoppedByPerson ? 'stopped' : 'ended';

@@ -40,11 +40,12 @@ function endOfReport(report: StepReport): StepEnd {
   return outcome === 'done' ? { outcome, summary, reason, choice } : { outcome, summary, reason };
 }
 
-/** The turn that did not end well: the message's own, or a later one of the agent's. */
-function failureOf({ turn, lastResult }: StepTurn): string | null {
-  if (turn!.state !== 'completed') return turn!.reason === null ? turn!.state : `${turn!.state}: ${turn!.reason}`;
+/** The turn that did not end well: the message's own, or a later one of the agent's. The state is the hub's word. */
+function failureOf({ turn, lastResult }: StepTurn): { reason: string; agentText?: string } | null {
+  const of = (state: string, why: string | null) => ({ reason: state, ...(why !== null && { agentText: why }) });
+  if (turn!.state !== 'completed') return of(turn!.state, turn!.reason);
   if (!lastResult || lastResult.end === 'completed') return null;
-  return lastResult.reason === null ? lastResult.end : `${lastResult.end}: ${lastResult.reason}`;
+  return of(lastResult.end, lastResult.reason);
 }
 
 /** What to do about a step's conversation, from where it stands and what was reported. No side effects. */
@@ -52,12 +53,12 @@ export function decideStepEnd({ look, report, askedAgain, quiet, scheduleExpired
   if (look.requestId !== null) return { type: 'request', requestId: look.requestId };
   if (look.turn === null || look.turn.state === 'accepted' || look.turn.state === 'running' || look.working) return { type: 'wait' };
   const failure = failureOf(look);
-  if (failure !== null) return { type: 'end', end: { outcome: 'error', reason: failure } };
+  if (failure !== null) return { type: 'end', end: { outcome: 'error', ...failure } };
   if (report) return { type: 'end', end: endOfReport(report) };
   if (look.background) return { type: 'wait' };
   if (look.scheduled && !scheduleExpired) return { type: 'wait_schedule' };
   if (!quiet) return { type: 'wait_quiet' };
   if (!askedAgain) return { type: 'ask_again' };
-  const reply = look.lastResult?.reply || null;
-  return { type: 'end', end: { outcome: 'no_report', reason: reply, ...(reply !== null && { byAgent: true }) } };
+  const reply = look.lastResult?.reply;
+  return { type: 'end', end: { outcome: 'no_report', reason: null, ...(reply && { agentText: reply }) } };
 }

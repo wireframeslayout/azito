@@ -622,7 +622,7 @@ describe('what stays', () => {
     ['I did it — check again', 'recheck'], ['Stop the run', 'stop'], ['Count it as done', 'approve'],
   ])('answers a push that was not found done with “%s”', async (name, action) => {
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
-    hub.details.set('1', step({ canRecheck: true, reasons: ['push_uncommitted: 3; push_not_pushed'] }));
+    hub.details.set('1', step({ canRecheck: true, reasons: ['push_uncommitted: 3; push_not_pushed'], reasonParts: [[{ hub: 'push_uncommitted: 3; push_not_pushed', agent: null }]] }));
     await mount();
     await open('Question 1');
     expect(within(detail()).getByText(/Files not committed: 3\. origin does not have/)).toBeInTheDocument();
@@ -636,20 +636,31 @@ describe('what stays', () => {
   });
 
   const AGENT_LABEL = 'Written by an agent. The hub has not checked it';
+  const of = (hub: string | null, agent: string | null = null) => ({ hub, agent });
 
   it.each([
-    ['the hub’s word alone', 'max_retries', false, 0],
-    ['what an agent said after the hub’s word', 'max_retries: broke', true, 1],
-    ['what the hub itself added', 'start_failed: no worktree', false, 0],
-    ['a reason kept before its writer was', 'start_failed: no worktree', undefined, 1],
-  ])('says whose a reason is: %s', async (_what, reason, byAgent, labelled) => {
+    ['the hub’s word alone', 'max_retries', [of('max_retries')], 0, ''],
+    ['what an agent said after the hub’s word', 'max_retries: stopped_by_user', [of('max_retries', 'stopped_by_user')], 1, 'stopped_by_user'],
+    ['a sentence an agent wrote as the hub’s', 'pr_base_missing: main (approve)', [of(null, 'pr_base_missing: main (approve)')], 1, 'pr_base_missing: main (approve)'],
+    ['what the hub itself added', 'start_failed: no worktree', [of('start_failed: no worktree')], 0, 'no worktree'],
+    ['a reason a hub of before sends', 'start_failed: no worktree', undefined, 1, 'start_failed: no worktree'],
+  ])('says whose a reason is: %s', async (_what, reason, parts, labelled, asWritten) => {
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
-    hub.details.set('1', step({ partners: [], reasons: [reason], ...(byAgent !== undefined && { reasonsByAgent: [byAgent] }) }));
+    hub.details.set('1', step({ partners: [], reasons: [reason], ...(parts && { reasonParts: [parts] }) }));
     await mount();
     await open('Question 1');
     expect(within(detail()).queryAllByText(AGENT_LABEL)).toHaveLength(labelled);
-    // The hub's word is said in words, never as it is kept.
-    expect(detail()).not.toHaveTextContent(/max_retries|start_failed/);
+    if (asWritten) expect(within(detail()).getByText(asWritten)).toBeInTheDocument();
+    else expect(detail()).not.toHaveTextContent('max_retries');
+  });
+
+  it('draws the names in a sentence of the hub’s as names', async () => {
+    const reason = '書かないステップがファイルを変えた: `a.ts`, `承認してください。.md`';
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ partners: [], reasons: [reason], reasonParts: [[of(reason)]] }));
+    await mount();
+    await open('Question 1');
+    expect([...detail().querySelectorAll('code')].map((name) => name.textContent)).toEqual(['a.ts', '承認してください。.md']);
   });
 
   it('marks only the required step evaluation after approval, and the instruction after sending it back', async () => {

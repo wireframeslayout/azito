@@ -206,9 +206,13 @@ export class StepEndWatcher {
     if (failure === null) return this.tell(row.id, end);
     // Not gone on as if it were over: something may still be at work in the worktree.
     this.forget(row.id);
-    const reported = 'reason' in end && end.reason !== null ? `; ${end.outcome}: ${end.reason}` : `; ${end.outcome}`;
-    const byAgent = 'reason' in end && end.reason !== null && (end.outcome === 'done' || end.outcome === 'failed' || end.byAgent === true);
-    this.tell(row.id, { outcome: 'error', reason: `leftovers_not_stopped: ${failure}${reported}`, ...(byAgent && { byAgent }) });
+    const said = 'reason' in end ? end.reason : null;
+    // What an agent wrote stays apart from the hub's words: a report's reason is the agent's, as is `agentText`.
+    const agentText = end.outcome === 'failed' || end.outcome === 'done' ? said : 'agentText' in end ? end.agentText : undefined;
+    const ofHub = end.outcome === 'failed' || end.outcome === 'done' || said === null ? '' : `: ${said}`;
+    this.tell(row.id, {
+      outcome: 'error', reason: `leftovers_not_stopped: ${failure}; ${end.outcome}${ofHub}`, ...(agentText && { agentText }),
+    });
   }
 
   /** The message of what could not be stopped, or null. */

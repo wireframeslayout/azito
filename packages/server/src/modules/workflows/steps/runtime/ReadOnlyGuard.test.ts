@@ -61,7 +61,7 @@ describe('ReadOnlyGuard', () => {
     const files = Array.from({ length: 12 }, (_, i) => `f${i}.ts`);
     changes = async () => ({ files, branch: null, head: null });
     expect(await guard.compare(run, 1, new AbortController().signal)).toBe(
-      `書かないステップがファイルを変えた: ${files.slice(0, 10).join(', ')} ほか 2 件。人が同じ作業ツリーを触ったときも、ここに出ます。`,
+      `書かないステップがファイルを変えた: ${files.slice(0, 10).map((file) => `\`${file}\``).join(', ')} ほか 2 件。人が同じ作業ツリーを触ったときも、ここに出ます。`,
     );
     expect(warnings).toEqual([`[steps] run ${run.runId}: the worktree changed during a read-only step (12 files)`]);
   });
@@ -70,7 +70,7 @@ describe('ReadOnlyGuard', () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => ({ files: ['a\nb\u202etxt'], branch: { from: 'main', to: null }, head: { from: 'a'.repeat(40), to: 'b'.repeat(40) } });
     expect(await guard.compare(run, 1, new AbortController().signal)).toBe(
-      '書かないステップがファイルを変えた: a<U+000A>b<U+202E>txt。ブランチが main から なし に変わりました。'
+      '書かないステップがファイルを変えた: `a<U+000A>b<U+202E>txt`。ブランチが `main` から なし に変わりました。'
       + 'コミットが aaaaaaa から bbbbbbb に変わりました。人が同じ作業ツリーを触ったときも、ここに出ます。',
     );
   });

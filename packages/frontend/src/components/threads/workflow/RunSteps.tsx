@@ -9,8 +9,8 @@ import QuoteCard from '../../actions/detail/QuoteCard';
 import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } from '../../ui';
 import { Icon, type IconName } from '../../ui/Icon';
 import BatchItems, { type BatchItemsProps } from './batch/BatchItems';
-import { readReason } from './reasonText';
 import StepCondition from './StepCondition';
+import StepReason, { partsOf } from './StepReason';
 import { byLevel } from '../../workflows/stepLevels';
 
 type Step = WorkflowRunProgress['steps'][number];
@@ -57,7 +57,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
   const { t } = useTranslation('workspace');
   const { sessionId, sessionNumber, name, choice, summary, reason, state, pushCheck } = partner;
   // What is said of a PR that goes elsewhere is said at the head of the run.
-  const why = reason === null || readPrOtherBase(reason) ? null : readReason(reason);
+  const parts = reason === null ? [] : partsOf(reason, partner.reasonParts).filter(({ hub }) => hub === null || !readPrOtherBase(hub));
   return (
     <li className="workflow-run-partner">
       <div className="workflow-run-partner-head">
@@ -75,8 +75,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
       <p className="workflow-meta workflow-push" aria-live="polite">
         {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
       </p>
-      {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`, { n: why.numbers?.[word] })).join(' ')}</p>}
-      {why && why.quoted !== '' && <QuoteCard label={t('workflow.run.reason')} content={why.quoted} />}
+      <StepReason parts={parts} className="workflow-meta" />
     </li>
   );
 }
