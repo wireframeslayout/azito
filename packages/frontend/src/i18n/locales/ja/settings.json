@@ -60,7 +60,8 @@
     "themeSaved": "\"{{name}}\" を保存しました",
     "deleteTheme": "テーマを削除",
     "projectThemes": "プロジェクトテーマ",
-    "projectThemesDescription": "プロジェクトごとにテーマを割り当てます。タブを切り替えるとプロジェクトのテーマが自動適用されます。"
+    "projectThemesDescription": "プロジェクトごとにテーマを割り当てます。タブを切り替えるとプロジェクトのテーマが自動適用されます。",
+    "projectThemesDescriptionNext": "プロジェクトごとにテーマを割り当てます。そのプロジェクトの端末の中だけに適用し、画面の色は変えません。"
   },
   "providers": {
     "title": "LLM プロバイダー",

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApi } from '../../../api/contractClient';
 import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
+import { useFrame } from '../../frame/FrameProvider';
 import { PRESET_THEMES } from '../../../themes/presets';
 import { LoadingState } from '../../ui';
 
@@ -13,6 +14,7 @@ interface ProjectItem {
 export default function ProjectThemeSettings() {
   const { t } = useTranslation('settings');
   const { store, setProjectOverride } = useTerminalTheme();
+  const { frame } = useFrame();
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -44,7 +46,7 @@ export default function ProjectThemeSettings() {
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 16 }}>
       <div style={{ fontSize: 'var(--font-md)', fontWeight: 650, marginBottom: 2 }}>{t('appearance.projectThemes')}</div>
       <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 12 }}>
-        {t('appearance.projectThemesDescription')}
+        {t(frame === 'next' ? 'appearance.projectThemesDescriptionNext' : 'appearance.projectThemesDescription')}
       </div>
       <div style={{ display: 'grid', gap: 8 }}>
         {projects.map((project) => (

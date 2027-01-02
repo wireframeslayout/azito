@@ -14,6 +14,7 @@ vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: m.toast }
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => m.confirm }));
 vi.mock('../../hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('../../hooks/useMisaoInstallOffer', () => ({ useMisaoInstallOffer: () => (_server: string, run: () => unknown) => run() }));
+vi.mock('../../hooks/useTerminalLook', () => ({ ProjectTerminalLook: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../TerminalContainer', () => ({ TerminalContainer: () => null }));
 
 beforeEach(() => { vi.clearAllMocks(); m.confirm.mockResolvedValue(true); });

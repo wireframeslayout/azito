@@ -2,44 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { TerminalPalette, TerminalThemeStore, ThemeDefinition, BackgroundSettings, GradientSettings, DesignMode } from '../themes/types';
 import { loadStore, saveStore } from '../themes/defaults';
 import { PRESET_THEMES, findPreset } from '../themes/presets';
-import { buildGradientCss, buildOverlayCss } from '../themes/gradients';
+import { computeBackdrop, paletteToXterm, resolveTheme, type BackdropRenderInfo, type XtermTheme } from '../themes/resolveLook';
 import { appTextColors, floatingTextColor, markdownLinkColor } from '../themes/textColors';
 import { loadImage, saveImage, deleteImage } from '../lib/imageStore';
-
-export interface BackdropRenderInfo {
-  scope: 'terminal' | 'app';
-  mode: 'none' | 'gradient' | 'image';
-  baseCss: string;
-  imageUrl: string | null;
-  imageOpacity: number;
-  imageBlur: boolean;
-  blurIntensity: number;
-  overlayCss: string;
-}
-
-export interface XtermTheme {
-  background: string;
-  foreground: string;
-  cursor: string;
-  cursorAccent?: string;
-  selectionBackground: string;
-  black: string;
-  red: string;
-  green: string;
-  yellow: string;
-  blue: string;
-  magenta: string;
-  cyan: string;
-  white: string;
-  brightBlack: string;
-  brightRed: string;
-  brightGreen: string;
-  brightYellow: string;
-  brightBlue: string;
-  brightMagenta: string;
-  brightCyan: string;
-  brightWhite: string;
-}
 
 interface ThemeContextValue {
   store: TerminalThemeStore;
@@ -47,6 +12,8 @@ interface ThemeContextValue {
   xtermTheme: XtermTheme;
   backdrop: BackdropRenderInfo;
   ansiPalette: TerminalPalette;
+  /** The stored background picture, shared by every theme whose background is a stored one. */
+  imageObjectUrl: string | null;
   design: DesignMode;
   setDesign: (design: DesignMode) => void;
   selectPreset: (id: string) => void;
@@ -67,61 +34,6 @@ export function useTerminalTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useTerminalTheme must be used within TerminalThemeProvider');
   return ctx;
-}
-
-function resolveTheme(store: TerminalThemeStore, activeProjectId: string | null): ThemeDefinition {
-  if (activeProjectId) {
-    const overrideId = store.projectOverrides[activeProjectId];
-    if (overrideId) {
-      const custom = store.customThemes[overrideId];
-      if (custom) return custom;
-      const preset = findPreset(overrideId);
-      if (preset) return { name: preset.name, palette: preset.palette, background: preset.background, uiBorder: preset.uiBorder };
-    }
-  }
-  return store.global;
-}
-
-function paletteToXterm(palette: TerminalPalette, hasBackdrop: boolean): XtermTheme {
-  return {
-    ...palette,
-    background: hasBackdrop ? 'rgba(0,0,0,0)' : palette.background,
-  };
-}
-
-// scope はテーマ定義ではなくグローバルなレイアウト設定（プロジェクト別テーマの背景定義に潰されない）
-function computeBackdrop(theme: ThemeDefinition, imageObjectUrl: string | null, scope: 'terminal' | 'app'): BackdropRenderInfo {
-  const bg = theme.background;
-  const palette = theme.palette;
-
-  let baseCss = palette.background;
-  if (bg.mode === 'gradient' && bg.gradient) {
-    baseCss = buildGradientCss(bg.gradient, palette.background);
-  }
-
-  let imageUrl: string | null = null;
-  if (bg.mode === 'image') {
-    if (bg.imageSource?.kind === 'url') {
-      imageUrl = bg.imageSource.url;
-    } else if (bg.imageSource?.kind === 'stored') {
-      imageUrl = imageObjectUrl;
-    }
-  }
-
-  const overlayCss = bg.mode === 'image' && bg.overlay.kind !== 'none'
-    ? buildOverlayCss(bg.overlay.kind, bg.overlay.intensity, bg.overlay.color)
-    : '';
-
-  return {
-    scope,
-    mode: bg.mode,
-    baseCss,
-    imageUrl,
-    imageOpacity: bg.imageOpacity,
-    imageBlur: bg.overlay.kind === 'blur',
-    blurIntensity: bg.overlay.intensity,
-    overlayCss,
-  };
 }
 
 export function TerminalThemeProvider({ children }: { children: React.ReactNode }) {
@@ -368,6 +280,7 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     xtermTheme,
     backdrop,
     ansiPalette,
+    imageObjectUrl,
     design,
     setDesign,
     selectPreset,
@@ -380,7 +293,7 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     deleteCustomTheme,
     setProjectOverride,
     setActiveProjectId,
-  }), [store, resolvedTheme, xtermTheme, backdrop, ansiPalette, design, setDesign, selectPreset, updatePalette, updateUiBorder, updateBackground, updateGradient, setStoredImageCb, saveAsCustomTheme, deleteCustomTheme, setProjectOverride]);
+  }), [store, resolvedTheme, xtermTheme, backdrop, ansiPalette, imageObjectUrl, design, setDesign, selectPreset, updatePalette, updateUiBorder, updateBackground, updateGradient, setStoredImageCb, saveAsCustomTheme, deleteCustomTheme, setProjectOverride]);
 
   return (
     <ThemeContext.Provider value={value}>

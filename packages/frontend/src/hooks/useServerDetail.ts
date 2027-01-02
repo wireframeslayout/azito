@@ -144,7 +144,7 @@ interface UseServerDetailResult {
   sessions: Session[];
   sessionsState: 'loading' | 'error' | 'partial' | 'ready';
   windowById: Map<number, WindowIndexEntry>;
-  taskById: Map<number, { title?: string }>;
+  taskById: Map<number, { title?: string; projectId?: number }>;
   /** Whether the hub can reach this server's mux driver (detail API `mux`); 'unknown' until fetched or when the body is not understood. */
   muxDriverStatus: MuxDriverStatus;
   isolationReport: IsolationReport | null;
@@ -183,7 +183,7 @@ export function useServerDetail(serverName: string | null): UseServerDetailResul
   const [sessionsState, setSessionsState] = useState<'loading' | 'error' | 'partial' | 'ready'>('loading');
   const sessionServerRef = useRef<string | null>(null);
   const [allProjects, setAllProjects] = useState<Array<{ windows?: Window[] }>>([]);
-  const [allTasks, setAllTasks] = useState<Array<{ id: number; title?: string; windows?: Window[] }>>([]);
+  const [allTasks, setAllTasks] = useState<Array<{ id: number; title?: string; projectId?: number; windows?: Window[] }>>([]);
   const [isolationReport, setIsolationReport] = useState<IsolationReport | null>(null);
   const [isolationReportUnavailable, setIsolationReportUnavailable] = useState(false);
   const [isolationCleanupReport, setIsolationCleanupReport] = useState<IsolationReport | null>(null);
@@ -347,7 +347,7 @@ export function useServerDetail(serverName: string | null): UseServerDetailResul
 
   const windowById = useMemo(() => buildWindowIndex(allProjects, allTasks, null), [allProjects, allTasks]);
   const taskById = useMemo(() => {
-    const map = new Map<number, { title?: string }>();
+    const map = new Map<number, { title?: string; projectId?: number }>();
     for (const t of allTasks) map.set(t.id, t);
     return map;
   }, [allTasks]);
