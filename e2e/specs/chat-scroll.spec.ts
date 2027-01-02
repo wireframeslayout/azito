@@ -120,6 +120,9 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
   await app.mouse.wheel(0, 180);
 
   let anchor = await visibleAnchor(log);
+  if (anchor.uuid !== 'anchor-968-assistant' || anchor.blockIndex !== 1) {
+    throw new Error(`Expected the second block of the boundary reply, got ${anchor.uuid} block ${anchor.blockIndex}`);
+  }
   for (let page = 0; page < 3; page += 1) {
     const response = app.waitForResponse((candidate) => candidate.url().includes('/transcript?') && new URL(candidate.url()).searchParams.has('before'));
     const delayedImage = page === 1
