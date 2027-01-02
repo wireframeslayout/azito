@@ -849,7 +849,7 @@ if [ "$CURRENT_COMPLETE" != true ] && [ ! -d "$DATA_DIR" ]; then
 fi
 
 # How this install is called: its `azito` script, or the version in use where no script of its own can be put.
-CLI_CMD="$CLI_PATH"
+CLI_CMD="$(printf '%q' "$CLI_PATH")"
 if [ "$CLI_VERDICT" != write ]; then
   if [ -f "${CURRENT}/cli.sh" ]; then
     CLI_CMD="bash $(printf '%q' "${CURRENT}/cli.sh")"
