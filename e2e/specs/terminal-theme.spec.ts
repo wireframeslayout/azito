@@ -145,8 +145,19 @@ test('new screen: each terminal wears its project, and the screen does not', asy
         expect(await screenColors(page), url).toBe(chosen);
       }
 
+      // The page of a server: a terminal there wears the project of the window chosen.
+      await page.goto(`${harness.baseUrl}/servers/local/windows`);
+      for (const [t, colors] of [[nord, first], [dracula, DRACULA]] as const) {
+        // The choice of a window is the one button in the bar over the terminal.
+        await page.locator('div[style*="padding: 8px 14px"] > button').click();
+        await page.getByRole('button', { name: new RegExp(`· W-${t.windowId} `) }).click();
+        await expect.poll(() => drawn(page)).toEqual([colors]);
+        expect(await screenColors(page)).toBe(chosen);
+      }
+
       if (label === 'dark') {
         // The project's theme is changed with its terminal open: only the terminal follows.
+        await page.goto(`${harness.baseUrl}/settings/appearance`);
         await page.locator('select').nth(0).selectOption('dracula');
         expect(await screenColors(page)).toBe(chosen);
         await open(page, harness, nord);
