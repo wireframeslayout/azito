@@ -1,4 +1,6 @@
 import type { SystemUpdateStatus, UpdateStatusResponse } from '../../hooks/useSystemUpdate';
+import type { UpdateStartResult } from '../../hooks/useSystemUpdate';
+import type { TFunction } from 'i18next';
 
 export const STATUS_LABEL_KEYS: Record<SystemUpdateStatus, string> = {
   'up-to-date': 'system.statusUpToDate',
@@ -38,8 +40,18 @@ export interface UpdateStatusNotice {
   values: Record<string, string>;
 }
 
-export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset'>): UpdateStatusNotice | null {
-  if (status.status === 'check-failed') return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
+/** What to say of GitHub's limit, with the time to try again when GitHub named one. */
+export function rateLimitNotice(checkError: NonNullable<UpdateStatusResponse['checkError']>): UpdateStatusNotice {
+  return checkError.retryAt === null
+    ? { severity: 'danger', key: 'system.githubRateLimited', values: {} }
+    : { severity: 'danger', key: 'system.githubRateLimitedUntil', values: { retryAt: new Date(checkError.retryAt).toLocaleString() } };
+}
+
+export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset' | 'checkError'>): UpdateStatusNotice | null {
+  if (status.status === 'check-failed') {
+    if (status.checkError?.code === 'github_rate_limited') return rateLimitNotice(status.checkError);
+    return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
+  }
   if (status.status === 'no-asset') {
     if (status.latestVersion === null || status.missingAsset === null) {
       throw new Error('a no-asset update status must carry latestVersion and missingAsset');
@@ -47,4 +59,27 @@ export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' |
     return { severity: 'warning', key: 'system.noAssetDetail', values: { version: status.latestVersion, asset: status.missingAsset } };
   }
   return null;
+}
+
+/** Builds the update refusal from codes and values so thread details follow the selected UI language. */
+export function updateStartRefusal(result: UpdateStartResult, t: TFunction): string {
+  if (result.code === 'github_rate_limited') {
+    const notice = rateLimitNotice({ code: 'github_rate_limited', retryAt: result.retryAt ?? null });
+    return t(notice.key, notice.values);
+  }
+  if (result.code !== 'active_work' || !result.activeWork?.length) return result.error ?? t('system.couldNotStart');
+  const lines = result.activeWork.map((work) => {
+    // A plain task is stopped on its own screen, a workflow in its thread's tab or in Actions.
+    const waits = t(`system.${work.kind === 'thread' ? 'taskWaits' : 'workflowWaits'}.${work.status}`);
+    const key = work.parentThreadId !== undefined ? 'system.workBatchMember'
+      : work.kind === 'batch' ? 'system.workBatch' : work.kind === 'workflow' ? 'system.workWorkflow' : 'system.workThread';
+    return t(key, {
+      threadId: work.threadId,
+      title: work.title,
+      state: waits,
+      parentThreadId: work.parentThreadId ?? '',
+      subThreadIds: work.subThreadIds.map((id) => `#${id}`).join(', '),
+    });
+  });
+  return `${t('system.activeWorkIntro', { count: lines.length })}\n${lines.map((line) => `• ${line}`).join('\n')}`;
 }

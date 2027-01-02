@@ -9,6 +9,7 @@ import { buildServicePath, versionDir, type MisaoPaths } from './misaoPaths';
 import { bundleFilesFor, sha256File, type MisaoBundle, type MisaoTargetFiles } from './MisaoBundle';
 import { MISAO_RELEASE_FILES, MISAO_RELEASE_FILE_NAMES } from '../../servers/transport/agentMisaoSocket';
 import { DuplicateLoadError, type ServiceInspection, type ServiceManager } from '../serviceManager';
+import { ownershipMessage, ServiceOwnershipError, type ServiceOwnership } from '../serviceOwnership';
 import { MisaoServiceError } from './MisaoServiceError';
 import { renderMisaoUnit } from './misaoUnit';
 import { taskMisaoRoot, taskStartsMisaoOf, taskIsManagedMisao, type LocalMisaoWindows } from './misaoLocalWindows';
@@ -141,11 +142,27 @@ export class MisaoServiceService {
     return configured === this.paths.socket ? 'managed' : 'custom';
   }
 
-  /** systemd / launchd: the unit file exists. Windows: the task is registered (the installer registers it itself, so there is no definition copy to look for). */
+  /** Before anything is written or stopped: another install's unit is not touched, nor is this install moved next to it. */
+  private assertOwnService(controller: ServiceManager): void {
+    const ownership = controller.ownership?.();
+    if (ownership && ownership.kind !== 'same' && ownership.kind !== 'absent') {
+      throw new MisaoServiceError('other_install', ownershipMessage(ownership, 'misao'));
+    }
+  }
+
+  /** The registered definition when it is not this install's; undefined otherwise. */
+  private otherInstall(ownership: ServiceOwnership | undefined): MisaoServiceStatus['otherInstall'] {
+    if (ownership?.kind === 'different') return { registered: ownership.registered, own: ownership.own };
+    if (ownership?.kind === 'unknown') return { own: ownership.own ?? '' };
+    return undefined;
+  }
+
+  /** systemd / launchd: this install's unit file exists. Windows: the task is registered (the installer registers it itself, so there is no definition copy to look for). */
   private async isServiceInstalled(): Promise<boolean> {
     const { windows, controller } = this.deps;
     if (windows) return (await windows.tasks.query(windows.taskName)).exists;
-    return controller?.isInstalled() ?? false;
+    if (!controller?.isInstalled()) return false;
+    return (controller.ownership?.().kind ?? 'same') === 'same';
   }
 
   /** The service's state and whether it is installed. Windows: one query of the task plus, when it exists, its definition (to tell whose folder it starts). */
@@ -173,6 +190,7 @@ export class MisaoServiceService {
     const { installed: serviceInstalled, inspection, windowsTaskOwner, windowsTaskRunning } = await this.inspectService();
     const unmanagedDetail = this.deps.pathsError ?? (reason === 'unsupported_platform' ? this.deps.controllerError : undefined);
     const installedVersion = this.installedVersion();
+    const otherInstall = this.deps.windows ? undefined : this.otherInstall(controller?.ownership?.());
     const socketSetting = this.socketSetting();
     const updateAvailable = !!bundle && serviceInstalled && (
       installedVersion !== bundle.version
@@ -185,6 +203,7 @@ export class MisaoServiceService {
       ...(unmanagedDetail ? { unmanagedDetail } : {}),
       ...(controller ? { serviceManager: controller.kind } : {}),
       serviceInstalled,
+      ...(otherInstall ? { otherInstall } : {}),
       ...(windowsTaskOwner ? { windowsTaskOwner } : {}),
       ...(windowsTaskRunning !== undefined ? { windowsTaskRunning } : {}),
       ...(inspection ? { serviceState: inspection.state } : {}),
@@ -214,6 +233,7 @@ export class MisaoServiceService {
   private async doInstall(opts: { replaceSocketSetting?: boolean }): Promise<MisaoServiceStatus> {
     const { bundle, controller } = this.requireManaged();
     if (this.deps.windows) return this.installOnWindows(this.deps.windows, bundle, opts);
+    this.assertOwnService(controller);
     await controller.loadedDomain();
     if (this.socketSetting() === 'custom' && !opts.replaceSocketSetting) {
       throw new MisaoServiceError('custom_socket', `MISAO_SOCKET in ${this.paths.hubEnvFile} points at another daemon (${readEnvValue(this.paths.hubEnvFile, 'MISAO_SOCKET')}). Installing the managed service would move the hub away from it; run \`azito misao install --replace-socket\` to do that on purpose.`);
@@ -328,6 +348,7 @@ export class MisaoServiceService {
 
   private async doStart(): Promise<MisaoServiceStatus> {
     const { controller } = this.requireManaged();
+    this.assertOwnService(controller);
     await controller.loadedDomain();
     if (!(await this.isServiceInstalled())) throw new MisaoServiceError('not_installed', 'The misao service is not installed. Run `azito misao install` first.');
     // Starting another install's task would wait for a pipe that never opens: only the folder this hub manages is started.
@@ -350,6 +371,7 @@ export class MisaoServiceService {
 
   private async doUpdate(): Promise<MisaoServiceStatus> {
     const { bundle, controller } = this.requireManaged();
+    this.assertOwnService(controller);
     // A job loaded twice is refused before anything else (the same-version shortcut below and "already active" would otherwise report success).
     await controller.loadedDomain();
     if (!(await this.isServiceInstalled()) || !this.installedVersion()) {
@@ -468,6 +490,7 @@ export class MisaoServiceService {
       return await (lock ? underMisaoRootLock(lock, operation) : operation());
     } catch (err) {
       if (err instanceof DuplicateLoadError) throw new MisaoServiceError('duplicate_load', err.message);
+      if (err instanceof ServiceOwnershipError) throw new MisaoServiceError('other_install', err.message);
       throw err;
     } finally {
       this.busy = false;

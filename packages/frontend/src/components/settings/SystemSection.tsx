@@ -5,7 +5,7 @@ import { Spinner } from '../ui/Spinner';
 import { useSystemUpdate } from '../../hooks/useSystemUpdate';
 import { useConfirm } from '../../hooks/useConfirm';
 import ActivityDiagnosticsPanel from './sections/ActivityDiagnosticsPanel';
-import { updateStatusLabel, updateStatusNotice, updateStatusTone } from '../system/updateStatusView';
+import { rateLimitNotice, updateStartRefusal, updateStatusLabel, updateStatusNotice, updateStatusTone } from '../system/updateStatusView';
 import type { DeployMode, VersionEntry } from '../../hooks/useSystemUpdate';
 
 const DEPLOY_MODE_LABEL: Record<DeployMode, string> = {
@@ -33,6 +33,7 @@ export default function SystemSection() {
     setChannel,
     versions,
     loadingVersions,
+    versionsError,
     fetchVersions,
     startUpdateToVersion,
   } = useSystemUpdate();
@@ -42,7 +43,7 @@ export default function SystemSection() {
   const handleStartUpdate = async (): Promise<void> => {
     setStartError(null);
     const res = await startUpdate();
-    if (!res.started) setStartError(res.error ?? t('system.couldNotStart'));
+    if (!res.started) setStartError(updateStartRefusal(res, t));
   };
 
   // A release install that a service manager (systemd, launchd, the Windows Task Scheduler) restarts: the only ones the hub can update itself.
@@ -61,7 +62,7 @@ export default function SystemSection() {
     }
     setStartError(null);
     const res = await startUpdateToVersion(v.version);
-    if (!res.started) setStartError(res.error ?? t('system.couldNotStart'));
+    if (!res.started) setStartError(updateStartRefusal(res, t));
   };
 
   // 稼働検知診断の表示資格はサーバーが判定する（ソースコード版、またはインストール版で
@@ -84,6 +85,7 @@ export default function SystemSection() {
   }
 
   const notice = updateStatusNotice(status);
+  const versionsNotice = versionsError ? rateLimitNotice(versionsError) : null;
 
   return (
     <div>
@@ -143,15 +145,20 @@ export default function SystemSection() {
                 {t('system.refreshVersions')}
               </button>
             </div>
+            {versionsNotice && (
+              <div role="status" style={{ padding: 'var(--space-2) 0', color: 'var(--danger)', fontSize: 'var(--font-sm)' }}>
+                {t(versionsNotice.key, versionsNotice.values)}
+              </div>
+            )}
             {loadingVersions && versions.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-dim)', fontSize: 'var(--font-md)' }}>
                 <Spinner size={14} />
               </div>
-            ) : versions.length === 0 ? (
+            ) : versions.length === 0 ? (versionsNotice ? null : (
               <div style={{ padding: '8px 0', color: 'var(--text-dim)', fontSize: 'var(--font-md)' }}>
                 {t('system.noVersionsFound')}
               </div>
-            ) : (
+            )) : (
               <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
                 {versions.map((v, i) => (
                   <VersionRow
@@ -211,6 +218,7 @@ export default function SystemSection() {
             border: '1px solid var(--danger-a35)',
             color: 'var(--danger)',
             fontSize: 'var(--font-md)',
+            whiteSpace: 'pre-wrap',
           }}>
             {startError}
           </div>

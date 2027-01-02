@@ -71,9 +71,9 @@ exports[`server routes > answer as recorded 1`] = `
   "GET /api/servers/none/status  -> 404 application/json; charset=utf-8
 {"error":"Server not found"}",
   "GET /api/servers/box/install-status  -> 200 application/json; charset=utf-8
-{"tmux":{"installed":true,"version":"tmux 3.4","mode":"managed"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"tailscale":{"installed":true,"version":"main\\norigin/main\\norigin/HEAD\\nfeat"},"agent":{"installed":true,"version":"v1","versionMatch":true},"chromium":{"installed":false,"detail":"Chromium not installed (run Browser runtime install)"}}",
+{"tmux":{"installed":true,"version":"tmux 3.4","mode":"managed"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"tailscale":{"installed":true,"version":"main\\norigin/main\\norigin/HEAD\\nfeat"},"agent":{"installed":true,"version":"v1","versionMatch":true},"chromium":{"installed":false,"detail":"Could not check the Chromium installation","code":"check_failed"}}",
   "GET /api/servers/local/install-status  -> 200 application/json; charset=utf-8
-{"tmux":{"installed":true,"version":"tmux 3.4","mode":"system"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"chromium":{"installed":false,"detail":"Chromium not installed (run Browser runtime install)"}}",
+{"tmux":{"installed":true,"version":"tmux 3.4","mode":"system"},"misao":{"installed":false,"detail":"not_installed","optional":true},"node":{"installed":false,"detail":"node not found"},"aztHarness":{"installed":false,"detail":"files.realpath is not a function"},"chromium":{"installed":false,"detail":"Could not check the Chromium installation","code":"check_failed"}}",
   "POST /api/servers/box/install-tmux  -> 200 application/json; charset=utf-8
 {"ok":true,"version":"3.4"}",
   "POST /api/servers/local/install-tmux  -> 400 application/json; charset=utf-8

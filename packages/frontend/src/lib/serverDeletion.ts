@@ -12,10 +12,82 @@ export function hostRemovalSupport(server: { type: string; hostProfile?: HostPro
 export type UninstallStepId = 'task' | 'processes' | 'firewall' | 'folder' | 'agentSessions' | 'browserProfile' | 'misaoTask' | 'misaoProcesses' | 'misaoFolder' | 'claudeHarnessMcp' | 'codexHarnessMcp';
 export type UninstallOutcome = 'done' | 'absent' | 'failed' | 'skipped';
 
+export interface UninstallDetailPart {
+  code: string;
+  values?: Record<string, string | number>;
+}
+
 export interface UninstallStep {
   id: UninstallStepId;
   outcome: UninstallOutcome;
   detail?: string;
+  detailCode?: string;
+  detailValues?: Record<string, string | number>;
+  detailParts?: UninstallDetailPart[];
+}
+
+const UNINSTALL_REASON_KEYS: Readonly<Record<string, string>> = {
+  hostResultDetail: 'danger.hostRemoval.reasons.hostResultDetail',
+  app_control_blocked: 'danger.hostRemoval.reasons.appControlBlocked',
+  unsupported_os: 'danger.hostRemoval.reasons.unsupportedOs',
+  daemon_unreachable: 'danger.hostRemoval.reasons.daemonUnreachable',
+  protocol_incompatible: 'danger.hostRemoval.reasons.protocolIncompatible',
+  agentTaskStillRegistered: 'danger.hostRemoval.reasons.agentTaskStillRegistered',
+  foreignTaskFirewallSkipped: 'danger.hostRemoval.reasons.foreignTaskFirewallSkipped',
+  agentMayStillRun: 'danger.hostRemoval.reasons.agentMayStillRun',
+  agentSessionsRetained: 'danger.hostRemoval.reasons.agentSessionsRetained',
+  browserProfileRetained: 'danger.hostRemoval.reasons.browserProfileRetained',
+  presenceCheckFailed: 'danger.hostRemoval.reasons.presenceCheckFailed',
+  prefixedHarnessRegistration: 'danger.hostRemoval.reasons.prefixedHarnessRegistration',
+  agentNotRemovedMcpKept: 'danger.hostRemoval.reasons.agentNotRemovedMcpKept',
+  nodeUnavailableMcpUninspected: 'danger.hostRemoval.reasons.nodeUnavailableMcpUninspected',
+  misaoOwnerUnknown: 'danger.hostRemoval.reasons.misaoOwnerUnknown',
+  misaoLeftInPlace: 'danger.hostRemoval.reasons.misaoLeftInPlace',
+  misaoMayStillRun: 'danger.hostRemoval.reasons.misaoMayStillRun',
+  foreignTask: 'danger.hostRemoval.reasons.foreignTask',
+  misaoTaskStillRegistered: 'danger.hostRemoval.reasons.misaoTaskStillRegistered',
+  hubMisaoFolderUnreadable: 'danger.hostRemoval.reasons.hubMisaoFolderUnreadable',
+  misaoBelongsToHub: 'danger.hostRemoval.reasons.misaoBelongsToHub',
+  hubMisaoPathsUnknown: 'danger.hostRemoval.reasons.hubMisaoPathsUnknown',
+  hubWithoutTaskRunning: 'danger.hostRemoval.reasons.hubWithoutTaskRunning',
+  misaoWithoutTaskRunning: 'danger.hostRemoval.reasons.misaoWithoutTaskRunning',
+  misaoProcessOwnerUnknown: 'danger.hostRemoval.reasons.misaoProcessOwnerUnknown',
+  folderItemsRemaining: 'danger.hostRemoval.reasons.folderItemsRemaining',
+  folderIsLink: 'danger.hostRemoval.reasons.folderIsLink',
+  folderNotInspectable: 'danger.hostRemoval.reasons.folderNotInspectable',
+  taskStillRunning: 'danger.hostRemoval.reasons.taskStillRunning',
+  taskStillRegistered: 'danger.hostRemoval.reasons.taskStillRegistered',
+  processesStillRunning: 'danger.hostRemoval.reasons.processesStillRunning',
+  processesUnreadable: 'danger.hostRemoval.reasons.processesUnreadable',
+  processesFolderKept: 'danger.hostRemoval.reasons.processesFolderKept',
+  processesHidden: 'danger.hostRemoval.reasons.processesHidden',
+  misaoDaemonStillThere: 'danger.hostRemoval.reasons.misaoDaemonStillThere',
+  misaoDaemonNotAsked: 'danger.hostRemoval.reasons.misaoDaemonNotAsked',
+  firewallUnknown: 'danger.hostRemoval.reasons.firewallUnknown',
+  firewallRulesUnverified: 'danger.hostRemoval.reasons.firewallRulesUnverified',
+  firewallRulesLeft: 'danger.hostRemoval.reasons.firewallRulesLeft',
+  mcpDifferentCommand: 'danger.hostRemoval.reasons.mcpDifferentCommand',
+  mcpPathNotAbsolute: 'danger.hostRemoval.reasons.mcpPathNotAbsolute',
+  mcpOtherHarness: 'danger.hostRemoval.reasons.mcpOtherHarness',
+  mcpUnresolvable: 'danger.hostRemoval.reasons.mcpUnresolvable',
+  mcpClaudeSettingsLink: 'danger.hostRemoval.reasons.mcpClaudeSettingsLink',
+  mcpClaudeSettingsChanged: 'danger.hostRemoval.reasons.mcpClaudeSettingsChanged',
+  mcpCodexCliMissing: 'danger.hostRemoval.reasons.mcpCodexCliMissing',
+  mcpCodexUninspected: 'danger.hostRemoval.reasons.mcpCodexUninspected',
+  mcpCodexChanged: 'danger.hostRemoval.reasons.mcpCodexChanged',
+  mcpClaudeFailed: 'danger.hostRemoval.reasons.mcpClaudeFailed',
+  mcpCodexFailed: 'danger.hostRemoval.reasons.mcpCodexFailed',
+};
+
+/** Converts a machine reason to UI copy while retaining unknown host-provided values verbatim. */
+export function uninstallDetailText(detail: string, translate: (key: string, values?: Record<string, string | number>) => string, detailCode?: string, detailValues?: Record<string, string | number>, detailParts?: readonly UninstallDetailPart[]): string {
+  if (detailParts?.length) {
+    // One sentence this screen has no words for, and the whole English text is shown rather than a part of it.
+    if (!detailParts.every((part) => UNINSTALL_REASON_KEYS[part.code])) return detail;
+    return detailParts.map((part) => translate(UNINSTALL_REASON_KEYS[part.code]!, part.values)).join('\n');
+  }
+  const key = detailCode ? UNINSTALL_REASON_KEYS[detailCode] : UNINSTALL_REASON_KEYS[detail];
+  return key ? translate(key, detailValues) : detail;
 }
 
 /** Why the agent could not be taken off the host: the steps the hub reports (some failed), or a reason when nothing could be done (host unreachable, refused). */
@@ -26,14 +98,22 @@ export type HostRemovalFailure =
 const STEP_IDS: ReadonlySet<string> = new Set<UninstallStepId>(['task', 'processes', 'firewall', 'folder', 'agentSessions', 'browserProfile', 'misaoTask', 'misaoProcesses', 'misaoFolder', 'claudeHarnessMcp', 'codexHarnessMcp']);
 const OUTCOMES: ReadonlySet<string> = new Set<UninstallOutcome>(['done', 'absent', 'failed', 'skipped']);
 
+function valuesOf(value: unknown): Record<string, string | number> | undefined {
+  return typeof value === 'object' && value !== null && Object.values(value).every((v) => typeof v === 'string' || typeof v === 'number') ? value as Record<string, string | number> : undefined;
+}
+
 function parseSteps(value: unknown): UninstallStep[] | null {
   if (!Array.isArray(value)) return null;
   const steps: UninstallStep[] = [];
   for (const item of value) {
     if (typeof item !== 'object' || item === null) return null;
-    const { id, outcome, detail } = item as { id?: unknown; outcome?: unknown; detail?: unknown };
+    const { id, outcome, detail, detailCode, detailValues, detailParts } = item as { id?: unknown; outcome?: unknown; detail?: unknown; detailCode?: unknown; detailValues?: unknown; detailParts?: unknown };
     if (typeof id !== 'string' || !STEP_IDS.has(id) || typeof outcome !== 'string' || !OUTCOMES.has(outcome)) return null;
-    steps.push({ id: id as UninstallStepId, outcome: outcome as UninstallOutcome, ...(typeof detail === 'string' ? { detail } : {}) });
+    const values = valuesOf(detailValues);
+    const messageParts = Array.isArray(detailParts) && detailParts.every((part) => typeof (part as { code?: unknown } | null)?.code === 'string')
+      ? (detailParts as { code: string; values?: unknown }[]).map((part) => ({ code: part.code, ...(valuesOf(part.values) ? { values: valuesOf(part.values) } : {}) }))
+      : undefined;
+    steps.push({ id: id as UninstallStepId, outcome: outcome as UninstallOutcome, ...(typeof detail === 'string' ? { detail } : {}), ...(typeof detailCode === 'string' ? { detailCode } : {}), ...(values ? { detailValues: values } : {}), ...(messageParts ? { detailParts: messageParts } : {}) });
   }
   return steps;
 }
@@ -68,7 +148,12 @@ export function leftBehindOf(steps: readonly UninstallStep[]): UninstallStep[] {
 
 /** The commands a step's text asks the person to run (one per line), to be shown where they can be copied. */
 export function commandsOf(steps: readonly UninstallStep[]): string[] {
-  const commands = steps.flatMap((s) => (s.detail ?? '').split('\n').map((l) => l.trim()).filter((l) => /^Remove-NetFirewallRule -Name '/.test(l)));
+  const commands = steps.flatMap((s) => (s.detail ?? '').split('\n').flatMap((line) => {
+    const l = line.trim();
+    if (/^Remove-NetFirewallRule -Name '/.test(l)) return [l];
+    const taskDelete = /(?:^|\s)(schtasks \/Delete\b.*)$/i.exec(l)?.[1];
+    return taskDelete ? [taskDelete] : [];
+  }));
   return [...new Set(commands)];
 }
 

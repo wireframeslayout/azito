@@ -1,10 +1,12 @@
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseEnv } from 'util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { windowsMisaoPipe } from '../../servers/transport/agentMisaoSocket';
 import { buildServicePath, hasMisaoToRelyOn, resolveInstallPrefix, resolveMisaoPaths } from './misaoPaths';
-import { readEnvValue, upsertEnvValue } from '../../../shared/envFile';
+import { formatEnvValue, readEnvValue, upsertEnvValue } from '../../../shared/envFile';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 
 const secretFileGuard = createSecretFileGuard(process.platform, process.env);
@@ -43,15 +45,13 @@ describe('misaoPaths', () => {
 });
 
 describe('hasMisaoToRelyOn', () => {
-  const none = (): boolean => false;
-  it('is false with neither a service definition nor MISAO_SOCKET, so a fresh install without misao starts on tmux', () => {
-    expect(hasMisaoToRelyOn({}, '/home/u', none, false)).toBe(false);
+  it('is false with neither a managed service of this install nor MISAO_SOCKET, so such an install starts on tmux', () => {
+    expect(hasMisaoToRelyOn({}, false)).toBe(false);
   });
-  // Windows では動かない: POSIX のパス連結前提（/home/u）
-  it.skipIf(process.platform === 'win32')('is true once MISAO_SOCKET is set or either service definition exists', () => {
-    expect(hasMisaoToRelyOn({ MISAO_SOCKET: '/s' }, '/home/u', none, false)).toBe(true);
-    expect(hasMisaoToRelyOn({}, '/home/u', (f) => f === '/home/u/.config/systemd/user/azito-misao.service', false)).toBe(true);
-    expect(hasMisaoToRelyOn({}, '/home/u', (f) => f === '/home/u/Library/LaunchAgents/com.azito.misao.plist', false)).toBe(true);
+
+  it('is true once MISAO_SOCKET is set or this install has its service', () => {
+    expect(hasMisaoToRelyOn({ MISAO_SOCKET: '/s' }, false)).toBe(true);
+    expect(hasMisaoToRelyOn({}, true)).toBe(true);
   });
 });
 
@@ -106,13 +106,6 @@ describe('resolveMisaoPaths on Windows', () => {
   });
 });
 
-describe('hasMisaoToRelyOn on Windows', () => {
-  it('counts a registered misao task as a misao to rely on', () => {
-    expect(hasMisaoToRelyOn({}, 'C:\\Users\\u', () => false, true)).toBe(true);
-    expect(hasMisaoToRelyOn({}, 'C:\\Users\\u', () => false, false)).toBe(false);
-  });
-});
-
 describe('upsertEnvValue', () => {
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aze-')); });
@@ -142,5 +135,27 @@ describe('upsertEnvValue', () => {
     upsertEnvValue(file, 'C', '3', secretFileGuard);
     expect(fs.readFileSync(file, 'utf-8')).toBe('# c\nA=1\nMISAO_SOCKET=/new\nB=2\nC=3\n');
     expect(readEnvValue(file, 'C')).toBe('3');
+  });
+
+  it.skipIf(process.platform === 'win32').each([
+    '/home/u/a b/misao.sock', '/home/u/$(touch PWNED)/`id`/misao.sock', "/home/u/it's here/misao.sock",
+  ])('writes %s so that sh, node and the hub all read the same value', (value) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azenv-'));
+    try {
+      const file = path.join(dir, '.env');
+      upsertEnvValue(file, 'MISAO_SOCKET', value, secretFileGuard);
+      const sourced = spawnSync('bash', ['-c', 'set -a; . "$1"; printf %s "$MISAO_SOCKET"', '_', file], { cwd: dir, encoding: 'utf-8' });
+      expect(sourced.stdout).toBe(value);
+      expect(fs.existsSync(path.join(dir, 'PWNED'))).toBe(false);
+      expect(parseEnv(fs.readFileSync(file, 'utf-8')).MISAO_SOCKET).toBe(value);
+      expect(readEnvValue(file, 'MISAO_SOCKET')).toBe(value);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a value no form of .env carries to every reader', () => {
+    for (const value of ['/a\nb', "/it's $HOME"]) expect(() => formatEnvValue(value)).toThrow(/cannot be written/);
+    expect(formatEnvValue('\\\\.\\pipe\\azito misao')).toBe('\\\\.\\pipe\\azito misao');
   });
 });

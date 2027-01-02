@@ -29,6 +29,7 @@ export function serverSectionPath(name: string, section: ServerSectionId): strin
 
 export interface InstallStatusItem {
   installed: boolean;
+  code?: 'installed' | 'missing' | 'check_failed';
   version?: string;
   detail?: string;
   /** The server does not need this component (e.g. tmux on a server whose default mux is misao). */
@@ -62,6 +63,19 @@ export interface InstallStatusResponse {
   chromium?: InstallStatusItem;
 }
 
+export type BrowserSupportState = 'supported' | 'unsupported' | 'unknown';
+
+/** Mirrors the browser launch boundary: a usable host and an installed Chromium runtime are both required. */
+export function browserSupportState(server: { type: string }, installStatus?: InstallStatusResponse | null): BrowserSupportState {
+  if (server.type === 'ssh') return 'unsupported';
+  if (server.type !== 'local' && server.type !== 'agent') return 'unknown';
+  const chromium = installStatus?.chromium;
+  if (!chromium) return 'unknown';
+  if (chromium.code === 'installed') return 'supported';
+  if (chromium.code === 'missing') return 'unsupported';
+  return 'unknown';
+}
+
 const MISAO_DETAIL_KEYS: Record<string, string> = {
   daemon_unreachable: 'overview.misaoUnreachable',
   app_control_blocked: 'overview.misaoBlocked',
@@ -80,6 +94,20 @@ export function describeMisaoItem(item: InstallStatusItem, t: TFunction): Instal
       .join(' · ') || undefined,
     detail: detailKey ? t(detailKey) : item.detail,
   };
+}
+
+/**
+ * The server's problem line. A default misao that is down is worded here from its machine reason (`mux.misao.detail`): the
+ * hub's `message` is English, for clients that only print it.
+ */
+export function serverProblemText(
+  server: { defaultMux?: string },
+  status: { message?: string; mux?: { misao?: { available: boolean; detail?: string } } } | null | undefined,
+  t: TFunction,
+): string | undefined {
+  const misao = server.defaultMux === 'misao' ? status?.mux?.misao : undefined;
+  const key = misao && !misao.available && misao.detail ? MISAO_DETAIL_KEYS[misao.detail] : undefined;
+  return key ? `misao: ${t(key)}` : status?.message;
 }
 
 export interface SectionSummary {

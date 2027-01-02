@@ -5,6 +5,8 @@ export type MisaoServiceErrorCode =
   | 'lock_foreign'
   | 'not_managed'
   | 'custom_socket'
+  /** The registered systemd unit / launchd agent is another install's (or cannot be told to be this one's): it is left alone. */
+  | 'other_install'
   /** launchd has the misao job loaded into both gui/<uid> and user/<uid>: which copy is meant is not guessed. */
   | 'duplicate_load'
   | 'not_installed'

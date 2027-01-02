@@ -11,7 +11,7 @@ import type { RunningOperation } from '../modules/operations/routes';
 import type { SidekickMeta, SidekickPackage } from '../modules/sidekicks/SidekickPackage';
 import type { UnitType } from '../modules/sidekicks/UnitType';
 import type { SupervisorEntry } from '../modules/supervisors/SupervisorRegistry';
-import type { UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from '../modules/system/SystemUpdateService';
+import type { UpdateCheckError, UpdateProgressResponse, UpdateStatusResponse, VersionEntry } from '../modules/system/SystemUpdateService';
 import type { ExecutionLog } from '../modules/tasks/ExecutionLog';
 import type { Unit } from '../modules/units/Unit';
 import type { WorkflowList } from '../modules/workflows/WorkflowLoader';
@@ -107,7 +107,7 @@ describe('contract types against the domain types', () => {
     expectTypeOf<Keys<RouteResponse<'GET /api/unit-types'>>>().toEqualTypeOf<Keys<UnitType[]>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/system/update/status'>>>().toEqualTypeOf<Keys<UpdateStatusResponse>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/system/update/progress'>>>().toEqualTypeOf<Keys<UpdateProgressResponse>>();
-    expectTypeOf<Keys<RouteResponse<'GET /api/system/update/versions'>>>().toEqualTypeOf<Keys<{ versions: VersionEntry[] }>>();
+    expectTypeOf<Keys<RouteResponse<'GET /api/system/update/versions'>>>().toEqualTypeOf<Keys<{ versions: VersionEntry[]; checkError?: UpdateCheckError }>>();
     expectTypeOf<Keys<RouteResponse<'GET /api/system/misao'>>>().toEqualTypeOf<Keys<MisaoServiceStatus>>();
     expectTypeOf<Keys<RouteResponse<'POST /api/notifications/test'>>>().toEqualTypeOf<Keys<PushSendResult & { ok: boolean }>>();
   });

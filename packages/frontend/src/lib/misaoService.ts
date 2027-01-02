@@ -6,6 +6,8 @@ export type MisaoServiceMode =
   | 'unmanaged'
   | 'other_task'
   | 'unknown_task'
+  /** systemd / launchd: the registered service is another install's. Nothing is offered. */
+  | 'other_install'
   | 'not_installed'
   | 'stopped'
   | 'running';
@@ -14,6 +16,7 @@ export function misaoServiceMode(status: MisaoServiceStatus): MisaoServiceMode {
   if (!status.managed) return 'unmanaged';
   if (status.windowsTaskOwner === 'other') return 'other_task';
   if (status.windowsTaskOwner === 'unknown') return 'unknown_task';
+  if (status.otherInstall) return 'other_install';
   if (!status.serviceInstalled) return 'not_installed';
   return status.serviceState === 'active' ? 'running' : 'stopped';
 }
@@ -34,7 +37,7 @@ export type MisaoNotice = 'duplicateLoad' | 'blocked' | 'incompatible' | 'update
 export function misaoNotices(status: MisaoServiceStatus): MisaoNotice[] {
   const notices: MisaoNotice[] = [];
   const mode = misaoServiceMode(status);
-  if (mode === 'unmanaged' || mode === 'unknown_task') return notices;
+  if (mode === 'unmanaged' || mode === 'unknown_task' || mode === 'other_install') return notices;
   // The task is another installation's: its daemon and versions are not this hub's, so only the hub's own setting is reported.
   if (mode === 'other_task') return status.socketSetting === 'custom' ? ['customSocket'] : notices;
   if (status.serviceDuplicateLoad) notices.push('duplicateLoad');

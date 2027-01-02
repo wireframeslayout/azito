@@ -5,12 +5,14 @@ import type { DataPaths } from '../../shared/dataDir';
 import { getReleaseInfo } from '../../shared/releaseInfo';
 import type { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import { NON_TERMINAL_TASK_STATUSES } from '../tasks/TaskStatus';
+import type { RunningWorkDetail } from './generation/activeWork';
 import { UpdateChannelResolver } from './UpdateChannelResolver';
 import { UpdateStateManager, type UpdateState } from './UpdateStateManager';
 import { DeployModeDetector, type DeployMode } from './DeployModeDetector';
 import { compareVersions, isNewer } from '@azito/shared';
 import { isDiagnosticsEnabled } from './diagnosticsEligibility';
 import { DuplicateLoadError, type ServiceManager } from './serviceManager';
+import { ownershipMessage } from './serviceOwnership';
 import { assertSupportedHubHost, hubAssetNames, resolveHubInstallPaths, type HubInstallHost } from './hubInstall';
 import { isReleaseTag } from './hubVersion';
 import { healthUrlOf } from './updateHealth';
@@ -47,11 +49,13 @@ export interface UpdateStatusResponse {
   missingAsset: string | null;
   /** 稼働検知診断の導線を UI に出してよいか（{@link isDiagnosticsEnabled}）。 */
   diagnosticsEnabled: boolean;
+  checkError?: UpdateCheckError;
 }
 
 export interface UpdateProgressResponse {
   state: UpdateState | null;
   log: string[];
+  logPath: string;
 }
 
 interface GithubReleaseAsset {
@@ -75,6 +79,8 @@ export interface VersionEntry {
   relation: 'newer' | 'same' | 'older';
 }
 
+export interface StartUpdateResult { started: boolean; error?: string; code?: 'active_work' | 'github_rate_limited'; retryAt?: string | null; activeWork?: Omit<RunningWorkDetail, 'line'>[] }
+
 interface UpdateTarget {
   version: string;
   publishedAt: string;
@@ -90,9 +96,25 @@ interface UpdateTarget {
 type TargetResolution =
   | { kind: 'found'; target: UpdateTarget }
   | { kind: 'no-asset'; version: string; missingAsset: string }
-  | { kind: 'failed' };
+  | FailedResolution;
 
-const FAILED: TargetResolution = { kind: 'failed' };
+/** GitHub's limit on API requests; `retryAt` is when it said to ask again, null when it did not say. */
+export interface UpdateCheckError { code: 'github_rate_limited'; retryAt: string | null }
+
+type FailedResolution = { kind: 'failed'; checkError?: UpdateCheckError };
+
+const FAILED: FailedResolution = { kind: 'failed' };
+
+function failedResponse(res: Response): FailedResolution {
+  const limited = res.status === 429 || (res.status === 403 && (res.headers.has('retry-after') || res.headers.get('x-ratelimit-remaining') === '0'));
+  if (!limited) return FAILED;
+  const retryAfter = res.headers.get('retry-after');
+  const reset = res.headers.get('x-ratelimit-reset');
+  const retryAt = retryAfter
+    ? (Number.isFinite(Number(retryAfter)) ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter))
+    : reset ? Number(reset) * 1000 : NaN;
+  return { kind: 'failed', checkError: { code: 'github_rate_limited', retryAt: Number.isFinite(retryAt) ? new Date(retryAt).toISOString() : null } };
+}
 
 /** The refusal shown when an update names (or resolves to) a version without this host's asset. */
 export function noAssetMessage(version: string, asset: string): string {
@@ -139,7 +161,7 @@ export interface SystemUpdateOptions {
   githubApiBase: string;
   windowsUpdate: WindowsUpdateHost | null;
   /** What is running or waiting, by name, for the refusal of an update. */
-  runningWork(): Promise<string[]>;
+  runningWork(): Promise<RunningWorkDetail[]>;
 }
 
 const PRODUCTION_OPTIONS: SystemUpdateOptions = { githubApiBase: GITHUB_API_BASE, windowsUpdate: null, runningWork: async () => [] };
@@ -185,6 +207,8 @@ function parseChangelog(body: string | null): UpdateCommit[] {
 export class SystemUpdateService {
   private cachedCheck: CachedCheck | null = null;
   private cachedVersions: { fetchedAt: number; versions: VersionEntry[] } | null = null;
+  /** The limit GitHub last reported, until the time it named. Kept over `clearCache`: asking again before then extends it. */
+  private rateLimit: UpdateCheckError | null = null;
   // In-process lock closing the TOCTOU window between reading the on-disk
   // state and writing it: the state file alone isn't enough because two
   // concurrent startUpdate() calls (double-click, two browser tabs) can both
@@ -228,7 +252,7 @@ export class SystemUpdateService {
 
     const resolution = await this.resolveTarget(repo);
     if (resolution.kind === 'failed') {
-      return this.buildResponse('check-failed', currentVersion, currentCommit, null, deployMode, runningTasks, disabledReason, repo);
+      return { ...this.buildResponse('check-failed', currentVersion, currentCommit, null, deployMode, runningTasks, disabledReason, repo), ...(resolution.checkError ? { checkError: resolution.checkError } : {}) };
     }
     if (resolution.kind === 'no-asset') {
       return { ...this.buildResponse('no-asset', currentVersion, currentCommit, null, deployMode, runningTasks, disabledReason, repo), latestVersion: resolution.version, missingAsset: resolution.missingAsset };
@@ -239,7 +263,7 @@ export class SystemUpdateService {
     return this.buildResponse(status, currentVersion, currentCommit, target, deployMode, runningTasks, disabledReason, repo);
   }
 
-  async startUpdate(version?: string): Promise<{ started: boolean; error?: string }> {
+  async startUpdate(version?: string): Promise<StartUpdateResult> {
     if (this.updateInFlight) {
       return { started: false, error: '更新は既に実行中です' };
     }
@@ -251,15 +275,14 @@ export class SystemUpdateService {
     }
   }
 
-  private async doStartUpdate(version?: string): Promise<{ started: boolean; error?: string }> {
+  private async doStartUpdate(version?: string): Promise<StartUpdateResult> {
     if (!this.deployModeDetector.canUpdate()) {
       return { started: false, error: this.deployModeDetector.getDisabledReason() ?? '現在の起動方式では更新できません' };
     }
 
     const runningTasks = this.countRunningTasks();
     if (runningTasks > 0) {
-      const named = (await this.options.runningWork()).map((line) => `\n- ${line}`).join('');
-      return { started: false, error: `実行中または確認待ちのタスク・ワークフローが ${runningTasks} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）${named}` };
+      return this.refusalForActiveWork(runningTasks);
     }
 
     const existing = this.stateManager.read();
@@ -276,7 +299,10 @@ export class SystemUpdateService {
     const release = getReleaseInfo();
     const currentVersion = release?.version ?? null;
     if (resolution.kind === 'failed') {
-      return { started: false, error: '最新バージョンの確認に失敗しました' };
+      const limited = resolution.checkError;
+      if (!limited) return { started: false, error: '最新バージョンの確認に失敗しました' };
+      const when = limited.retryAt === null ? 'しばらくしてから' : `${limited.retryAt} 以降に`;
+      return { started: false, code: limited.code, retryAt: limited.retryAt, error: `GitHub の回数制限に達しました。${when}やり直してください` };
     }
     if (resolution.kind === 'no-asset') {
       return { started: false, error: noAssetMessage(resolution.version, resolution.missingAsset) };
@@ -288,6 +314,10 @@ export class SystemUpdateService {
     if (!version && !isNewer(target.version, currentVersion)) {
       return { started: false, error: '既に最新バージョンです' };
     }
+
+    // Asked again here: the deploy mode was read once, and the registration may have changed since.
+    const ownership = this.deployModeDetector.serviceManager() ? this.hubService?.ownership?.() : undefined;
+    if (ownership && ownership.kind !== 'same') return { started: false, error: ownershipMessage(ownership, 'hub') };
 
     // A job loaded into both launchd domains would only be found at the restart step, after the new version is already switched in.
     if (this.hubService && this.deployModeDetector.serviceManager()) {
@@ -322,6 +352,23 @@ export class SystemUpdateService {
     return { started: true };
   }
 
+  /** Names what stands in the way: as codes and values for the screen, and as lines in `error` for a client that only prints it. */
+  private async refusalForActiveWork(count: number): Promise<StartUpdateResult> {
+    const error = `実行中または確認待ちのタスク・ワークフローが ${count} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）`;
+    try {
+      const work = await this.options.runningWork();
+      return {
+        started: false,
+        code: 'active_work',
+        activeWork: work.map(({ line: _line, ...detail }) => detail),
+        error: `${error}${work.map(({ line }) => `\n- ${line}`).join('')}`,
+      };
+    } catch (err) {
+      // "Could not look" still refuses, and says why nothing is named.
+      return { started: false, error: `${error}\n- tasks: could not be checked (${(err as Error).message})` };
+    }
+  }
+
   private isStaleRunningState(state: UpdateState): boolean {
     const startedAt = Date.parse(state.startedAt);
     return Number.isFinite(startedAt) && Date.now() - startedAt > STALE_RUNNING_MS;
@@ -333,10 +380,10 @@ export class SystemUpdateService {
       const completedAt = state.completedAt ? Date.parse(state.completedAt) : NaN;
       if (!Number.isFinite(completedAt) || Date.now() - completedAt > TERMINAL_STATE_TTL_MS) {
         this.stateManager.clear();
-        return { state: null, log: [] };
+        return { state: null, log: [], logPath: this.dataPaths.updateLog };
       }
     }
-    return { state, log: this.stateManager.readLog() };
+    return { state, log: this.stateManager.readLog(), logPath: this.dataPaths.updateLog };
   }
 
   private countRunningTasks(): number {
@@ -353,7 +400,9 @@ export class SystemUpdateService {
     const resolution = channel === 'rc'
       ? await this.fetchLatestPrerelease(repo)
       : await this.fetchLatestRelease(repo);
-    this.cachedCheck = { fetchedAt: Date.now(), channel, resolution };
+    // A transient API failure must be retried on the next check; caching it for an hour
+    // makes a rate limit look active well past GitHub's retry time.
+    this.cachedCheck = resolution.kind === 'failed' ? null : { fetchedAt: Date.now(), channel, resolution };
     return resolution;
   }
 
@@ -379,10 +428,20 @@ export class SystemUpdateService {
     return Array.isArray(release.assets) && this.missingAsset(release) === null;
   }
 
+  /** One request to the release API, or why there is none to read. Nothing is sent while a reported limit lasts. */
+  private async askGithub(path: string): Promise<Response | FailedResolution> {
+    if (this.rateLimit?.retryAt && Date.now() < Date.parse(this.rateLimit.retryAt)) return { kind: 'failed', checkError: this.rateLimit };
+    const res = await fetch(`${this.options.githubApiBase}/repos/${path}`, { headers: this.buildGithubHeaders() });
+    if (res.ok) return res;
+    const failure = failedResponse(res);
+    this.rateLimit = failure.checkError ?? null;
+    return failure;
+  }
+
   private async fetchLatestRelease(repo: string): Promise<TargetResolution> {
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases/latest`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return FAILED;
+      const res = await this.askGithub(`${repo}/releases/latest`);
+      if ('kind' in res) return res;
       const release = await res.json() as GithubRelease;
 
       return this.resolveReleaseAssets(release);
@@ -393,8 +452,8 @@ export class SystemUpdateService {
 
   private async fetchLatestPrerelease(repo: string): Promise<TargetResolution> {
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases?per_page=30`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return FAILED;
+      const res = await this.askGithub(`${repo}/releases?per_page=30`);
+      if ('kind' in res) return res;
       const releases = await res.json() as GithubRelease[];
       if (!Array.isArray(releases)) return FAILED;
       const valid = releases
@@ -416,8 +475,8 @@ export class SystemUpdateService {
     assertSupportedHubHost(this.host);
     try {
       const tag = version.startsWith('v') ? version : `v${version}`;
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return FAILED;
+      const res = await this.askGithub(`${repo}/releases/tags/${encodeURIComponent(tag)}`);
+      if ('kind' in res) return res;
       const release = await res.json() as GithubRelease;
       return this.resolveReleaseAssets(release);
     } catch {
@@ -425,18 +484,18 @@ export class SystemUpdateService {
     }
   }
 
-  async fetchAvailableVersions(): Promise<VersionEntry[]> {
-    if (!this.deployModeDetector.canUpdate()) return [];
+  async fetchAvailableVersions(): Promise<{ versions: VersionEntry[]; checkError?: UpdateCheckError }> {
+    if (!this.deployModeDetector.canUpdate()) return { versions: [] };
     if (this.cachedVersions && Date.now() - this.cachedVersions.fetchedAt < CHECK_CACHE_TTL_MS) {
-      return this.cachedVersions.versions;
+      return { versions: this.cachedVersions.versions };
     }
     const repo = this.channelResolver.resolve();
-    if (!repo) return [];
+    if (!repo) return { versions: [] };
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases?per_page=30`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return [];
+      const res = await this.askGithub(`${repo}/releases?per_page=30`);
+      if ('kind' in res) return { versions: [], ...(res.checkError ? { checkError: res.checkError } : {}) };
       const releases = await res.json() as GithubRelease[];
-      if (!Array.isArray(releases)) return [];
+      if (!Array.isArray(releases)) return { versions: [] };
       const release = getReleaseInfo();
       const currentVersion = release?.version ?? null;
       const versions: VersionEntry[] = [];
@@ -452,9 +511,9 @@ export class SystemUpdateService {
       }
       versions.sort((a, b) => compareVersions(b.version, a.version));
       this.cachedVersions = { fetchedAt: Date.now(), versions };
-      return versions;
+      return { versions };
     } catch {
-      return [];
+      return { versions: [] };
     }
   }
 
