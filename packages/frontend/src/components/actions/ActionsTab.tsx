@@ -213,16 +213,18 @@ function ActionList({ list, threadId, isVisible, onCover, only }: ActionsTabProp
   const listSeq = useActionState(store, (state) => state.listSeq);
   useEffect(() => {
     if (!openRequest || openRequest.threadId !== threadId || openRequest.list !== only) return;
-    const listed = list.items.some((item) => item.kind === mode && itemKey(item) === openRequest.key && inThread(item, threadId));
+    // Asked of the screen, it is a confirmation whichever kind its list was left on.
+    const kind = only ?? 'confirm';
+    const listed = list.items.some((item) => item.kind === kind && itemKey(item) === openRequest.key && inThread(item, threadId));
     if (!listed && listSeq < openRequest.read) return;
     store.takeOpenRequest();
     // A list that is not all there is says nothing about what it does not hold: the detail will.
     const complete = list.unavailable.length === 0 && list.total <= list.items.length;
     setFinished(!listed && complete);
     if (!listed && complete) return;
-    setView(only ?? 'confirm');
+    setView(kind);
     selection.open(openRequest.key);
-  }, [openRequest, listSeq, list, store, threadId, only, mode, selection]);
+  }, [openRequest, listSeq, list, store, threadId, only, selection]);
 
   // Where the item of the detail stood when it was last listed: what comes after it, once it is gone.
   const listOrder = useRef<string[]>([]);

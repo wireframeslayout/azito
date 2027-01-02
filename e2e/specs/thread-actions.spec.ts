@@ -152,10 +152,14 @@ test('a row that comes under the finger does not take the press of the one press
   const row = threadRow(page, /^ToDo\s*1/);
   const box = (await row.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
+  // How many wait in all, as the bottom menu says: it tells when the screen has read the new one.
+  const waiting = page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name: /^アクション/ });
+  await expect(waiting).toContainText(/\d/);
+  const before = Number((await waiting.innerText()).match(/\d+/)![0]);
   const finger = await context.newCDPSession(page);
   await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
   await confirmIn(id, '先に並ぶ確認', ['はい', 'いいえ']);
-  await expect(threadRow(page, new RegExp(title))).toContainText('2');
+  await expect(waiting).toContainText(String(before + 1));
   await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(innerTab(page, /^ToDo 1/)).toHaveAttribute('aria-selected', 'true');
   await context.close();
@@ -210,6 +214,34 @@ for (const [name, viewport, touch] of [['1440', { width: 1440, height: 900 }, fa
       await panel(page, 'todo').locator('.action-row-read').first().click();
       await shot(page, `${name}-todo-detail`);
     }
+    await context.close();
+  });
+}
+
+for (const [width, height] of [[1440, 900], [1280, 800]] as const) {
+  test(`a permission asked in the conversation is answered where it was pressed (${width})`, async ({ browser }) => {
+    test.setTimeout(90_000);
+    const title = `許可を求める作業（${width}）`;
+    await post('/threads', { title, projectId: hub.projectId });
+    const { context, page } = await open(browser, { width, height }, false);
+    await threadRow(page, new RegExp(title.slice(0, 6) + '.*' + width)).click();
+    await talk(page, '中を見てください。');
+    await composer(page).fill('permit:ls');
+    // The focus stays in the input, as after writing a reply.
+    await composer(page).press('Control+Enter');
+    const allow = page.getByRole('button', { name: '1 回だけ' });
+    await expect(allow).toBeVisible();
+    await expect(threadRow(page, /確認\s*1/)).toBeVisible();
+    await shot(page, `${width}-permission`);
+    const box = (await allow.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
+    // Nothing is left behind of what the card answered.
+    await page.waitForTimeout(1_500);
+    await expect(innerTab(page, /^確認/)).toHaveCount(0);
     await context.close();
   });
 }

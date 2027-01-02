@@ -537,6 +537,16 @@ describe('what waits in a thread, as rows under it', () => {
     expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 1, showActions: 'confirm' });
   });
 
+  it('says no number of its own on an open thread, whose rows say what waits', async () => {
+    mocks.list = listed([aThread(1, { openActions: { confirm: 1, todo: 0 } }), aThread(3, { parentId: 1, openActions: { confirm: 2, todo: 0 } })]);
+    mocks.waiting = waiting(confirmation(1), inSub(2), inSub(4));
+    await mount();
+    const badge = () => item('thread 1').querySelector('.thread-mark.is-mine')?.textContent ?? null;
+    expect(badge()).toContain('3');
+    await openFirst();
+    expect(badge()).toBeNull();
+  });
+
   it('shows the thread looked at open, and keeps it folded once folded until another is looked at', async () => {
     mocks.waiting = waiting(confirmation(1, { threadId: 2, thread: { id: 2, title: '', parent: null } }));
     mocks.targets = { activeTabId: 'thread:2', watchedThreadId: 2 };

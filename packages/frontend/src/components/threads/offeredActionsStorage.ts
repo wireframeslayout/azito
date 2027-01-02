@@ -1,7 +1,8 @@
 // What a thread has already put beside its conversations by itself, so that a tab a person closed stays closed until
-// something new waits. Only the names of items, kept in this browser.
+// something new waits. Only the names of items, kept for this window of the browser and over its reloads: what another
+// window has put beside its own conversations is not on this one's screen.
 
-import { itemKey, type WaitingRead } from '../actions/actionTypes';
+import { itemKey, type WaitingItem, type WaitingRead } from '../actions/actionTypes';
 import type { ListKind } from '../actions/listModel';
 import { inThread } from '../actions/waitingCount';
 import { KEPT_THREADS } from './threadTabsStorage';
@@ -16,7 +17,7 @@ const unsaved = new Map<number, string[]>();
 
 function readSaved(): Saved {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(OFFERED_ACTIONS_KEY) ?? '[]');
+    const value: unknown = JSON.parse(sessionStorage.getItem(OFFERED_ACTIONS_KEY) ?? '[]');
     return Array.isArray(value) ? value.filter((entry): entry is Saved[number] => Array.isArray(entry) && Array.isArray(entry[1])) : [];
   } catch {
     // Unreadable, or no storage: as if nothing had been offered.
@@ -31,7 +32,7 @@ export function readOffered(threadId: number): string[] {
 export function writeOffered(threadId: number, keys: string[]): void {
   const saved: Saved = [[threadId, keys], ...readSaved().filter(([id]) => id !== threadId)];
   try {
-    localStorage.setItem(OFFERED_ACTIONS_KEY, JSON.stringify(saved.slice(0, KEPT_THREADS)));
+    sessionStorage.setItem(OFFERED_ACTIONS_KEY, JSON.stringify(saved.slice(0, KEPT_THREADS)));
     unsaved.delete(threadId);
   } catch {
     unsaved.set(threadId, keys);
@@ -39,21 +40,30 @@ export function writeOffered(threadId: number, keys: string[]): void {
 }
 
 interface Offer {
-  /** The kinds that have something not offered yet, in the order their tabs stand. */
+  /** The kinds that have something new to be put beside the conversations, in the order their tabs stand. */
   lists: ListKind[];
-  /** What counts as offered once those tabs are there. */
-  seen: string[];
+  /** What is remembered as offered from now on, whether or not anything is put. */
+  kept: string[];
+  /** What is remembered once the tabs of `lists` are there. */
+  put: string[];
 }
 
 /**
- * What of a thread is new since `offered`. An item that left the list is forgotten, so that it is new if it waits again (a run
- * asks again under the same name); not where the list cannot tell that it left.
+ * What of a thread is to be put and remembered, from what waits and what was offered before. An item that left the list is
+ * forgotten, so that it is new if it waits again (a run asks again under the same name); not where the list cannot tell that
+ * it left. What the card of the conversation on screen (`cardSession`) answers is neither put nor remembered: it is there to
+ * be answered, and is new once another conversation is looked at.
  */
-export function offerOf(list: WaitingRead, threadId: number, offered: readonly string[]): Offer {
+export function offerOf(list: WaitingRead, threadId: number, offered: readonly string[], cardSession: number | null): Offer {
   const waiting = list.items.filter((item) => inThread(item, threadId));
-  const keys = waiting.map(itemKey);
+  const keys = new Set(waiting.map(itemKey));
   const cut = list.total > list.items.length;
-  const untold = offered.filter((key) => !keys.includes(key) && (cut || list.unavailable.some((source) => key.startsWith(`${source}:`))));
-  const fresh = waiting.filter((item) => !offered.includes(itemKey(item)));
-  return { lists: (['confirm', 'todo'] as const).filter((kind) => fresh.some((item) => item.kind === kind)), seen: [...keys, ...untold] };
+  const kept = offered.filter((key) => keys.has(key) || cut || list.unavailable.some((source) => key.startsWith(`${source}:`)));
+  const onCard = (item: WaitingItem) => item.source === 'session_request' && item.sessionId === cardSession;
+  const fresh = waiting.filter((item) => !offered.includes(itemKey(item)) && !onCard(item));
+  return {
+    lists: (['confirm', 'todo'] as const).filter((kind) => fresh.some((item) => item.kind === kind)),
+    kept,
+    put: [...kept, ...fresh.map(itemKey)],
+  };
 }

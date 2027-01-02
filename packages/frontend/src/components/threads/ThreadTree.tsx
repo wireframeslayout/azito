@@ -166,6 +166,8 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const selectedKey = selectedKeyOf(rows, viewed);
   const drawnThreads = new Set(rows.flatMap((row) => (row.kind === 'thread' && !row.gone ? [row.node.thread.id] : [])));
   const isDrawn = (threadId: number) => drawnThreads.has(threadId);
+  /** The open threads whose rows say what waits: they say no number of their own. */
+  const saidBelow = new Set(rows.flatMap((row) => (row.kind === 'actions' && !row.gone ? [row.node.thread.id] : [])));
   /** Where the automations begin: after the threads, and after "more" of them. */
   const automationsAt = rows.findIndex((row) => row.kind === 'thread' && row.level === 1 && !!row.node.thread.automation);
   const threadsOpen = sections?.isOpen('threads') !== false;
@@ -296,7 +298,8 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
       );
     }
     const { node, parent, expandable, expanded, gone } = row;
-    const signals = rowSignals(node, sources, isDrawn);
+    const own = rowSignals(node, sources, isDrawn);
+    const signals = saidBelow.has(node.thread.id) ? { ...own, mine: 0 } : own;
     // The list of one project does not repeat its name on each row.
     const showsProject = node.thread.projectId !== (parent ? parent.thread.projectId : projectId);
     return (

@@ -51,6 +51,7 @@ vi.mock('../chat/ChatSessionView', () => ({
   default: () => (
     <>
       <div className="transcript-scroll" data-loading={mocks.loading || undefined}>talk</div>
+      <button type="button">allow</button>
       <textarea aria-label="message" />
     </>
   ),
@@ -111,6 +112,7 @@ const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"][id*="
 beforeEach(async () => {
   vi.useFakeTimers();
   localStorage.clear();
+  sessionStorage.clear();
   mocks.notify.clear();
   mocks.loading = false;
   hub = new FakeHub();
@@ -218,4 +220,84 @@ describe('what waits in a thread, beside its conversations', () => {
     expect(hub.posts).toHaveLength(50);
   // Fifty rows drawn and sent take seconds in jsdom when the machine is busy.
   }, 30_000);
+});
+
+describe('when a pane is made for what waits', () => {
+  const waitingAfterStart = async (...items: ReturnType<typeof confirmation>[]) => {
+    hub.items = [];
+    const view = await mount();
+    hub.items = items;
+    await notify();
+    await wait(2000);
+    return view;
+  };
+
+  it('is offered again in another window of the browser, and stays closed over a reload of the same one', async () => {
+    const first = await mount();
+    await click(screen.getByRole('button', { name: /^Close Confirm/ }));
+    first.unmount();
+    const reloaded = await mount();
+    expect(tab(/^Confirm/)).toBeNull();
+    reloaded.unmount();
+    // Another window has a storage of its own for the session, and had its tabs before this one offered any.
+    sessionStorage.clear();
+    localStorage.removeItem('azito.frame.next.thread.1');
+    await mount();
+    expect(tab(/^Confirm 2/)).toBeInTheDocument();
+  });
+
+  it('is offered again for what waits a second time after others left one after another', async () => {
+    await mount();
+    await click(screen.getByRole('button', { name: /^Close Confirm/ }));
+    const [first, second, todo] = hub.items;
+    hub.items = [second, todo];
+    await notify();
+    hub.items = [todo];
+    await notify();
+    hub.items = [second, todo];
+    await notify();
+    await wait(600);
+    expect(first.itemId).toBe('1');
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
+  });
+
+  const request = (sessionId: number) => confirmation(7, { source: 'session_request', sessionId });
+
+  it('is not made for what the card of the conversation on screen answers, but is for another conversation', async () => {
+    await waitingAfterStart(request(5));
+    expect(tab(/^Confirm/)).toBeNull();
+    expect(counted).toEqual([1]);
+    hub.items = [request(5), confirmation(8, { source: 'session_request', sessionId: 99 })];
+    await notify();
+    expect(tab(/^Confirm 2/)).toBeInTheDocument();
+  });
+
+  it('waits while something in the conversation is being pressed, or has the focus', async () => {
+    hub.items = [];
+    await mount();
+    const button = screen.getByRole('button', { name: 'allow' });
+    fireEvent.pointerDown(button);
+    hub.items = [confirmation(1)];
+    await notify();
+    await wait(2000);
+    expect(tab(/^Confirm/)).toBeNull();
+    button.focus();
+    fireEvent.pointerUp(button);
+    fireEvent.click(button);
+    await wait(2000);
+    expect(tab(/^Confirm/)).toBeNull();
+    act(() => { button.blur(); });
+    await wait(600);
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
+  });
+
+  it('waits while a small window is open', async () => {
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'dialog');
+    await waitingAfterStart(confirmation(1));
+    expect(tab(/^Confirm/)).toBeNull();
+    dialog.remove();
+    await wait(600);
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
+  });
 });
