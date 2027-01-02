@@ -146,6 +146,11 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
       git(worktree, 'commit', '--allow-empty', '-m', 'on no branch');
       git(worktree, 'switch', branch);
     }],
+    ['a commit amended away, though the base took what replaced it', 'loose_commits', (worktree: string) => {
+      git(worktree, 'commit', '--allow-empty', '-m', 'work');
+      git(worktree, 'commit', '--amend', '--allow-empty', '-m', 'said better');
+      git(fixture.project, 'merge', '--ff-only', git(worktree, 'rev-parse', 'HEAD').trim());
+    }],
     ['a commit its branch was reset away from', 'loose_commits', (worktree: string) => {
       git(worktree, 'commit', '--allow-empty', '-m', 'reset away');
       git(worktree, 'reset', '--hard', 'HEAD~1');
