@@ -181,7 +181,9 @@ describe('underlineColor', () => {
   it.each(PRESET_THEMES)('$name: the line under a tab stands out 3:1 from every surface of a row of tabs', ({ palette }) => {
     const line = channels(underlineColor(palette.background, palette.foreground, pickUiAccent(palette))!);
     const tone = (amount: number) => blend(rgb(palette.background), rgb(palette.foreground), amount);
-    for (const surface of [tone(cssMixes.bg), tone(cssMixes.card), tone(cssMixes.solid)]) expect(ratio(line, surface)).toBeGreaterThanOrEqual(3);
+    const rows = [tone(cssMixes.bg), tone(cssMixes.card), tone(cssMixes.solid)];
+    const hovered = rows.map((surface) => blend(surface, rgb(palette.foreground), cssMixes.hover));
+    for (const surface of [...rows, ...hovered]) expect(ratio(line, surface)).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps an accent that already stands out', () => {
