@@ -31,7 +31,7 @@ import type { IWindowRepository } from '../windows/SqliteWindowRepository';
 import { parseTmuxVersion, parseNodeVersion, parseHarnessCheck, parseTailscaleCheck, parseChromiumInstall } from './installStatusParsers';
 import { readHarnessCheck } from './harnessCheck';
 import { buildBaseUrlCandidates } from './baseUrlCandidates';
-import { findChromiumBinaryCommand, getPlaywrightChromiumRevision } from './agent-deploy/BrowserRuntimeInstaller';
+import { getPlaywrightChromiumRevision, probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
 import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
 import type { TmuxInstaller } from './agent-deploy/TmuxInstaller';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
@@ -780,10 +780,13 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         }
       };
 
-      const checkChromium = async (osName: string) => {
+      // `sameRelease`: the host runs the Playwright this hub ships (its own, or an agent of the same bundle). Another agent may
+      // carry another Playwright, and with it need another Chromium.
+      const checkChromium = async (osName: string, sameRelease: boolean) => {
         try {
-          const r = await transport.exec(findChromiumBinaryCommand(osName));
-          return parseChromiumInstall(stripTerminalArtifacts(r.stdout), getPlaywrightChromiumRevision());
+          const revision = sameRelease ? getPlaywrightChromiumRevision() : null;
+          const stdout = await probeChromium((command) => transport.exec(command), osName, revision);
+          return parseChromiumInstall(stripTerminalArtifacts(stdout), revision);
         } catch (err: unknown) {
           return { installed: false, detail: (err as Error).message, code: 'check_failed' as const };
         }
@@ -822,13 +825,14 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       // Every server lists misao (even on a tmux default and with no daemon): its row carries the install / update
       // controls (a local server's bundled service, an agent server's install).
       const muxKinds = supportedMuxKinds(srv).filter((kind) => kind === srv.defaultMux || kind === 'misao' || muxDriverRegistry.availabilityFor(kind, srv).available);
+      const agentCheck = srv.type === 'agent' ? checkAgent() : null;
       const [muxResults, nodeResult, harnessResult, tailscaleResult, agentResult, chromiumResult] = await Promise.all([
         Promise.all(muxKinds.map(checkMux)),
         checkNode(),
         checkHarness(),
         isRemote ? checkTailscale() : null,
-        srv.type === 'agent' ? checkAgent() : null,
-        checkChromium(osName),
+        agentCheck,
+        (async () => checkChromium(osName, agentCheck === null || (await agentCheck).versionMatch === true))(),
       ]);
 
       const result: Record<string, unknown> = {};

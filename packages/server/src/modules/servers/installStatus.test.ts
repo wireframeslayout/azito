@@ -1,3 +1,4 @@
+import { probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
 import { describe, it, expect } from 'vitest';
 import { parseNodeVersion, parseTmuxVersion, parseHarnessCheck, parseTailscaleCheck, parseChromiumInstall } from './installStatusParsers';
 
@@ -54,6 +55,21 @@ describe('install-status parsing', () => {
     it('detects installed chromium with build number', () => {
       expect(parseChromiumInstall('/home/user/.cache/ms-playwright/chromium-1234/chrome-linux/chrome\n'))
         .toEqual({ installed: true, version: 'chromium-1234', code: 'installed' });
+    });
+
+    it('does not judge a browser whose required revision cannot be told, but says when there is none', () => {
+      expect(parseChromiumInstall('/h/.cache/ms-playwright/chromium-1234/chrome-linux/chrome', null)).toMatchObject({ installed: false, code: 'check_failed' });
+      expect(parseChromiumInstall('', null)).toMatchObject({ code: 'missing' });
+    });
+
+    it('finds the required revision although an older one sorts before it', async () => {
+      const asked: string[] = [];
+      const exec = async (command: string) => {
+        asked.push(command);
+        return { stdout: command.includes('chromium-1234') ? '/h/chromium-1234/chrome' : '/h/chromium-1000/chrome' };
+      };
+      expect(parseChromiumInstall(await probeChromium(exec, 'Linux', '1234'), '1234')).toMatchObject({ code: 'installed' });
+      expect(asked).toHaveLength(1);
     });
 
     it('returns not installed for empty output', () => {

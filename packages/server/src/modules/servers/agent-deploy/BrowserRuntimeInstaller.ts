@@ -46,6 +46,18 @@ export function findChromiumBinaryCommand(osName: string, revision?: string): st
 }
 
 /**
+ * What the probe prints: the required revision when it is there, else any Chromium there is (an older revision beside the
+ * required one must not hide it), else nothing. `revision` null: only whether there is any.
+ */
+export async function probeChromium(exec: (command: string) => Promise<{ stdout: string }>, osName: string, revision: string | null): Promise<string> {
+  if (revision !== null) {
+    const { stdout } = await exec(findChromiumBinaryCommand(osName, revision));
+    if (stdout.trim()) return stdout;
+  }
+  return (await exec(findChromiumBinaryCommand(osName))).stdout;
+}
+
+/**
  * Version of the playwright package this hub actually runs with — the browsers
  * we install must match it.
  *

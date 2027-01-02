@@ -56,8 +56,10 @@ export function parseTailscaleCheck(stdout: string): InstallStatusItem {
     : { installed: false, detail: 'tailscale not configured' };
 }
 
-export function parseChromiumInstall(stdout: string, expectedRevision?: string): InstallStatusItem {
+/** `expectedRevision` null: which revision the host needs cannot be told, so a browser that is there is neither right nor wrong. */
+export function parseChromiumInstall(stdout: string, expectedRevision?: string | null): InstallStatusItem {
   const match = stdout.trim().match(/chromium-(\d+)/);
+  if (match && expectedRevision === null) return { installed: false, detail: 'Chromium is there, but the version this agent needs cannot be told until it runs the same release as the hub', code: 'check_failed' };
   if (match && (!expectedRevision || match[1] === expectedRevision)) return { installed: true, version: `chromium-${match[1]}`, code: 'installed' };
   if (match) return { installed: false, detail: 'The installed Chromium does not match this Playwright version', code: 'missing' };
   if (!stdout.trim()) return { installed: false, detail: 'Chromium not installed (run Browser runtime install)', code: 'missing' };
