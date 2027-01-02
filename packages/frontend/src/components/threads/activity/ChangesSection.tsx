@@ -42,7 +42,9 @@ function PlaceRow({ place, host, onOpened }: { place: ChangePlace; host: Activit
       description={(
         <>
           <span className="activity-row-meta">
-            {[place.branch, place.counted === 'uncommitted' ? t('threadActivity.uncommitted') : null].filter(Boolean).join(' · ')}
+            {place.branch && <span className="literal-text">{place.branch}</span>}
+            {place.branch && place.counted === 'uncommitted' && ' · '}
+            {place.counted === 'uncommitted' && t('threadActivity.uncommitted')}
           </span>
           {reason && <span className="activity-row-reason">{reason}</span>}
         </>

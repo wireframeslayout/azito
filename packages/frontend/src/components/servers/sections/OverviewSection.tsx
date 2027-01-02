@@ -420,7 +420,7 @@ export default function OverviewSection({
       }}>
         <KvCard title={t('overview.connectionTitle')}>
           <KvRow label={t('overview.typeLabel')}>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>{server.type}</span>
+            <span style={{ fontFamily: 'var(--font-label)', fontSize: 'var(--font-xs)' }}>{server.type}</span>
           </KvRow>
           {(server.host || isAgent) && (
             <KvRow label={t('overview.hostLabel')}>
@@ -431,7 +431,7 @@ export default function OverviewSection({
           )}
           <KvRow label={t('overview.osLabel')}>
             {hostOs ? (
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>
+              <span style={{ fontFamily: 'var(--font-label)', fontSize: 'var(--font-xs)' }}>
                 {t(`overview.os.${hostOs.osKey}`)} {hostOs.arch}
               </span>
             ) : (
@@ -467,7 +467,7 @@ export default function OverviewSection({
 
         <KvCard title={t('overview.runtimeTitle')}>
           <KvRow label={t('overview.defaultMuxLabel')}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)', fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)', fontFamily: 'var(--font-label)', fontSize: 'var(--font-xs)' }}>
               {server.defaultMux === 'misao' ? t('overview.defaultMuxMisao') : t('overview.defaultMuxTmux')}
               {server.defaultMux === 'misao' && muxDriverStatus === 'ok' && <Chip tone="green">{t('overview.misaoConnected')}</Chip>}
               {server.defaultMux === 'misao' && muxDriverStatus === 'unreachable' && <Chip tone="orange">{t('overview.misaoUnreachableChip')}</Chip>}
@@ -481,7 +481,7 @@ export default function OverviewSection({
             {tmuxBlockReason ? (
               <span style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>{tmuxBlockReason}</span>
             ) : (
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>
+              <span style={{ fontFamily: 'var(--font-label)', fontSize: 'var(--font-xs)' }}>
                 {server.muxRuntime === 'managed'
                   ? t('overview.muxManaged')
                   : `${t('overview.muxSystem')}${status?.mux?.tmux?.version ? ` ${status.mux.tmux.version}` : ''}`}
@@ -507,7 +507,7 @@ export default function OverviewSection({
             </span>
           </KvRow>
           <KvRow label={t('overview.sessionsLabel')}>
-            <span role="status" style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--font-xs)' }}>{sessionsSummary}</span>
+            <span role="status" style={{ fontFamily: 'var(--font-label)', fontSize: 'var(--font-xs)' }}>{sessionsSummary}</span>
           </KvRow>
         </KvCard>
       </div>

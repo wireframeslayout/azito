@@ -53,7 +53,7 @@ export default function ProjectThemeSettings() {
           <div key={project.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{
               flex: 1, fontSize: 'var(--font-sm)',
-              fontFamily: "'JetBrainsMono Nerd Font', monospace",
+              fontFamily: 'var(--font-label)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>
               {project.name}

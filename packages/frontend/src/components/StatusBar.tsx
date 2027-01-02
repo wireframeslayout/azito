@@ -178,7 +178,7 @@ export function StatusBar({ servers }: StatusBarProps) {
           alignItems: 'center',
           gap: 14,
           padding: '0 12px',
-          fontFamily: 'var(--font-mono)',
+          fontFamily: 'var(--font-label)',
           fontSize: 'var(--font-xs)',
           color: 'var(--text-dim)',
           flexShrink: 0,

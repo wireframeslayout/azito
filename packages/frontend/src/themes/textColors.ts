@@ -1,5 +1,8 @@
 type Rgb = [number, number, number];
 
+/** --warning-a08. */
+const WARNING_TINT = 0.08;
+
 /**
  * The share of --surface-fg (accent: of --surface-accent) in each surface. Keep in sync with global.css:
  * bg = --bg, card = --bg-card, input = --input-bg, solid = --bg-solid, elevated = --bg-elevated,
@@ -92,6 +95,16 @@ export function markdownLinkColor(background: string, foreground: string, accent
   const accentContrast = Math.min(...surfaces.map((surface) => contrast(accentRgb, surface)));
   // Towards black, not the text's color: more of the accent's own color is left, by which a link is told.
   return toCss(accentContrast >= 4.6 ? accentRgb : readableColor(surfaces, accentRgb, [0, 0, 0]));
+}
+
+/** The warning color as text on a light tint of itself (the count pill), readable on every surface it stands on. */
+export function warningTextColor(background: string, foreground: string, accent: string, warning: string): string | null {
+  const theme = parseTheme(background, foreground, accent), warningRgb = parseHex(warning);
+  if (!theme || !warningRgb) return null;
+  const surfaces = [...theme.page, ...theme.floating].map((surface) => mix(surface, warningRgb, WARNING_TINT));
+  // Towards black on a light theme, as a link: more of the color's own is left, by which it is told.
+  const towards: Rgb = luminance(theme.base) < 0.5 ? theme.fg : [0, 0, 0];
+  return toCss(readableColor(surfaces, warningRgb, towards));
 }
 
 /** A muted theme color that remains readable on floating surfaces and on hovered or selected rows. */

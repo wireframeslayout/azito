@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
@@ -48,6 +48,12 @@ export function FrameProvider({ children }: { children: ReactNode }) {
   const [destination, setDestination] = useState<FrameDestination | null>(null);
   const asking = useRef(false);
   const shownProject = useRef<string>(undefined);
+
+  // On <html>: the styles of the new screen reach its menus, sheets and bars, which are drawn outside the frame.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.frame = frame;
+    return () => { delete document.documentElement.dataset.frame; };
+  }, [frame]);
 
   const switchFrame = useCallback(async (next: WorkspaceFrame, to?: FrameDestination): Promise<boolean> => {
     if (asking.current || next === frame) return false;

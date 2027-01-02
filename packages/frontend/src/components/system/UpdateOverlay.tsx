@@ -67,7 +67,7 @@ export function UpdateOverlay() {
             {isFailed && <span style={{ color: 'var(--danger)' }}>✗</span>}
             <span>{title}</span>
           </div>
-          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--font-label)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
             {formatUpdateVersion(view.run.fromVersion)} <Icon name="arrow-right" size={14} /> {formatUpdateVersion(view.run.toVersion)}
           </div>
         </div>

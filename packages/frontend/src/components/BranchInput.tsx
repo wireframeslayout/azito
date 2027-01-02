@@ -153,7 +153,7 @@ export default function BranchInput({ id, value, onChange, serverName, projectId
   };
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="literal-text" style={{ position: 'relative' }}>
       <input
         id={id}
         value={value}
