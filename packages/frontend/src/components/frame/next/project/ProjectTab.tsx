@@ -51,6 +51,7 @@ export default function ProjectTab({ data, isVisible, open, setData, setDirty }:
     <div className="project-tab">
       <div ref={bar} className="project-sections">
         <SegmentedToggle
+          appearance="underline"
           ariaLabel={t('projectTab.sectionsLabel')}
           options={sections.map((section) => ({ value: section.id, label: t(section.labelKey), icon: section.icon }))}
           value={selected.id}

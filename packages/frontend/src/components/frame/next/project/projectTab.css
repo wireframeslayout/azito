@@ -1,6 +1,6 @@
 .project-tab { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
-/* Room around the toggle for its focus ring; the row scrolls sideways where the sections do not fit. */
-.project-sections { display: flex; flex-shrink: 0; padding: var(--space-2); overflow-x: auto; scrollbar-width: none; background: var(--bg-card); }
+/* Room above and beside the toggle for its focus ring; the row scrolls sideways where the sections do not fit. */
+.project-sections { display: flex; flex-shrink: 0; padding: var(--space-2) var(--space-2) 0; overflow-x: auto; scrollbar-width: none; background: var(--bg-card); }
 .project-body { position: relative; flex: 1; min-height: 0; }
 .project-section { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
 /* Put away, not taken down: an edit and the place in a list stay, and the width is still measured. */

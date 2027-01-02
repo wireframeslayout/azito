@@ -77,7 +77,7 @@ export default function NextTabBar({
             <div
               key={item.key}
               role="presentation"
-              className={active ? 'next-tab is-active' : 'next-tab'}
+              className={active ? 'next-tab underline-tab is-active' : 'next-tab underline-tab'}
               data-tab-id={item.key}
               draggable
               style={longPressStyle}

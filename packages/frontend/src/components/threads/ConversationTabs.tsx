@@ -49,7 +49,7 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
       type="button"
       role="tab"
       id={conversationTabId(idPrefix, conversation.id)}
-      className={selected ? 'thread-conversation is-active' : 'thread-conversation'}
+      className={selected ? 'thread-conversation underline-tab is-active' : 'thread-conversation underline-tab'}
       data-tab-id={conversation.id}
       aria-selected={selected}
       aria-controls={selected ? conversationPanelId(idPrefix, conversation.id) : undefined}
