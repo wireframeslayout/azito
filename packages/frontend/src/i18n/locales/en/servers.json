@@ -153,6 +153,7 @@
     "browserSupport": "Browser runtime",
     "supported": "Supported",
     "notSupported": "Not supported",
+    "browserUnknown": "Could not check",
     "sessionsLabel": "Sessions",
     "sessionsSummary": "Sessions {{sessionCount}} · Windows {{windowCount}}",
     "hubVersionLabel": "Hub version",

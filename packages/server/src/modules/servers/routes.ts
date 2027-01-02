@@ -31,7 +31,7 @@ import type { IWindowRepository } from '../windows/SqliteWindowRepository';
 import { parseTmuxVersion, parseNodeVersion, parseHarnessCheck, parseTailscaleCheck, parseChromiumInstall } from './installStatusParsers';
 import { readHarnessCheck } from './harnessCheck';
 import { buildBaseUrlCandidates } from './baseUrlCandidates';
-import { findChromiumBinaryCommand } from './agent-deploy/BrowserRuntimeInstaller';
+import { findChromiumBinaryCommand, getPlaywrightChromiumRevision } from './agent-deploy/BrowserRuntimeInstaller';
 import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
 import type { TmuxInstaller } from './agent-deploy/TmuxInstaller';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
@@ -783,9 +783,9 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       const checkChromium = async (osName: string) => {
         try {
           const r = await transport.exec(findChromiumBinaryCommand(osName));
-          return parseChromiumInstall(stripTerminalArtifacts(r.stdout));
+          return parseChromiumInstall(stripTerminalArtifacts(r.stdout), getPlaywrightChromiumRevision());
         } catch (err: unknown) {
-          return { installed: false, detail: (err as Error).message };
+          return { installed: false, detail: (err as Error).message, code: 'check_failed' as const };
         }
       };
 

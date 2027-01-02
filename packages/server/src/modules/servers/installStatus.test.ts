@@ -53,27 +53,27 @@ describe('install-status parsing', () => {
   describe('chromium install', () => {
     it('detects installed chromium with build number', () => {
       expect(parseChromiumInstall('/home/user/.cache/ms-playwright/chromium-1234/chrome-linux/chrome\n'))
-        .toEqual({ installed: true, version: 'chromium-1234' });
+        .toEqual({ installed: true, version: 'chromium-1234', code: 'installed' });
     });
 
     it('returns not installed for empty output', () => {
       expect(parseChromiumInstall(''))
-        .toEqual({ installed: false, detail: 'Chromium not installed (run Browser runtime install)' });
+        .toEqual({ installed: false, detail: 'Chromium not installed (run Browser runtime install)', code: 'missing' });
     });
 
     it('returns not installed for non-matching output', () => {
       expect(parseChromiumInstall('some other output'))
-        .toEqual({ installed: false, detail: 'Chromium not installed (run Browser runtime install)' });
+        .toEqual({ installed: false, detail: 'Could not check the Chromium installation', code: 'check_failed' });
     });
 
     it('detects installed chromium from macOS path', () => {
       expect(parseChromiumInstall('/Users/user/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium\n'))
-        .toEqual({ installed: true, version: 'chromium-1234' });
+        .toEqual({ installed: true, version: 'chromium-1234', code: 'installed' });
     });
 
     it('detects installed chromium from macOS arm64 path', () => {
       expect(parseChromiumInstall('/Users/user/Library/Caches/ms-playwright/chromium-5678/chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium\n'))
-        .toEqual({ installed: true, version: 'chromium-5678' });
+        .toEqual({ installed: true, version: 'chromium-5678', code: 'installed' });
     });
   });
 });

@@ -88,6 +88,8 @@ const CALLS: Call[] = [
 describe('system, usage, supervisors and audit routes', () => {
   it('answer as recorded', async () => {
     await build();
+    const progressResponse = await app.inject({ method: 'GET', url: '/api/system/update/progress' });
+    expect(JSON.parse(progressResponse.body)).toMatchObject({ logPath: '/data/update.log' });
     expect(await recordResponses(app, CALLS)).toMatchSnapshot();
   });
 

@@ -27,7 +27,14 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
 describe('the installed azito script', () => {
   it('is the text the installers write', () => {
-    expect(read(path.join(REPO, 'install.sh'))).toContain(`<<'WRAPPER'\n${current}WRAPPER\n`);
+    const install = read(path.join(REPO, 'install.sh'));
+    const wrapper = /<<(?:'WRAPPER'|WRAPPER)\n([\s\S]*?)\nWRAPPER\n/.exec(install)?.[1];
+    expect(wrapper).toBeDefined();
+  const normalized = wrapper!
+      .replaceAll('\\$', '$')
+      .replace(/^# AZITO install prefix(?: real)?: .*\n/gm, '')
+      .replace('AZITO_PREFIX="${AZITO_PREFIX:-}"\nif [ -z "$AZITO_PREFIX" ]; then\n  AZITO_PREFIX=${DEFAULT_PREFIX}\nfi', 'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"');
+    expect(normalized.trimEnd()).toBe(current.trimEnd());
     expect(read(path.join(REPO, 'install.ps1'))).toContain(`$CliWrapper = @'\n${read(path.join(SCRIPTS, 'cli-wrapper.cmd'))}'@\n`);
   });
 
@@ -44,6 +51,11 @@ describe('the installed azito script', () => {
     fs.writeFileSync(installed, `${released}# mine\n`);
     expect(updateCliWrapper(host)).toBe('unrecognized');
     expect(read(installed)).toBe(`${released}# mine\n`);
+  });
+
+  it('recognizes the installer prefix marker before the current released wrapper body', () => {
+    fs.writeFileSync(installed, `#!/bin/bash\n# AZITO install prefix: /home/person/.azito\n${current.slice('#!/bin/bash\n'.length)}`);
+    expect(inspectCliWrapper(host)).toBe('current');
   });
 
   it('is not made where there is none', () => {

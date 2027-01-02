@@ -174,7 +174,7 @@ fi
 CURRENT="${PREFIX}/hub/current"
 ENV_FILE="${PREFIX}/hub/.env"
 BIN_DIR="$HOME/.local/bin"
-DEFAULT_PREFIX=$(printf '%q' "$PREFIX")
+DEFAULT_PREFIX=$(LC_ALL=C printf '%q' "$PREFIX")
 CLI_PATH="${BIN_DIR}/azito"
 CLI_NEEDS_INSTALL=false
 
@@ -189,16 +189,29 @@ canonicalize_prefix() {
   printf '%s%s\n' "$(cd "$candidate" && pwd -P)" "$suffix"
 }
 
+is_legacy_cli_wrapper() {
+  local file="$1"
+  grep -q '# v0.14 and later carry their own commands' "$file" 2>/dev/null || {
+    # This is an exact source marker in a legacy wrapper, not a shell expression to evaluate.
+    # shellcheck disable=SC2016
+    grep -Fq 'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"' "$file" 2>/dev/null \
+      && grep -Fq 'Usage: azito {' "$file" 2>/dev/null
+  }
+}
+
 HOME_AZITO_REAL=$(canonicalize_prefix "$HOME/.azito")
 PREFIX_REAL=$(canonicalize_prefix "$PREFIX")
-if [ -x "$CLI_PATH" ]; then
+PREFIX_REAL_MARKER=$(LC_ALL=C printf '%q' "$PREFIX_REAL")
+if [ -L "$CLI_PATH" ] || { [ -e "$CLI_PATH" ] && [ ! -x "$CLI_PATH" ]; }; then
+  CLI_PATH="${PREFIX}/bin/azito"
+  CLI_NEEDS_INSTALL=true
+elif [ -x "$CLI_PATH" ]; then
   if grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
-    if ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH"; then
+    if ! grep -Fxq "# AZITO install prefix real: ${PREFIX_REAL_MARKER}" "$CLI_PATH" 2>/dev/null \
+      && ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH" 2>/dev/null; then
       CLI_PATH="${PREFIX}/bin/azito"
     fi
-  elif grep -q '# v0.14 and later carry their own commands' "$CLI_PATH" 2>/dev/null \
-    || { grep -Fq 'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"' "$CLI_PATH" 2>/dev/null \
-      && grep -Fq 'Usage: azito {' "$CLI_PATH" 2>/dev/null; }; then
+  elif is_legacy_cli_wrapper "$CLI_PATH"; then
     # v0.14+ wrappers without a marker and the recognizable v0.13 wrapper both
     # belong to the default ~/.azito install. Keep the common install at
     # ~/.local/bin even when the prefix is spelled through a symlink.
@@ -216,7 +229,10 @@ if [ -x "$CLI_PATH" ]; then
 else
   CLI_NEEDS_INSTALL=true
 fi
-if [ "$CLI_PATH" != "${BIN_DIR}/azito" ] && { [ ! -x "$CLI_PATH" ] || ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH" 2>/dev/null; }; then
+if [ "$CLI_PATH" != "${BIN_DIR}/azito" ] && { [ ! -x "$CLI_PATH" ] || {
+  ! grep -Fxq "# AZITO install prefix real: ${PREFIX_REAL_MARKER}" "$CLI_PATH" 2>/dev/null \
+    && ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH" 2>/dev/null
+}; }; then
   CLI_NEEDS_INSTALL=true
 fi
 CURRENT_VERSION=""
@@ -324,6 +340,36 @@ hub_service_active() {
 # hub_service_runs — whether it runs now and starts by itself at the next login too.
 hub_service_runs() {
   hub_service_active && { [ "$PLATFORM" != "linux" ] || systemctl --user is-enabled azito >/dev/null 2>&1; }
+}
+
+registered_hub_prefix() {
+  local definition="$1" line target=""
+  if [ "$PLATFORM" = "linux" ]; then
+    while IFS= read -r line; do
+      case "$line" in ExecStart=*)
+        target="${line#ExecStart=}"
+        target="${target#\"}"; target="${target%\"}"
+        case "$target" in */hub/current/run.sh) printf '%s\n' "${target%/hub/current/run.sh}"; return 0 ;; esac
+        return 1
+      esac
+    done < "$definition"
+    return 1
+  fi
+  target=$(sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/s#.*<string>\(.*\)</string>.*#\1#p' "$definition" | sed -n '1p')
+  case "$target" in */hub/current/run.sh) printf '%s\n' "${target%/hub/current/run.sh}" ;; *) return 1 ;; esac
+}
+
+service_definition_matches_prefix() {
+  local registered registered_real
+  registered=$(registered_hub_prefix "$HUB_SERVICE_FILE") || {
+    echo "The registered AZITO service location in ${HUB_SERVICE_FILE} cannot be confirmed; leaving it unchanged and not operating it." >&2
+    return 1
+  }
+  registered_real=$(canonicalize_prefix "$registered")
+  if [ "$registered_real" != "$PREFIX_REAL" ]; then
+    echo "The AZITO service is registered for ${registered_real}, not this install at ${PREFIX_REAL}; no service action was taken." >&2
+    return 1
+  fi
 }
 
 if [ "$CURRENT_COMPLETE" = true ]; then
@@ -666,7 +712,7 @@ ENVEOF
   echo "  │  ${UI_TOKEN}  │"
   echo "  │                                                 │"
   echo "  │  Use this token to authenticate in the browser. │"
-  echo "  │  To show again: azito token show                │"
+  echo "  │  To show again: ${CLI_PATH} token show           │"
   echo "  └─────────────────────────────────────────────────┘"
   echo ""
 else
@@ -679,12 +725,35 @@ fi
 
 # Install CLI wrapper
 INSTALL_STAGE="CLI wrapper installation"
-if [ "$CLI_NEEDS_INSTALL" = true ] || [ "$CURRENT_COMPLETE" != true ]; then
+CLI_WRITE_ALLOWED=true
+CLI_WRITE_REASON=""
+if [ -L "$CLI_PATH" ]; then
+  CLI_WRITE_ALLOWED=false
+  CLI_WRITE_REASON="it is a symbolic link"
+elif [ -e "$CLI_PATH" ]; then
+  if [ ! -f "$CLI_PATH" ] || [ ! -x "$CLI_PATH" ]; then
+    CLI_WRITE_ALLOWED=false
+    CLI_WRITE_REASON="it is not an executable regular file"
+  elif grep -q '^# AZITO install prefix:' "$CLI_PATH" 2>/dev/null; then
+    if ! grep -Fxq "# AZITO install prefix real: ${PREFIX_REAL_MARKER}" "$CLI_PATH" 2>/dev/null \
+      && ! grep -Fxq "# AZITO install prefix: ${DEFAULT_PREFIX}" "$CLI_PATH" 2>/dev/null; then
+      CLI_WRITE_ALLOWED=false
+      CLI_WRITE_REASON="it belongs to another AZITO prefix"
+    fi
+  elif ! is_legacy_cli_wrapper "$CLI_PATH"; then
+    CLI_WRITE_ALLOWED=false
+    CLI_WRITE_REASON="it is not a recognized AZITO wrapper"
+  fi
+fi
+
+if [ "$CLI_WRITE_ALLOWED" = true ] && { [ "$CLI_NEEDS_INSTALL" = true ] || [ "$CURRENT_COMPLETE" != true ]; }; then
 mkdir -p "$(dirname "$CLI_PATH")"
-cat > "$CLI_PATH" <<WRAPPER
+CLI_TMP=$(mktemp "$(dirname "$CLI_PATH")/.azito-cli.XXXXXX")
+cat > "$CLI_TMP" <<WRAPPER
 #!/bin/bash
 set -euo pipefail
 # AZITO install prefix: ${DEFAULT_PREFIX}
+# AZITO install prefix real: ${PREFIX_REAL_MARKER}
 
 AZITO_PREFIX="\${AZITO_PREFIX:-}"
 if [ -z "\$AZITO_PREFIX" ]; then
@@ -750,10 +819,18 @@ case "\${1:-}" in
     ;;
 esac
 WRAPPER
-chmod +x "$CLI_PATH"
+chmod +x "$CLI_TMP"
+mv -f "$CLI_TMP" "$CLI_PATH"
 echo "CLI installed at ${CLI_PATH}"
-else
+elif [ "$CLI_WRITE_ALLOWED" = true ]; then
   echo "CLI already exists at ${CLI_PATH}, leaving it in place."
+else
+  echo "WARNING: could not install the CLI at ${CLI_PATH}: ${CLI_WRITE_REASON}." >&2
+  if [ -f "${CURRENT}/cli.sh" ]; then
+    printf '  Use this installation directly: bash %q <command> [arguments]\n' "${CURRENT}/cli.sh" >&2
+  else
+    printf '  Use this installation directly: %q\n' "${CURRENT}/run.sh" >&2
+  fi
 fi
 
 if [ "$CLI_PATH" != "${BIN_DIR}/azito" ]; then
@@ -785,7 +862,7 @@ if ! bundle_has 0 11; then
   [ "$SERVICE_REASON_GIVEN" = true ] || echo "AZITO ${VERSION} does not include misao."
 elif [ "$NO_SERVICE" = true ]; then
   MISAO_INSTALLED=false
-  [ "$SERVICE_REASON_GIVEN" = true ] || echo "Skipping the misao service (--no-service). Install it later with: azito misao install"
+  [ "$SERVICE_REASON_GIVEN" = true ] || echo "Skipping the misao service (--no-service). Install it later with: ${CLI_PATH} misao install"
 elif [ "$REPAIR_ONLY" = true ] && [ -f "$MISAO_SERVICE_FILE" ]; then
   echo "The misao service is already set up; leaving it unchanged."
 else
@@ -805,7 +882,7 @@ else
     echo "" >&2
     echo "WARNING: the misao service could not be installed (see the error above)." >&2
     echo "  AZITO is installed, but its panes need misao. Fix the problem and run:" >&2
-    echo "    azito misao install" >&2
+    echo "    ${CLI_PATH} misao install" >&2
   fi
 fi
 
@@ -817,7 +894,7 @@ register_hub_service_launchd() {
   if ! "${INSTALL_DIR}/node" "${INSTALL_DIR}/azito-hub.cjs" service reload; then
     echo "" >&2
     echo "ERROR: the AZITO launchd service could not be loaded (see the error above)." >&2
-    echo "  The files are installed. Fix the problem and run: azito service start" >&2
+    echo "  The files are installed. Fix the problem and run: ${CLI_PATH:-azito} service start" >&2
     return 1
   fi
 }
@@ -838,7 +915,7 @@ say_running_hub_is_kept() {
   echo "The AZITO service is already running; it was not restarted."
   if [ "$REPAIR_ONLY" != true ] || [ "$MISAO_ADDED" = true ]; then
     echo "  Restart it when your work allows, to use what was just installed (${VERSION}):"
-    if [ "$PLATFORM" = "linux" ]; then echo "    systemctl --user restart azito"; else echo "    azito service reload"; fi
+    echo "    ${CLI_PATH} service reload"
   fi
 }
 
@@ -869,32 +946,38 @@ if [ "$NO_SERVICE" = true ]; then
   [ "$SERVICE_REASON_GIVEN" = true ] || echo "The hub's service was not set up. To set it up later, run install.sh without --no-service."
 elif [ "$PLATFORM" = "linux" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/azito-release.service"
-  loginctl enable-linger "$(whoami)" 2>/dev/null || true
-  if hub_service_active; then
-    systemctl --user is-enabled azito >/dev/null 2>&1 || systemctl --user enable azito
-    say_running_hub_is_kept
-    # Nothing was started, so there is nothing to wait for.
-    if hub_answers; then
-      echo "AZITO is running at ${HUB_URL}"
-    else
-      echo "The AZITO service runs but did not answer at ${HUB_URL}. Check logs:"
-      echo "  journalctl --user -u azito -f"
-    fi
+  if ! service_definition_matches_prefix; then
+    echo "  Use ${CLI_PATH} only with this installation; the registered hub was left untouched." >&2
   else
-    systemctl --user daemon-reload
-    systemctl --user enable azito
-    systemctl --user start azito
-    echo "Waiting for the hub to start (up to 60 seconds)..."
-    if wait_for_hub 60; then
-      echo "AZITO is running at ${HUB_URL}"
+    loginctl enable-linger "$(whoami)" 2>/dev/null || true
+    if hub_service_active; then
+      systemctl --user is-enabled azito >/dev/null 2>&1 || systemctl --user enable azito
+      say_running_hub_is_kept
+      # Nothing was started, so there is nothing to wait for.
+      if hub_answers; then
+        echo "AZITO is running at ${HUB_URL}"
+      else
+        echo "The AZITO service runs but did not answer at ${HUB_URL}. Check logs:"
+        echo "  journalctl --user -u azito -f"
+      fi
     else
-      echo "Service started but health check failed. Check logs:"
-      echo "  journalctl --user -u azito -f"
+      systemctl --user daemon-reload
+      systemctl --user enable azito
+      systemctl --user start azito
+      echo "Waiting for the hub to start (up to 60 seconds)..."
+      if wait_for_hub 60; then
+        echo "AZITO is running at ${HUB_URL}"
+      else
+        echo "Service started but health check failed. Check logs:"
+        echo "  journalctl --user -u azito -f"
+      fi
     fi
   fi
 elif [ "$PLATFORM" = "darwin" ]; then
   keep_or_install_service_file "${INSTALL_DIR}/deploy/com.azito.hub.plist"
-  if hub_service_active; then
+  if ! service_definition_matches_prefix; then
+    echo "  Use ${CLI_PATH} only with this installation; the registered hub was left untouched." >&2
+  elif hub_service_active; then
     say_running_hub_is_kept
   elif ! bundle_has 0 12; then
     fail "AZITO ${VERSION} is too old to be set up as a service by this installer; install v0.12.0 or later"
@@ -908,11 +991,11 @@ fi
 echo ""
 echo "Installation complete!"
 echo ""
-echo "  Start:   azito start     (or let the service auto-start)"
-echo "  Status:  azito status"
-echo "  Token:   azito token show"
+  echo "  Start:   ${CLI_PATH} start     (or let the service auto-start)"
+  echo "  Status:  ${CLI_PATH} status"
+  echo "  Token:   ${CLI_PATH} token show"
 # A bundle from before misao would start a hub on these.
 if bundle_has 0 11; then
-  echo "  misao:   azito misao status$([ "$MISAO_INSTALLED" = true ] || echo "   (not installed yet: azito misao install)")"
+  echo "  misao:   ${CLI_PATH} misao status$([ "$MISAO_INSTALLED" = true ] || echo "   (not installed yet: ${CLI_PATH} misao install)")"
 fi
-echo "  Version: azito version"
+echo "  Version: ${CLI_PATH} version"

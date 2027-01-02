@@ -36,5 +36,12 @@ export function describeDefaultMuxProblem(server: Pick<ServerConfig, 'type' | 'd
   const item = mux[server.defaultMux];
   if (!item || item.available) return undefined;
   if (server.defaultMux === 'tmux') return server.type === 'agent' ? 'tmux not found on agent server' : 'tmux not found';
+  if (server.defaultMux === 'misao') {
+    const detail = item.detail === 'app_control_blocked' ? 'Windows application control is blocking misao'
+      : item.detail === 'daemon_unreachable' ? 'the misao service could not be reached'
+        : item.detail === 'protocol_incompatible' ? 'the misao service uses an incompatible protocol'
+          : item.detail === 'not_installed' ? 'misao is not installed' : item.detail ?? 'unavailable';
+    return `misao: ${detail}`;
+  }
   return `${MUX_LABEL[server.defaultMux]}: ${item.detail ?? 'unavailable'}`;
 }

@@ -502,7 +502,7 @@ export default function OverviewSection({
             }}>
               {browserState === 'supported'
                 ? `${t('overview.supported')}${installStatus?.chromium?.version ? ` (${installStatus.chromium.version})` : ''}`
-                : browserState === 'unsupported' ? t('overview.notSupported') : t('overview.unconfirmed')}
+                : browserState === 'unsupported' ? t('overview.notSupported') : t('overview.browserUnknown')}
             </span>
           </KvRow>
           <KvRow label={t('overview.sessionsLabel')}>

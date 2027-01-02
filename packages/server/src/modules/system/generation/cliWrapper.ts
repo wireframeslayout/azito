@@ -36,6 +36,15 @@ function wrapperPaths(host: CliWrapperHost): { installed: string; source: string
 
 const withLf = (text: string): string => text.replace(/\r\n/g, '\n');
 
+function currentWrapperBody(text: string): string {
+  const normalized = withLf(text).replace(/\n+$/, '\n');
+  const withoutMarkers = normalized.replace(/^# AZITO install prefix(?: real)?: .*\n/gm, '');
+  return withoutMarkers.replace(
+    /^AZITO_PREFIX="\$\{AZITO_PREFIX:-}"\nif \[ -z "\$AZITO_PREFIX" \]; then\n  AZITO_PREFIX=.*\nfi$/m,
+    'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"',
+  );
+}
+
 export function inspectCliWrapper(host: CliWrapperHost): CliWrapperState {
   const paths = wrapperPaths(host);
   if (!paths) return 'absent';
@@ -44,7 +53,8 @@ export function inspectCliWrapper(host: CliWrapperHost): CliWrapperState {
   // A link is somebody's arrangement: writing through it would change another file.
   if (!entry.isFile()) return 'unrecognized';
   const installed = withLf(fs.readFileSync(paths.installed, 'utf-8'));
-  if (installed === withLf(fs.readFileSync(paths.source, 'utf-8'))) return 'current';
+  if (installed === withLf(fs.readFileSync(paths.source, 'utf-8'))
+    || (installed.includes('# AZITO install prefix: ') && currentWrapperBody(installed) === withLf(fs.readFileSync(paths.source, 'utf-8')))) return 'current';
   return RELEASED_WRAPPERS.has(crypto.createHash('sha256').update(installed).digest('hex')) ? 'outdated' : 'unrecognized';
 }
 

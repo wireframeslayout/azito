@@ -78,10 +78,10 @@ describe('更新中の画面', () => {
     expect(view.result.current.progress?.state?.status).toBe('failed');
   });
 
-  it('5 分進まなければ版を示して結果確認不能にする', async () => {
+  it('11 分進まなければ版を示して結果確認不能にする', async () => {
     state = { ...done('running'), step: 'health-check' };
     const view = await open();
-    await tick(5 * 60 * 1000);
+    await tick(11 * 60 * 1000);
     expect(view.result.current.verificationTimedOut).toBe(true);
     expect(view.result.current.showOverlay).toBe(true);
     expect(reload).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe('更新中の画面', () => {
       if (path === '/health') return { version };
       return { status: 'up-to-date', channel: 'stable' };
     });
-    await tick(5 * 60 * 1000);
+    await tick(11 * 60 * 1000);
     expect(view.result.current.verificationTimedOut).toBe(true);
     expect(view.result.current.showOverlay).toBe(true);
 
@@ -108,6 +108,53 @@ describe('更新中の画面', () => {
     await tick(2000);
     expect(view.result.current.verificationTimedOut).toBe(false);
     expect(view.result.current.progress?.state?.status).toBe('failed');
+  });
+
+  it('6分進行したあとの一度の接続失敗では確認不能を出さない', async () => {
+    state = { ...done('running'), step: 'download' };
+    const view = await open();
+    await tick(4 * 60 * 1000 + 58_000);
+    state = { ...done('running'), step: 'verify' };
+    await tick(62_000);
+    expect(view.result.current.verificationTimedOut).toBe(false);
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === '/system/update/progress') throw new Error('temporary disconnect');
+      if (path === '/health') return { version };
+      return { status: 'up-to-date', channel: 'stable' };
+    });
+    await tick(2000);
+    expect(view.result.current.verificationTimedOut).toBe(false);
+  });
+
+  it('進捗が6分以上かかるダウンロード中は確認不能を出さない', async () => {
+    state = { ...done('running'), step: 'download' };
+    const view = await open();
+    await tick(6 * 60 * 1000);
+    expect(view.result.current.verificationTimedOut).toBe(false);
+  });
+
+  it('確認不能を閉じた後に届く失敗結果は表示する', async () => {
+    state = { ...done('running'), step: 'health-check' };
+    const view = await open();
+    await tick(11 * 60 * 1000);
+    expect(view.result.current.verificationTimedOut).toBe(true);
+    act(() => view.result.current.dismissOverlay());
+    state = done('failed');
+    await tick(2000);
+    expect(view.result.current.progress?.state?.status).toBe('failed');
+    expect(view.result.current.showOverlay).toBe(true);
+  });
+
+  it('再起動中にprogressが消えたらhealthで新版を確かめ、再起動中表示を終える', async () => {
+    state = { ...done('running'), step: 'restart' };
+    const view = await open();
+    state = null;
+    version = 'v2';
+    await tick(2000);
+    await tick(0);
+    expect(view.result.current.reloading).toBe(true);
+    expect(view.result.current.progress?.state?.status).toBe('success');
+    expect(view.result.current.showOverlay).toBe(true);
   });
 
   it.each(['success', 'failed'])('P1034: %s は閉じられ、同じ結果は次に開いても出さない', async (status) => {

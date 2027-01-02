@@ -2,6 +2,7 @@ export interface InstallStatusItem {
   installed: boolean;
   version?: string;
   detail?: string;
+  code?: 'installed' | 'missing' | 'check_failed';
 }
 
 export function parseTmuxVersion(stdout: string, code: number): InstallStatusItem {
@@ -55,9 +56,10 @@ export function parseTailscaleCheck(stdout: string): InstallStatusItem {
     : { installed: false, detail: 'tailscale not configured' };
 }
 
-export function parseChromiumInstall(stdout: string): InstallStatusItem {
+export function parseChromiumInstall(stdout: string, expectedRevision?: string): InstallStatusItem {
   const match = stdout.trim().match(/chromium-(\d+)/);
-  return match
-    ? { installed: true, version: `chromium-${match[1]}` }
-    : { installed: false, detail: 'Chromium not installed (run Browser runtime install)' };
+  if (match && (!expectedRevision || match[1] === expectedRevision)) return { installed: true, version: `chromium-${match[1]}`, code: 'installed' };
+  if (match) return { installed: false, detail: 'The installed Chromium does not match this Playwright version', code: 'missing' };
+  if (!stdout.trim()) return { installed: false, detail: 'Chromium not installed (run Browser runtime install)', code: 'missing' };
+  return { installed: false, detail: 'Could not check the Chromium installation', code: 'check_failed' };
 }

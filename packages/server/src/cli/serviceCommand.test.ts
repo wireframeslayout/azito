@@ -48,7 +48,7 @@ describe('azito service', () => {
   const plistPath = (): string => path.join(home, 'Library', 'LaunchAgents', 'com.azito.hub.plist');
   const installPlist = (): void => {
     fs.mkdirSync(path.dirname(plistPath()), { recursive: true });
-    fs.writeFileSync(plistPath(), '<plist version="1.0">\n<dict>\n  <key>Label</key>\n  <string>com.azito.hub</string>\n</dict>\n</plist>\n');
+    fs.writeFileSync(plistPath(), `<plist version="1.0"><dict><key>Label</key><string>com.azito.hub</string><key>ProgramArguments</key><array><string>/opt/azito/hub/current/run.sh</string></array></dict></plist>`);
   };
 
   it('prints the usage for an unknown command', async () => {
@@ -107,10 +107,35 @@ describe('azito service', () => {
   it('on Linux, reload runs daemon-reload before the restart so a changed unit is read', async () => {
     const unit = path.join(home, '.config', 'systemd', 'user', 'azito.service');
     fs.mkdirSync(path.dirname(unit), { recursive: true });
-    fs.writeFileSync(unit, '[Unit]\n');
+    fs.writeFileSync(unit, '[Service]\nExecStart=/opt/azito/hub/current/run.sh\n');
     await serviceCommand(['reload'], hostOf('linux'), context);
     expect(launchctl.calls.filter((c) => !c.includes('is-active'))).toEqual(['systemctl --user daemon-reload', 'systemctl --user restart azito']);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it.each(['linux', 'darwin'] as const)('refuses %s service operations when the registered definition points at another prefix', async (platform) => {
+    const other = path.join(home, 'other-prefix');
+    const registeredPath = `${other}/hub/current/run.sh`;
+    if (platform === 'linux') {
+      const unit = path.join(home, '.config', 'systemd', 'user', 'azito.service');
+      fs.mkdirSync(path.dirname(unit), { recursive: true });
+      fs.writeFileSync(unit, `[Service]\nExecStart=${registeredPath}\n`);
+    } else {
+      fs.mkdirSync(path.dirname(plistPath()), { recursive: true });
+      fs.writeFileSync(plistPath(), `<plist><dict><key>ProgramArguments</key><array><string>${registeredPath}</string></array></dict></plist>`);
+    }
+
+    await serviceCommand(['status'], hostOf(platform), context);
+    expect(out.join('\n')).toContain('different install');
+    expect(out.join('\n')).toContain(other);
+    expect(launchctl.calls.some((call) => /stop|restart|reload|bootstrap|kickstart/.test(call))).toBe(false);
+
+    out = [];
+    err = [];
+    await serviceCommand(['stop'], hostOf(platform), context);
+    expect(err.join('\n')).toContain('different install');
+    expect(err.join('\n')).toContain(other);
+    expect(launchctl.calls.some((call) => /systemctl --user stop|launchctl bootout/.test(call))).toBe(false);
   });
 
   it('on Windows, a source checkout has no service to operate: it says so instead of guessing a prefix', async () => {

@@ -29,6 +29,7 @@ export function serverSectionPath(name: string, section: ServerSectionId): strin
 
 export interface InstallStatusItem {
   installed: boolean;
+  code?: 'installed' | 'missing' | 'check_failed';
   version?: string;
   detail?: string;
   /** The server does not need this component (e.g. tmux on a server whose default mux is misao). */
@@ -70,9 +71,9 @@ export function browserSupportState(server: { type: string }, installStatus?: In
   if (server.type !== 'local' && server.type !== 'agent') return 'unknown';
   const chromium = installStatus?.chromium;
   if (!chromium) return 'unknown';
-  if (chromium.installed) return 'supported';
-  if (chromium.detail) return 'unknown';
-  return 'unsupported';
+  if (chromium.code === 'installed') return 'supported';
+  if (chromium.code === 'missing') return 'unsupported';
+  return 'unknown';
 }
 
 const MISAO_DETAIL_KEYS: Record<string, string> = {

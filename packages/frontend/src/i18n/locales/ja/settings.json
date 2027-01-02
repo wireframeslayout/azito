@@ -216,7 +216,6 @@
     "verificationTimedOut": "更新の結果を確かめられません",
     "verificationTimedOutDetail": "{{from}} から {{to}} への更新が進んでいません。",
     "logLocation": "ログ: {{path}}",
-    "logLocation": "ログ: update.log（AZITO のデータフォルダー）",
     "inProgress": "システムを更新中",
     "waitingForServer": "サーバーの応答を待機中…",
     "doNotClose": "この画面を閉じないでください",

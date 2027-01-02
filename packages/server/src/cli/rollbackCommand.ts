@@ -38,6 +38,7 @@ import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
 import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 import { rollbackDatabaseNote, undeliveredAnswerCount } from './rollbackExplanation';
+import { inspectHubServiceOwnership, serviceOwnershipMessage } from '../modules/system/hubServiceOwnership';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
 
@@ -137,7 +138,11 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
       },
     };
   }
-  if (manager.kind !== 'taskscheduler') return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
+  if (manager.kind !== 'taskscheduler') {
+    const ownership = inspectHubServiceOwnership(manager, context.bundleRoot);
+    if (ownership.kind !== 'same') throw new Error(serviceOwnershipMessage(ownership));
+    return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
+  }
   const hub = resolveWindowsHub(host, context);
   return { stop: () => runOnWindows('stop', manager, hub, context), start: () => runOnWindows('start', manager, hub, context).then(() => true) };
 }

@@ -216,7 +216,6 @@
     "verificationTimedOut": "Could not verify the update result",
     "verificationTimedOutDetail": "The update from {{from}} to {{to}} has not progressed.",
     "logLocation": "Log: {{path}}",
-    "logLocation": "Log: update.log (AZITO data directory)",
     "inProgress": "Updating system",
     "waitingForServer": "Waiting for server response…",
     "doNotClose": "Do not close this window",

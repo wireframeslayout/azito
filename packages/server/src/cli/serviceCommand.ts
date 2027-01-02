@@ -3,6 +3,7 @@ import { createServiceManager, type ServiceHost } from '../modules/system/create
 import { createHubLock, underHubLock } from '../modules/system/hubLock';
 import { describeHubLauncherState, readHubLauncherState } from '../modules/system/hubLauncherState';
 import { installWindowsTask, resolveWindowsHub, runOnWindows, taskExists, type ServiceCommandContext, type WindowsHub } from '../modules/system/windowsHubOperations';
+import { inspectHubServiceOwnership, serviceOwnershipMessage, type HubServiceOwnership } from '../modules/system/hubServiceOwnership';
 
 const USAGE = `Usage: azito service <command>
 
@@ -33,12 +34,22 @@ function printLauncherState(windowsHub: WindowsHub, running: boolean): void {
   }
 }
 
-async function printStatus(manager: ServiceManager, windowsHub: WindowsHub | undefined): Promise<void> {
+async function printStatus(manager: ServiceManager, windowsHub: WindowsHub | undefined, ownership: HubServiceOwnership | null): Promise<void> {
   if (!manager.isInstalled()) {
     console.log('service:   not installed');
     return;
   }
   const { state, domains } = await manager.inspect();
+  if (ownership && ownership.kind !== 'same') {
+    console.log(`service:   ${manager.kind} (${state}; different install)`);
+    if (ownership.kind === 'different') {
+      console.log(`registered: ${ownership.prefix}`);
+      console.log(`this azito: ${ownership.currentPrefix}`);
+    } else {
+      console.log(`registered: unconfirmed (${ownership.reason})`);
+    }
+    return;
+  }
   console.log(`service:   ${manager.kind} (${state})`);
   if (windowsHub) {
     console.log(`log:       ${windowsHub.layout.logFile}`);
@@ -75,8 +86,9 @@ export async function serviceCommand(argv: string[], host: ServiceHost, context:
     if ('error' in created) throw created.error;
     const manager = created.manager;
     const windowsHub = manager.kind === 'taskscheduler' ? resolveWindowsHub(host, context) : undefined;
+    const ownership = windowsHub ? null : inspectHubServiceOwnership(manager, context.bundleRoot);
     if (command === 'status') {
-      await printStatus(manager, windowsHub);
+      await printStatus(manager, windowsHub, ownership);
       return;
     }
     if (command === 'install' && !windowsHub) {
@@ -88,13 +100,14 @@ export async function serviceCommand(argv: string[], host: ServiceHost, context:
       await underHubLock(lock, () => (command === 'install' ? installWindowsTask(manager, windowsHub, yes) : runOnWindows(command, manager, windowsHub, context)));
     } else {
       if (!manager.isInstalled()) throw new Error(notInstalledMessage(manager));
+      if (!ownership || ownership.kind !== 'same') throw new Error(serviceOwnershipMessage(ownership ?? { kind: 'unknown', reason: 'ownership check did not run', currentPrefix: null }));
       if (command === 'start') await manager.start();
       else if (command === 'stop') await manager.stop();
       else if (command === 'restart') await manager.restart();
       else await manager.reload();
     }
     console.log(`service ${command}: done`);
-    await printStatus(manager, windowsHub);
+    await printStatus(manager, windowsHub, ownership);
   } catch (err) {
     console.error(`azito service: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;

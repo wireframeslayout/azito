@@ -100,7 +100,7 @@ type TargetResolution =
 const FAILED: TargetResolution = { kind: 'failed' };
 
 function failedResponse(res: Response): TargetResolution {
-  const limited = res.status === 429 || (res.status === 403 && res.headers.has('retry-after')) || res.headers.get('x-ratelimit-remaining') === '0';
+  const limited = res.status === 429 || (res.status === 403 && (res.headers.has('retry-after') || res.headers.get('x-ratelimit-remaining') === '0'));
   if (!limited) return FAILED;
   const retryAfter = res.headers.get('retry-after');
   const reset = res.headers.get('x-ratelimit-reset');
@@ -368,7 +368,9 @@ export class SystemUpdateService {
     const resolution = channel === 'rc'
       ? await this.fetchLatestPrerelease(repo)
       : await this.fetchLatestRelease(repo);
-    this.cachedCheck = { fetchedAt: Date.now(), channel, resolution };
+    // A transient API failure must be retried on the next check; caching it for an hour
+    // makes a rate limit look active well past GitHub's retry time.
+    this.cachedCheck = resolution.kind === 'failed' ? null : { fetchedAt: Date.now(), channel, resolution };
     return resolution;
   }
 

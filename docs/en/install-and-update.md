@@ -68,7 +68,7 @@ For a specific version, change `AZITO_VER=download/v0.3.0-rc2`.
 | `--no-service` | Skip systemd/launchd setup | - |
 | `--yes` | Skip confirmation prompts | - |
 
-The `azito` wrapper points at the prefix used when it was installed. If you install into another prefix, the managed wrapper is updated to that location; set `AZITO_PREFIX` when invoking it to select a different install explicitly.
+The `azito` wrapper points at the prefix used when it was installed. Installing another prefix writes a wrapper beside that prefix and leaves the existing wrapper alone; set `AZITO_PREFIX` when invoking a managed wrapper to select a different install explicitly.
 
 ### Host prerequisites
 

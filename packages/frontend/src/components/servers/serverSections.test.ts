@@ -6,8 +6,10 @@ const base = { node: { installed: true }, aztHarness: { installed: true } };
 
 describe('browserSupportState', () => {
   it('reports browser support only after the host confirms its Chromium runtime', () => {
-    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true }, node: { installed: true }, aztHarness: { installed: true } })).toBe('supported');
-    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unsupported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true, code: 'installed' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('supported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false, code: 'missing' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unsupported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true, version: 'chromium-older' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unknown');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false, code: 'check_failed', detail: 'permission denied' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unknown');
     expect(browserSupportState({ type: 'local' })).toBe('unknown');
   });
 

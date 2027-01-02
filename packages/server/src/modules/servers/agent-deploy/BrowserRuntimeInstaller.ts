@@ -17,6 +17,15 @@ export function chromiumBinaryGlob(osName: string): string {
   return '"$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome';
 }
 
+/** The browser revision required by the Playwright package bundled with this hub. */
+export function getPlaywrightChromiumRevision(): string {
+  const req = createRequire(__filename);
+  const { chromium } = req('playwright') as { chromium: { executablePath(): string } };
+  const match = chromium.executablePath().match(/chromium-(\d+)/);
+  if (!match) throw new Error('Playwright Chromium revision not found');
+  return match[1];
+}
+
 /**
  * Shell snippet printing the first existing Chromium executable, or nothing.
  *
@@ -25,11 +34,14 @@ export function chromiumBinaryGlob(osName: string): string {
  * arguments and then prints as separate lines — `head -1` would return a
  * fragment of the path. Loop expansion keeps each match a single word.
  */
-export function findChromiumBinaryCommand(osName: string): string {
+export function findChromiumBinaryCommand(osName: string, revision = getPlaywrightChromiumRevision()): string {
+  if (osName === 'Windows_NT') {
+    return `$p = Join-Path $env:LOCALAPPDATA 'ms-playwright/chromium-${revision}/chrome-win/chrome.exe'; if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p }`;
+  }
   // Trailing `:` forces exit 0. With no match the loop ends on a failed `[ -x ]`,
   // and local/agent transports turn a non-zero exit into a thrown error — "no
   // browser installed" has to read as an empty result, not a failure.
-  return `for p in ${chromiumBinaryGlob(osName)}; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
+  return `for p in "$HOME"/.cache/ms-playwright/chromium-${revision}/chrome-linux*/chrome "$HOME"/Library/Caches/ms-playwright/chromium-${revision}/chrome-mac*/*.app/Contents/MacOS/*; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
 }
 
 /**

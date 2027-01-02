@@ -153,6 +153,7 @@
     "browserSupport": "ブラウザ実行対応",
     "supported": "対応",
     "notSupported": "未対応",
+    "browserUnknown": "確認できません",
     "sessionsLabel": "セッション",
     "sessionsSummary": "セッション {{sessionCount}} · ウィンドウ {{windowCount}}",
     "hubVersionLabel": "Hub バージョン",
