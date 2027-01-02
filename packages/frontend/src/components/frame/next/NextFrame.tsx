@@ -86,11 +86,10 @@ export default function NextFrame() {
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
             <EmptyState
               title={t('frame.next.emptyTitle')}
-              description={t('frame.next.emptyDescription')}
               action={!readOnly && (
                 <Button variant="primary" onClick={() => openNewThread({})}>
                   <Icon name="plus" size={14} />
-                  {t('frame.next.nav.newThread')}
+                  {t('frame.next.newThreadButton')}
                 </Button>
               )}
             />

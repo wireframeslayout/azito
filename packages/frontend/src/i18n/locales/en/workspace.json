@@ -482,8 +482,8 @@
       "collapse": "Collapse the sidebar",
       "expand": "Open the sidebar",
       "resize": "Sidebar width",
-      "emptyTitle": "Nothing here yet",
-      "emptyDescription": "The new screen is still being built. You can go on working in the current screen.",
+      "emptyTitle": "No tabs are open",
+      "newThreadButton": "New thread",
       "tabs": {
         "label": "Open tabs",
         "close": "Close {{name}}",

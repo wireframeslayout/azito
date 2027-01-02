@@ -83,7 +83,7 @@ async function mount(path: string | { pathname: string; state: unknown }) {
   return router;
 }
 // What the screen shows once it has been drawn, with no tab open.
-const drawn = () => screen.findByText('Nothing here yet');
+const drawn = () => screen.findByText('No tabs are open');
 const openInCurrent = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open in the current screen' })); });
 const notice = () => screen.getByRole('alertdialog', { name: 'The new screen cannot open this yet' });
 

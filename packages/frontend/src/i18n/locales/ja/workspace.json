@@ -482,8 +482,8 @@
       "collapse": "サイドバーを折りたたむ",
       "expand": "サイドバーを開く",
       "resize": "サイドバーの幅",
-      "emptyTitle": "ここには、まだ何もありません",
-      "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。",
+      "emptyTitle": "開いているタブはありません",
+      "newThreadButton": "新規スレッド",
       "tabs": {
         "label": "開いているタブ",
         "close": "{{name}} を閉じる",
