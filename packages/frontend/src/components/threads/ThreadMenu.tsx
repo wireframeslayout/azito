@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { useToast } from '../../hooks/useToast';
 import { refusalOf } from '../chat/sessionErrors';
 import type { ContextMenuItem } from '../ContextMenu';
@@ -40,6 +41,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
   const { t } = useTranslation(['workspace', 'chat']);
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
+  const isMobile = useIsMobile();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const [creating, setCreating] = useState(false);
@@ -78,6 +80,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
       <MenuButton
         label={t('thread.menu')}
         className="icon-btn toolbar-btn thread-menu"
+        asSheet={isMobile}
         items={[
           ...(rename ? [rename] : []),
           ...changes,

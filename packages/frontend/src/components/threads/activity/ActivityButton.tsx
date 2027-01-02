@@ -20,7 +20,7 @@ function historyHeading(panelId: string): HTMLElement | null | undefined {
 
 /** The header's button for the thread's activity, and the panel under it. */
 export default function ActivityButton({ host, isVisible }: { host: ActivityHost; isVisible: boolean }) {
-  const { t } = useTranslation('workspace');
+  const { t } = useTranslation(['workspace', 'common']);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   // It hangs over the whole page: it goes with its thread.
@@ -56,6 +56,7 @@ export default function ActivityButton({ host, isVisible }: { host: ActivityHost
         width={PANEL_WIDTH}
         className="activity-popover"
         bodyClassName="activity-popover-body"
+        sheetCloseLabel={t('common:actions.close')}
         initialFocus={(body) => body.querySelector<HTMLElement>('.activity-toggle')}
       >
         <ActivityPanel host={host} isVisible={isVisible} variant="popover" onOpened={close} onPin={pin} />

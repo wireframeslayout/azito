@@ -1,7 +1,7 @@
 import { matchPath } from 'react-router-dom';
 import { isGlobalPagePath } from '../../../../paths';
 import type { IconName } from '../../../ui/Icon';
-import type { TabKindName } from '../tabs/tabTypes';
+import type { NextTab, TabKindName } from '../tabs/tabTypes';
 import { MENU_SHEET, type MobileLayers } from './mobileLayers';
 
 export type Destination = 'threads' | 'actions' | 'newThread' | 'projects' | 'menu';
@@ -45,4 +45,14 @@ export function currentDestination(layers: MobileLayers, pathname: string, kind:
   if (layers.list) return 'threads';
   if (isGlobalPagePath(pathname)) return matchPath('/projects/*', pathname) ? 'projects' : 'menu';
   return kind === null ? null : DESTINATION_OF_KIND[kind];
+}
+
+/** A tab a place of the bottom menu opens: a narrow screen draws no bar with "back" over it. */
+export const isMenuPlace = (tab: NextTab): boolean => tab.status === 'ok'
+  && (tab.kind === 'project' || tab.kind === 'new-thread' || (tab.kind === 'actions' && tab.data.threadId === undefined));
+
+/** Inside a conversation, and on one item to answer, the bottom menu gives its place to what is answered with. */
+export function hidesBottomMenu(layers: MobileLayers, pathname: string, kind: TabKindName | null): boolean {
+  if (layers.list || isGlobalPagePath(pathname)) return false;
+  return kind === 'thread' || kind === 'chat' || (kind === 'actions' && layers.detail !== null);
 }

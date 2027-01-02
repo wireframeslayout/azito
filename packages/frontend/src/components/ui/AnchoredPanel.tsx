@@ -5,6 +5,8 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { parseKeySpec } from '../../lib/hotkeys/keySpec';
 import { shouldCloseOnKey } from '../modalEscape';
 import { BottomSheet } from './BottomSheet';
+import { Icon } from './Icon';
+import { IconButton } from './IconButton';
 import { cycleFocus } from './overlayLogic';
 
 const EDGE = 8;
@@ -20,6 +22,8 @@ interface AnchoredPanelProps {
   /** Look of the panel (not of the sheet, which has its own). */
   className: string;
   bodyClassName: string;
+  /** The name of "×": the sheet of a phone then says what it is, with that at its right. */
+  sheetCloseLabel?: string;
   /** What takes the focus on opening. */
   initialFocus: (body: HTMLElement) => HTMLElement | null | undefined;
   children: ReactNode;
@@ -53,7 +57,7 @@ function focusAfterPress(anchorRef: RefObject<HTMLElement | null>): void {
 }
 
 /** A panel under a button, or a sheet on a phone. Tab stays inside; Escape, a press outside and a resize close it. */
-export function AnchoredPanel({ anchorRef, open, onClose, label, width, className, bodyClassName, initialFocus, children }: AnchoredPanelProps) {
+export function AnchoredPanel({ anchorRef, open, onClose, label, width, className, bodyClassName, sheetCloseLabel, initialFocus, children }: AnchoredPanelProps) {
   const mobile = useIsMobile();
   const panelOpen = open && !mobile;
   const body = useRef<HTMLDivElement>(null);
@@ -101,7 +105,19 @@ export function AnchoredPanel({ anchorRef, open, onClose, label, width, classNam
   }, [panelOpen, isTop, anchorRef]);
 
   const content = <div ref={body} className={bodyClassName}>{children}</div>;
-  if (mobile) return <BottomSheet open={open} onClose={dismiss} label={label}>{content}</BottomSheet>;
+  if (mobile) {
+    return (
+      <BottomSheet open={open} onClose={dismiss} label={label}>
+        {sheetCloseLabel !== undefined && (
+          <div className="sheet-heading">
+            <h2>{label}</h2>
+            <IconButton type="button" aria-label={sheetCloseLabel} title={sheetCloseLabel} onClick={dismiss}><Icon name="close" size={16} /></IconButton>
+          </div>
+        )}
+        {content}
+      </BottomSheet>
+    );
+  }
   if (!open || !place) return null;
   return createPortal(
     <div ref={panel} className={`${className} floating-surface`} role="dialog" aria-label={label} style={place}>{content}</div>,
