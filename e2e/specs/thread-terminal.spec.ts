@@ -103,7 +103,7 @@ async function scenario(browser: Browser, harness: Harness, shot: string) {
   await page.goto(`${harness.baseUrl}/?server=local&windowId=${windowId}`);
   await expect(xterm(page)).toHaveCount(1);
   await expect.poll(() => sockets.open.size).toBe(1);
-  await page.getByRole('button', { name: '右に分ける' }).first().click();
+  await page.getByRole('button', { name: '右に分割' }).first().click();
   await expect(page.getByText('別の場所で表示しています').filter({ visible: true })).toHaveCount(1);
   await expect(xterm(page)).toHaveCount(1);
   await expect.poll(() => sockets.open.size).toBe(1);

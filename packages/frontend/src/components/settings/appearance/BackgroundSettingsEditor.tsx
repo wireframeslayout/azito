@@ -9,30 +9,30 @@ import { useToast } from '../../../hooks/useToast';
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 const SCOPE_OPTIONS = [
-  { value: 'terminal', label: 'Terminal only' },
-  { value: 'app', label: 'Workspace' },
+  { value: 'terminal', labelKey: 'appearance.scopeTerminal' },
+  { value: 'app', labelKey: 'appearance.scopeApp' },
 ] as const;
 
 const BG_TYPE_OPTIONS = [
-  { value: 'gradient', label: 'Gradient' },
-  { value: 'image', label: 'Image' },
-  { value: 'none', label: 'Solid' },
+  { value: 'gradient', labelKey: 'appearance.options.type.gradient' },
+  { value: 'image', labelKey: 'appearance.options.type.image' },
+  { value: 'none', labelKey: 'appearance.options.type.solid' },
 ] as const;
 
-const PATTERN_OPTIONS: { value: GradientPattern; label: string }[] = [
-  { value: 'aurora', label: 'Aurora' },
-  { value: 'linear', label: 'Linear' },
-  { value: 'glow', label: 'Glow' },
-  { value: 'mesh', label: 'Mesh' },
+const PATTERN_OPTIONS: { value: GradientPattern; labelKey: string }[] = [
+  { value: 'aurora', labelKey: 'appearance.options.pattern.aurora' },
+  { value: 'linear', labelKey: 'appearance.options.pattern.linear' },
+  { value: 'glow', labelKey: 'appearance.options.pattern.glow' },
+  { value: 'mesh', labelKey: 'appearance.options.pattern.mesh' },
 ];
 
-const OVERLAY_OPTIONS: { value: OverlayKind; label: string }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'darken', label: 'Darken' },
-  { value: 'color', label: 'Color tint' },
-  { value: 'blur', label: 'Blur' },
-  { value: 'gradient', label: 'Gradient' },
-  { value: 'vignette', label: 'Vignette' },
+const OVERLAY_OPTIONS: { value: OverlayKind; labelKey: string }[] = [
+  { value: 'none', labelKey: 'appearance.options.overlay.none' },
+  { value: 'darken', labelKey: 'appearance.options.overlay.darken' },
+  { value: 'color', labelKey: 'appearance.options.overlay.color' },
+  { value: 'blur', labelKey: 'appearance.options.overlay.blur' },
+  { value: 'gradient', labelKey: 'appearance.options.overlay.gradient' },
+  { value: 'vignette', labelKey: 'appearance.options.overlay.vignette' },
 ];
 
 export function SegmentedControl<T extends string>({ options, value, onChange, label }: {
@@ -64,6 +64,8 @@ export default function BackgroundSettingsEditor() {
   const bg = store.global.background;
   const gradient = bg.gradient;
   const fileRef = useRef<HTMLInputElement>(null);
+  const named = <T extends string>(options: readonly { value: T; labelKey: string }[]) =>
+    options.map(({ value, labelKey }) => ({ value, label: t(labelKey) }));
 
   const colorCount = GRADIENT_COLOR_COUNT[gradient?.pattern || 'aurora'] || 3;
 
@@ -89,7 +91,7 @@ export default function BackgroundSettingsEditor() {
         <div>
           <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 5 }}>{t('appearance.scope')}</div>
           <SegmentedControl
-            options={SCOPE_OPTIONS}
+            options={named(SCOPE_OPTIONS)}
             value={bg.scope}
             onChange={(v) => updateBackground({ scope: v })}
             label={t('appearance.scope')}
@@ -98,7 +100,7 @@ export default function BackgroundSettingsEditor() {
         <div>
           <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 5 }}>{t('appearance.type')}</div>
           <SegmentedControl
-            options={BG_TYPE_OPTIONS}
+            options={named(BG_TYPE_OPTIONS)}
             value={bg.mode}
             onChange={(v) => updateBackground({ mode: v })}
             label={t('appearance.type')}
@@ -110,7 +112,7 @@ export default function BackgroundSettingsEditor() {
         <div style={{ marginTop: 12 }}>
           <div style={{ fontSize: 'var(--font-sm)', color: 'var(--text-dim)', marginBottom: 5 }}>{t('appearance.pattern')}</div>
           <SegmentedControl
-            options={PATTERN_OPTIONS}
+            options={named(PATTERN_OPTIONS)}
             value={gradient?.pattern || 'aurora'}
             onChange={(v) => updateGradient({ pattern: v })}
             label={t('appearance.pattern')}
@@ -120,7 +122,7 @@ export default function BackgroundSettingsEditor() {
             {(gradient?.colors || ['#ff9ac1', '#58a6ff', '#b48cff']).slice(0, colorCount).map((c, i) => ( // lint-allow: hex - aurora gradient default colors (mirrors themes/presets.ts), user-editable appearance default
               <ColorSwatchInput
                 key={i}
-                label={`Color ${i + 1}`}
+                label={t('appearance.options.color', { number: i + 1 })}
                 value={c}
                 onChange={(v) => {
                   const colors = [...(gradient?.colors || ['#ff9ac1', '#58a6ff', '#b48cff'])]; // lint-allow: hex - aurora gradient default colors (mirrors themes/presets.ts), user-editable appearance default
@@ -133,7 +135,7 @@ export default function BackgroundSettingsEditor() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             {gradient?.pattern === 'linear' && (
               <Slider
-                label="Angle"
+                label={t('appearance.angle')}
                 value={gradient?.angle ?? 135}
                 min={0}
                 max={360}
@@ -143,7 +145,7 @@ export default function BackgroundSettingsEditor() {
               />
             )}
             <Slider
-              label="Intensity"
+              label={t('appearance.intensity')}
               value={Math.round((gradient?.intensity ?? 0.5) * 100)}
               min={0}
               max={100}
@@ -173,7 +175,7 @@ export default function BackgroundSettingsEditor() {
               className="btn"
               onClick={() => fileRef.current?.click()}
             >
-              File...
+              {t('appearance.options.file')}
             </button>
             <input
               ref={fileRef}
@@ -185,7 +187,7 @@ export default function BackgroundSettingsEditor() {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             <Slider
-              label="Image opacity"
+              label={t('appearance.imageOpacity')}
               value={Math.round(bg.imageOpacity * 100)}
               min={0}
               max={100}
@@ -194,7 +196,7 @@ export default function BackgroundSettingsEditor() {
             />
             {bg.overlay.kind !== 'none' && (
               <Slider
-                label="Overlay intensity"
+                label={t('appearance.overlayIntensity')}
                 value={Math.round(bg.overlay.intensity * 100)}
                 min={0}
                 max={100}
@@ -215,14 +217,14 @@ export default function BackgroundSettingsEditor() {
               }}
             >
               {OVERLAY_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
+                <option key={o.value} value={o.value}>{t(o.labelKey)}</option>
               ))}
             </select>
           </div>
           {bg.overlay.kind === 'color' && (
             <div style={{ marginTop: 8 }}>
               <ColorSwatchInput
-                label="Tint color"
+                label={t('appearance.tintColor')}
                 value={bg.overlay.color || '#58a6ff'} // lint-allow: hex - user-editable overlay tint default (accent-blue)
                 onChange={(v) => updateBackground({ overlay: { ...bg.overlay, color: v } })}
               />

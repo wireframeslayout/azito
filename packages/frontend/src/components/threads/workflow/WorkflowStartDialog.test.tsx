@@ -212,7 +212,7 @@ it('sends a start that had no answer again under the same ID', async () => {
   await press();
   await wait(START_TIMEOUT_MS);
   start = async () => ({ status: 201, body: { run: { id: 9 } } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send this again' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Resend this' })); });
   await wait();
   const [first, second] = starts();
   expect(second).toEqual(first);
@@ -229,7 +229,7 @@ it('shows what was sent, unchangeable, while a start has no answer', async () =>
   expect(screen.getByRole('textbox', { name: 'Request' })).toHaveAttribute('readonly');
   expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
   expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Send this again' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Resend this' })).toBeInTheDocument();
   expect(document.activeElement).toHaveTextContent('The start has had no answer');
   expect(screen.queryByText('Choose Continue or Start fresh.')).toBeNull();
 });
@@ -326,7 +326,7 @@ it('drops the late answer of an earlier send while the same start is sent again,
   await wait(START_TIMEOUT_MS);
   cleanup();
   await mount();
-  await tap('Send this again');
+  await tap('Resend this');
   // The answer of the first send arrives while the second is out.
   await act(async () => { answers[0]({ status: 201, body: { run: { id: 9 } } }); });
   await wait();
@@ -355,7 +355,7 @@ it('shows the steps of what was sent when sending it again is refused', async ()
   const other = [{ id: 'x', label: 'Another step', kind: 'agent', after: [], skill: 's', profiles: [], writes: false, confirm: false, conversation: 'new' }];
   await reopenUnanswered();
   start = async () => ({ status: 409, body: { error: 'changed', code: 'workflow_changed', preview: preview({ request: 'Request A', workspace: 'new' }, { steps: other }) } });
-  await tap('Send this again');
+  await tap('Resend this');
   await wait(TYPING_PAUSE_MS);
   await wait();
   expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request A');
@@ -370,7 +370,7 @@ it('does not take the preview of what was sent for another request that is kept'
   await reopenUnanswered();
   localStorage.setItem('azito.transcript.draft.workflow-612', 'Request B');
   start = async () => ({ status: 409, body: { error: 'changed', code: 'workflow_changed', preview: preview({ request: 'Request A', workspace: 'new' }, { steps: other }) } });
-  await tap('Send this again');
+  await tap('Resend this');
   await wait(TYPING_PAUSE_MS);
   await wait();
   expect(screen.getByRole('textbox', { name: 'Request' })).toHaveValue('Request B');

@@ -32,7 +32,7 @@ afterEach(() => {
 const show = async () => {
   await act(async () => { render(<HotkeyProvider><AutomationReviewDialog automation={automation()} {...props} /></HotkeyProvider>); });
 };
-const button = () => screen.getByRole('button', { name: 'Turn on' }) as HTMLButtonElement;
+const button = () => screen.getByRole('button', { name: 'Enable' }) as HTMLButtonElement;
 const press = (name: string) => act(async () => fireEvent.click(screen.getByRole('button', { name })));
 
 it('says what it waits for, and shows nothing to turn on before it has read', async () => {
@@ -83,7 +83,7 @@ it('sends what was read with the choice over the issues open now', async () => {
   expect(screen.getByText('alice: 2')).toBeTruthy();
   expect((screen.getByRole('radio', { name: 'Only those labelled from now on' }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('radio', { name: 'Those open now too' }));
-  await press('Turn on');
+  await press('Enable');
   expect(vi.mocked(callApiWithStatus)).toHaveBeenCalledWith('POST /api/automations/:id/enable', expect.objectContaining({ body: { fingerprint: 'a'.repeat(64), includeExisting: true } }));
 });
 
@@ -91,7 +91,7 @@ it('does not turn on what changed while it was read, and shows what changed', as
   previews = [read(previewOf()), read(previewOf({ fingerprint: 'b'.repeat(64), contents: contents('Look once') }))];
   enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
   await show();
-  await press('Turn on');
+  await press('Enable');
   expect(screen.getByText(/changed while you were reading\. Check what changed/)).toBeTruthy();
   expect(screen.getAllByText('Skill plan-skill').length).toBeGreaterThan(0);
   expect(button().disabled).toBe(true);
@@ -103,8 +103,8 @@ it('does not turn on what changed while it was read, and shows what changed', as
 it('says it was turned off elsewhere', async () => {
   enable = () => ({ status: 409, body: { error: 'x', code: 'turned_off_meanwhile' } });
   await show();
-  await press('Turn on');
-  expect(screen.getByText('It was turned off on another screen. It is not on')).toBeTruthy();
+  await press('Enable');
+  expect(screen.getByText('It was disabled on another screen. It is not enabled')).toBeTruthy();
 });
 
 it('shows what changed since it was last turned on, or says that what is shown is the same', async () => {
@@ -115,7 +115,7 @@ it('shows what changed since it was last turned on, or says that what is shown i
   cleanup();
   previews = [read(previewOf({ approved }))];
   await show();
-  expect(screen.getByText('No difference from what you last turned on is found.')).toBeTruthy();
+  expect(screen.getByText('No difference from what you last enabled is found.')).toBeTruthy();
   cleanup();
   previews = [read(previewOf({ approved, automation: automation({ pausedReason: 'changed' }) }))];
   await show();
@@ -138,7 +138,7 @@ it.each([
   previews = [read(previewOf({ automation: before })), read(previewOf({ automation: after, fingerprint: 'b'.repeat(64) }))];
   enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
   await show();
-  await press('Turn on');
+  await press('Enable');
   expect(screen.getByRole('list', { name: title }).textContent).toContain(text);
   expect(button().disabled).toBe(true);
 });
@@ -147,7 +147,7 @@ it('does not say it is the same where it cannot show what changed', async () => 
   previews = [read(previewOf()), read(previewOf({ fingerprint: 'b'.repeat(64) }))];
   enable = () => ({ status: 409, body: { error: 'changed', code: 'settings_changed' } });
   await show();
-  await press('Turn on');
+  await press('Enable');
   expect(screen.getByText('What changed cannot be shown. Read all of it again.')).toBeTruthy();
 });
 
@@ -184,7 +184,7 @@ it('names the authors who need no approval whatever the permissions, and sends n
   expect(screen.getByText('Start without approval')).toBeTruthy();
   expect(screen.getByText('alice')).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: 'Those open now too' }));
-  await press('Turn on');
-  await press('Turn on');
+  await press('Enable');
+  await press('Enable');
   expect(vi.mocked(callApiWithStatus).mock.calls.at(-2)![1]).toMatchObject({ body: { includeExisting: false } });
 });

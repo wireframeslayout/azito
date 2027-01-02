@@ -413,10 +413,10 @@ it('lists automations apart and says in words how each stands', async () => {
   // What moved last stands first: a run counts for its automation.
   expect(names()).toEqual(['thread 1', 'nightly', 'halted']);
   expect(view.container.querySelector('.thread-group-heading')).toHaveTextContent('Automations');
-  expect(item('nightly')).toHaveTextContent('On');
+  expect(item('nightly')).toHaveTextContent('Enabled');
   expect(item('nightly')).toHaveTextContent('2 to approve');
   expect(item('nightly')).toHaveTextContent('Last run failed');
-  expect(item('halted')).toHaveTextContent('Turned off after a problem');
+  expect(item('halted')).toHaveTextContent('Disabled after a problem');
   expect(item('nightly')).toHaveAttribute('aria-posinset', '2');
   expect(item('nightly')).toHaveAttribute('aria-setsize', '3');
   await act(async () => { fireEvent.click(item('nightly').querySelector('.thread-row-toggle')!); });

@@ -133,7 +133,7 @@ it('P1021: プロジェクトごとの端末テーマを選ぶと上書きし、
   mocks.api.mockResolvedValue([{ id: 3, name: 'proj' }]);
   render(<ProjectThemeSettings />);
   await act(async () => {});
-  const select = screen.getByRole('combobox', { name: 'proj theme' });
+  const select = screen.getByRole('combobox', { name: 'appearance.options.projectTheme' });
   const preset = [...select.querySelectorAll('option')][1].value;
   fireEvent.change(select, { target: { value: preset } });
   expect(mocks.override).toHaveBeenLastCalledWith('3', preset);

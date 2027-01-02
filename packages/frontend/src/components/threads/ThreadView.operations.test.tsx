@@ -219,7 +219,7 @@ it('adds nothing and renames nothing in an archived thread', async () => {
   current = thread({ archivedAt: 'x' });
   await mount();
   expect(screen.queryByRole('button', { name: 'Add a tab' })).toBeNull();
-  expect(screen.getByText('This thread is archived')).toBeInTheDocument();
+  expect(screen.getByText('This thread is archived. Restore it to continue.')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.queryByRole('menuitem', { name: 'Rename' })).toBeNull();
   expect(screen.getByRole('menuitem', { name: 'Restore' })).toBeInTheDocument();

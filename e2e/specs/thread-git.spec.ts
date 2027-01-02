@@ -89,7 +89,7 @@ test.describe('on a phone', () => {
       await route.fulfill({ response });
     });
     write('aab.txt', 'comes in above\n');
-    await page.getByRole('button', { name: '読み直す' }).tap();
+    await page.getByRole('button', { name: '再読み込み' }).tap();
     await expect.poll(() => fetched).toBeGreaterThanOrEqual(1);
 
     // Held on the last row of the files while one is added above it.

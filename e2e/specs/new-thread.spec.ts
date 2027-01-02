@@ -32,17 +32,17 @@ test('a thread is made from what is said to it, in a project and across projects
   expect(await overflows(page)).toBe(false);
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: '開始' }).click();
-  await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
+  await page.getByRole('alertdialog', { name: 'このフォルダを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole('tab', { name: /棚を片付ける/ }).first()).toBeVisible();
-  await expect(page.getByRole('tab', { name: '新しいスレッド' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '新規スレッド' })).toHaveCount(0);
   await expect.poll(async () => (await threads()).map((t) => [t.title, t.projectId])).toEqual([['棚を片付ける', hub.projectId]]);
 
-  await page.getByRole('complementary').getByRole('button', { name: '新しいスレッド' }).click();
+  await page.getByRole('complementary').getByRole('button', { name: '新規' }).click();
   await expect(text).toBeFocused();
   await expect(text).toHaveValue('');
   await page.getByRole('combobox', { name: 'プロジェクト', exact: true }).selectOption('cross');
-  await expect(page.getByRole('combobox', { name: '最初の会話を動かすプロジェクト' })).toHaveValue(String(hub.projectId));
+  await expect(page.getByRole('combobox', { name: '最初の会話を実行するプロジェクト' })).toHaveValue(String(hub.projectId));
   await text.fill('全体を見直す');
   await page.setViewportSize({ width: 320, height: 800 });
   expect(await overflows(page)).toBe(false);
@@ -61,7 +61,7 @@ const prepare = async (page: Page) => {
     localStorage.setItem('azito.workspaceFrame', 'next');
   }, [hub.harness.uiToken]);
   await page.goto(`${hub.harness.baseUrl}/`);
-  await page.getByRole('complementary').getByRole('button', { name: '新しいスレッド' }).click();
+  await page.getByRole('complementary').getByRole('button', { name: '新規' }).click();
 };
 const titled = async (title: string) => (await threads()).filter((thread) => thread.title === title).length;
 
@@ -96,7 +96,7 @@ test('the first message goes out while another tab is looked at, once', async ({
   await prepare(page);
   // Something to look at instead, then the form again.
   await page.getByRole('complementary').getByRole('button', { name: 'アクション' }).click();
-  await page.getByRole('tab', { name: '新しいスレッド' }).click();
+  await page.getByRole('tab', { name: '新規スレッド' }).click();
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/api/threads', async (route) => {

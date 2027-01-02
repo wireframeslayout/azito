@@ -119,7 +119,7 @@ describe('the tabs inside a thread', () => {
   it('open a conversation to the right from the heading\'s menu, with the conversations not closable', async () => {
     await mount([]);
     await click(screen.getByRole('button', { name: 'Thread menu' }));
-    await click(screen.getByRole('menuitem', { name: 'Open to the right' }));
+    await click(screen.getByRole('menuitem', { name: 'Show on the right' }));
     expect(tab('Chat')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Close Chat' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close Talk 1' })).toBeInTheDocument();

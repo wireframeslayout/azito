@@ -437,7 +437,7 @@
       "back": "Back to the current screen",
       "nav": {
         "label": "Destinations",
-        "newThread": "New thread",
+        "newThread": "New",
         "projects": "Projects",
         "environments": "Environments",
         "actions": "Actions",
@@ -465,9 +465,9 @@
         "automations": "Automations",
         "automation": {
           "label": "Automation",
-          "on": "On",
-          "off": "Off",
-          "paused": "Turned off after a problem",
+          "on": "Enabled",
+          "off": "Disabled",
+          "paused": "Disabled after a problem",
           "waiting": "{{count}} to approve",
           "failed": "Last run failed",
           "stopped": "Last run stopped",
@@ -651,7 +651,7 @@
     "restoredDone": "Thread restored",
     "noAnswer": "No answer came back. The state is checked once the connection is back.",
     "notDoneYet": "It was not finished when read again. The hub may still be working on it.",
-    "archivedThread": "This thread is archived",
+    "archivedThread": "This thread is archived. Restore it to continue.",
     "confirmArchive": {
       "message": "Its conversations and subthreads are archived with it. You can restore it later.",
       "actions": "Unanswered confirmations: {{confirm}}  To-dos: {{todo}}",
@@ -678,7 +678,7 @@
     "readTimedOut": "Given up: the hub did not answer for 10 seconds. Nothing was changed.",
     "answerLost": "no answer came back",
     "actions": "Actions of this thread",
-    "openRight": "Open to the right",
+    "openRight": "Show on the right",
     "gone": "This thread was not found. The open tabs are kept.",
     "browser": "Browser",
     "batch": {
@@ -703,8 +703,8 @@
       "todoUnknown": "To-do",
       "closed": "Closed"
     },
-    "empty": "Nothing to decide right now",
-    "emptyTodo": "Nothing to do",
+    "empty": "Nothing needs your attention",
+    "emptyTodo": "Nothing needs your attention",
     "loading": "Loading",
     "loadFailed": "The list could not be loaded",
     "noAnswer": "The hub has not answered",
@@ -721,7 +721,7 @@
     },
     "choices": "Choices",
     "choicesFor": "Answer to “{{title}}”",
-    "recommended": "Suggested",
+    "recommended": "Recommended",
     "open": "Open",
     "stepTitle": "Confirm “{{name}}”",
     "planTitle": "Plan approval ({{name}})",
@@ -752,7 +752,7 @@
     "sendingNow": "Sending…",
     "previous": "Previous answer:",
     "cancel": "Undo",
-    "resend": "Send again",
+    "resend": "Resend",
     "dismiss": "Dismiss",
     "returned": "Came back: {{reason}}",
     "youChose": "(you chose: {{answer}})",
@@ -792,7 +792,8 @@
       "send_one": "Send {{count}}",
       "send_other": "Send {{count}}",
       "cancel_one": "Undo {{count}}",
-      "cancel_other": "Undo {{count}}"
+      "cancel_other": "Undo {{count}}",
+      "selected_zero": "Nothing chosen"
     },
     "announce": {
       "sent_one": "Sending {{count}} answer",
@@ -815,8 +816,8 @@
       "picked_other": "Chose {{name}}",
       "unpicked_other": "Took away {{name}}",
       "openToAnswer_other": "Open it to answer",
-      "recommended_one": "Chose {{count}} answer",
-      "recommended_other": "Chose {{count}} answers",
+      "recommended_one": "Chose {{count}} recommended answer",
+      "recommended_other": "Chose {{count}} recommended answers",
       "pressAgain_one": "The content changed. Press again",
       "pressAgain_other": "The content changed. Press again"
     },
@@ -858,10 +859,10 @@
       "sending": "Sending"
     },
     "recommend": {
-      "button": "Choose the rest as suggested",
-      "caution": "Suggestions come from the agent that asked",
-      "picked_one": "Chose {{count}} answer.",
-      "picked_other": "Chose {{count}} answers.",
+      "button": "Choose the rest as recommended",
+      "caution": "Recommendations come from the agent that asked",
+      "picked_one": "Chose {{count}} recommended answer. You can change it before sending.",
+      "picked_other": "Chose {{count}} recommended answers. You can change them before sending.",
       "toOpen_one": "{{count}} has to be opened to be answered.",
       "toOpen_other": "{{count}} have to be opened to be answered.",
       "undo": "Undo choosing"
@@ -886,7 +887,7 @@
       "openConversation": "Open conversation W-{{number}}",
       "conversationUnread": "The conversation cannot be read",
       "blocks": "What stops without an answer",
-      "evidence": "Material",
+      "evidence": "Reference",
       "reason": "Why it is recommended (written by an agent)",
       "quote": "Quote: copied by an agent. The hub has not compared it with the source",
       "agentText": "Written by an agent. The hub has not checked it",
@@ -974,8 +975,8 @@
           "approval_required": "It can no longer start without approval."
         },
         "settings": {
-          "changed": "What would run has changed since the automation was turned on. Starting turns the automation off.",
-          "unknown": "It could not be checked whether the settings are still the ones that were turned on."
+          "changed": "What would run has changed since the automation was enabled. Starting disables the automation.",
+          "unknown": "It could not be checked whether the settings are still the ones that were enabled."
         }
       },
       "step": {
@@ -999,7 +1000,7 @@
         "title": "Title",
         "detail": "Body",
         "options": "Choices",
-        "evidence": "Material",
+        "evidence": "Reference",
         "blocks": "What stops without an answer",
         "irreversible": "Whether it can be undone",
         "tool": "Tool",
@@ -1105,7 +1106,7 @@
   },
   "newThread": {
     "title": "New thread",
-    "cross": "Across projects",
+    "cross": "Across projects (none chosen)",
     "runProject": "Project of the first conversation",
     "noProjects": "A thread needs a project: its conversations run in a folder registered to one.",
     "createProject": "Create a project",
@@ -1310,8 +1311,8 @@
     "sourceLabel": "What is shown",
     "sourceFolder": "Folder",
     "sourceStorage": "Storage",
-    "showList": "Show list",
-    "hideList": "Hide list",
+    "showList": "Show file list",
+    "hideList": "Hide file list",
     "resizeList": "List width",
     "empty": "Choose a file in the list on the left",
     "gone": "This file is not there",
@@ -1534,7 +1535,7 @@
       "started": "The workflow has started",
       "changed": "What would run has changed. Look at it again.",
       "unanswered": "The start has had no answer. It may have started. Sending it again does not start it twice.",
-      "resend": "Send this again",
+      "resend": "Resend this",
       "notStarted": "The workflow was not started: {{reason}}",
       "workflow": "Workflow",
       "chooseWorkflow": "Choose a workflow",
@@ -1561,7 +1562,7 @@
       },
       "baseBranch": "Base branch",
       "workBranch": "Work branch (optional)",
-      "workBranchAuto": "Named when the run starts",
+      "workBranchAuto": "Named automatically",
       "workspace": "Where to work",
       "continue": "Continue",
       "new": "Start fresh",
@@ -2008,7 +2009,7 @@
       "choice": {
         "label": "Earlier work",
         "carry": "Keep as done",
-        "redo": "Do again",
+        "redo": "Run again",
         "continue": "Go on",
         "leave": "Remove"
       },
@@ -2068,7 +2069,7 @@
       "ownRequest": "Request for this batch (kept with the run)",
       "staysMerged": "What was brought in before stays on the branch.",
       "reused": "Using the sub-thread that is already there.",
-      "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
+      "notRun": "Your rewritten request will not run as it is. Choose “Run again” to run it.",
       "toLook_one": "{{count}} thing has to be looked at.",
       "toLook_other": "{{count}} things have to be looked at.",
       "goneUnlinked": "No longer waiting for them: {{names}}"

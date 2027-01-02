@@ -11,7 +11,7 @@ let hub: ChatHub;
 test.beforeAll(async () => { hub = await startChatHub(); });
 test.afterAll(async () => { await hub.stop(); });
 
-const composer = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
+const composer = (page: Page) => page.getByRole('combobox', { name: 'メッセージを入力…' });
 const editor = (page: Page) => page.locator('.cm-content').filter({ visible: true });
 const titles = (page: Page, row: string) => page.getByRole('tablist', { name: row }).getByRole('tab');
 const widthOf = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!.width;
@@ -53,7 +53,7 @@ test('puts a conversation and a file side by side, and brings both back after a 
   await scroller.evaluate((element) => { element.scrollTop = 1200; });
   const field = await editor(page).elementHandle();
 
-  await page.getByRole('button', { name: '右に分ける' }).click();
+  await page.getByRole('button', { name: '右に分割' }).click();
   await expect(titles(page, '左のタブ')).toHaveCount(1);
   await expect(titles(page, '右のタブ')).toHaveCount(1);
   expect(await field!.evaluate((element) => element.isConnected)).toBe(true);

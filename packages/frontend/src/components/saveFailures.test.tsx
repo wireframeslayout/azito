@@ -171,9 +171,9 @@ describe('the unit form', () => {
 describe('LLM providers', () => {
   it('keeps the input and says why when adding is refused', async () => {
     render(<HotkeyProvider><ProviderSection layout="inline" /></HotkeyProvider>);
-    const id = screen.getByPlaceholderText('e.g. openai, anthropic') as HTMLInputElement;
+    const id = screen.getByPlaceholderText('providers.idPlaceholder') as HTMLInputElement;
     fireEvent.change(id, { target: { value: 'mine' } });
-    fireEvent.change(screen.getByPlaceholderText('e.g. OpenAI'), { target: { value: 'Mine' } });
+    fireEvent.change(screen.getByPlaceholderText('providers.namePlaceholder'), { target: { value: 'Mine' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'providers.addProvider' })); });
     failureShown();
     expect(id.value).toBe('mine');

@@ -79,7 +79,7 @@ test('the list of everything and a thread\'s, side by side, agree on what was ch
     }));
   }, threadId);
   await app.goto(harness.baseUrl);
-  await app.getByRole('button', { name: '右に分ける' }).click();
+  await app.getByRole('button', { name: '右に分割' }).click();
 
   const panels = app.getByRole('tabpanel');
   await expect(panels).toHaveCount(2);
@@ -236,22 +236,22 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   await row('本番のデータを消すか').focus();
   await expect(detail).toContainText('移行の作業が止まります');
   await expect(detail.getByRole('radio', { name: /消す/ })).toHaveAttribute('aria-disabled', 'true');
-  await expect(detail.getByRole('button', { name: '送る' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(detail.getByRole('button', { name: '送信' })).toHaveAttribute('aria-disabled', 'true');
   await detail.getByRole('button', { name: '開く' }).click();
   await detail.getByRole('radio', { name: /消す/ }).click();
-  await detail.getByRole('button', { name: '送る' }).click();
+  await detail.getByRole('button', { name: '送信' }).click();
   await app.waitForTimeout(600);
   await detail.getByRole('button', { name: '取り消す' }).click();
-  await expect(detail.getByRole('button', { name: '送る' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '送信' })).toBeVisible();
   expect((await harness.api<{ state: string }>(`/actions/${id}`)).state).toBe('open');
-  await detail.getByRole('button', { name: '送る' }).click();
+  await detail.getByRole('button', { name: '送信' }).click();
   await expect.poll(async () => (await harness.api<{ state: string }>(`/actions/${id}`)).state, { timeout: 20_000 }).not.toBe('open');
   expect(outside).toEqual([]);
 
   await row('詳細から反映するページ').getByRole('button', { name: '詳細から反映するページ' }).click();
   await app.setViewportSize({ width: 320, height: 568 });
   await detail.getByRole('button', { name: '反映' }).click();
-  await detail.getByRole('button', { name: '送る' }).click();
+  await detail.getByRole('button', { name: '送信' }).click();
   await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${proposalId}`)).status, { timeout: 20_000 }).toBe('applied');
 
   await expect(detail.getByRole('button', { name: '次の項目へ' })).toBeVisible();
@@ -259,7 +259,7 @@ test('what cannot be undone is opened before it is answered, a proposal to the w
   await app.setViewportSize({ width: 390, height: 844 });
   await expect(detail.getByRole('heading', { level: 3, name: '詳細から断るページ' })).toBeVisible();
   await detail.getByRole('button', { name: '断る' }).click();
-  await detail.getByRole('button', { name: '送る' }).click();
+  await detail.getByRole('button', { name: '送信' }).click();
   await expect.poll(async () => (await harness.api<{ status: string }>(`/wiki/proposals/${rejectedProposalId}`)).status, { timeout: 20_000 }).toBe('rejected');
 
   await app.setViewportSize({ width: 320, height: 800 });
@@ -345,7 +345,7 @@ test.describe('the detail under a finger', () => {
     await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
     await expect(detail.getByRole('radio', { name: /進める/ })).toHaveAttribute('aria-checked', 'false');
-    await expect(detail.getByRole('button', { name: '送る' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(detail.getByRole('button', { name: '送信' })).toHaveAttribute('aria-disabled', 'true');
     await detail.getByRole('button', { name: '戻る', exact: true }).tap();
     await expect(app.locator('.action-row', { hasText: '指で開く確認' })).toBeFocused();
   });

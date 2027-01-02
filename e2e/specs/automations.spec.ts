@@ -39,7 +39,7 @@ async function openNew(page: Page): Promise<void> {
   await page.goto(hub.harness.baseUrl);
 }
 
-const review = (page: Page) => page.getByRole('dialog', { name: /^中身を確かめる/ });
+const review = (page: Page) => page.getByRole('dialog', { name: /^内容を確認/ });
 const bar = (page: Page) => page.getByRole('region', { name: 'オートメーション' });
 
 async function make(page: Page, name: string): Promise<void> {
@@ -49,7 +49,7 @@ async function make(page: Page, name: string): Promise<void> {
   await page.getByRole('textbox', { name: '名前' }).fill(name);
   await page.getByRole('combobox', { name: 'ワークフロー' }).selectOption('dev-standard');
   await page.getByRole('combobox', { name: '既定の実行設定' }).selectOption('std');
-  await page.getByRole('textbox', { name: '依頼文' }).fill('古いファイルを探してください');
+  await page.getByRole('textbox', { name: '依頼内容' }).fill('古いファイルを探してください');
   await expect(page.locator('.automation-next li')).toHaveCount(3);
 }
 
@@ -60,39 +60,39 @@ async function wholeLife(page: Page, name: string, label: string): Promise<void>
   expect(await overflows(page)).toBe(false);
   // What is half written is there after the page is read again.
   await page.reload();
-  await expect(page.getByRole('textbox', { name: '依頼文' })).toHaveValue('古いファイルを探してください');
-  await page.getByRole('button', { name: '作る', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '依頼内容' })).toHaveValue('古いファイルを探してください');
+  await page.getByRole('button', { name: '作成', exact: true }).click();
 
-  await expect(bar(page).getByText('切れている')).toBeVisible();
-  await bar(page).getByRole('button', { name: '入れる' }).click();
+  await expect(bar(page).getByText('無効')).toBeVisible();
+  await bar(page).getByRole('button', { name: '有効にする' }).click();
   await expect(review(page).getByText('push して PR を作るステップがあります')).toBeVisible();
   // However long what is read, turning on is in sight.
-  await expect(review(page).getByRole('button', { name: '入れる', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(review(page).getByRole('button', { name: '有効にする', exact: true })).toBeInViewport({ ratio: 1 });
   await shot(page, `${label}-review`);
   expect(await review(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await review(page).getByRole('button', { name: '入れる', exact: true }).click();
-  await expect(bar(page).getByText('入っている')).toBeVisible();
-  await expect(bar(page).getByText(/次の回:/)).toBeVisible();
+  await review(page).getByRole('button', { name: '有効にする', exact: true }).click();
+  await expect(bar(page).getByText('有効')).toBeVisible();
+  await expect(bar(page).getByText(/次回:/)).toBeVisible();
   await shot(page, `${label}-on`);
 
   const skill = await hub.harness.api<{ body: string }>('/sidekicks/planning-default');
   await post('/sidekicks/planning-default', { body: `${skill.body}\n${label}で足した行` }, 'PUT');
-  await bar(page).getByRole('button', { name: '中身を確かめる' }).click();
-  await expect(review(page).getByRole('heading', { name: '前に入れたときから変わったこと' })).toBeVisible();
+  await bar(page).getByRole('button', { name: '内容を確認' }).click();
+  await expect(review(page).getByRole('heading', { name: '前に有効にしたときから変わったこと' })).toBeVisible();
   await expect(review(page).getByRole('list', { name: 'スキル planning-default' })).toContainText(`${label}で足した行`);
   await shot(page, `${label}-changes`);
   await review(page).getByRole('button', { name: 'キャンセル' }).click();
 
-  await bar(page).getByRole('button', { name: '切る' }).click();
-  await expect(bar(page).getByText('切れている')).toBeVisible();
+  await bar(page).getByRole('button', { name: '無効にする' }).click();
+  await expect(bar(page).getByText('無効')).toBeVisible();
 
-  await bar(page).getByRole('button', { name: '直す' }).click();
+  await bar(page).getByRole('button', { name: '編集' }).click();
   await page.getByRole('textbox', { name: '名前' }).fill(`${name}（改）`);
-  await page.getByRole('button', { name: '保存する' }).click();
+  await page.getByRole('button', { name: '保存' }).click();
   await expect(bar(page)).toBeVisible();
 
-  await bar(page).getByRole('button', { name: '消す' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: '消す' }).click();
+  await bar(page).getByRole('button', { name: '削除' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '削除' }).click();
   await expect(bar(page)).toBeHidden();
 }
 
@@ -118,14 +118,14 @@ test.describe('the ways in from a project', () => {
     const panel = page.getByRole('tabpanel').filter({ visible: true });
     const workflow = panel.getByRole('combobox', { name: 'ワークフロー' });
 
-    await panel.getByRole('button', { name: 'オートメーションを作る' }).click();
+    await panel.getByRole('button', { name: '新規オートメーション' }).click();
     await expect(panel.getByRole('combobox', { name: 'プロジェクト' })).toHaveValue(String(hub.projectId));
     await expect(workflow).toHaveValue('');
 
     await page.getByRole('tab', { name: 'chat' }).click();
     await panel.getByRole('button', { name: /開発の標準/ }).click();
     // The one of the workflow that is open; the list has its own above it.
-    await panel.getByRole('article').getByRole('button', { name: 'オートメーションを作る' }).click();
+    await panel.getByRole('article').getByRole('button', { name: '新規オートメーション' }).click();
     await expect(workflow).toHaveValue('dev-standard');
   });
 });
@@ -143,8 +143,8 @@ test.describe('on a phone', () => {
     await openNew(page);
     await make(page, '夕の見回り');
     await shot(page, 'light-form');
-    await page.getByRole('button', { name: '作る', exact: true }).tap();
-    await bar(page).getByRole('button', { name: '入れる' }).tap();
+    await page.getByRole('button', { name: '作成', exact: true }).tap();
+    await bar(page).getByRole('button', { name: '有効にする' }).tap();
     await expect(review(page).getByText('std: コマンドを確かめずに実行')).toBeVisible();
     await shot(page, 'light-review');
   });
@@ -152,10 +152,10 @@ test.describe('on a phone', () => {
   test('takes no tap for a button another has come in the place of, and fits 320px', async ({ page }) => {
     await openNew(page);
     await make(page, '昼の見回り');
-    await page.getByRole('button', { name: '作る', exact: true }).tap();
-    await bar(page).getByRole('button', { name: '入れる' }).tap();
-    await review(page).getByRole('button', { name: '入れる', exact: true }).tap();
-    const off = bar(page).getByRole('button', { name: '切る' });
+    await page.getByRole('button', { name: '作成', exact: true }).tap();
+    await bar(page).getByRole('button', { name: '有効にする' }).tap();
+    await review(page).getByRole('button', { name: '有効にする', exact: true }).tap();
+    const off = bar(page).getByRole('button', { name: '無効にする' });
     await expect(off).toBeVisible();
     const { automations } = await hub.harness.api<{ automations: { id: number; name: string }[] }>('/automations');
     const made = automations.find((automation) => automation.name === '昼の見回り')!;
@@ -166,15 +166,15 @@ test.describe('on a phone', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     // Turned off from elsewhere while the finger is down: "turn on" comes to stand where "turn off" was.
     await post(`/automations/${made.id}/disable`, {});
-    await expect(bar(page).getByRole('button', { name: '入れる' })).toBeVisible();
+    await expect(bar(page).getByRole('button', { name: '有効にする' })).toBeVisible();
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(review(page)).toBeHidden();
 
     await page.setViewportSize({ width: 320, height: 700 });
     expect(await overflows(page)).toBe(false);
     await shot(page, 'narrow-bar');
-    await bar(page).getByRole('button', { name: '入れる' }).tap();
-    await expect(review(page).getByRole('button', { name: '入れる', exact: true })).toBeInViewport();
+    await bar(page).getByRole('button', { name: '有効にする' }).tap();
+    await expect(review(page).getByRole('button', { name: '有効にする', exact: true })).toBeInViewport();
     expect(await review(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await shot(page, 'narrow-review');
   });

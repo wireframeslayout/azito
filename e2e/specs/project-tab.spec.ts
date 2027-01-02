@@ -75,10 +75,10 @@ for (const [label, viewport] of [['wide', { width: 1440, height: 800 }], ['phone
       await expect(page.getByRole('tab', { name: /^差分/ })).toBeVisible();
       await page.getByRole('tab', { name: 'chat', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'この場所でスレッドを始める' }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'この場所でスレッドを開始' }).filter({ visible: true }).click();
     const form = page.locator('.new-thread').filter({ visible: true });
     await expect(form.getByRole('textbox')).toBeVisible();
-    await expect(form.getByRole('combobox', { name: 'フォルダー' })).toBeVisible();
+    await expect(form.getByRole('combobox', { name: 'フォルダ' })).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
     await shot(page, `project-new-thread-${label}`);
   });
@@ -145,7 +145,7 @@ for (const [label, viewport] of [['wide', { width: 1440, height: 800 }], ['phone
     }
     await section(page, 'スキル').click();
     await shown.getByRole('button', { name: /planning-default/ }).click();
-    await expect(shown.getByRole('heading', { name: '使っているワークフロー' })).toBeVisible();
+    await expect(shown.getByRole('heading', { name: '使用中のワークフロー' })).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
     await shot(page, `project-skill-${label}`);
   });
@@ -171,7 +171,7 @@ test.describe('by touch', () => {
       await route.fulfill({ response });
     });
     write('aab.txt', 'comes in above\n');
-    await page.getByRole('button', { name: '読み直す' }).tap();
+    await page.getByRole('button', { name: '再読み込み' }).tap();
     await expect.poll(() => fetched).toBeGreaterThanOrEqual(1);
 
     const box = (await row('new.txt').boundingBox())!;
@@ -189,7 +189,7 @@ test.describe('by touch', () => {
     await openProject(page);
     await section(page, 'Wiki').tap();
     const wiki = page.locator('.project-wiki').filter({ visible: true });
-    await wiki.getByRole('button', { name: '新規ページ' }).first().tap();
+    await wiki.getByRole('button', { name: 'ページを追加' }).first().tap();
     await wiki.locator('.cm-content').tap();
     await page.keyboard.type('not saved yet');
     const question = page.getByRole('alertdialog');

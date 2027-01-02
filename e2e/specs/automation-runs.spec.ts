@@ -108,7 +108,7 @@ async function openThread(page: Page, threadId: number): Promise<void> {
   await page.goto(hub.harness.baseUrl);
 }
 
-const list = (page: Page) => page.getByRole('region', { name: '回の一覧' });
+const list = (page: Page) => page.getByRole('region', { name: '実行履歴' });
 const row = (page: Page, number: number) => list(page).locator('.fire-row').filter({ has: page.getByText(`#${number}`, { exact: true }) });
 const dialog = (page: Page) => page.getByRole('dialog').filter({ visible: true }).last();
 
@@ -133,7 +133,7 @@ async function backToThread(page: Page, threadId: number): Promise<void> {
 async function wholeLife(page: Page, name: string, label: string): Promise<void> {
   const automation = await makeEnabled(name);
   await openThread(page, automation.threadId);
-  await expect(list(page).getByText('回はまだありません')).toBeVisible();
+  await expect(list(page).getByText('実行履歴はありません')).toBeVisible();
 
   // The time comes: an issue waits for a person, and its row leads to what is asked.
   comeDue(automation.id);
@@ -151,39 +151,39 @@ async function wholeLife(page: Page, name: string, label: string): Promise<void>
   await backToThread(page, automation.threadId);
 
   // Tried once, on an issue chosen from the list.
-  await page.getByRole('button', { name: 'いま 1 回だけ試す' }).click();
+  await page.getByRole('button', { name: '今すぐ 1 回実行' }).click();
   await dialog(page).getByRole('combobox').selectOption('2');
   await expect(dialog(page).getByText('What is asked in issue 2.')).toBeVisible();
   // The workflow has no step that pushes.
   await expect(dialog(page)).toContainText('コマンドやファイルの変更は本当に行います');
   await expect(dialog(page).getByRole('textbox', { name: 'イシューの番号' })).toHaveValue('2');
-  await expect(dialog(page).getByRole('button', { name: '試す' })).toBeDisabled();
+  await expect(dialog(page).getByRole('button', { name: '実行' })).toBeDisabled();
   await dialog(page).getByRole('checkbox').check();
   await shot(page, `${label}-trial`);
   expect(await dialog(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog(page).getByRole('button', { name: '試す' }).click();
-  await expect(dialog(page)).toContainText('#2 を始めました');
+  await dialog(page).getByRole('button', { name: '実行' }).click();
+  await expect(dialog(page)).toContainText('#2 を開始しました');
   await dialog(page).getByRole('button', { name: '閉じる' }).click();
   await expect(row(page, 2).getByText('済み')).toBeVisible({ timeout: 60_000 });
   await expect(row(page, 2)).toContainText('試した');
 
   // Run again, on the whole text.
-  await row(page, 1).getByRole('button', { name: 'もう一度' }).click();
+  await row(page, 1).getByRole('button', { name: '再実行' }).click();
   await expect(dialog(page)).toContainText('作者にかかわらず');
   await dialog(page).getByRole('checkbox').check();
-  await dialog(page).getByRole('button', { name: 'もう一度動かす' }).click();
-  await expect(dialog(page)).toContainText('#3 を始めました');
+  await dialog(page).getByRole('button', { name: '再実行' }).click();
+  await expect(dialog(page)).toContainText('#3 を開始しました');
   await dialog(page).getByRole('button', { name: '閉じる' }).click();
   await expect(row(page, 3).getByText('済み')).toBeVisible({ timeout: 60_000 });
-  await expect(row(page, 3)).toContainText('#1 をもう一度');
+  await expect(row(page, 3)).toContainText('#1 の再実行');
 
   // One that waits is called off.
   comeDue(automation.id);
   // The keyboard is still in the list, which adds no row by itself meanwhile: it says there is one, and shows it when asked.
-  await page.getByRole('button', { name: '新しい回があります' }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: '新しい実行があります' }).click({ timeout: 60_000 });
   await expect(row(page, 4).getByText('承認待ち')).toBeVisible();
-  await row(page, 4).getByRole('button', { name: '取り消す' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: '取り消す' }).click();
+  await row(page, 4).getByRole('button', { name: '取り消し' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '取り消し' }).click();
   await expect(row(page, 4).getByText('取り消した')).toBeVisible();
   await shot(page, `${label}-list`);
   expect(await overflows(page)).toBe(false);
@@ -196,7 +196,7 @@ test.describe('on a wide screen', () => {
     await wholeLife(page, '夜の見回り', 'wide');
     // Finished runs do not fill the sidebar, which says how the automation stands.
     const tree = page.getByRole('tree');
-    await expect(tree.getByRole('treeitem', { name: /夜の見回り/ })).toContainText('入っている');
+    await expect(tree.getByRole('treeitem', { name: /夜の見回り/ })).toContainText('有効');
     await expect(tree.getByRole('treeitem', { name: /broken link/ })).toHaveCount(0);
     await shot(page, 'wide-sidebar');
   });
@@ -213,8 +213,8 @@ test.describe('on a phone', () => {
 
     // A finished run that changed nothing has had its folder cleared away, and says so.
     await backToThread(page, made.threadId);
-    for (const number of [1, 2, 3]) await expect(row(page, number)).toContainText('作業フォルダーは片付けました（変更なし）', { timeout: 120_000 });
-    await expect(list(page)).not.toContainText('残っている作業フォルダー');
+    for (const number of [1, 2, 3]) await expect(row(page, number)).toContainText('作業フォルダは片付けました（変更なし）', { timeout: 120_000 });
+    await expect(list(page)).not.toContainText('残っている作業フォルダ');
 
     // A run is added, ends and has its folder cleared while a finger is down on a row: the row pressed is the one opened.
     const pressed = row(page, 3).locator('button.fire-row-main');
@@ -225,7 +225,7 @@ test.describe('on a phone', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     const preview = await post<{ fingerprint: string }>(`/automations/${made.id}/trial/preview`, { issue: 5 });
     await post(`/automations/${made.id}/trial`, { issue: 5, fingerprint: preview.fingerprint, requestId: randomUUID() });
-    await expect(page.getByRole('button', { name: '新しい回があります' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新しい実行があります' })).toBeVisible();
     await expect(row(page, 5)).toHaveCount(0);
     await expect.poll(async () => (await get<{ fires: { number: number; worktree: { state: string } | null }[] }>(`/automations/${made.id}/fires`))
       .fires.find((fire) => fire.number === 5)?.worktree?.state, { timeout: 120_000 }).toBe('removed');

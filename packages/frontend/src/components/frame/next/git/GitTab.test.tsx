@@ -351,7 +351,7 @@ describe('when it reads again', () => {
     draw();
     await screen.findByText('a.ts');
     repo = { ...repo, failure: { status: 500, body: { error: 'disk gone' } } };
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect((await screen.findByRole('alert')).textContent).toContain('disk gone');
     expect(screen.getByText('a.ts')).toBeTruthy();
     await waitFor(() => expect(asked.some((path) => path.includes('fresh=1'))).toBe(false));
@@ -361,7 +361,7 @@ describe('when it reads again', () => {
     draw();
     await screen.findByText('a.ts');
     expect(asked.some((path) => path.includes('fresh=1'))).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     await waitFor(() => expect(asked.some((path) => path.includes('fresh=1'))).toBe(true));
   });
 });
@@ -374,7 +374,7 @@ describe('another place', () => {
     draw();
     await screen.findByText('a.ts');
     gate = (path) => (path.startsWith('/servers/local/git/diff') ? new Promise<void>((resolve) => { release = resolve; }) : undefined);
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     await waitFor(() => expect(asked.filter((path) => path.startsWith('/servers/local/git/diff')).length).toBeGreaterThan(1));
     // The same path on another server.
     chooseServer('other');
@@ -428,7 +428,7 @@ describe('the diff tab of a thread', () => {
   it('shows the untracked files too, reads again by hand, and says a removed working tree', async () => {
     render(<DiffHarness initial={{ threadId: 9, projectId: 1, serverName: 'local', path: '/work/.worktrees/w1' }} />);
     expect(await screen.findByText('untracked true worktree true reload 0')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
     expect(screen.getByText('untracked true worktree true reload 1')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'lose the tree' }));
     expect(screen.getByText('作業ツリーが片付けられました')).toBeTruthy();
@@ -488,7 +488,7 @@ describe('the diff tab of a thread', () => {
     render(<DiffHarness initial={{ threadId: 9 }} />);
     expect((await screen.findByRole('alert')).textContent).toContain('no runs');
     fails = false;
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度' }));
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
     expect(await screen.findByText('diff of local from base')).toBeTruthy();
   });
 });
@@ -499,7 +499,7 @@ describe('a diff opened as a tab of the screen', () => {
     render(<DiffTab data={data} isVisible open={open} setData={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'lose the tree' }));
     expect(screen.getByRole('alert')).toHaveTextContent('作業ツリーが片付けられました');
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度' }));
+    fireEvent.click(screen.getByRole('button', { name: '再試行' }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('untracked true worktree true reload 1')).toBeTruthy();
   });

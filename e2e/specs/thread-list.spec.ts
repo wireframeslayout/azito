@@ -14,7 +14,7 @@ test.afterAll(async () => { await hub.stop(); });
 const thread = (title: string) => hub.harness.api<{ id: number }>('/threads', { method: 'POST', body: JSON.stringify({ title, projectId: hub.projectId }) });
 const row = (page: Page, name: string) => page.getByRole('tree', { name: 'スレッド' }).getByRole('treeitem', { name: new RegExp(name) });
 const bottom = (page: Page, name: RegExp) => page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name });
-const input = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' }).filter({ visible: true });
+const input = (page: Page) => page.getByRole('combobox', { name: 'メッセージを入力…' }).filter({ visible: true });
 async function say(page: Page, text: string): Promise<void> {
   await input(page).fill(text);
   await page.getByRole('button', { name: '送信（Ctrl/Cmd+Enter）' }).filter({ visible: true }).click();
@@ -39,17 +39,17 @@ test('marks a new reply and a question, and keeps what was opened across a reloa
   // An answer that waits for a file: it ends while another thread is in front.
   const go = path.join(hub.harness.rootDir, 'go');
   await start(page, `hold:${go}`);
-  await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
-  await expect(row(page, 'ふたつめの仕事')).toContainText('動いています');
+  await page.getByRole('alertdialog', { name: 'このフォルダを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
+  await expect(row(page, 'ふたつめの仕事')).toContainText('実行中');
   await row(page, 'ひとつめの仕事').click();
   await expect(row(page, 'ひとつめの仕事')).toHaveAttribute('aria-selected', 'true');
   fs.writeFileSync(go, '');
-  await expect(row(page, 'ふたつめの仕事')).toContainText('新しい返事があります');
+  await expect(row(page, 'ふたつめの仕事')).toContainText('新着');
   await row(page, 'ふたつめの仕事').click();
-  await expect(row(page, 'ふたつめの仕事')).not.toContainText('新しい返事があります');
+  await expect(row(page, 'ふたつめの仕事')).not.toContainText('新着');
 
   await say(page, 'ask');
-  await expect(row(page, 'ふたつめの仕事')).toContainText('自分の番が 1 件');
+  await expect(row(page, 'ふたつめの仕事')).toContainText('対応待ち 1 件');
 
   await row(page, 'ひとつめの仕事').focus();
   await page.keyboard.press('ArrowRight');

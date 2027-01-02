@@ -248,13 +248,13 @@ describe('the list', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The hub has not answered');
     mocks.call = hub.call;
     await press('Try again');
-    expect(screen.getByText('Nothing to decide right now')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention')).toBeInTheDocument();
   });
 
   it('does not say there is nothing while a source cannot be read', async () => {
     hub.unavailable = ['wiki_proposal'];
     await mount();
-    expect(screen.queryByText('Nothing to decide right now')).toBeNull();
+    expect(screen.queryByText('Nothing needs your attention')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Confirm' })).toBeInTheDocument();
     expect(screen.getByText('Could not be read: wiki proposals')).toBeInTheDocument();
   });
@@ -458,7 +458,7 @@ describe('answering', () => {
     hub.send();
     await notify();
     expect(screen.queryByText(/answered elsewhere/)).toBeNull();
-    expect(screen.getByText('Nothing to decide right now')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention')).toBeInTheDocument();
   });
 
   it('keeps the choice of an item whose source cannot be read', async () => {
@@ -506,7 +506,7 @@ describe('answering', () => {
     expect(row('Question 1')).toHaveTextContent('Came back: the machine of the conversation could not be reached (you chose: No 1)');
     expect(row('Gone question')).toHaveTextContent('cannot be shown');
     await press('Dismiss', row('Gone question'));
-    await press('Send again', row('Question 1'));
+    await press('Resend', row('Question 1'));
     expect(hub.posts).toMatchObject([{ itemId: '1', answer: { action: 'choose', optionId: 'no' } }]);
     expect(hub.posts[0].id).not.toBe('back');
     expect(row('Question 1')).toHaveTextContent('Sending in 5s');
@@ -521,7 +521,7 @@ describe('answering', () => {
     hub.items = [confirmation(1, { commentable: null })];
     hub.held = [returnedFor('back', { answer: { action: 'comment', comment: 'written elsewhere' } })];
     await mount();
-    expect(screen.getByRole('button', { name: 'Send again' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Resend' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: /Yes 1$/ })).toBeInTheDocument();
   });
 
@@ -689,7 +689,7 @@ describe.each<Way>(['mouse', 'touch', 'key'])('pressing with a %s', (way) => {
 describe('a press whose row changed', () => {
   it.each([
     ['open', /^Open$/],
-    ['send again', /^Send again$/],
+    ['send again', /^Resend$/],
     ['put away', /^Dismiss$/],
   ])('does not %s', async (kind, name) => {
     const changed = (rev: string) => confirmation(1, { rev, openFirst: kind === 'open' });
@@ -1044,9 +1044,9 @@ describe('the keyboard', () => {
     focusRow('Question 1');
     await key('1');
     await key('1', { repeat: true });
-    expect(chosen()).toEqual(['SuggestedYes 1']);
+    expect(chosen()).toEqual(['RecommendedYes 1']);
     await key('3');
-    expect(chosen()).toEqual(['SuggestedYes 1']);
+    expect(chosen()).toEqual(['RecommendedYes 1']);
     await key('1');
     expect(chosen()).toEqual([]);
   });
@@ -1212,7 +1212,7 @@ describe('a note', () => {
     await mount();
     expect(row('Question 1')).toHaveTextContent('(you chose: No 1)');
     expect(field('Question 1')).toHaveValue('kept');
-    await press('Send again', row('Question 1'));
+    await press('Resend', row('Question 1'));
     expect(hub.posts[0].answer).toEqual({ action: 'choose', optionId: 'no', comment: 'kept' });
   });
 
@@ -1221,7 +1221,7 @@ describe('a note', () => {
     hub.held = [{ id: 'back', source: 'action', itemId: '1', rev: '1', state: 'returned', title: 'Question 1', remainingMs: 0, reasonCode: 'unreachable', reason: 'x', answer: { action: 'comment', comment: 'alone' } }];
     await mount();
     expect(row('Question 1')).toHaveTextContent('(you chose: note only)');
-    await press('Send again', row('Question 1'));
+    await press('Resend', row('Question 1'));
     expect(hub.posts[0].answer).toEqual({ action: 'comment', comment: 'alone' });
   });
 });
@@ -1382,7 +1382,7 @@ describe('what was written is not lost, and not moved to something else', () => 
   it('does not take back with the recommended choices what another tab wrote on one', async () => {
     hub.items = [confirmation(1)];
     await mount();
-    await press('Choose the rest as suggested');
+    await press('Choose the rest as recommended');
     writeElsewhere({ 'action:1': { ...saved()['action:1'], comment: 'theirs' } });
     await press('Undo choosing');
     expect(saved()['action:1']).toMatchObject({ comment: 'theirs' });
@@ -1465,7 +1465,7 @@ describe('what was written is not lost, and not moved to something else', () => 
     hub.items = hub.unlisted;
     hub.unlisted = [];
     await notify();
-    expect(chosen()).toEqual(['SuggestedYes 1']);
+    expect(chosen()).toEqual(['RecommendedYes 1']);
   });
 
   it('does not bind a new note to the content an emptied one was begun on before a reload', async () => {
@@ -1487,7 +1487,7 @@ describe('what was written is not lost, and not moved to something else', () => 
     hub.items = [confirmation(1), confirmation(2)];
     await mount();
     focusRow('Question 2');
-    await press('Choose the rest as suggested');
+    await press('Choose the rest as recommended');
     const focused = vi.spyOn(row('Question 2'), 'focus');
     await press('Close');
     expect(focused).toHaveBeenCalledWith({ preventScroll: true });
@@ -1497,7 +1497,7 @@ describe('what was written is not lost, and not moved to something else', () => 
     hub.items = [confirmation(1), confirmation(2)];
     await mount();
     focusRow('Question 2');
-    await press('Choose the rest as suggested');
+    await press('Choose the rest as recommended');
     const button = screen.getByRole('button', { name });
     act(() => { button.focus(); });
     await press(name);
@@ -1506,7 +1506,7 @@ describe('what was written is not lost, and not moved to something else', () => 
 });
 
 describe('choosing the rest as recommended', () => {
-  const recommend = () => press('Choose the rest as suggested');
+  const recommend = () => press('Choose the rest as recommended');
   const noRecommendation = (id: number) => confirmation(id, {
     choices: confirmation(id).choices.map((choice) => ({ ...choice, recommended: false })),
   });
@@ -1520,17 +1520,17 @@ describe('choosing the rest as recommended', () => {
     ];
     await mount();
     await choose('No 3');
-    expect(screen.getByRole('button', { name: 'Choose the rest as suggested' })).toHaveAccessibleDescription('Suggestions come from the agent that asked');
+    expect(screen.getByRole('button', { name: 'Choose the rest as recommended' })).toHaveAccessibleDescription('Recommendations come from the agent that asked');
     await recommend();
-    expect(chosen()).toEqual(['SuggestedYes 1', 'SuggestedYes 2', 'No 3']);
-    expect(screen.getByText('Chose 2 answers. 2 have to be opened to be answered.')).toBeInTheDocument();
+    expect(chosen()).toEqual(['RecommendedYes 1', 'RecommendedYes 2', 'No 3']);
+    expect(screen.getByText('Chose 2 recommended answers. You can change them before sending. 2 have to be opened to be answered.')).toBeInTheDocument();
     expect(hub.posts).toEqual([]);
     await choose('No 2');
     await choose('Yes 1');
     await choose('Yes 1');
     await press('Undo choosing');
     // Changed by hand, also back to what was put: not taken away.
-    expect(chosen()).toEqual(['SuggestedYes 1', 'No 2', 'No 3']);
+    expect(chosen()).toEqual(['RecommendedYes 1', 'No 2', 'No 3']);
   });
 
   it('keeps to the thread the list is narrowed to', async () => {

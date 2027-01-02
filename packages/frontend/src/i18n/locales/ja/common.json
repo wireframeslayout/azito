@@ -275,12 +275,26 @@
       "timeout": "応答がない",
       "failed": "計測に失敗"
     },
-    "loadNotMeasured": "負荷は計測しない"
+    "loadNotMeasured": "負荷は計測しない",
+    "hub": "Hub"
   },
   "globalPages": {
     "backToWorkspace": "ワークスペースに戻る",
     "workspace": "ワークスペース",
-    "serversList": "Servers 一覧"
+    "serversList": "Servers 一覧",
+    "titles": {
+      "settings": "Settings",
+      "units": "Units",
+      "unitNew": "New Unit",
+      "unitEdit": "Edit Unit",
+      "unit": "Unit #{{id}}",
+      "sidekicks": "Sidekicks",
+      "sidekickNew": "New Sidekick",
+      "sidekickEdit": "Edit: {{name}}",
+      "servers": "Servers",
+      "projects": "Projects",
+      "projectNew": "New Project"
+    }
   },
   "errors": {
     "operatorRequired": "この操作にはオペレーター権限が必要です（{{operation}}）。トークン入力欄に誤って task トークンを貼り付けた場合は、オペレーター用の UI トークンを使ってください。",
@@ -357,9 +371,13 @@
     "otherKey": "別の鍵を使う"
   },
   "automationNotice": {
-      "off": "オートメーションは切れます:\n{{names}}",
-      "deleted": "次のオートメーションも削除されます:\n{{names}}",
-      "unknown": "オートメーションがあるか確かめられませんでした。",
+    "off": "オートメーションは切れます:\n{{names}}",
+    "deleted": "次のオートメーションも削除されます:\n{{names}}",
+    "unknown": "オートメーションがあるか確かめられませんでした。",
     "checking": "オートメーションがあるか確かめています…"
+  },
+  "colorSwatch": {
+    "pickFor": "{{label}}の色を選択",
+    "pick": "Pick color"
   }
 }

@@ -93,23 +93,23 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
 
   await openThread(page, parent);
   await page.getByRole('button', { name: 'スレッドのメニュー' }).click();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).click();
-  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
+  await page.getByRole('menuitem', { name: 'ワークフローを開始' }).or(page.getByRole('button', { name: 'ワークフローを開始' })).click();
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを開始' });
   const card = (title: string) => dialog.locator('.batch-item').filter({ has: page.locator('.batch-item-title', { hasText: title }) });
   await dialog.getByRole('combobox', { name: 'ワークフロー' }).selectOption('batch-standard');
 
-  await dialog.getByRole('button', { name: 'イシューから加える' }).click();
-  const picker = page.getByRole('dialog', { name: 'イシューから加える' });
+  await dialog.getByRole('button', { name: 'イシューから追加' }).click();
+  const picker = page.getByRole('dialog', { name: 'イシューから追加' });
   for (const title of TITLES) await picker.getByRole('checkbox', { name: new RegExp(title.split(' ')[0]) }).check();
   await picker.getByRole('button', { name: '加える（2 件）' }).click();
   await expect(picker).toBeHidden();
   await card('手元の作業').locator('.batch-item-choice input').check();
   await expect(dialog.locator('.batch-item[data-chosen]')).toHaveCount(3);
   // The own one after both issues, which go at once and conflict.
-  await card('手元の作業').getByRole('button', { name: /依頼文と順番/ }).click();
+  await card('手元の作業').getByRole('button', { name: /依頼内容と順番/ }).click();
   for (const title of TITLES) await card('手元の作業').getByRole('checkbox', { name: title }).check();
-  await dialog.getByRole('textbox', { name: /^まとめた後の依頼文/ }).fill('ship:batch.txt');
-  await expect(dialog.getByRole('button', { name: '始める', exact: true })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: /^まとめた後の依頼内容/ }).fill('ship:batch.txt');
+  await expect(dialog.getByRole('button', { name: '開始', exact: true })).toBeDisabled();
   const outside = dialog.getByRole('checkbox', { name: /内容を確かめました/ });
   await expect(outside).toHaveCount(2);
   for (const box of await outside.all()) await box.check();
@@ -117,7 +117,7 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
   await expect(dialog.getByText('ハブが PR を作れるのは、作業の枝が登録したリポジトリにもある場合だけです。', { exact: false })).toBeVisible();
   await expect(dialog.getByText('サブスレッドごとの PR は作りません。まとめの PR は作れないことがあります。')).toBeVisible();
   await expect(dialog.getByText('PR の向き先: main', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: '始める', exact: true }).click();
+  await dialog.getByRole('button', { name: '開始', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   const runs = () => get<Array<{ id: number; status: string }>>(`/tasks/${parent}/runs`);
@@ -141,8 +141,8 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
 
   // The review of the whole is approved on the screen.
   await page.getByRole('button', { name: '確認の項目を開く' }).click({ timeout: 60_000 });
-  await page.getByRole('radio', { name: '承認する' }).check();
-  await page.getByRole('button', { name: '送る', exact: true }).click();
+  await page.getByRole('radio', { name: '承認' }).check();
+  await page.getByRole('button', { name: '送信', exact: true }).click();
 
   await expect.poll(async () => (await progress()).status, { timeout: 240_000 }).toBe('review');
   expect(hub.heard('the hub opens it after the push')).toBe(true);

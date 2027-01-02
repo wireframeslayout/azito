@@ -318,13 +318,13 @@ describe('saying a to-do is done', () => {
     await click(screen.getByRole('tab', { name: /To-do/ }));
     const row = screen.getByText('Task 9', { selector: '.action-row-title' }).closest('li')!;
     expect(row).toHaveTextContent('marked done elsewhere');
-    expect(within(row).queryByRole('button', { name: 'Send again' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Resend' })).toBeNull();
   });
 
   it('says there is nothing to do', async () => {
     await mount();
     await click(screen.getByRole('tab', { name: /To-do/ }));
-    expect(screen.getByText('Nothing to do')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs your attention')).toBeInTheDocument();
   });
 });
 

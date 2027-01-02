@@ -275,12 +275,26 @@
       "timeout": "no response",
       "failed": "measurement failed"
     },
-    "loadNotMeasured": "Load is not measured"
+    "loadNotMeasured": "Load is not measured",
+    "hub": "Hub"
   },
   "globalPages": {
     "backToWorkspace": "Back to workspace",
     "workspace": "Workspace",
-    "serversList": "Servers list"
+    "serversList": "Servers list",
+    "titles": {
+      "settings": "Settings",
+      "units": "Units",
+      "unitNew": "New Unit",
+      "unitEdit": "Edit Unit",
+      "unit": "Unit #{{id}}",
+      "sidekicks": "Sidekicks",
+      "sidekickNew": "New Sidekick",
+      "sidekickEdit": "Edit: {{name}}",
+      "servers": "Servers",
+      "projects": "Projects",
+      "projectNew": "New Project"
+    }
   },
   "errors": {
     "operatorRequired": "Operator privileges are required for this operation ({{operation}}). If you pasted a task token into the token prompt by mistake, use your operator UI token instead.",
@@ -357,9 +371,13 @@
     "otherKey": "Use another key"
   },
   "automationNotice": {
-      "off": "Its automation will be turned off:\n{{names}}",
-      "deleted": "These automations will be deleted too:\n{{names}}",
-      "unknown": "Could not check whether there is an automation.",
+    "off": "Its automation will be turned off:\n{{names}}",
+    "deleted": "These automations will be deleted too:\n{{names}}",
+    "unknown": "Could not check whether there is an automation.",
     "checking": "Checking for automations…"
+  },
+  "colorSwatch": {
+    "pickFor": "{{label}}の色を選択",
+    "pick": "Pick color"
   }
 }

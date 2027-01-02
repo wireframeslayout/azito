@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useToast } from '../../hooks/useToast';
 import { ACTIVE_PROJECT_KEY } from '../../pages/workspace/types';
+import { setNewScreenWording } from '../../i18n/newScreenWording';
 import { readFrameChoice, saveFrameChoice, type WorkspaceFrame } from './frameChoice';
 import { getUnsavedWork, listNames } from './unsavedWork';
 
@@ -49,6 +50,15 @@ export function FrameProvider({ children }: { children: ReactNode }) {
   const asking = useRef(false);
   const shownProject = useRef<string>(undefined);
 
+  // The words go with the frame that is drawn, and only this value says which: nothing of it is drawn before the
+  // words fit, and they are taken off with it.
+  const [worded, setWorded] = useState(false);
+  useLayoutEffect(() => {
+    setNewScreenWording(frame === 'next');
+    setWorded(true);
+  }, [frame]);
+  useLayoutEffect(() => () => setNewScreenWording(false), []);
+
   // On <html>: the styles of the new screen reach its menus, sheets and bars, which are drawn outside the frame.
   useLayoutEffect(() => {
     document.documentElement.dataset.frame = frame;
@@ -70,6 +80,8 @@ export function FrameProvider({ children }: { children: ReactNode }) {
     }
     // Before the current screen is drawn: it reads the saved project, which another tab may have changed.
     if (next === 'current' && shownProject.current) saveCurrentProject(shownProject.current);
+    // Before the other screen is drawn, and while the open parts listen.
+    setNewScreenWording(next === 'next');
     setFrame(next);
     setDestination(to ?? null);
     if (!saveFrameChoice(next)) showToast(t('frame.saveFailed'), { error: true });
@@ -78,5 +90,6 @@ export function FrameProvider({ children }: { children: ReactNode }) {
 
   const arrive = useCallback(() => setDestination(null), []);
 
+  if (!worded) return null;
   return <Context.Provider value={{ frame, destination, switchFrame, arrive, shownProject }}>{children}</Context.Provider>;
 }

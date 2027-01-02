@@ -837,7 +837,7 @@ describe('the list beside it', () => {
     await open('Question 1');
     await choose(/Yes 1/);
     expect(screen.getByRole('button', { name: /^Send 0/ })).toHaveAttribute('aria-disabled', 'true');
-    await click(screen.getByRole('button', { name: 'Choose the rest as suggested' }));
+    await click(screen.getByRole('button', { name: 'Choose the rest as recommended' }));
     expect(screen.getByRole('button', { name: /^Send 1/ })).toBeInTheDocument();
     await click(screen.getByRole('button', { name: /^Send 1/ }));
     expect(hub.posts.map((post) => post.itemId)).toEqual(['2']);
@@ -1065,7 +1065,7 @@ describe('each source', () => {
       expect(detail()).toHaveTextContent('<b>not markup</b>');
       expect(detail()).toHaveTextContent('U+200B');
       expect(detail()).toHaveTextContent('The issue text has changed');
-      expect(detail()).toHaveTextContent('Starting turns the automation off');
+      expect(detail()).toHaveTextContent('Starting disables the automation');
       expect(sendable()).toBe(false);
       await choose('Start');
     });

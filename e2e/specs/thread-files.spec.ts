@@ -77,10 +77,10 @@ test('a file is edited, kept when the person stays, saved, and back after a relo
   await expect(fileTab(page, 'alpha.txt')).toBeVisible();
 
   // The list is put away, the button stays where it was, and that is kept.
-  const toggle = page.getByRole('button', { name: '一覧を隠す' });
+  const toggle = page.getByRole('button', { name: 'ファイル一覧を隠す' });
   const before = await toggle.boundingBox();
   await toggle.click();
-  const shown = page.getByRole('button', { name: '一覧を表示' });
+  const shown = page.getByRole('button', { name: 'ファイル一覧を表示' });
   expect(await shown.boundingBox()).toEqual(before);
   await page.reload();
   await expect(shown).toBeVisible();
@@ -97,11 +97,11 @@ test.describe('on a phone', () => {
     await expect(editor(page)).toContainText('beta');
     await expect(list(page)).toHaveCount(0);
     await shot(page, 'phone-file');
-    await page.getByRole('button', { name: '一覧を表示' }).tap();
+    await page.getByRole('button', { name: 'ファイル一覧を表示' }).tap();
     await expect(list(page)).toHaveCount(1);
     await row(page, 'alpha.txt').tap();
     await expect(editor(page)).toContainText('alpha');
-    await page.getByRole('button', { name: '一覧を表示' }).tap();
+    await page.getByRole('button', { name: 'ファイル一覧を表示' }).tap();
 
     // The list is read again, and answered while a finger is on a row: a file comes in above it.
     let release!: () => void;
@@ -121,7 +121,7 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await expect.poll(() => noSideScroll(page)).toBe(true);
     await shot(page, 'phone-320-file');
-    await page.getByRole('button', { name: '一覧を表示' }).tap();
+    await page.getByRole('button', { name: 'ファイル一覧を表示' }).tap();
     await expect.poll(() => noSideScroll(page)).toBe(true);
     await shot(page, 'phone-320-list');
   });

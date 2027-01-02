@@ -28,20 +28,20 @@ test('archives a thread from its row, and restores it from the archive with its 
   await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
   await page.getByRole('textbox', { name: '最初の発言' }).fill('ひとつめ');
   await page.getByRole('button', { name: '開始' }).click();
-  await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
+  await page.getByRole('alertdialog', { name: 'このフォルダを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
   await page.getByRole('button', { name: /を閉じる/ }).click();
 
   await row(page, 'しまって戻す仕事').focus();
   await page.keyboard.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'アーカイブする' }).click();
-  const ask = page.getByRole('alertdialog', { name: 'アーカイブする' });
+  await page.getByRole('menuitem', { name: 'アーカイブ' }).click();
+  const ask = page.getByRole('alertdialog', { name: 'アーカイブ' });
   await expect(ask).toContainText('しまって戻す仕事');
-  await ask.getByRole('button', { name: 'アーカイブする' }).click();
+  await ask.getByRole('button', { name: 'アーカイブ' }).click();
   await expect(row(page, 'しまって戻す仕事')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'スレッドの一覧のメニュー' }).click();
-  await page.getByRole('menuitem', { name: 'アーカイブを見る' }).click();
+  await page.getByRole('button', { name: 'スレッド一覧のメニュー' }).click();
+  await page.getByRole('menuitem', { name: 'アーカイブを表示' }).click();
   const archive = page.getByRole('tabpanel').filter({ visible: true });
   await expect(archive.getByRole('listitem')).toContainText('しまって戻す仕事');
   await page.setViewportSize({ width: 320, height: 720 });
@@ -83,11 +83,11 @@ test('keeps the menu and the archiving on the row a finger is held on although a
   await expect(sheet).toBeVisible();
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
-  await sheet.getByRole('button', { name: 'アーカイブする' }).tap();
-  const ask = page.getByRole('alertdialog', { name: 'アーカイブする' });
+  await sheet.getByRole('button', { name: 'アーカイブ' }).tap();
+  const ask = page.getByRole('alertdialog', { name: 'アーカイブ' });
   await expect(ask).toContainText('指の下の仕事');
   await expect(ask).not.toContainText('あとから来た仕事');
-  await ask.getByRole('button', { name: 'アーカイブする' }).tap();
+  await ask.getByRole('button', { name: 'アーカイブ' }).tap();
   await expect(row(page, '指の下の仕事')).toHaveCount(0);
   await expect(row(page, 'あとから来た仕事')).toBeVisible();
   expect(await overflows(page)).toBe(false);
@@ -106,8 +106,8 @@ test('restores only the thread a finger is on although the archive grows meanwhi
   await signIn(page);
   await page.goto(hub.harness.baseUrl);
   await bottom(page, /^スレッド/).tap();
-  await page.getByRole('button', { name: 'スレッドの一覧のメニュー' }).tap();
-  await page.getByRole('button', { name: 'アーカイブを見る' }).tap();
+  await page.getByRole('button', { name: 'スレッド一覧のメニュー' }).tap();
+  await page.getByRole('button', { name: 'アーカイブを表示' }).tap();
   // A phone has no row of tabs that would name the panel.
   const item = (title: string) => page.locator('.next-tab-panel').filter({ visible: true }).getByRole('listitem').filter({ hasText: title });
   const restore = item('指で戻す仕事').getByRole('button', { name: '元に戻す' });

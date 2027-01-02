@@ -88,7 +88,7 @@ export function StatusBar({ servers }: StatusBarProps) {
       const health = getHealthLevel(hubServer.measurement);
       items.push({
         id: hubServer.serverName,
-        label: 'Hub',
+        label: t('statusbar.hub'),
         dot: health,
         renderDropdown: () => <ResourceDropdownContent serverName={hubServer.serverName} health={health} unavailable={hubServer.unavailable} />,
       });

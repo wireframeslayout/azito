@@ -53,6 +53,26 @@ describe('frame choice', () => {
     expect(readFrameChoice()).toBe('current');
   });
 
+  // The app is loaded, another window changes the saved screen, and only then is the frame drawn for the first time
+  // (a device token waits for `/api/auth/me` in between).
+  it.each([['next', 'current', 'Send again'], ['current', 'next', 'Resend']])(
+    'words the first draw by what it draws (saved %s at load, %s by then)', (atLoad, atDraw, words) => {
+      localStorage.setItem(FRAME_STORAGE_KEY, atLoad);
+      localStorage.setItem(FRAME_STORAGE_KEY, atDraw);
+      const seen: string[] = [];
+      function FirstWords() {
+        seen.push(i18n.t('chat:unconfirmed.resend'));
+        return null;
+      }
+      const view = render(
+        <ToastProvider><HotkeyProvider><ConfirmProvider><FrameProvider><FirstWords /></FrameProvider></ConfirmProvider></HotkeyProvider></ToastProvider>,
+      );
+      expect(new Set(seen)).toEqual(new Set([words]));
+      view.unmount();
+      expect(i18n.t('chat:unconfirmed.resend')).toBe('Send again');
+    },
+  );
+
   it('does not follow another tab of the browser', async () => {
     mount();
     await act(async () => {
@@ -72,6 +92,14 @@ describe('switching', () => {
     expect(localStorage.getItem(FRAME_STORAGE_KEY)).toBe('next');
     await press();
     expect(localStorage.getItem(FRAME_STORAGE_KEY)).toBe('current');
+  });
+
+  it('lays the words of the new screen over, and takes them off with it', async () => {
+    mount();
+    await press();
+    expect(i18n.t('chat:unconfirmed.resend')).toBe('Resend');
+    await press();
+    expect(i18n.t('chat:unconfirmed.resend')).toBe('Send again');
   });
 
   it.each([['an edited file', file], ['an open form', form]])('names %s and changes nothing when cancelled', async (_, tab) => {

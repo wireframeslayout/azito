@@ -62,37 +62,37 @@ const press = async (name: string) => { fireEvent.click(screen.getByRole('button
 it('does not say it is off before the hub has answered', async () => {
   disable = () => new Promise(() => {});
   await show();
-  await press('Turn off');
-  expect(screen.getByText('Turning off…')).toBeTruthy();
-  expect(screen.queryByText('Off')).toBeNull();
+  await press('Disable');
+  expect(screen.getByText('Disabling…')).toBeTruthy();
+  expect(screen.queryByText('Disabled')).toBeNull();
 });
 
 it('says it cannot tell after ten seconds without an answer, reads again and offers another try', async () => {
   disable = () => new Promise(() => {});
   await show();
-  await press('Turn off');
+  await press('Disable');
   const reads = calls('GET /api/automations').length;
   await settle(10_000);
-  expect(screen.getByText('Cannot tell whether it is off')).toBeTruthy();
-  expect(screen.queryByText('Off')).toBeNull();
+  expect(screen.getByText('Cannot tell whether it is disabled')).toBeTruthy();
+  expect(screen.queryByText('Disabled')).toBeNull();
   expect(calls('GET /api/automations').length).toBeGreaterThan(reads);
   disable = async () => { current = automation({ enabled: false }); return { status: 200, body: { ...current, running: 0 } }; };
   await press('Try again');
-  expect(screen.getByText('Off')).toBeTruthy();
+  expect(screen.getByText('Disabled')).toBeTruthy();
 });
 
 it('says it cannot tell when the request did not arrive', async () => {
   disable = async () => { throw new Error('Failed to fetch'); };
   await show();
-  await press('Turn off');
-  expect(screen.getByText('Cannot tell whether it is off')).toBeTruthy();
+  await press('Disable');
+  expect(screen.getByText('Cannot tell whether it is disabled')).toBeTruthy();
   expect(screen.queryByText(/Failed to fetch/)).toBeNull();
 });
 
 it('asks about the runs at work the hub counts, and stops them only when told to', async () => {
   running = 2;
   await show();
-  await press('Turn off');
+  await press('Disable');
   expect(screen.getByRole('dialog', { name: 'Runs at work: 2' })).toBeTruthy();
   expect(calls('POST /api/automations/:id/disable').map((call) => call.body!.running)).toEqual(['keep']);
   await press('Stop them too');
@@ -132,18 +132,18 @@ it('says why the hub turned it off, with what to do next', async () => {
   current = automation({ enabled: false, pausedReason: 'changed' });
   act(() => mocks.paused(7));
   await settle(AUTOMATION_RELOAD_MS);
-  expect(screen.getByText(/Turned off because what it runs changed/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Check and turn on again' })).toBeTruthy();
+  expect(screen.getByText(/Disabled because what it runs changed/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Check and enable again' })).toBeTruthy();
 });
 
 it('takes no click for a button that another has come in the place of', async () => {
   await show();
-  const off = screen.getByRole('button', { name: 'Turn off' });
+  const off = screen.getByRole('button', { name: 'Disable' });
   fireEvent.pointerDown(off, { pointerId: 1, isPrimary: true });
   current = automation({ enabled: false });
   act(() => mocks.updated(7));
   await settle(AUTOMATION_RELOAD_MS);
-  fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
   await settle();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -151,12 +151,12 @@ it('takes no click for a button that another has come in the place of', async ()
 it('does not say again that it cannot tell, once read as off and turned on anew', async () => {
   disable = async () => { current = automation({ enabled: false }); throw new Error('gone'); };
   await show();
-  await press('Turn off');
+  await press('Disable');
   await settle(AUTOMATION_RELOAD_MS);
-  expect(screen.getByText('Off')).toBeTruthy();
+  expect(screen.getByText('Disabled')).toBeTruthy();
   current = automation({ enabled: true });
   act(() => mocks.updated(7));
   await settle(AUTOMATION_RELOAD_MS);
-  expect(screen.getByText('On')).toBeTruthy();
-  expect(screen.queryByText('Cannot tell whether it is off')).toBeNull();
+  expect(screen.getByText('Enabled')).toBeTruthy();
+  expect(screen.queryByText('Cannot tell whether it is disabled')).toBeNull();
 });

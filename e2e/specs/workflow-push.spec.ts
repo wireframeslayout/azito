@@ -79,25 +79,25 @@ test('is told that no pull request is open, and is done once it is', async ({ pa
   test.setTimeout(240_000);
   await openThread(page);
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).tap();
-  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
-  await dialog.getByRole('textbox', { name: '依頼文' }).fill(`phase:plan ship:made open-pr:${githubUrl}/open`);
+  await page.getByRole('menuitem', { name: 'ワークフローを開始' }).or(page.getByRole('button', { name: 'ワークフローを開始' })).tap();
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを開始' });
+  await dialog.getByRole('textbox', { name: '依頼内容' }).fill(`phase:plan ship:made open-pr:${githubUrl}/open`);
   // `origin` is a folder here: the start says so, and nothing of who opens a pull request.
-  await expect(dialog.getByText('origin はこのマシンのフォルダーです。', { exact: false })).toBeVisible();
-  await dialog.getByRole('button', { name: '始める', exact: true }).tap();
+  await expect(dialog.getByText('origin はこのマシンのフォルダです。', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: '開始', exact: true }).tap();
   await expect(dialog).toBeHidden();
 
   // The plan is approved, as `dev-standard` asks.
   await page.getByRole('button', { name: '確認の項目を開く' }).tap({ timeout: 90_000 });
-  await page.getByRole('radio', { name: '承認する' }).tap();
-  await page.getByRole('button', { name: '送る', exact: true }).tap();
+  await page.getByRole('radio', { name: '承認' }).tap();
+  await page.getByRole('button', { name: '送信', exact: true }).tap();
   await page.goBack();
   // The review has a conversation of its own, and its skill does not carry the request the script reads its words from:
   // it ends without a report, and a person lets the run go on.
   await expect(page.getByText('「レビュー」の確認')).toBeVisible({ timeout: 90_000 });
   await page.getByRole('button', { name: '開く', exact: true }).tap();
-  await page.getByRole('radio', { name: '承認する' }).tap();
-  await page.getByRole('button', { name: '送る', exact: true }).tap();
+  await page.getByRole('radio', { name: '承認' }).tap();
+  await page.getByRole('button', { name: '送信', exact: true }).tap();
 
   const runs = () => hub.harness.api<Array<{ id: number; status: string }>>(`/tasks/${threadId}/runs`);
   await expect.poll(async () => (await runs())[0].status, { timeout: 180_000 }).toBe('review');

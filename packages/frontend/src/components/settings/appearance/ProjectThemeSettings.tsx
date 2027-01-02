@@ -61,7 +61,7 @@ export default function ProjectThemeSettings() {
             <select
               value={store.projectOverrides[String(project.id)] || ''}
               onChange={(e) => setProjectOverride(String(project.id), e.target.value || null)}
-              aria-label={`${project.name} theme`}
+              aria-label={t('appearance.options.projectTheme', { name: project.name })}
               style={{
                 width: 220, padding: '6px 9px',
                 background: 'var(--bg)', border: '1px solid var(--border)',
@@ -69,9 +69,9 @@ export default function ProjectThemeSettings() {
               }}
             >
               <option value="">{t('common:labels.default')}</option>
-              {allThemes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}{t.isCustom ? ' (custom)' : ''}
+              {allThemes.map((theme) => (
+                <option key={theme.id} value={theme.id}>
+                  {theme.isCustom ? t('appearance.options.customTheme', { name: theme.name }) : theme.name}
                 </option>
               ))}
             </select>

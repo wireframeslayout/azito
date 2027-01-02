@@ -203,7 +203,7 @@ describe('what waits in a thread, beside its conversations', () => {
     await notify();
     expect(tab(/^Confirm 0/)).toBeInTheDocument();
     await click(tab(/^Confirm 0/)!);
-    expect(within(panel()).getByText('Nothing to decide right now')).toBeInTheDocument();
+    expect(within(panel()).getByText('Nothing needs your attention')).toBeInTheDocument();
   });
 
   it('is one state with the actions screen: chosen, sent and taken back once', async () => {

@@ -26,7 +26,8 @@ const screenButton = (page: Page, name: string) => page.getByRole('group', { nam
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'サイドバー' });
 const newScreen = (page: Page) => sidebar(page).getByText('新しい画面（作成中）', { exact: true });
 const returnButton = (page: Page) => page.getByRole('button', { name: 'いまの画面に戻す' });
-const composer = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' });
+// The current screen's words, and the new screen's.
+const composer = (page: Page) => page.getByRole('combobox', { name: /^(プロンプト|メッセージ)を入力…$/ });
 /** The tabs of the new screen (a thread's tab has a row of tabs of its own). */
 const screenTabs = (page: Page) => page.getByRole('tablist', { name: '開いているタブ' }).getByRole('tab');
 
@@ -165,13 +166,13 @@ test('keeps the sidebar over the global pages, and folded across a reload', asyn
   await expect(settings).toHaveAttribute('aria-current', 'page');
 
   // Nothing to take hold of, a scrollbar first, is drawn under the width handle.
-  const handle = sidebar(page).getByRole('separator', { name: 'サイドバーの幅' });
+  const handle = sidebar(page).getByRole('separator', { name: 'サイドバーの幅を変更' });
   const body = (await page.locator('.next-sidebar-body').boundingBox())!;
   expect(body.x + body.width).toBeLessThanOrEqual((await handle.boundingBox())!.x);
 
   await sidebar(page).getByRole('button', { name: 'サイドバーを折りたたむ' }).click();
   await page.reload();
-  await sidebar(page).getByRole('button', { name: 'サイドバーを開く' }).click();
+  await sidebar(page).getByRole('button', { name: 'サイドバーを展開' }).click();
   await expect(environments).toBeVisible();
 
   await handle.focus();

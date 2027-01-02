@@ -98,3 +98,66 @@ describe('i18n resources', () => {
     });
   }
 });
+
+describe("the new screen's words (next.json)", () => {
+  for (const lang of ['en', 'ja']) {
+    const overlay = getLeafValues(loadNamespace(lang, 'next'));
+
+    it(`${lang}: lays words only over keys that exist, with the same interpolation`, () => {
+      for (const { key, value } of overlay) {
+        const [ns, ...path] = key.split('.');
+        const base = new Map(getLeafValues(loadNamespace(lang, ns)).map((leaf) => [leaf.key, leaf.value]));
+        const under = base.get(path.join('.'));
+        expect(under, `${lang}/next.json key "${key}" has nothing under it`).toBeDefined();
+        expect(extractInterpolationVars(value), `interpolation mismatch in ${lang} ${key}`).toEqual(extractInterpolationVars(under!));
+      }
+    });
+  }
+});
+
+// A message that tells the person to press something has to name it as the button does. Every name in quotes in these
+// messages is looked up among the buttons' own words, as the new screen has them (base with next.json over it).
+describe('the button names that messages quote', () => {
+  const MESSAGES = [
+    'workspace:workflow.batch.next.', 'workspace:workflow.problem.', 'workspace:workflow.reason.', 'workspace:workflow.batchStart.',
+    'workspace:workflow.files.', 'workspace:workflow.start.', 'chat:errors.', 'settings:system.workflowWaits.', 'settings:system.runningTasks',
+  ];
+  // The keys of what a quoted name points at: a button, or a place, a field or a state the screen shows by that name.
+  const BUTTONS = [
+    'workspace:actions.choice.', 'workspace:actions.detail.step.recheck', 'workspace:actions.detail.step.stop',
+    'workspace:workflow.batch.resume', 'workspace:workflow.batchStart.choice.', 'workspace:workflow.start.submit',
+    'workspace:workflow.start.continue', 'workspace:workflow.start.new', 'workspace:workflow.run.stop', 'chat:cli.back',
+    'chat:cli.keepChat', 'chat:cli.inUse', 'servers:overview.maxChatsLabel', 'workspace:frame.next.nav.environments',
+    'workspace:frame.next.nav.actions', 'workspace:workflow.run.tab',
+  ];
+  // Names of Windows' own screens.
+  const NOT_OURS = new Set(['Windows セキュリティ', 'アプリとブラウザー コントロール', 'Windows Security', 'App & browser control']);
+
+  const effective = (lang: string) => {
+    const words = new Map<string, string>();
+    const overlay = new Map(getLeafValues(loadNamespace(lang, 'next')).map((leaf) => [leaf.key.replace('.', ':'), leaf.value]));
+    for (const ns of getNamespaces().filter((name) => name !== 'next')) {
+      for (const { key, value } of getLeafValues(loadNamespace(lang, ns))) words.set(`${ns}:${key}`, overlay.get(`${ns}:${key}`) ?? value);
+    }
+    return words;
+  };
+  const starts = (key: string, prefixes: string[]) => prefixes.some((prefix) => key.startsWith(prefix));
+
+  for (const [lang, quoted] of [['ja', /「([^「」{}]+)」/g], ['en', /“([^“”{}]+)”/g]] as const) {
+    it(`${lang}: are the words of a button`, () => {
+      const words = effective(lang);
+      const buttons = new Set([...words].filter(([key]) => starts(key, BUTTONS)).map(([, value]) => value));
+      const wrong: string[] = [];
+      let found = 0;
+      for (const [key, value] of words) {
+        if (!starts(key, MESSAGES)) continue;
+        for (const [, name] of value.matchAll(quoted)) {
+          found += 1;
+          if (!buttons.has(name) && !NOT_OURS.has(name)) wrong.push(`${key}: ${name}`);
+        }
+      }
+      expect(found).toBeGreaterThan(20);
+      expect(wrong).toEqual([]);
+    });
+  }
+});

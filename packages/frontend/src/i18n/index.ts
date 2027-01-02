@@ -101,6 +101,8 @@ i18n.use(initReactI18next).init({
   fallbackLng: 'en',
   supportedLngs: ['ja', 'en'],
   defaultNS: 'common',
+  // The new screen's words are added to the store while it is up (`newScreenWording`).
+  react: { bindI18nStore: 'added' },
   interpolation: { escapeValue: false },
 });
 

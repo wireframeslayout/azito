@@ -120,14 +120,14 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
 
   await listRow(page, '通し 1').tap();
   await detail(page).getByRole('radio', { name: /進める/ }).tap();
-  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await detail(page).getByRole('button', { name: '送信' }).tap();
   await expect(detail(page).getByText(/送信します（あと \d+ 秒）/)).toBeVisible();
   // A button that took another's place takes no press right away: that would be the second of a double one.
   await page.waitForTimeout(600);
   await detail(page).getByRole('button', { name: '取り消す' }).tap();
   await expect(detail(page).getByRole('radio', { name: /進める/ })).toBeChecked();
   await page.waitForTimeout(600);
-  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await detail(page).getByRole('button', { name: '送信' }).tap();
 
   await expect(detail(page).getByText('済みました')).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByText('済みました')).toBeInViewport();
@@ -151,7 +151,7 @@ test('keeps the completion notice beside the next action in portrait, landscape 
   await listRow(page, names[0]).tap();
   await expectDetail(page, names[0]);
   await detail(page).getByRole('radio', { name: /進める/ }).tap();
-  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await detail(page).getByRole('button', { name: '送信' }).tap();
   const notice = () => detail(page).getByText(/済みました|送信しました|ほかで答え/).first();
   await expect(notice()).toBeVisible({ timeout: 20_000 });
   await expect(notice()).toBeInViewport();
@@ -196,7 +196,7 @@ test('finds the answer below a long plan and keeps the place after sending then 
   await expect(answer).toBeFocused();
   await answer.tap();
   await page.waitForTimeout(600);
-  await detail(page).getByRole('button', { name: '送る' }).tap();
+  await detail(page).getByRole('button', { name: '送信' }).tap();
   await expect(detail(page).getByText(/送信します（あと \d+ 秒）/)).toBeVisible();
   const beforeCancel = await settledPlace(page);
   await page.waitForTimeout(600);
@@ -410,12 +410,12 @@ test('opens the request a step waits with from the step, and goes back to the li
   const { id } = await post<{ id: number }>('/threads', { title: '許可を求める仕事', projectId: hub.projectId });
   const page = await phone(browser, id);
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name: 'ワークフローを始める' }).tap();
-  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
+  await page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name: 'ワークフローを開始' }).tap();
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを開始' });
   await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
   // The scripted `claude` asks to run the command named after `permit:`.
-  await dialog.getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');
-  await dialog.getByRole('button', { name: '始める', exact: true }).tap();
+  await dialog.getByRole('textbox', { name: '依頼内容' }).fill('permit:ls で中身を確かめる');
+  await dialog.getByRole('button', { name: '開始', exact: true }).tap();
   await expect(page.getByRole('button', { name: '確認の項目を開く' })).toBeVisible({ timeout: 90_000 });
   // A slow phone: the history is written in the same order, however long each step takes.
   await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
@@ -476,7 +476,7 @@ for (const [width, height] of [[375, 553], [320, 568], [390, 664]] as const) {
     await page.setViewportSize({ width, height });
     await toActions(page);
     await listRow(page, `低C ${width}`).tap();
-    const send = detail(page).getByRole('button', { name: '送る' });
+    const send = detail(page).getByRole('button', { name: '送信' });
     await expect(send).toBeInViewport({ ratio: 1 });
     // The whole of its height is its own to press: neither the menu nor anything else lies over an edge of it.
     expect(await send.evaluate((button) => {

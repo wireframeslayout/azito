@@ -265,7 +265,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 - 開いている PR が前からある時は、そのまま使う（向き先を変えず、2 つ目を作らない）。向き先が確かめで見せた枝（空なら既定の枝）と違えば、push のステップの行の理由に `pr_other_base: 番号 実際 確かめ` を残し、画面が文にする（`@azito/shared` の `prOtherBase.ts`）。向き先の枝がリポジトリに無くて作れない時は `push_unverifiable: pr_base_missing: 枝`。まとめの無い実行で、依頼文が外の人の文の時（オートメーションのイシューも）は、ハブが作る PR の題にも本文にもその文を入れず、イシューの番号だけにする
 - 件を離す時は、止まったと確かめられた試行の `stop_pending` を消す。残っている印は、続きからの開始で確かめ直し、止まっていると分かれば通す
 - 定義に push するステップ（`verify = "push"`）があるとき、preview の `notices` に、始める前に知っておくことを返す（始めるのは断らない。指紋に入れない。ネットワークに出ない）。`push_no_remote`（`origin` が無いので、そのステップは確認待ちになる）、`pr_not_possible`（`origin` がこのマシンのフォルダー）、`pr_uncertain`（`origin` が、PR を作る道具の相手と確かめられない）、`pr_by_hub` / `pr_by_agent`（PR を作るのがハブか AI か。登録されたリポジトリの鍵がハブにあればハブ）。`skipPr` のときは PR の 4 つは出さない。`origin` が読めないときは何も出さない。リモートの URL は鍵を含むことがあるので、応答にもログにも出さない。
-- 人が止めた実行は `status` が `failed` のまま（スレッドをしまうと `archived`）、`stoppedByPerson: true` になる（実行の進み具合・スレッドの `run`・履歴の `run_ended`。判定は、止めたときにステップの行に残る理由）。画面は「止めました」と出し、失敗の印にしない。
+- 人が止めた実行は `status` が `failed` のまま（スレッドをしまうと `archived`）、`stoppedByPerson: true` になる（実行の進み具合・スレッドの `run`・履歴の `run_ended`。判定は、止めたときにステップの行に残る理由）。画面は「停止しました」と出し、失敗の印にしない。
 
 始められない理由の主なもの: `thread_archived`・`project_required`・`run_active`・`trust_required`・`outside_project`・`no_base_branch`・`worktree_exists`（`new` で場所がふさがっている）・`branch_exists` / `branch_in_use`・`no_previous_worktree` / `worktree_missing` / `worktree_other_server` / `branch_changed`（`continue`）・`server_unsupported`・`isolated_server`・`harness_unsupported`・`extra_args_unsupported`・`unknown_variables`・`input_policy_deny`。
 
@@ -307,7 +307,7 @@ agent サーバーで設定フォルダーを指定した会話は、agent の `
 
 #### まとめて進める
 
-複数のサブスレッドを順に進めて 1 つの枝にまとめるステップ（`kind = "threads"`）です。画面の「ワークフローを始める」か、API から始めます。
+複数のサブスレッドを順に進めて 1 つの枝にまとめるステップ（`kind = "threads"`）です。画面の「ワークフローを開始」か、API から始めます。
 
 前提:
 

@@ -346,7 +346,7 @@ describe('leaving an unsaved edit', () => {
     await openA();
     type('mine');
     const field = editor();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Hide list' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Hide file list' })); });
     expect(data.listHidden).toBe(true);
     await act(async () => {
       mocks.width = 400;
@@ -364,7 +364,7 @@ describe('leaving an unsaved edit', () => {
     await press('a.txt');
     expect(document.querySelector('.files-list')).toHaveAttribute('inert');
     expect(document.querySelector('.files-content')).not.toHaveAttribute('inert');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show list' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Show file list' })); });
     expect(document.querySelector('.files-list')).not.toHaveAttribute('inert');
     expect(document.querySelector('.files-content')).toHaveAttribute('inert');
     expect(data.listHidden).toBeUndefined();
