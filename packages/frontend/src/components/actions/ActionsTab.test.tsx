@@ -1523,7 +1523,7 @@ describe('choosing the rest as recommended', () => {
     expect(screen.getByRole('button', { name: 'Choose the rest as recommended' })).toHaveAccessibleDescription('Recommendations come from the agent that asked');
     await recommend();
     expect(chosen()).toEqual(['RecommendedYes 1', 'RecommendedYes 2', 'No 3']);
-    expect(screen.getByText('Chose 2 recommended answers. 2 have to be opened to be answered.')).toBeInTheDocument();
+    expect(screen.getByText('Chose 2 recommended answers. You can change them before sending. 2 have to be opened to be answered.')).toBeInTheDocument();
     expect(hub.posts).toEqual([]);
     await choose('No 2');
     await choose('Yes 1');

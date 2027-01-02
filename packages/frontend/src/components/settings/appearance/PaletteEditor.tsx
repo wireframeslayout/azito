@@ -7,11 +7,11 @@ import { findPreset } from '../../../themes/presets';
 import { ColorSwatchInput } from '../../ui/ColorSwatchInput';
 import { FormInput, Button } from '../../ui';
 
-const CORE_FIELDS: { key: keyof TerminalPalette; label: string }[] = [
-  { key: 'background', label: 'Background' },
-  { key: 'foreground', label: 'Foreground' },
-  { key: 'cursor', label: 'Cursor' },
-  { key: 'selectionBackground', label: 'Selection' },
+const CORE_FIELDS: { key: keyof TerminalPalette; labelKey: string }[] = [
+  { key: 'background', labelKey: 'appearance.options.core.background' },
+  { key: 'foreground', labelKey: 'appearance.options.core.foreground' },
+  { key: 'cursor', labelKey: 'appearance.options.core.cursor' },
+  { key: 'selectionBackground', labelKey: 'appearance.options.core.selection' },
 ];
 
 export default function PaletteEditor() {
@@ -38,9 +38,9 @@ export default function PaletteEditor() {
   const handleSave = useCallback(() => {
     const name = themeName.trim() || 'My Theme';
     saveAsCustomTheme(name);
-    setSavedMsg(`"${name}" saved`);
+    setSavedMsg(t('appearance.themeSaved', { name }));
     setTimeout(() => setSavedMsg(''), 3000);
-  }, [themeName, saveAsCustomTheme]);
+  }, [themeName, saveAsCustomTheme, t]);
 
   return (
     <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 16 }}>
@@ -50,10 +50,10 @@ export default function PaletteEditor() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, marginBottom: 12 }}>
-        {CORE_FIELDS.map(({ key, label }) => (
+        {CORE_FIELDS.map(({ key, labelKey }) => (
           <ColorSwatchInput
             key={key}
-            label={label}
+            label={t(labelKey)}
             value={palette[key] as string}
             onChange={(v) => handleCoreChange(key, v)}
           />
@@ -86,7 +86,7 @@ export default function PaletteEditor() {
               padding: 0,
               background: palette[key],
             }}
-            aria-label={`ANSI ${key}`}
+            aria-label={t('appearance.options.ansi', { name: key })}
           >
             <input
               id={`ansi-color-${i}`}
@@ -104,7 +104,7 @@ export default function PaletteEditor() {
           <FormInput
             value={themeName}
             onChange={(e) => setThemeName(e.target.value)}
-            placeholder="Theme name (e.g. My Aurora)"
+            placeholder={t('appearance.themeNamePlaceholder')}
           />
         </div>
         <Button onClick={handleSave}>{t('appearance.saveAsCustomTheme')}</Button>

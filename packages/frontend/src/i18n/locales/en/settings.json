@@ -61,7 +61,39 @@
     "deleteTheme": "Delete theme",
     "projectThemes": "Project Themes",
     "projectThemesDescription": "Assign a theme per project. Switching tabs auto-applies the project's theme.",
-    "projectThemesDescriptionNext": "Assign a theme per project. It applies inside that project's terminals only; the colors of the screen do not change."
+    "projectThemesDescriptionNext": "Assign a theme per project. It applies inside that project's terminals only; the colors of the screen do not change.",
+    "options": {
+      "type": {
+        "gradient": "Gradient",
+        "image": "Image",
+        "solid": "Solid"
+      },
+      "pattern": {
+        "aurora": "Aurora",
+        "linear": "Linear",
+        "glow": "Glow",
+        "mesh": "Mesh"
+      },
+      "overlay": {
+        "none": "None",
+        "darken": "Darken",
+        "color": "Color tint",
+        "blur": "Blur",
+        "gradient": "Gradient",
+        "vignette": "Vignette"
+      },
+      "color": "Color {{number}}",
+      "file": "File...",
+      "custom": "Custom",
+      "core": {
+        "background": "Background",
+        "foreground": "Foreground",
+        "cursor": "Cursor",
+        "selection": "Selection"
+      },
+      "ansi": "ANSI {{name}}",
+      "projectTheme": "{{name}} theme"
+    }
   },
   "providers": {
     "title": "LLM Providers",
@@ -80,7 +112,11 @@
     "connectionFailed": "Connection failed",
     "idAndNameRequired": "ID and name are required",
     "testing": "Testing...",
-    "adding": "Adding..."
+    "adding": "Adding...",
+    "idPlaceholder": "e.g. openai, anthropic",
+    "namePlaceholder": "e.g. OpenAI",
+    "customType": "Custom (OpenAI-compatible)",
+    "open": "Providers"
   },
   "system": {
     "title": "System Update",
@@ -122,8 +158,18 @@
     "workWorkflow": "Workflow for thread #{{threadId}} “{{title}}” {{state}}.",
     "workBatch": "Batch for thread #{{threadId}} “{{title}}” (sub-threads {{subThreadIds}}) {{state}}.",
     "workBatchMember": "Workflow for thread #{{threadId}} “{{title}}” (part of the batch of thread #{{parentThreadId}}: stopping there stops it) {{state}}.",
-    "taskWaits": {"running": "is running: choose “Stop operation” from the menu of its window", "in_progress": "is running: press “Stop” on the task’s screen", "phase_review": "is waiting for its plan to be approved: approve or reject it on the task’s screen", "waiting_input": "is waiting for your answer to a question: answer it on the task’s screen"},
-    "workflowWaits": {"running": "is running: press “Stop” in the thread’s Workflow tab", "in_progress": "is running: press “Stop” in the thread’s Workflow tab", "phase_review": "is waiting for you to confirm a step: answer it in Actions, or press “Stop” in the thread’s Workflow tab", "waiting_input": "is waiting for your answer to a question: answer it in Actions, or press “Stop” in the thread’s Workflow tab"},
+    "taskWaits": {
+      "running": "is running: choose “Stop operation” from the menu of its window",
+      "in_progress": "is running: press “Stop” on the task’s screen",
+      "phase_review": "is waiting for its plan to be approved: approve or reject it on the task’s screen",
+      "waiting_input": "is waiting for your answer to a question: answer it on the task’s screen"
+    },
+    "workflowWaits": {
+      "running": "is running: press “Stop” in the thread’s Workflow tab",
+      "in_progress": "is running: press “Stop” in the thread’s Workflow tab",
+      "phase_review": "is waiting for you to confirm a step: answer it in Actions, or press “Stop” in the thread’s Workflow tab",
+      "waiting_input": "is waiting for your answer to a question: answer it in Actions, or press “Stop” in the thread’s Workflow tab"
+    },
     "runningTasksWarning": "{{count}} tasks or workflows are running or waiting for you. Update after they finish, or stop them first (a workflow: \"Stop\" in the thread's Workflow tab).",
     "disabledDefault": "Automatic updates are disabled in this environment",
     "devChannel": "Development channel",

@@ -375,5 +375,9 @@
     "deleted": "These automations will be deleted too:\n{{names}}",
     "unknown": "Could not check whether there is an automation.",
     "checking": "Checking for automations…"
+  },
+  "colorSwatch": {
+    "pickFor": "{{label}}の色を選択",
+    "pick": "Pick color"
   }
 }

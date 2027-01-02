@@ -158,19 +158,19 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
         <h3 style={{ fontSize: 'var(--font-base)', margin: '12px 0 8px' }}>{t('providers.addProvider')}</h3>
       )}
       <FormField label="ID" required error={formError && !provId.trim() ? formError : undefined}>
-        <FormInput value={provId} onChange={(e) => { setProvId(e.target.value); setFormError(''); }} placeholder="e.g. openai, anthropic" />
+        <FormInput value={provId} onChange={(e) => { setProvId(e.target.value); setFormError(''); }} placeholder={t('providers.idPlaceholder')} />
       </FormField>
       <FormField label={t('providers.displayName')} required error={formError && provId.trim() && !provName.trim() ? formError : undefined}>
-        <FormInput value={provName} onChange={(e) => { setProvName(e.target.value); setFormError(''); }} placeholder="e.g. OpenAI" />
+        <FormInput value={provName} onChange={(e) => { setProvName(e.target.value); setFormError(''); }} placeholder={t('providers.namePlaceholder')} />
       </FormField>
-      <FormField label="Type">
+      <FormField label={t('providers.type')}>
         <FormSelect value={provType} onChange={(e) => setProvType(e.target.value)}>
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
-          <option value="custom">Custom (OpenAI-compatible)</option>
+          <option value="custom">{t('providers.customType')}</option>
         </FormSelect>
       </FormField>
-      <FormField label="API Key">
+      <FormField label={t('providers.apiKey')}>
         <FormInput value={provKey} onChange={(e) => setProvKey(e.target.value)} type="password" />
       </FormField>
       <FormField label={t('providers.baseUrl')}>
@@ -188,7 +188,7 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
     <ConfirmDialog
       open={deleteTarget !== null}
       title={t('providers.deleteProvider')}
-      message={`Delete provider "${deleteTarget}"? This cannot be undone.`}
+      message={t('providers.deleteConfirm', { name: deleteTarget })}
       onConfirm={handleDelete}
       onCancel={() => setDeleteTarget(null)}
       loading={deleteLoading}
@@ -211,9 +211,9 @@ export default function ProviderSection({ layout, open, onClose }: ProviderSecti
 
   return (
     <>
-      {!isControlled && <Button onClick={() => setModalOpen(true)}>Providers</Button>}
+      {!isControlled && <Button onClick={() => setModalOpen(true)}>{t('providers.open')}</Button>}
       <Modal
-        title="LLM Providers"
+        title={t('providers.title')}
         open={isControlled ? open : modalOpen}
         onClose={() => {
           if (isControlled) onClose?.();

@@ -1,5 +1,3 @@
-import { setNewScreenWording } from './i18n/newScreenWording';
-import { readFrameChoice } from './components/frame/frameChoice';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
@@ -7,8 +5,6 @@ import { router } from './router';
 import { followSoftKeyboard } from './lib/softKeyboard';
 
 followSoftKeyboard();
-// Before the first draw, so that no shared word shows first.
-setNewScreenWording(readFrameChoice() === 'next');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

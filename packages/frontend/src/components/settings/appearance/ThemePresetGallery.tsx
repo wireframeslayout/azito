@@ -7,7 +7,7 @@ import { buildGradientCss } from '../../../themes/gradients';
 import { IconButton } from '../../ui/IconButton';
 import { Icon } from '../../ui/Icon';
 
-function ThemeCard({ id, name, palette, background, selected, isCustom, isDefault, onSelect, onDelete, deleteTitle, defaultLabel }: {
+function ThemeCard({ id, name, palette, background, selected, isCustom, isDefault, onSelect, onDelete, deleteTitle, defaultLabel, customLabel }: {
   id: string;
   name: string;
   palette: ThemeDefinition['palette'];
@@ -19,6 +19,7 @@ function ThemeCard({ id, name, palette, background, selected, isCustom, isDefaul
   onDelete?: () => void;
   deleteTitle?: string;
   defaultLabel?: string;
+  customLabel?: string;
 }) {
   const ansi = paletteAnsiArray(palette);
   const thumbBg = background.mode === 'gradient' && background.gradient
@@ -77,7 +78,7 @@ function ThemeCard({ id, name, palette, background, selected, isCustom, isDefaul
               border: '1px solid var(--accent-a35)',
               borderRadius: 'var(--radius-full)', padding: '0 5px', fontWeight: 500, whiteSpace: 'nowrap',
             }}>
-              Custom
+              {customLabel}
             </span>
           )}
           {isCustom && onDelete && (
@@ -141,6 +142,7 @@ export default function ThemePresetGallery() {
             }}
             onDelete={() => deleteCustomTheme(id)}
             deleteTitle={t('appearance.deleteTheme')}
+            customLabel={t('appearance.options.custom')}
           />
         ))}
       </div>

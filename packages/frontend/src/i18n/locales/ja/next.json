@@ -18,18 +18,22 @@
     "errors": {
       "agent_outdated": "サーバーの AZITO agent が古いため開始できません。agent を更新してください。",
       "background_running": "裏の作業を停止してから実行してください。",
+      "cannot_keep": "このブラウザーに保存できないため送信できません。",
       "cli_window_open": "会話の CLI のウィンドウが残っているか、有無を確かめられません。ウィンドウを閉じてから、もう一度「チャットに切り替え」を押してください。",
       "config_dir_differs": "CLI が別の設定フォルダ（CLAUDE_CONFIG_DIR）を読むことになるため開けません。そのサーバーの環境変数 CLAUDE_CONFIG_DIR（Windows はユーザーかシステムの環境変数、ほかはハブや agent を起動した環境）を外し、サインインし直す（またはハブ・agent・misao を起動し直す）とできます。",
-      "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は開始しません）。続けるには、新しいチャットを始めてください。",
+      "conversation_missing": "この会話の記録が見つからないため、再開できません（空の会話は開始しません）。続けるには、新規チャットを開始してください。",
       "conversation_taken": "CLI の会話は別のチャットで使われています。「このチャットの会話」を選択してください。",
+      "draft_unknown": "このウィンドウのチャットの発言が届いたか分かりません。ターミナルで確かめて、入力欄の文を消すか送り直してから、もう一度試してください。",
       "folder_moved": "プロジェクトのフォルダが変わりました。もう一度開始してください。",
       "folder_removed": "作業フォルダは片付けました。新規会話で開始してください。",
       "folder_unavailable": "フォルダを開けません。",
       "fork_source_missing": "元の会話の記録が見つからないため、開始できません。",
       "harness_outdated": "サーバーのハーネスが古いため開始できません。サーバーの設定から更新してください。",
       "harness_processes_left": "この版の AZITO かサーバーの agent では、この会話のハーネスを動かせず、停止できませんでした。残っているプロセスを手で終わらせると、会話をしまえます（{{reason}}）。",
+      "id_reused": "このメッセージは送信できません。書き直して送ってください。",
       "insufficient_resources": "サーバーの空きが足りないため開始できません。",
       "linger_required": "サーバーで linger が有効になっていないため開始できません。そのサーバーで `loginctl enable-linger` を実行してください。",
+      "mux_unavailable": "CLI のウィンドウを動かすサービス（misao / tmux）が使えないため、開けません。「環境」の画面で、このサーバーの状態を確かめてください。チャットでそのまま続けられます。",
       "needs_resolution": "途切れた発言をどうするか選択してください。",
       "no_project_folder": "このプロジェクトには、チャットで使えるサーバーに登録したフォルダがありません。",
       "outside_project": "登録したフォルダと、その worktree でだけ開始できます。",
@@ -62,13 +66,24 @@
       }
     },
     "move": {
+      "back": "ターミナルには「CLI で開く」で戻せます。",
+      "draft": "ターミナルの入力欄に文字が見えています。書きかけなら、移すと消えます。",
+      "ends": "ターミナルの Claude Code を終えます。会話は同じまま、チャットで続きます。",
       "refusals": {
-        "background_unknown": "裏で開始した作業が終わったか分かりません。端末で Claude Code を終えてから、もう一度移してください。",
-        "busy": "端末の Claude Code が応答中です。終わるまで待つか、停止してから、もう一度移してください。止まっているのに出るときは、端末で Claude Code を終えてから移せます。",
-        "config_dir_unsupported": "agent サーバーの別の設定フォルダにある会話は移せません。端末で続けてください。",
-        "trust_required": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダだけを信頼してください。"
+        "background_running": "裏の作業が動いています。終わるのを待つか、ターミナルで Claude Code を終えてから、もう一度移してください。",
+        "background_unknown": "裏で開始した作業が終わったか分かりません。ターミナルで Claude Code を終えてから、もう一度移してください。",
+        "busy": "ターミナルの Claude Code が応答中です。終わるまで待つか、停止してから、もう一度移してください。止まっているのに出るときは、ターミナルで Claude Code を終えてから移せます。",
+        "config_dir_unsupported": "agent サーバーの別の設定フォルダにある会話は移せません。ターミナルで続けてください。",
+        "conversation_missing": "会話の記録が見つかりません。ターミナルで一度発言してから、もう一度移してください。",
+        "conversation_unidentified": "このウィンドウの会話が分かりません。ターミナルで Claude Code を終えてから、もう一度移してください。",
+        "input_unreadable": "ターミナルの入力欄を読めません。ターミナルでダイアログを閉じてから、もう一度移してください。",
+        "screen_unavailable": "ターミナルの画面を読めません。少し待って、もう一度移してください。",
+        "terminal_occupied": "この Claude Code は、起動の引数にこの会話の ID がありません。ターミナルで Claude Code を終えてから、もう一度移してください。",
+        "trust_required": "{{path}} の中の設定（フック・MCP など）も実行されます。信頼できるフォルダだけを信頼してください。",
+        "waiting_input": "ターミナルで質問か許可の確認が待っています。ターミナルで答えてから、もう一度移してください。"
       },
-      "schedules": "予約は、チャットで最初に発言したあとに動き出します。"
+      "schedules": "予約は、チャットで最初に発言したあとに動き出します。",
+      "title": "ターミナルなしのチャットに移す"
     },
     "new": "新規チャット",
     "problem": {
@@ -125,7 +140,8 @@
         "servers": "環境",
         "projects": "プロジェクト",
         "projectNew": "新規プロジェクト"
-      }
+      },
+      "serversList": "環境の一覧"
     },
     "automationNotice": {
       "off": "オートメーションは無効になります:\n{{names}}"
@@ -134,9 +150,17 @@
       "retry": "再試行"
     },
     "terminal": {
+      "moveToChat": "ターミナルなしのチャットに移す",
       "paneUnavailable": {
         "closed": "このペインは閉じられました。ペイン番号が詰まるため、別のペインへは自動で再接続しません"
+      },
+      "viewMode": {
+        "terminal": "ターミナル"
       }
+    },
+    "colorSwatch": {
+      "pickFor": "{{label}}の色を選択",
+      "pick": "色を選択"
     }
   },
   "files": {
@@ -149,21 +173,48 @@
   },
   "git": {
     "issues": {
+      "createTaskFromIssue": "このイシューからタスクを作成",
+      "import": {
+        "noIssues": "イシューが見つかりません",
+        "searchPlaceholder": "イシューを検索..."
+      },
+      "loadFailed": "イシュー を読み込めませんでした: {{error}}",
+      "loading": "イシュー #{{number}} を読み込み中...",
+      "noIssues": "イシューが見つかりません",
+      "noMatching": "一致するイシューがありません",
       "pullSearchLoaded": "読み込み済みのプルリクエストを検索しています。さらに検索するには「さらに読み込む」を選択してください。",
+      "searchPlaceholder": "イシューを検索...",
       "startThread": "このイシューでスレッドを開始",
       "title": "イシュー"
     },
     "repo": {
       "discovered": "作業フォルダで見つかったリポジトリ",
-      "discoveryFailed": "作業フォルダを確認できませんでした。サーバーの接続とリポジトリへのアクセス設定を確認して、もう一度試してください。"
+      "discoveryFailed": "作業フォルダを確認できませんでした。サーバーの接続とリポジトリへのアクセス設定を確認して、もう一度試してください。",
+      "noRepositories": "リポジトリが登録されていません。+ をクリックして追加してください。"
     }
   },
   "messages": {
+    "next": {
+      "restartNeeded": "相手のターミナルを開き直すと届きます",
+      "unread": "相手のターミナルで、承認を待っていることがあります"
+    },
     "reason": {
+      "restartNeeded": "相手のターミナルは、連絡を自動で受け取る設定なしで開いています",
       "serverUnreachable": "相手のサーバーに接続できません"
+    },
+    "state": {
+      "failed": "送信できませんでした"
+    }
+  },
+  "navigation": {
+    "globalSearch": {
+      "noResults": "「{{query}}」に一致する項目はありません"
     }
   },
   "projects": {
+    "contextMenu": {
+      "unpin": "ピン留めを解除"
+    },
     "settings": {
       "danger": {
         "deleteConfirmMessage": "このプロジェクトを削除しますか？スレッド・タスク・会話の記録も一緒に削除します。実行と会話は止めます。リポジトリと、変更のある作業フォルダは残ります。この操作は元に戻せません。",
@@ -174,8 +225,12 @@
           "worktrees": "残した作業フォルダ"
         },
         "refused": {
+          "in_terminal": "スレッド #{{thread}} の会話 W-{{number}}「{{title}}」は、{{server}} の窓「{{window}}」のターミナルで開いています。ターミナルを閉じるか、チャットに戻してください。",
           "openTerminal": "ターミナルを開く"
         }
+      },
+      "repositories": {
+        "tip": "ヒント: アクティビティバーのリポジトリタブからイシューを参照できます。"
       }
     }
   },
@@ -209,15 +264,69 @@
       "takeoverMessage": "引き継ぐと、別の導入のフォルダの misao はこのタスクから起動されなくなり、その導入のペインは使えなくなります。続けますか？"
     },
     "overview": {
-      "maxChatsRunningNote": "上限を小さくしても、動いているチャットは終わりません。上限に達している間は、空くまで新規チャットを始められません。"
+      "maxChatsRunningNote": "上限を小さくしても、動いているチャットは終わりません。上限に達している間は、空くまで新規チャットを始められません。",
+      "misaoUnreachable": "misao に接続できません。ターミナルからは misao status で確認できます"
     }
   },
   "settings": {
+    "activityDiagnostics": {
+      "offlineHidden": "オフラインのウィンドウ（{{count}}件）は表示していません — 「設定」→「システム」 の全件表示へ",
+      "openInSettings": "設定で全件表示 →"
+    },
     "appearance": {
-      "scope": "適用範囲"
+      "projectThemesDescriptionNext": "プロジェクトごとにテーマを割り当てます。そのプロジェクトのターミナルの中だけに適用し、画面の色は変えません。",
+      "scope": "適用範囲",
+      "screenDescription": "作業画面の枠を選びます。このブラウザーに保存され、すぐに切り替わります。新しい画面は作成中で、タスクの画面はまだ開けません（ターミナルは、スレッドの中とアクティブウィンドウから開けます）。",
+      "scopeTerminal": "ターミナルのみ",
+      "scopeApp": "ワークスペース",
+      "angle": "角度",
+      "intensity": "強さ",
+      "imageOpacity": "画像の不透明度",
+      "overlayIntensity": "オーバーレイの強さ",
+      "tintColor": "ティント色",
+      "themeNamePlaceholder": "テーマ名（例: My Aurora）",
+      "themeSaved": "\"{{name}}\" を保存しました",
+      "options": {
+        "type": {
+          "gradient": "グラデーション",
+          "image": "画像",
+          "solid": "単色"
+        },
+        "pattern": {
+          "aurora": "オーロラ",
+          "linear": "線形",
+          "glow": "グロー",
+          "mesh": "メッシュ"
+        },
+        "overlay": {
+          "none": "なし",
+          "darken": "暗くする",
+          "color": "色を重ねる",
+          "blur": "ぼかし",
+          "gradient": "グラデーション",
+          "vignette": "周辺を暗く"
+        },
+        "color": "色 {{number}}",
+        "file": "ファイル…",
+        "custom": "カスタム",
+        "core": {
+          "background": "背景",
+          "foreground": "文字",
+          "cursor": "カーソル",
+          "selection": "選択範囲"
+        },
+        "ansi": "ANSI {{name}}",
+        "projectTheme": "{{name}} のテーマ"
+      }
     },
     "executionProfiles": {
       "createFirst": "はじめの設定を作成"
+    },
+    "keyboard": {
+      "notice": "Shift 2 回は、ターミナルや入力欄にいるときも使えます。ほかのキーは、ターミナルや入力欄に文字を打っているあいだは反応しません。Space 2 回は、ボタンなどにフォーカスがあるときも反応しません。"
+    },
+    "notifications": {
+      "events": "通知する項目:"
     },
     "system": {
       "runningTasks": "実行中または確認待ちのタスク・ワークフローが {{count}} 件あります。終わるのを待つか、停止してから更新してください（ワークフローはスレッドの「ワークフロー」タブの「停止」）。",
@@ -231,6 +340,21 @@
         "running": "実行中です。スレッドの「ワークフロー」タブの「停止」を押してください",
         "waiting_input": "質問への返事待ちです。「アクション」で答えるか、スレッドの「ワークフロー」タブの「停止」を押してください"
       }
+    },
+    "providers": {
+      "type": "種類",
+      "apiKey": "API キー",
+      "title": "LLM プロバイダー",
+      "deleteConfirm": "プロバイダー \"{{name}}\" を削除しますか？この操作は元に戻せません。",
+      "idPlaceholder": "例: openai、anthropic",
+      "namePlaceholder": "例: OpenAI",
+      "customType": "カスタム（OpenAI 互換）",
+      "open": "プロバイダー"
+    }
+  },
+  "sidekicks": {
+    "form": {
+      "tagsHint": "planning/implementing/reviewing/testing/pushingはフェーズタグです（フェーズタグを持つSidekickのみそのフェーズに割り当て可能）。フェーズタグなし＝汎用Sidekick（例: イシュー作成）。タグを入力してEnterを押すか、下の候補をクリックしてください。"
     }
   },
   "storage": {
@@ -250,25 +374,67 @@
     "actions": {
       "cleanupRunning": "作業フォルダを片付けている途中です。少し待ってから、もう一度消してください。",
       "openTerminal": "ターミナルを開く",
+      "running": {
+        "in_terminal": "ターミナルで開いています（しまうと、ターミナルの Claude Code を終わらせます）"
+      },
       "worktreeLeft": "作業フォルダ {{path}} は残っています。{{reason}}"
+    },
+    "git": {
+      "linkConfirm": "タスクのタイトルと説明をイシューの内容で更新しますか？",
+      "linkIssue": "イシューをリンク",
+      "linkedIssue": "リンクされたイシュー"
+    },
+    "ref": {
+      "issue": "イシュー #{{number}}"
     }
   },
   "transcript": {
     "conversation": {
       "pendingInteraction": {
         "openTerminal": "ターミナルを開く"
+      },
+      "pendingQuestion": {
+        "failedIncomplete": "ターミナルの画面が途中で想定と変わったため、回答を確定せずに止めました。もう一度「送信」すると最初の質問から入れ直します。ターミナルで続けることもできます。",
+        "failedRequest": "回答を送信できませんでした。通信に失敗した可能性があります。ターミナルで状態を確認してください。",
+        "failedScreenChanged": "ターミナルの表示が変わりました。選び直してください（回答は送っていません）。",
+        "failedScreenGone": "回答を送りませんでした。ターミナルがすでに質問の画面ではなくなっていました。ターミナルで状態を確認してください。",
+        "failedScreenUnreadable": "回答は送っていません。ターミナルの画面を読めない、または質問の画面か判断できませんでした。もう一度「送信」するか、ターミナルで状態を確認してください。",
+        "failedStale": "回答を送信できませんでした。質問がすでに閉じています。ターミナルで状態を確認してください。",
+        "terminalOnly": {
+          "cursor_on_free_input": "ターミナルでカーソルが「Type something.」などの自由入力の行にあるため、いまはチャットから答えられません。ターミナルで答えるか、カーソルを選択肢の行に戻してください。戻ると、チャットから答えられる状態に戻ります。",
+          "generic": "この質問はチャットからは答えられません。ターミナルで答えてください。",
+          "multi_select": "この版の Claude Code では、複数選択の質問にチャットからは答えられません。ターミナルで答えるか、Claude Code を 2.1.355 以降に更新してください。",
+          "multiple_questions": "この版の Claude Code では、質問が複数あるとチャットからは答えられません。ターミナルで答えるか、Claude Code を 2.1.355 以降に更新してください。",
+          "not_ask_user_question": "この種類の質問は、チャットからは答えられません。ターミナルで答えてください。",
+          "option_count": "選択肢の数が多い質問は、チャットからは答えられません。ターミナルで答えてください。",
+          "pane_unknown": "質問がどのペインのものか特定できないため、チャットからは答えられません。ターミナルで答えてください。",
+          "preview": "プレビューつきの質問は、チャットからは答えられません。ターミナルで答えてください。",
+          "screen_unreadable": "ターミナルの画面から質問の選択肢を確かに読み取れないため、いまはチャットから答えられません。ターミナルで答えてください。読み取れるようになれば、チャットから答えられる状態に戻ります。"
+        },
+        "unconfirmed": "回答を送りましたが、ターミナルの画面が進んだことを確認できません。ターミナルで状態を確認してください。"
       }
     },
     "media": {
       "retry": "再試行"
     },
     "promptBar": {
+      "attach": {
+        "blocked": {
+          "checking": "添付を確認しています。終わるまで送信できません",
+          "unavailable": "表示できない添付を外すまで送信できません",
+          "uploading": "添付のアップロードが終わるまで送信できません"
+        },
+        "unavailable": "表示できません。外すまで送信できません"
+      },
       "inputSuggest": {
         "retry": "再試行"
       },
+      "outcomeUnknown": "届いたか確認できません。ターミナルを確かめてください",
       "placeholder": "メッセージを入力…",
       "reject": {
         "codex_trust_prompt": "Codex のフォルダ信頼確認を操作してから送信してください。",
+        "input_not_empty": "入力欄に候補または下書きがある可能性があります。ターミナルで確認し、内容を送るか消してからもう一度お試しください。",
+        "input_unreadable": "入力欄の状態を読み取れません。ターミナルで確認してください。",
         "trust_dialog": "Claude のフォルダ信頼確認を操作してから送信してください。"
       },
       "threadPlaceholder": "メッセージを入力（/ でコマンド）",
@@ -279,8 +445,28 @@
     }
   },
   "wiki": {
+    "pages": {
+      "new": "ページを追加"
+    },
+    "proposal": {
+      "blocker": {
+        "conflict": "不一致"
+      },
+      "conflict": {
+        "unknown": "不一致: 未確認",
+        "yes": "不一致: あり"
+      }
+    },
     "reason": {
+      "conflict_reported": "不一致あり",
+      "conflict_unknown": "不一致未確認",
       "new_page": "新規ページ"
+    },
+    "settings": {
+      "autoHint": "事実のページの軽微な更新は自動で反映されます"
+    },
+    "tabs": {
+      "history": "更新履歴"
     }
   },
   "workspace": {
@@ -292,14 +478,31 @@
         "stopBatch": "まとめ全体を停止"
       },
       "note": {
-        "pressedChanged": "内容が変わりました。選択し直してください"
+        "pressedChanged": "内容が変わりました。選択し直してください",
+        "unreachable": "送信できませんでした"
       }
+    },
+    "addWindow": {
+      "createUnknown": "ウィンドウを作成できたか確認できません（{{error}}）。環境の画面のウィンドウ一覧を確認してください。作成されていて使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録できます。",
+      "nextImport": "使う場合は、「ウィンドウを追加」の「詳細: 既存ウィンドウをインポート」→「単一ウィンドウ」から登録してください。不要なら、環境の画面のウィンドウ一覧でそのペインを削除してください。"
+    },
+    "mobile": {
+      "pinTab": "ピン留め",
+      "pinToastPinned": "ピン留めしました",
+      "pinToastUnpinned": "ピン留めを解除しました",
+      "tabSwitcherPinnedSection": "ピン留め",
+      "unpinTab": "ピン留めを解除"
     },
     "muxKind": {
       "next": {
         "misaoNotInstalled": "サーバーの設定の「セットアップ」からインストールできます。",
+        "misaoUnreachable": "サーバーの設定の「セットアップ」で、misao の状態を確かめてください（そのマシンのターミナルでは misao status）。",
         "tmuxMissing": "サーバーの設定の「セットアップ」からインストールできます。"
       }
+    },
+    "pane": {
+      "splitBelowAndShow": "下に分割して開く",
+      "splitRightAndShow": "右に分割して開く"
     },
     "tab": {
       "labels": {
@@ -308,12 +511,21 @@
         "newUnit": "新規 Unit"
       }
     },
+    "tabContent": {
+      "serverDetailMoved": "サーバーの詳細は環境の画面に移動しました。"
+    },
+    "taskDetailMenu": {
+      "pinTab": "タブをピン留め"
+    },
     "thread": {
       "errors": {
         "conversations_left": "アーカイブはされましたが、会話を停止できませんでした。元に戻してから、もう一度アーカイブすると片付きます（{{error}}）",
         "conversations_require_operator": "実行中の会話のあるスレッドをアーカイブできるのは、管理する端末だけです",
         "project_required": "プロジェクトを選択してください"
       }
+    },
+    "windows": {
+      "unpinTab": "ピン留めを解除"
     },
     "workflow": {
       "batch": {
@@ -371,7 +583,8 @@
       "batchStart": {
         "verdict": {
           "choose": "選択してください",
-          "merge": "マージだけ"
+          "merge": "マージだけ",
+          "redoOnTop": "前の作業の上で再実行"
         }
       },
       "kept": {
@@ -399,7 +612,7 @@
         "item_steps_still_running": "前の実行が止まったと確かめられていません。開いて、もう一度停止してください。",
         "item_unreadable": "作業フォルダを読めません。",
         "items_required": "対象のサブスレッドを選択してください。",
-        "no_previous_worktree": "続きから開始できる作業ツリーがありません。「新しく」を選んでください。",
+        "no_previous_worktree": "続きから開始できる作業ツリーがありません。「新しく」を選択してください。",
         "no_project_folder": "プロジェクトのフォルダが未登録です。プロジェクトの設定で登録してください。",
         "not_a_repository": "フォルダが git リポジトリではありません。",
         "outside_project": "指定のフォルダがプロジェクトの外です。プロジェクト内のフォルダにしてください。",

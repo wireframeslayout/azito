@@ -18,18 +18,22 @@
     "errors": {
       "agent_outdated": "The AZITO agent on the server is too old. Update the agent.",
       "background_running": "Stop the background work first.",
+      "cannot_keep": "This browser cannot save it, so it is not sent.",
       "cli_window_open": "The CLI window of this conversation is still there, or cannot be looked for. Close it, then choose “Switch to chat” again.",
       "config_dir_differs": "Not opened: the CLI would read another configuration folder (CLAUDE_CONFIG_DIR). Remove that variable on the server (on Windows, from the user or system environment variables; elsewhere, from where the hub or agent is started), then sign in again or restart the hub, agent and misao.",
       "conversation_missing": "This conversation’s record was not found, so it cannot be resumed (no empty one is started). Start a new chat to go on.",
       "conversation_taken": "The CLI’s conversation belongs to another chat. Choose “This chat’s”.",
+      "draft_unknown": "Whether the message of this window's chat arrived is not known. Check the terminal, then clear or send again what is in the input, and try again.",
       "folder_moved": "The project folder changed. Start again.",
       "folder_removed": "The working folder has been cleared away. Start a new conversation.",
       "folder_unavailable": "The folder cannot be opened.",
       "fork_source_missing": "The record of the original conversation was not found, so it was not started.",
       "harness_outdated": "The harness on the server is too old. Update it in the server settings.",
       "harness_processes_left": "This version of AZITO, or the server's agent, cannot run this conversation's harness and could not stop it. End what is still running by hand, then the conversation can be archived ({{reason}}).",
+      "id_reused": "This message cannot be sent. Edit it and send again.",
       "insufficient_resources": "Not enough free resources on the server to start.",
       "linger_required": "Lingering is not enabled on the server. Run `loginctl enable-linger` there.",
+      "mux_unavailable": "The CLI cannot be opened: the service that runs its window (misao / tmux) is not available. Check this server's state on the Environments screen. You can go on in the chat.",
       "needs_resolution": "Choose what to do with the cut-off message.",
       "no_project_folder": "This project has no folder registered on a server chat can use.",
       "outside_project": "A chat starts only in the registered folder or one of its worktrees.",
@@ -62,13 +66,24 @@
       }
     },
     "move": {
+      "back": "\"Open in CLI\" brings it back to a terminal.",
+      "draft": "There is text in the terminal's input. If you typed it and have not sent it, moving loses it.",
+      "ends": "Claude Code in the terminal is ended. The same conversation goes on in the chat.",
       "refusals": {
+        "background_running": "Background work is running. Wait for it, or end Claude Code in the terminal, then move again.",
         "background_unknown": "Whether what was started in the background has ended cannot be told. End Claude Code in the terminal, then move again.",
         "busy": "Claude Code is answering in the terminal. Wait or stop it, then move again. If it looks idle, end Claude Code in the terminal and then move.",
         "config_dir_unsupported": "A conversation kept in another configuration folder on an agent server cannot be moved. Go on in the terminal.",
-        "trust_required": "Settings in {{path}} (hooks, MCP and so on) run too. Trust only folders you know."
+        "conversation_missing": "The conversation's record was not found. Send a message in the terminal, then move again.",
+        "conversation_unidentified": "Which conversation this window has is not known. End Claude Code in the terminal, then move again.",
+        "input_unreadable": "The terminal's input cannot be read. Close any dialog there, then move again.",
+        "screen_unavailable": "The terminal's screen cannot be read. Wait a moment, then move again.",
+        "terminal_occupied": "This Claude Code does not name the conversation on its command line. End it in the terminal, then move again.",
+        "trust_required": "Settings in {{path}} (hooks, MCP and so on) run too. Trust only folders you know.",
+        "waiting_input": "A question or permission request is waiting in the terminal. Answer it there, then move again."
       },
-      "schedules": "Schedules start running after your first message in the chat."
+      "schedules": "Schedules start running after your first message in the chat.",
+      "title": "Move to a chat without a terminal"
     },
     "new": "New chat",
     "problem": {
@@ -125,7 +140,8 @@
         "servers": "Environments",
         "projects": "Projects",
         "projectNew": "New Project"
-      }
+      },
+      "serversList": "Environments list"
     },
     "automationNotice": {
       "off": "Automations that will be disabled:\n{{names}}"
@@ -134,9 +150,17 @@
       "retry": "Try again"
     },
     "terminal": {
+      "moveToChat": "Move to a chat without a terminal",
       "paneUnavailable": {
         "closed": "This pane was closed. Pane numbers shift when one closes, so the terminal does not reconnect to another pane on its own."
+      },
+      "viewMode": {
+        "terminal": "Terminal"
       }
+    },
+    "colorSwatch": {
+      "pickFor": "Pick {{label}} color",
+      "pick": "Pick color"
     }
   },
   "files": {
@@ -149,21 +173,48 @@
   },
   "git": {
     "issues": {
+      "createTaskFromIssue": "Create task from this issue",
+      "import": {
+        "noIssues": "No issues found",
+        "searchPlaceholder": "Search issues..."
+      },
+      "loadFailed": "Failed to load issue: {{error}}",
+      "loading": "Loading issue #{{number}}...",
+      "noIssues": "No issues found",
+      "noMatching": "No matching issues",
       "pullSearchLoaded": "Searching pull requests loaded so far. Load more to include additional results.",
+      "searchPlaceholder": "Search issues...",
       "startThread": "Start a thread from this issue",
       "title": "Issues"
     },
     "repo": {
       "discovered": "Found in working folders",
-      "discoveryFailed": "Could not check this working folder. Check that its server is online and repository access is configured, then retry."
+      "discoveryFailed": "Could not check this working folder. Check that its server is online and repository access is configured, then retry.",
+      "noRepositories": "No repositories. Click + to add one."
     }
   },
   "messages": {
+    "next": {
+      "restartNeeded": "It is delivered after that terminal is opened again",
+      "unread": "The other terminal may be waiting for an approval"
+    },
     "reason": {
+      "restartNeeded": "The other terminal was opened without the setting that receives by itself",
       "serverUnreachable": "The other server cannot be reached"
+    },
+    "state": {
+      "failed": "Not sent"
+    }
+  },
+  "navigation": {
+    "globalSearch": {
+      "noResults": "Nothing found for \"{{query}}\""
     }
   },
   "projects": {
+    "contextMenu": {
+      "unpin": "Unpin"
+    },
     "settings": {
       "danger": {
         "deleteConfirmMessage": "Delete this project? The records of its threads, tasks and conversations are deleted with it. Its runs and conversations are stopped. Repositories and work folders with changes are kept. This cannot be undone.",
@@ -174,8 +225,12 @@
           "worktrees": "Work folders kept"
         },
         "refused": {
+          "in_terminal": "Conversation W-{{number}} “{{title}}” of thread #{{thread}} is open in a terminal, window “{{window}}” on {{server}}. Close the terminal or take it back into the chat.",
           "openTerminal": "Open terminal"
         }
+      },
+      "repositories": {
+        "tip": "Tip: Use the Repositories tab in the activity bar to browse issues."
       }
     }
   },
@@ -209,15 +264,69 @@
       "takeoverMessage": "Taking over prevents this task from starting the other installation's misao, and its panes will no longer be available. Continue?"
     },
     "overview": {
-      "maxChatsRunningNote": "Lowering the limit does not end chats that are already running. While the limit is reached, no new chat can start until one finishes."
+      "maxChatsRunningNote": "Lowering the limit does not end chats that are already running. While the limit is reached, no new chat can start until one finishes.",
+      "misaoUnreachable": "Cannot connect to misao. You can check it from a terminal with misao status."
     }
   },
   "settings": {
+    "activityDiagnostics": {
+      "offlineHidden": "Offline windows ({{count}}) are hidden — see them all in Settings → System",
+      "openInSettings": "See all in Settings →"
+    },
     "appearance": {
-      "scope": "Scope"
+      "projectThemesDescriptionNext": "Assign a theme per project. It applies inside that project's terminals only; the colors of the screen do not change.",
+      "scope": "Scope",
+      "screenDescription": "Choose the frame of the workspace. It is saved in this browser and applies at once. The new screen is still being built: the task screen cannot be opened in it yet (terminals can, inside a thread and from the active windows).",
+      "scopeTerminal": "Terminal only",
+      "scopeApp": "Workspace",
+      "angle": "Angle",
+      "intensity": "Intensity",
+      "imageOpacity": "Image opacity",
+      "overlayIntensity": "Overlay intensity",
+      "tintColor": "Tint color",
+      "themeNamePlaceholder": "Theme name (e.g. My Aurora)",
+      "themeSaved": "\"{{name}}\" saved",
+      "options": {
+        "type": {
+          "gradient": "Gradient",
+          "image": "Image",
+          "solid": "Solid"
+        },
+        "pattern": {
+          "aurora": "Aurora",
+          "linear": "Linear",
+          "glow": "Glow",
+          "mesh": "Mesh"
+        },
+        "overlay": {
+          "none": "None",
+          "darken": "Darken",
+          "color": "Color tint",
+          "blur": "Blur",
+          "gradient": "Gradient",
+          "vignette": "Vignette"
+        },
+        "color": "Color {{number}}",
+        "file": "File...",
+        "custom": "Custom",
+        "core": {
+          "background": "Background",
+          "foreground": "Foreground",
+          "cursor": "Cursor",
+          "selection": "Selection"
+        },
+        "ansi": "ANSI {{name}}",
+        "projectTheme": "{{name}} theme"
+      }
     },
     "executionProfiles": {
       "createFirst": "Create the first profile"
+    },
+    "keyboard": {
+      "notice": "Shift twice also works in a terminal or input field. The other shortcuts do not respond while typing in a terminal or input field. Space twice also does not respond while a button or another control has focus."
+    },
+    "notifications": {
+      "events": "Notification events:"
     },
     "system": {
       "runningTasks": "{{count}} tasks or workflows are running or waiting for you. Update after they finish, or stop them first (a workflow: \"Stop\" in the thread's Workflow tab).",
@@ -231,6 +340,21 @@
         "running": "is running: press “Stop” in the thread’s Workflow tab",
         "waiting_input": "is waiting for your answer to a question: answer it in Actions, or press “Stop” in the thread’s Workflow tab"
       }
+    },
+    "providers": {
+      "type": "Type",
+      "apiKey": "API Key",
+      "title": "LLM Providers",
+      "deleteConfirm": "Delete provider \"{{name}}\"? This cannot be undone.",
+      "idPlaceholder": "e.g. openai, anthropic",
+      "namePlaceholder": "e.g. OpenAI",
+      "customType": "Custom (OpenAI-compatible)",
+      "open": "Providers"
+    }
+  },
+  "sidekicks": {
+    "form": {
+      "tagsHint": "planning/implementing/reviewing/testing/pushing are phase tags (only Sidekicks carrying a phase tag can be assigned to that phase). No phase tag = a general-purpose Sidekick (e.g. issue creation). Type a tag and press Enter, or click a suggestion below."
     }
   },
   "storage": {
@@ -250,25 +374,67 @@
     "actions": {
       "cleanupRunning": "A working folder is being cleared away. Wait a moment and delete again.",
       "openTerminal": "Open terminal",
+      "running": {
+        "in_terminal": "open in a terminal (archiving ends Claude Code there)"
+      },
       "worktreeLeft": "The work folder {{path}} is left where it is. {{reason}}"
+    },
+    "git": {
+      "linkConfirm": "Update the task title and description with the issue content?",
+      "linkIssue": "Link Issue",
+      "linkedIssue": "Linked Issue"
+    },
+    "ref": {
+      "issue": "Issue #{{number}}"
     }
   },
   "transcript": {
     "conversation": {
       "pendingInteraction": {
         "openTerminal": "Open terminal"
+      },
+      "pendingQuestion": {
+        "failedIncomplete": "The terminal was not as expected partway through, so the answers were not submitted. Press Send to fill them in again from the first question, or continue in the terminal.",
+        "failedRequest": "The answer could not be sent. The request may have failed. Check the terminal.",
+        "failedScreenChanged": "The terminal changed. Choose again (nothing was sent).",
+        "failedScreenGone": "The answer was not sent: the terminal no longer shows the question. Check the terminal.",
+        "failedScreenUnreadable": "Nothing was sent: the terminal screen could not be read, or it could not be told whether it shows the question. Press Send again, or check the terminal.",
+        "failedStale": "The answer could not be sent: the question is already closed. Check the terminal.",
+        "terminalOnly": {
+          "cursor_on_free_input": "In the terminal the cursor is on a free-input row such as \"Type something.\", so this cannot be answered from the chat for now. Answer it in the terminal, or move the cursor back to one of the options. Once it is, answering from the chat becomes available again.",
+          "generic": "This question cannot be answered from the chat. Answer it in the terminal.",
+          "multi_select": "With this version of Claude Code, a multiple-choice question cannot be answered from the chat. Answer it in the terminal, or update Claude Code to 2.1.355 or later.",
+          "multiple_questions": "With this version of Claude Code, several questions cannot be answered from the chat. Answer them in the terminal, or update Claude Code to 2.1.355 or later.",
+          "not_ask_user_question": "This kind of question cannot be answered from the chat. Answer it in the terminal.",
+          "option_count": "A question with this many options cannot be answered from the chat. Answer it in the terminal.",
+          "pane_unknown": "The pane that asked this question could not be determined, so it cannot be answered from the chat. Answer it in the terminal.",
+          "preview": "A question with previews cannot be answered from the chat. Answer it in the terminal.",
+          "screen_unreadable": "The options could not be read from the terminal screen for certain, so this cannot be answered from the chat for now. Answer it in the terminal. If they become readable, answering from the chat becomes available again."
+        },
+        "unconfirmed": "The answer was sent, but the terminal screen has not been seen to move on. Check the terminal."
       }
     },
     "media": {
       "retry": "Try again"
     },
     "promptBar": {
+      "attach": {
+        "blocked": {
+          "checking": "Checking the attachments. You can send when that is done",
+          "unavailable": "Remove the attachment that cannot be shown to send",
+          "uploading": "You can send when the uploads have finished"
+        },
+        "unavailable": "Cannot be shown. Remove it to send"
+      },
       "inputSuggest": {
         "retry": "Try again"
       },
+      "outcomeUnknown": "Could not confirm whether it arrived. Check the terminal.",
       "placeholder": "Type a message…",
       "reject": {
         "codex_trust_prompt": "Resolve the Codex folder trust dialog before sending.",
+        "input_not_empty": "The input may contain a suggestion or a draft. Check it in the terminal and clear or submit it before trying again.",
+        "input_unreadable": "Cannot read the agent's input. Check it in the terminal.",
         "trust_dialog": "Resolve the Claude folder trust dialog before sending."
       },
       "threadPlaceholder": "Type a message, or / for commands",
@@ -279,8 +445,28 @@
     }
   },
   "wiki": {
+    "pages": {
+      "new": "Add page"
+    },
+    "proposal": {
+      "blocker": {
+        "conflict": "Conflict"
+      },
+      "conflict": {
+        "unknown": "Conflict: unchecked",
+        "yes": "Conflict: yes"
+      }
+    },
     "reason": {
+      "conflict_reported": "Conflict",
+      "conflict_unknown": "Conflict unchecked",
       "new_page": "New page"
+    },
+    "settings": {
+      "autoHint": "Apply small updates of fact pages without waiting"
+    },
+    "tabs": {
+      "history": "History"
     }
   },
   "workspace": {
@@ -292,14 +478,31 @@
         "stopBatch": "Stop the whole batch"
       },
       "note": {
-        "pressedChanged": "It changed. Choose again."
+        "pressedChanged": "It changed. Choose again.",
+        "unreachable": "Could not send"
       }
+    },
+    "addWindow": {
+      "createUnknown": "Could not confirm that the window was created ({{error}}). Check the window list on the Environments screen. If it is there and you want to use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\".",
+      "nextImport": "To use it, register it from \"Add window\" → \"Advanced: Import existing windows\" → \"Single window\". If you do not need it, delete its pane in the window list on the Environments screen."
+    },
+    "mobile": {
+      "pinTab": "Pin tab",
+      "pinToastPinned": "Pinned",
+      "pinToastUnpinned": "Unpinned",
+      "tabSwitcherPinnedSection": "Pinned",
+      "unpinTab": "Unpin tab"
     },
     "muxKind": {
       "next": {
         "misaoNotInstalled": "It can be installed under Setup in the server's settings.",
+        "misaoUnreachable": "Check misao under Setup in the server's settings (or run misao status on that machine).",
         "tmuxMissing": "It can be installed under Setup in the server's settings."
       }
+    },
+    "pane": {
+      "splitBelowAndShow": "Split below and show",
+      "splitRightAndShow": "Split right and show"
     },
     "tab": {
       "labels": {
@@ -308,12 +511,21 @@
         "newUnit": "New Unit"
       }
     },
+    "tabContent": {
+      "serverDetailMoved": "Server details have moved to the Environments page."
+    },
+    "taskDetailMenu": {
+      "pinTab": "Pin tab"
+    },
     "thread": {
       "errors": {
         "conversations_left": "The thread is archived, but a conversation could not be stopped. Restore it and archive it again to finish ({{error}})",
         "conversations_require_operator": "Only a management client can archive a thread with conversations at work",
         "project_required": "Choose a project"
       }
+    },
+    "windows": {
+      "unpinTab": "Unpin tab"
     },
     "workflow": {
       "batch": {
@@ -371,7 +583,8 @@
       "batchStart": {
         "verdict": {
           "choose": "Choose",
-          "merge": "Only bring in"
+          "merge": "Only bring in",
+          "redoOnTop": "Run again on the earlier work"
         }
       },
       "kept": {

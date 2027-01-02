@@ -24,7 +24,7 @@ Where an automation's thread has no conversation the list stands in the body; wh
 - A run with nothing started can be cancelled, one at work stopped, and an ended run of an issue run again (only for an automation over issues). Where the state changed while you were asked, nothing is done and you are asked again.
 - A run whose subthread was archived or deleted stays in the list and says so.
 
-### Try once now
+### Run once now
 
 "Run once now" under the header runs it once, also while it is disabled. Check what would run, then press "Run". **A try is real**: with a push or pull request step it acts outside, and without one it still runs commands and changes files.
 

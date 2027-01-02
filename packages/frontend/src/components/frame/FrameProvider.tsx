@@ -50,6 +50,15 @@ export function FrameProvider({ children }: { children: ReactNode }) {
   const asking = useRef(false);
   const shownProject = useRef<string>(undefined);
 
+  // The words go with the frame that is drawn, and only this value says which: nothing of it is drawn before the
+  // words fit, and they are taken off with it.
+  const [worded, setWorded] = useState(false);
+  useLayoutEffect(() => {
+    setNewScreenWording(frame === 'next');
+    setWorded(true);
+  }, [frame]);
+  useLayoutEffect(() => () => setNewScreenWording(false), []);
+
   // On <html>: the styles of the new screen reach its menus, sheets and bars, which are drawn outside the frame.
   useLayoutEffect(() => {
     document.documentElement.dataset.frame = frame;
@@ -81,5 +90,6 @@ export function FrameProvider({ children }: { children: ReactNode }) {
 
   const arrive = useCallback(() => setDestination(null), []);
 
+  if (!worded) return null;
   return <Context.Provider value={{ frame, destination, switchFrame, arrive, shownProject }}>{children}</Context.Provider>;
 }

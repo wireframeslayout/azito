@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface ColorSwatchInputProps {
   label?: string;
@@ -9,6 +10,7 @@ interface ColorSwatchInputProps {
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 export function ColorSwatchInput({ label, value, onChange }: ColorSwatchInputProps) {
+  const { t } = useTranslation('common');
   const colorRef = useRef<HTMLInputElement>(null);
 
   const handleTextChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -25,7 +27,7 @@ export function ColorSwatchInput({ label, value, onChange }: ColorSwatchInputPro
       <button
         type="button"
         onClick={() => colorRef.current?.click()}
-        aria-label={label ? `${label}の色を選択` : 'Pick color'}
+        aria-label={label ? t('colorSwatch.pickFor', { label }) : t('colorSwatch.pick')}
         style={{
           width: 20,
           height: 20,

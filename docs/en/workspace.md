@@ -334,7 +334,7 @@ The confirmations and to-dos that are over, withdrawn ones too: the 100 answered
 - A note is deleted only when you leave its field empty, when its answer has been delivered, or when the item is closed. It survives archiving and restoring the thread, and working on the same item in another tab of the browser.
 - A note sent by itself is not sent if the item changed after you began it. Check the item and press **Keep the note for what it says now**.
 
-### Choose the rest as suggested
+### Choose the rest as recommended
 
 - **Choose the rest as recommended** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
 - It never chooses what cannot be undone, what has to be opened first, an item without a suggestion, one with a held answer, or one that changed and needs choosing again.

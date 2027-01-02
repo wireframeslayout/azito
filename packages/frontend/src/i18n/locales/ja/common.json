@@ -375,5 +375,9 @@
     "deleted": "次のオートメーションも削除されます:\n{{names}}",
     "unknown": "オートメーションがあるか確かめられませんでした。",
     "checking": "オートメーションがあるか確かめています…"
+  },
+  "colorSwatch": {
+    "pickFor": "{{label}}の色を選択",
+    "pick": "Pick color"
   }
 }

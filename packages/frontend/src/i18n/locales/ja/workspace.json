@@ -449,7 +449,7 @@
         "viewArchive": "アーカイブを表示",
         "crossProject": "横断",
         "more": "ほか {{count}} 件",
-        "empty": "まだスレッドはありません",
+        "empty": "スレッドはありません",
         "failed": "スレッドを読み込めません",
         "pressedGone": "その行は、もうありません",
         "stale": "更新できていません",
@@ -517,7 +517,7 @@
       },
       "terminal": {
         "unidentified": "確かめられません",
-        "unidentifiedReason": "同じ端末をほかの場所で表示していないか確かめられないため、接続していません。",
+        "unidentifiedReason": "同じターミナルをほかの場所で表示していないか確かめられないため、接続していません。",
         "retry": "再試行",
         "folder": "場所",
         "title": "ターミナルを開く",
@@ -651,9 +651,9 @@
     "restoredDone": "スレッドを元に戻しました",
     "noAnswer": "返事が届きませんでした。つながったら、状態を確かめます。",
     "notDoneYet": "読み直した時点では、まだ終わっていません。ハブでは続いていることがあります。",
-    "archivedThread": "アーカイブ済みのスレッドです",
+    "archivedThread": "アーカイブ済みのスレッドです。再開するには復元してください。",
     "confirmArchive": {
-      "message": "中の会話とサブスレッドも一緒にしまいます。あとで元に戻せます。",
+      "message": "中の会話とサブスレッドも一緒にしまいます。後から復元できます。",
       "actions": "未回答の確認: {{confirm}}　ToDo: {{todo}}",
       "subthreads": "一緒にしまうサブスレッド: {{number}}",
       "idle": "実行中の会話: ありません",
@@ -763,7 +763,7 @@
       "withdrawn": "取り下げられていました",
       "not_found": "項目がなくなっていました",
       "unreachable": "会話のある端末に届きませんでした",
-      "failed": "送れませんでした",
+      "failed": "送信できませんでした",
       "snapshot_mismatch": "実行が進められなくなっていました",
       "already_done": "ほかで済みになりました"
     },
@@ -773,7 +773,7 @@
       "alreadySent": "もう送りました",
       "unreachable": "送れませんでした",
       "cancelFailed": "取り消せませんでした",
-      "refused": "送れませんでした: {{reason}}",
+      "refused": "送信できませんでした: {{reason}}",
       "pressedChanged": "内容が変わりました。もう一度選んでください",
       "openToAnswer": "開いて答えてください",
       "pressAgain": "内容が変わりました。もう一度押してください"
@@ -798,8 +798,8 @@
     "announce": {
       "sent_one": "{{count}} 件を送信します",
       "sent_other": "{{count}} 件を送信します",
-      "sentPartly_one": "{{count}} 件を送信します。{{failed}} 件は送れませんでした",
-      "sentPartly_other": "{{count}} 件を送信します。{{failed}} 件は送れませんでした",
+      "sentPartly_one": "{{count}} 件を送信します。{{failed}} 件は送信できませんでした",
+      "sentPartly_other": "{{count}} 件を送信します。{{failed}} 件は送信できませんでした",
       "cancelled_one": "{{count}} 件を取り消しました",
       "cancelled_other": "{{count}} 件を取り消しました",
       "elsewhere_one": "ほかで答えが出ました（{{count}} 件）",
@@ -861,8 +861,8 @@
     "recommend": {
       "button": "残りを推奨で選択",
       "caution": "推奨は、聞いたエージェントが付けたものです",
-      "picked_one": "{{count}} 件を推奨どおりに選択しました。",
-      "picked_other": "{{count}} 件を推奨どおりに選択しました。",
+      "picked_one": "{{count}} 件を推奨どおりに選択しました。送信前に変更できます。",
+      "picked_other": "{{count}} 件を推奨どおりに選択しました。送信前に変更できます。",
       "toOpen_one": "{{count}} 件は、開いて答えてください。",
       "toOpen_other": "{{count}} 件は、開いて答えてください。",
       "undo": "元に戻す"
@@ -944,8 +944,8 @@
         "effect": {
           "remerge": "サブの枝をもう一度マージします。{{conflict}}",
           "remergeHead": "親の枝のいまの先頭を受け入れて、サブの枝をマージします。{{conflict}}",
-          "retryNew": "新しい作業フォルダーで、サブスレッドの実行をもう一度開始します。",
-          "retryContinue": "前の作業フォルダーの続きから、サブスレッドの実行をもう一度開始します。",
+          "retryNew": "新しい作業フォルダで、サブスレッドの実行をもう一度開始します。",
+          "retryContinue": "前の作業フォルダの続きから、サブスレッドの実行をもう一度開始します。",
           "skip": "このサブスレッドはマージせずに先へ進みます。作業ツリーと枝は残ります。",
           "skip_dependents_one": "これと、これを待つ {{count}} 件をマージせずに先へ進みます。",
           "skip_dependents_other": "これと、これを待つ {{count}} 件をマージせずに先へ進みます。",
@@ -1009,7 +1009,7 @@
         "diff": "差分",
         "unseen": "未確認の更新",
         "secrets": "秘密らしい文字",
-        "conflict": "ページとの食い違い",
+        "conflict": "ページとの不一致",
         "provenance": "出どころ",
         "plan": "計画",
         "questions": "質問",
@@ -1243,7 +1243,7 @@
     "toSettings": "設定を開く",
     "definitions": {
       "layer": {
-        "builtin": "標準",
+        "builtin": "ビルトイン",
         "global": "全体",
         "project": "プロジェクト"
       },
@@ -1290,9 +1290,9 @@
       "usedByOthersOnly": "ほかのワークフローから使われるもので、単独では開始できません。"
     },
     "skills": {
-      "builtin": "標準",
+      "builtin": "ビルトイン",
       "own": "自分のもの",
-      "overrides": "標準を上書き",
+      "overrides": "ビルトインを変更",
       "empty": "スキルがありません",
       "gone": "なくなりました",
       "choose": "スキルを選択してください",
@@ -1300,7 +1300,7 @@
       "add": "スキルを追加",
       "edit": "編集",
       "uses": "使用中のワークフロー",
-      "usesShared": "標準と全体の定義だけを数えています。",
+      "usesShared": "ビルトインと全体の定義だけを数えています。",
       "unused": "使っているワークフローはありません",
       "usesBroken": "使えない定義があるため、その定義は数えていません。"
     }
@@ -1313,7 +1313,7 @@
     "sourceStorage": "ストレージ",
     "showList": "ファイル一覧を表示",
     "hideList": "ファイル一覧を隠す",
-    "resizeList": "一覧の幅",
+    "resizeList": "一覧の幅を変更",
     "empty": "左の一覧からファイルを選択",
     "gone": "このファイルはありません",
     "goneEditing": "このファイルは一覧から削除されました。編集中の内容は残っています。",
@@ -1562,7 +1562,7 @@
       },
       "baseBranch": "基準の枝",
       "workBranch": "作業の枝（任意）",
-      "workBranchAuto": "開始するときに自動で名付けます",
+      "workBranchAuto": "自動で名付けます",
       "workspace": "作業する場所",
       "continue": "前の続き",
       "new": "新しく",
@@ -1765,7 +1765,7 @@
       "unknown_step_kind": "この版では動かせない種類のステップです。",
       "conversation_gone": "会話が見つかりません。",
       "conversation_archived": "会話がしまわれています。",
-      "conversation_in_terminal": "会話が端末で使われています。",
+      "conversation_in_terminal": "会話がターミナルで使われています。",
       "message_lost": "依頼が会話に届いたか分かりません。",
       "branch_changed": "作業ツリーの枝が替わっています。",
       "worktree_missing": "作業ツリーがありません。",
@@ -1777,7 +1777,7 @@
       "new_conversation": "新規会話で開始し直しました。",
       "stop_timeout": "止まるのを確かめられませんでした。",
       "also_caused_by": "ほかの原因もあります。",
-      "in_terminal": "会話が端末で使われています。",
+      "in_terminal": "会話がターミナルで使われています。",
       "no_question": "答える質問がありません。",
       "waiting_to_stop": "サブスレッドが止まるのを待っています:",
       "waiting_for_place": "会話の空きを待っています。",

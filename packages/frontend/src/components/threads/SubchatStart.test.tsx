@@ -247,7 +247,7 @@ it('has no "+" in an archived thread, and no form in a start tab left there', as
   expect(addButtons()).toHaveLength(0);
   await click(screen.getByRole('tab', { name: 'Side chat' }));
   expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
-  expect(screen.getAllByText('This thread is archived').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('This thread is archived. Restore it to continue.').length).toBeGreaterThan(0);
 });
 
 const closeSubchat = () => click(screen.getByRole('button', { name: 'Close Side chat' }));
