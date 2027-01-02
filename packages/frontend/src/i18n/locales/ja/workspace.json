@@ -560,6 +560,10 @@
           "moved": "{{name}}: {{total}} 件中 {{at}} 番目",
           "title": "開いているタブ",
           "threadList": "スレッドの一覧"
+        },
+        "back": "戻る",
+        "backBar": {
+          "menu": "この画面のメニュー"
         }
       }
     },

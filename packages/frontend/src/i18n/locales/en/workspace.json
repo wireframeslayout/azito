@@ -560,6 +560,10 @@
           "moved": "{{name}}: {{at}} of {{total}}",
           "title": "Open tabs",
           "threadList": "Thread list"
+        },
+        "back": "Back",
+        "backBar": {
+          "menu": "Menu of this screen"
         }
       }
     },

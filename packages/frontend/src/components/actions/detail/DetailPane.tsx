@@ -22,6 +22,7 @@ import RowComment from '../RowComment';
 import type { SendAnswers } from '../useSendAnswers';
 import { useActionState } from '../useWaitingItems';
 import DetailHeader from './DetailHeader';
+import MobileBackButton from '../../frame/next/mobile/MobileBackButton';
 import KeptText from './KeptText';
 import { kindOf } from './detailKinds';
 import type { DetailProps } from './kindTypes';
@@ -175,7 +176,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     return (
       <section ref={section} className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
         {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
-          : onBack && <div className="action-detail-head"><Button size="sm" variant="ghost" onClick={onBack}>← {t('actions.detail.back')}</Button></div>}
+          : onBack && <div className="action-detail-head"><MobileBackButton onBack={onBack} /></div>}
         <div className="action-detail-scroll">
           {gone ? null : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>
