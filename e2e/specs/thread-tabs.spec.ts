@@ -41,7 +41,8 @@ test('tabs inside a thread are split, dragged, brought back and hidden with thei
     localStorage.setItem('azito.workspaceFrame', 'next');
   }, [hub.harness.uiToken]);
   await thread(page, 'ひとつめ');
-  await expect(page.getByRole('tab', { name: 'チャット', exact: true })).toHaveCount(0);
+  // The conversations alone have their row too.
+  await expect(page.getByRole('tab', { name: 'チャット', exact: true })).toHaveCount(1);
 
   await openRight(page);
   await expect(rowOf(page, '左のタブ')).toHaveText([/チャット/]);

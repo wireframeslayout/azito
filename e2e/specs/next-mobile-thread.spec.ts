@@ -418,3 +418,52 @@ test('keeps the browser\'s address readable and its history on the screen, also 
   }
   await context.close();
 });
+
+test('a press begun on a button of one conversation does not press the one of another that came into its place', async ({ browser }) => {
+  test.setTimeout(150_000);
+  await trust();
+  const { id } = await thread('押し間違い');
+  const { context, page } = await phone(browser);
+  await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
+  const say = async (text: string) => {
+    await page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill(text);
+    await page.getByRole('button', { name: '開始' }).click();
+  };
+  await say('ひとつめ');
+  await expect(done(page)).toHaveCount(1);
+  await plus(page).click();
+  await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name: 'サブチャット' }).click();
+  await say('ふたつめ');
+  await expect(done(page)).toHaveCount(1);
+  await page.getByRole('tab', { name: 'チャット', exact: true }).tap();
+  const cards = page.getByRole('tablist', { name: '会話' }).filter({ visible: true }).getByRole('tab');
+  await expect(cards).toHaveCount(2);
+  const conversations = await hub.harness.api<{ conversationList: { number: number }[] }>(`/threads/${id}`);
+  for (const { number } of conversations.conversationList) await hub.enableMessaging(number);
+
+  const messages = page.locator('.thread-row-buttons').getByRole('button', { name: /^連絡/ }).filter({ visible: true });
+  // Both have their button read before the press: what comes into its place is there at once.
+  for (const card of [0, 1]) {
+    await cards.nth(card).tap();
+    await expect(messages).toHaveCount(1);
+  }
+  const panel = page.getByRole('dialog', { name: '連絡' });
+  const box = (await messages.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  // The other conversation comes to the front between the lift and the click of the tap: its button is under the finger.
+  const chosen = await cards.evaluateAll((all) => all.findIndex((card) => card.getAttribute('aria-selected') === 'true'));
+  await cards.nth(1 - chosen).evaluate((card: HTMLElement) => {
+    window.addEventListener('pointerup', () => card.click(), { capture: true, once: true });
+  });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(cards.nth(1 - chosen)).toHaveAttribute('aria-selected', 'true');
+  await page.waitForTimeout(500);
+  await expect(panel).toHaveCount(0);
+
+  // A press on what is there now is taken.
+  await messages.tap();
+  await expect(panel).toBeVisible();
+  await context.close();
+});
