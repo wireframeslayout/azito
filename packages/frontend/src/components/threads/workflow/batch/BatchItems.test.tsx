@@ -12,7 +12,7 @@ vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: moc
 
 const item = (threadId: number, state: BatchItem['state'], more: Partial<BatchItem> = {}): BatchItem => ({
   threadId, title: `sub ${threadId}`, state, archived: false, reason: null, after: [], attempt: null, run: null, mergedCommit: null,
-  current: null, unstopped: false, waitingItem: null, ...more,
+  current: null, unstopped: false, waitingItem: null, left: null, ...more,
 });
 
 const steps = (items: BatchItem[]) => [{
@@ -82,6 +82,14 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   fireEvent.click(screen.getByRole('button', { name: /#3/ }));
   // With the run the row is about in front.
   expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 3, title: 'sub 3', showRun: 31, focus: true });
+});
+
+it('names on the row what a sub-thread left out, carried over or not, with what to do about it', () => {
+  render(tree([item(1, 'carried', { left: { total: 7, names: ['new_source.py'] } }), item(2, 'done')]));
+  expect(screen.getByText('Files left out (7)')).toBeInTheDocument();
+  expect(screen.getByText('new_source.py').closest('details')).toBeNull();
+  expect(screen.getByText('and 6 more')).toBeInTheDocument();
+  expect(screen.getByText(/copy it into the parent’s folder/)).toBeInTheDocument();
 });
 
 it('folds many finished ones away, and keeps them unfolded when read again', () => {

@@ -1770,7 +1770,7 @@
       "pr_url_missing": "The answer about the pull request had no URL.",
       "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”.",
       "read_only_changed": "A step that was not to write changed the worktree. A change made by a person in the same worktree shows up here too.",
-      "push_untracked": "New files not committed: {{n}}."
+      "push_only_new_files": "There is no commit, only new files that are not committed: {{n}}. If they are part of the work, git add and commit them in the worktree, then check again."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1860,7 +1860,8 @@
         "item_run_active": "A sub-thread has a run of its own at work.",
         "batch_interrupted": "The batch was interrupted.",
         "waiting_to_stop": "Waiting for sub-threads to stop:",
-        "nothing_merged": "Nothing was taken in."
+        "nothing_merged": "Nothing was taken in.",
+        "fix_blocked_by_untracked": "Untracked files lie where the merge writes:"
       },
       "next": {
         "insufficient_resources": "It starts by itself once there is room. Stop other work to hurry it.",
@@ -1913,7 +1914,8 @@
         "batch_interrupted": "Go on from where it stopped.",
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
         "start_refused_retrying": "It is tried again automatically.",
-        "nothing_merged": "To try some of them again, use “Go on from here”."
+        "nothing_merged": "To try some of them again, use “Go on from here”.",
+        "fix_blocked_by_untracked": "In the sub-thread’s folder, delete or move those files, then choose “Have the AI do it again”."
       },
       "openResumed": "Open the run that went on",
       "asksBatch": "The batch asks about it",
@@ -2048,7 +2050,10 @@
       "more": "and {{n}} more",
       "branch": "Branch: {{from}} → {{to}}",
       "commit": "Commit: {{from}} → {{to}}",
-      "none": "none"
+      "none": "none",
+      "changedApprove": "If they are fine as they are, approve: these untracked files will not stop the run again.",
+      "leftHow": "If one should have been in, run git add -- <file> in the worktree, commit and push (for a sub-thread of a batch, copy it into the parent’s folder and commit there).",
+      "leftHowParent": "If one should have been in, copy it into the parent’s folder (the batch’s branch) and commit it, or send the review of the batch back and have it added."
     }
   }
 }

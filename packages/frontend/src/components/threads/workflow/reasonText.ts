@@ -8,13 +8,18 @@ const WORDS: ReadonlySet<string> = new Set([
   'worktree_moved', 'worktree_not_taken', 'no_base_branch', 'no_working_directory', 'server_unsupported', 'new_conversation',
   'stop_timeout', 'also_caused_by', 'in_terminal', 'no_question', 'waiting_for_place',
   // The hub's check of a push step.
-  'read_only_changed', 'push_uncommitted', 'push_untracked', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
+  'read_only_changed', 'push_uncommitted', 'push_only_new_files', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
   'origin_unreadable', 'pr_unreachable', 'pr_lookup_refused', 'pr_create_refused', 'pr_base_missing', 'repository_changed', 'git_failed', 'check_failed', 'pushed_elsewhere', 'pr_create_invalid', 'pr_url_missing',
   ...BATCH_STEP_REASONS,
 ]);
 
 /** The words of an item of a batch, and of its step: their own sentences, as `branch_changed` there may be a sub-thread's. */
 const BATCH_WORDS: ReadonlySet<string> = new Set(BATCH_REASON_CODES);
+
+/** After these words come names of files, whatever they look like: none of it is read as words. */
+export const NAMING_FILES: ReadonlySet<string> = new Set([
+  'parent_uncommitted', 'sub_uncommitted', 'would_overwrite', 'merge_leftovers', 'fix_blocked_by_untracked',
+]);
 
 const LEADING = /^([a-z]+(?:_[a-z]+)*)(?::\s*|$)/;
 
@@ -28,7 +33,7 @@ export interface Reason {
 }
 
 /** Words of the hub's that are followed by a number of their own, not by something quoted. */
-const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'push_untracked', 'pr_lookup_refused', 'pr_create_refused', 'pr_create_invalid']);
+const COUNTED: ReadonlySet<string> = new Set(['push_uncommitted', 'push_only_new_files', 'pr_lookup_refused', 'pr_create_refused', 'pr_create_invalid']);
 
 /** Words of the hub's that are followed by a branch name, which their sentence holds. */
 const NAMED: ReadonlySet<string> = new Set(['pr_base_missing']);
@@ -39,7 +44,7 @@ export function readReason(reason: string, vocabulary: ReadonlySet<string> = WOR
   const numbers: Record<string, string> = {};
   const quoted = reason.split('; ').flatMap((part) => {
     let rest = part;
-    for (let found = LEADING.exec(rest); found && vocabulary.has(found[1]); found = LEADING.exec(rest)) {
+    for (let found = LEADING.exec(rest); found && vocabulary.has(found[1]) && !NAMING_FILES.has(words.at(-1) ?? ''); found = LEADING.exec(rest)) {
       words.push(found[1]);
       rest = rest.slice(found[0].length);
     }
