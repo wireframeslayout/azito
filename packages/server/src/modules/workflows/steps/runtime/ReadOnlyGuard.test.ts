@@ -78,7 +78,7 @@ describe('ReadOnlyGuard', () => {
   it('says why it could not compare, and refuses to start what it could not take', async () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => { throw new Error('git status failed'); };
-    expect(await guard.compare(run, 1, new AbortController().signal)).toBe('書かないステップの前後を比べられなかった: git status failed');
+    expect(await guard.compare(run, 1, new AbortController().signal)).toBe('書かないステップの前後を比べられなかった: `git status failed`');
 
     const broken = new ReadOnlyGuard({
       db,
@@ -88,7 +88,7 @@ describe('ReadOnlyGuard', () => {
       warn: () => undefined,
     });
     db.prepare('UPDATE runs SET read_only_baseline = NULL').run();
-    await expect(broken.capture(run, 'local', '/w')).rejects.toThrow('書かないステップの前後を比べられなかった: no git');
+    await expect(broken.capture(run, 'local', '/w')).rejects.toThrow('書かないステップの前後を比べられなかった: `no git`');
   });
 
   it('with nothing taken, stops a row that was handed over and no other', async () => {
