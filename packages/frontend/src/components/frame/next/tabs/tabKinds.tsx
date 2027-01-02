@@ -246,8 +246,8 @@ export const NEW_THREAD_TAB = 'new-thread';
 
 const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
 
-function ActionsBody({ data, isVisible }: TabBodyProps<TabData['actions']>) {
-  return <ActionsTab threadId={data.threadId} isVisible={isVisible} />;
+function ActionsBody({ data, isVisible, setHidesRow }: TabBodyProps<TabData['actions']>) {
+  return <ActionsTab threadId={data.threadId} isVisible={isVisible} onCover={setHidesRow} />;
 }
 
 function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']>) {
