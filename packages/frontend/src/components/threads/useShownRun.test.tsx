@@ -17,7 +17,7 @@ function shown(options: Partial<Parameters<typeof useShownRun>[0]>, entry: strin
   const open = vi.fn();
   const onRunShown = vi.fn();
   renderHook(() => useShownRun({
-    thread: thread(atWork), tabs: tabsAt('conversations:5', open), sessionId: undefined, showRun: undefined, onRunShown, ...options,
+    thread: thread(atWork), tabs: tabsAt('conversations:5', open), sessionId: undefined, showRun: undefined, onRunShown, isVisible: true, ...options,
   }), { wrapper: ({ children }) => <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter> });
   return { open, onRunShown };
 }
@@ -89,10 +89,42 @@ it('shows the run asked for by name, whatever is at work', () => {
 it('does not turn the tab for a run that starts once the thread is open', () => {
   const setData = vi.fn();
   const tabs = tabsAt('workflow:5', vi.fn(), workflowTab(8), setData);
-  const view = renderHook((run: object) => useShownRun({ thread: thread(run), tabs, sessionId: undefined, showRun: undefined, onRunShown: undefined }), {
+  const view = renderHook((run: object) => useShownRun({
+    thread: thread(run), tabs, sessionId: undefined, showRun: undefined, onRunShown: undefined, isVisible: true,
+  }), {
     initialProps: { id: 8, engine: 'steps', status: 'review' }, wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>,
   });
   view.rerender(atWork);
+  expect(setData).not.toHaveBeenCalled();
+});
+
+/** A thread left and come back to, with the run its workflow tab shows and the newest run of it at each time. */
+function comeBackTo(newest: number) {
+  const setData = vi.fn();
+  const view = renderHook(({ run, runId, isVisible }: { run: number; runId: number; isVisible: boolean }) => useShownRun({
+    thread: thread({ id: run, engine: 'steps', status: run === 8 ? 'review' : 'running' }), tabs: tabsAt('workflow:5', vi.fn(), workflowTab(runId), setData),
+    sessionId: 3, showRun: undefined, onRunShown: undefined, isVisible,
+  }), { initialProps: { run: newest, runId: 8, isVisible: true }, wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter> });
+  return { setData, at: view.rerender };
+}
+
+it('turns to a run that started while the thread was away, once it is seen again', () => {
+  const { setData, at } = comeBackTo(8);
+  at({ run: 8, runId: 8, isVisible: false });
+  at({ run: 9, runId: 8, isVisible: false });
+  expect(setData).not.toHaveBeenCalled();
+  at({ run: 9, runId: 8, isVisible: true });
+  expect(setData).toHaveBeenCalledWith('workflow:5', { threadId: 5, runId: 9 });
+});
+
+it('keeps an earlier run the person chose when the newer one was there already', () => {
+  const { setData, at } = comeBackTo(8);
+  // Run 9 starts, the person looks at it and then chooses run 8 again.
+  at({ run: 9, runId: 8, isVisible: true });
+  at({ run: 9, runId: 9, isVisible: true });
+  at({ run: 9, runId: 8, isVisible: true });
+  at({ run: 9, runId: 8, isVisible: false });
+  at({ run: 9, runId: 8, isVisible: true });
   expect(setData).not.toHaveBeenCalled();
 });
 
