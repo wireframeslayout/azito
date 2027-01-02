@@ -46,7 +46,7 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 At 768px and below, a menu of five at the bottom takes the sidebar's place: Threads, Actions, New, Projects and Menu. A device that only reads has no "New".
 
 - **Threads**: the thread list over the whole screen, with a title and search at the top and the "Threads" and "Automations" parts under them. A heading folds its part (remembered on the device) and is marked with what waits for you; "+" on "Automations" adds one (not on a device that only reads). "⋯" on the "Threads" heading is the archive. It shows the newest 30 at first (the sidebar shows 7). A row's menu opens on a long press; for a keyboard or a screen reader each row also has a button "Menu of (title)", seen once it has the keyboard.
-- Under the list the active windows stand fixed, open at first (folding them is remembered). Those waiting for an answer come first. They take half of the list at most and scroll inside, and are not shown with none.
+- Under the list the active windows stand fixed, open at first (folding them is remembered). It lists only what is at work or waits for an answer (the latter first); what has ended is folded behind the "Ended windows" row, with the seen history and its removal. They take half of the list at most and scroll inside, and are not shown with none.
 - **Actions** (the number waiting in an orange dot), **New** (what was written is kept) and **Projects** (the list).
 - **Menu**: search, environments ("+" adds one), settings, the archive, usage, server health, and back to the current screen.
 - **The bottom menu is not shown inside a thread or a conversation, nor on the detail of a confirmation or a to-do.** It is also hidden while the on-screen keyboard or a terminal's row of keys is shown.
@@ -271,7 +271,7 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 
 Up to 768px wide ([On a phone](#on-a-phone-new-screen)) the list and the detail take turns.
 
-- The browser's "back" and "‹" at the top left both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
+- The row with "‹" at the top left stays while the detail scrolls, with "Open thread" at its right (not for an item without a thread). The browser's "back" and "‹" both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
 - The detail of an item that was answered (here or elsewhere) has "Next item" at its foot, or "Back to the list" where nothing else waits. After going on, "back" still goes to the list.
 - A reload opens the same detail while the item is still listed, and the list otherwise. The history holds only the list's thread number and the item's kind and number.
 
