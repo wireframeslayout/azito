@@ -6,6 +6,7 @@ import type { RunRef } from '../../runs/Run';
 import { SqliteThreadRepository } from '../../threads/SqliteThreadRepository';
 import { recoverRuns } from './recovery/recoverRuns';
 import type { PushVerdict } from './pushVerdict';
+import { SqliteRunStepRepository } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { StepRunner } from './StepRunner';
 import { FakeStepRuntime } from './testing/fakeStepRuntime';
@@ -112,6 +113,8 @@ describe('a step that pushes', () => {
     const { rowId } = await begin();
     await runner.onEnd(rowId, done);
     expect(row(rowId)).toMatchObject({ state: 'confirm', reason: 'push_only_new_files: 2' });
+    // The hub's words, not to be shown as what an agent wrote.
+    expect(new SqliteRunStepRepository(db).reasonParts(rowId)).toEqual([{ hub: 'push_only_new_files: 2', agent: null }]);
   });
 
   it('is done once the hub has found it so, and the run records the pull request', async () => {

@@ -16,6 +16,7 @@ import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
 import { planRecovery, type RecoveryPlan } from './recovery/planRecovery';
 import { runStatus } from './runStatus';
+import { agentPart, hubPart, renderReason, type ReasonPart } from './reasonParts';
 import { SqliteRunStepRepository, type StepRowChange } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { writesFiles } from './stepKinds';
@@ -45,17 +46,25 @@ type FinalEnd = Exclude<StepEnd, { outcome: 'question' }>;
 
 function changeFor(end: FinalEnd, row: StepRow, snapshot: WorkflowRunSnapshot | null): StepRowChange {
   const summary = 'summary' in end ? end.summary : undefined;
-  if (!snapshot) return { state: 'confirm', reason: 'snapshot_mismatch', summary };
-  if (end.outcome === 'failed') return { state: 'failed', reason: end.reason, summary };
-  if (end.outcome !== 'done') return { state: 'confirm', reason: `${end.outcome}: ${end.reason}` };
+  if (!snapshot) return { state: 'confirm', reason: [hubPart('snapshot_mismatch')], summary };
+  if (end.outcome === 'failed') return { state: 'failed', reason: partsOfEnd(end), summary };
+  if (end.outcome !== 'done') return { state: 'confirm', reason: partsOfEnd(end) };
   const step = snapshot.steps.find((s) => s.id === row.stepId)!;
   const state = step.confirm ? 'confirm' : 'done';
   // What the hub says of a batch it finished stays with the row: a partner's `done` carries no reason worth keeping.
-  if (step.kind === 'threads') return { state, summary, reason: end.reason };
+  if (step.kind === 'threads') return { state, summary, reason: end.reason === null ? [] : [hubPart(end.reason)] };
   if (step.kind !== 'evaluate') return { state, summary };
   // Without an answer every step that asks for one would be skipped: a person gives it.
-  if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: 'invalid_choice', summary };
+  if (end.choice === null || !step.choices.includes(end.choice)) return { state: 'confirm', reason: [hubPart('invalid_choice')], summary };
   return { state, summary, choice: end.choice };
+}
+
+/** What an end says of why, as it is written on a row that is given nothing else for it. */
+function partsOfEnd(end: Exclude<StepEnd, { outcome: 'question' }>): ReasonPart[] {
+  if (end.outcome === 'failed') return end.reason === null ? [] : [agentPart(end.reason)];
+  // Of a `done`, only one that came late says why: its words are the partner's.
+  if (end.outcome === 'done') return [{ hub: 'done', agent: end.reason }];
+  return [{ hub: end.reason === null ? end.outcome : `${end.outcome}: ${end.reason}`, agent: end.agentText ?? null }];
 }
 
 /** An end that is the partner's own result, not a report that none came. */
@@ -98,7 +107,6 @@ const describeRow = (stepId: string, sessionNumber: number | null, why: string):
   `step "${stepId}"${sessionNumber === null ? '' : ` (W-${sessionNumber})`}: ${why}`
 );
 
-const joined = (parts: ReadonlyArray<string | null>): string | null => parts.filter((part) => part !== null).join('; ') || null;
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -302,7 +310,7 @@ export class StepRunner {
         throw new StepRequestOutdatedError('nothing_to_recheck', `Step "${step.id}" has no push to look at again`);
       }
       // The agent is not told again: the person looks at what is found.
-      return waiting.map((row) => [row.id, { state: 'running', reason: null, pushCheck: 'checking', pushTold: 1 }]);
+      return waiting.map((row) => [row.id, { state: 'running', reason: [], pushCheck: 'checking', pushTold: 1 }]);
     }
     // An approved row keeps its reason: it says the run went on although the step did not succeed.
     const unchecked = canRecheck(step, waiting);
@@ -470,7 +478,7 @@ export class StepRunner {
       for (const row of this.rows.list(run.runId)) {
         if (row.state !== 'running' && !(active && row.state === 'confirm')) continue;
         if (row.state === 'confirm') waited.push(row.id);
-        const reason = row.reason === null ? STOPPED_BY_PERSON : `${STOPPED_BY_PERSON}; ${row.reason}`;
+        const reason = [hubPart(STOPPED_BY_PERSON), ...this.rows.reasonParts(row.id)];
         this.rows.update(row.id, { state: 'cancelled', reason });
         // With the row, so that a hub that goes away before the partner has stopped does not take it to have.
         if (row.state === 'running') this.rows.setStopPending(row.id, true);
@@ -633,10 +641,12 @@ export class StepRunner {
     const change = changeFor(end, row, snapshot);
     // A row being given up says why already. A result takes the place of that; a report that none came is added to it.
     const changed = look?.report?.reason ?? null;
-    const reason = joined([changed, isResult(end) ? null : row.reason, change.reason ?? null]);
+    const reason = [
+      ...(changed === null ? [] : [hubPart(changed)]), ...(isResult(end) ? [] : this.rows.reasonParts(stepRowId)), ...(change.reason ?? []),
+    ];
     // Not done on the partner's word: the row goes on running until the hub has looked.
     if (changed === null && end.outcome === 'done' && snapshot && pushes(snapshot.steps.find((s) => s.id === row.stepId)!)) {
-      this.rows.update(stepRowId, { summary: end.summary, reason: null, pushCheck: 'checking', ended: true, ...filesOfLook(look) });
+      this.rows.update(stepRowId, { summary: end.summary, reason: [], pushCheck: 'checking', ended: true, ...filesOfLook(look) });
       this.publishStatus(run);
       return [];
     }
@@ -694,14 +704,14 @@ export class StepRunner {
     const row = this.rows.get(stepRowId);
     if (row?.state !== 'running') return [];
     if (decided.type === 'ask') {
-      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null, ...files });
+      this.rows.update(stepRowId, { state: 'confirm', reason: [hubPart(decided.reason)], pushCheck: null, ...files });
       return this.advance(run);
     }
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
     this.rows.update(stepRowId, {
-      state, pushCheck: decided.pushCheck, ...files, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+      state, pushCheck: decided.pushCheck, ...files, ...(decided.otherBase && { reason: [hubPart(prOtherBaseReason(decided.otherBase))] }),
     });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
@@ -713,10 +723,11 @@ export class StepRunner {
    */
   private recordLateEnd(row: StepRow, end: StepEnd): void {
     if (row.endedAt !== null || end.outcome === 'question') return;
-    const result = end.reason === null ? end.outcome : `${end.outcome}: ${end.reason}`;
+    const brought = end.outcome === 'failed' ? [{ hub: 'failed', agent: end.reason }] : partsOfEnd(end);
+    const result = renderReason(brought);
     // Heard of before (a result is known by `endedAt`). The report's own text may hold the separator, so it is looked for whole.
     if (!isResult(end) && row.reason !== null && `; ${row.reason};`.includes(`; ${result};`)) return;
-    const reason = row.reason === null ? result : `${row.reason}; ${result}`;
+    const reason = [...this.rows.reasonParts(row.id), ...brought];
     const summary = 'summary' in end ? end.summary : undefined;
     // Kept off a row that can still be approved: an approval must not take an answer the person was not shown.
     const choice = row.state === 'cancelled' && end.outcome === 'done' ? end.choice ?? undefined : undefined;
@@ -786,7 +797,7 @@ export class StepRunner {
     try {
       // Before the cancel: what the partner reports when it is called off must not be all that is left to read.
       await this.turn(run, () => {
-        if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason });
+        if (this.rows.get(stepRowId)?.state === 'running') this.rows.update(stepRowId, { reason: [hubPart(reason)] });
         return [];
       });
     } finally {
@@ -801,7 +812,8 @@ export class StepRunner {
         this.dropQuestion(run, stepRowId);
         const failed = cancelFailure === null ? null : `cancel_failed: ${cancelFailure}`;
         const changed = look?.report?.reason ?? null;
-        this.rows.update(stepRowId, { state: 'confirm', reason: joined([changed, reason, failed]), pushCheck: null, ...filesOfLook(look) });
+        const reasons = [changed, reason, failed].flatMap((said) => (said === null ? [] : [hubPart(said)]));
+        this.rows.update(stepRowId, { state: 'confirm', reason: reasons, pushCheck: null, ...filesOfLook(look) });
         if (look) this.noteTree(run, stepRowId, changed);
         return this.advance(run);
       };

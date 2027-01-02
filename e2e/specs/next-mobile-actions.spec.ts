@@ -33,6 +33,22 @@ async function threadWithActions(title: string, names: string[], detail = '## �
   return id;
 }
 
+/**
+ * Where the detail is scrolled to, once it has stopped: what follows a press or the keyboard scrolls after it, and what is
+ * shown by then says nothing of whether it has.
+ */
+const settledPlace = (page: Page): Promise<number> => page.locator('.action-detail').evaluate((element) => new Promise<number>((resolve) => {
+  let place = element.scrollTop;
+  let still = 0;
+  const look = () => {
+    still = element.scrollTop === place ? still + 1 : 0;
+    place = element.scrollTop;
+    if (still < 10) requestAnimationFrame(look);
+    else resolve(place);
+  };
+  requestAnimationFrame(look);
+}));
+
 async function phone(browser: Browser, threadId: number): Promise<Page> {
   const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
   const page = await context.newPage();
@@ -54,6 +70,15 @@ const detail = (page: Page) => page.getByRole('region', { name: '詳細' });
 const list = (page: Page) => page.getByRole('heading', { level: 2, name: /^アクション/ });
 const threadShown = (page: Page) => page.getByRole('heading', { level: 2, name: /^#\d/ });
 const back = (page: Page) => page.evaluate(() => history.back());
+
+/**
+ * Turns the window, and waits until the screen has followed: the list and the item can be seen at both widths, so what is
+ * seen of them says nothing of it. The bottom menu is there on a narrow screen alone.
+ */
+async function turn(page: Page, size: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(size);
+  await expect(page.getByRole('navigation', { name: '下のメニュー' })).toBeVisible({ visible: size.width <= 768 });
+}
 
 async function expectList(page: Page): Promise<void> {
   await expect(list(page)).toBeVisible();
@@ -165,11 +190,11 @@ test('finds the answer below a long plan and keeps the place after sending then 
   await page.waitForTimeout(600);
   await detail(page).getByRole('button', { name: '送る' }).tap();
   await expect(detail(page).getByText(/送信します（あと \d+ 秒）/)).toBeVisible();
-  const beforeCancel = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  const beforeCancel = await settledPlace(page);
   await page.waitForTimeout(600);
   await detail(page).getByRole('button', { name: '取り消す' }).tap();
   await expect(answer).toBeChecked();
-  const afterCancel = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  const afterCancel = await settledPlace(page);
   expect(Math.abs(afterCancel - beforeCancel)).toBeLessThan(40);
   await page.context().close();
 });
@@ -178,6 +203,8 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   test.setTimeout(120_000);
   const thread = await threadWithActions('またぎの仕事', ['またぎ 1', 'またぎ 2']);
   const page = await phone(browser, thread);
+  // Before it is drawn, the thread's entry of the history does not yet say what it shows, which a reload then loses.
+  await expect(threadShown(page)).toBeVisible();
   await bottom(page, 'アクション').tap();
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
@@ -191,9 +218,9 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
 
   // Wide, both stand side by side; narrow again, the item is still the one shown.
   await listRow(page, 'またぎ 1').tap();
-  await page.setViewportSize({ width: 844, height: 390 });
+  await turn(page, { width: 844, height: 390 });
   await expect(detail(page).getByRole('textbox')).toHaveValue('書きかけ');
-  await page.setViewportSize(PHONE);
+  await turn(page, PHONE);
   await expectDetail(page, 'またぎ 1');
   await back(page);
   await expectList(page);
@@ -206,9 +233,12 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   ] as const) {
     await listRow(page, 'またぎ 1').tap();
     await expectDetail(page, 'またぎ 1');
-    await page.setViewportSize(wide);
+    await turn(page, wide);
     await close();
-    await page.setViewportSize(PHONE);
+    // Narrowed only once it is closed here.
+    await expect(list(page)).toBeVisible();
+    await expect(detail(page).getByRole('heading', { level: 3 })).toHaveCount(0);
+    await turn(page, PHONE);
     await expectList(page);
     await back(page);
     await expect(threadShown(page)).toBeVisible();
@@ -232,7 +262,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   const draft = detail(page).getByRole('textbox');
   await draft.fill('書きかけ');
   await keyboardUp(page, 420);
-  const beforeExternal = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  const beforeExternal = await settledPlace(page);
   const waiting = await hub.harness.api<{ items: { source: string; itemId: string; rev: string; title: string }[] }>('/waiting-items');
   const item = waiting.items.find((candidate) => candidate.title === 'またぎ 1')!;
   await post('/held-answers', { id: randomUUID(), source: item.source, itemId: item.itemId, rev: item.rev, answer: { action: 'choose', optionId: 'a' }, openedDetail: true });
@@ -240,7 +270,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   await expect(detail(page).getByRole('button', { name: '次の項目へ' })).toBeVisible({ timeout: 20_000 });
   await expect(detail(page).getByText(/ほかで答え|送信しました|済みました/).first()).toBeInViewport();
   await expect(draft).toHaveValue('書きかけ');
-  const afterExternal = await page.locator('.action-detail').evaluate((element) => element.scrollTop);
+  const afterExternal = await settledPlace(page);
   expect(Math.abs(afterExternal - beforeExternal)).toBeLessThan(40);
   await back(page);
   await expectList(page);

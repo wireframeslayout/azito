@@ -1,3 +1,4 @@
+import { prefixed, reasonPartsOf, renderReason } from './reasonParts';
 import { describe, expect, it } from 'vitest';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { decideNext } from './decideNext';
@@ -44,7 +45,9 @@ function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
         })];
       }
     } else if (action.type === 'confirm') {
-      next = next.map((r) => (r.id === action.rowId ? { ...r, state: 'confirm', reason: action.reason } : r));
+      // As `applyDecision` writes it.
+      next = next.map((r) => (r.id === action.rowId
+        ? { ...r, state: 'confirm', reason: renderReason(prefixed('max_retries', reasonPartsOf(r.reason, null))) } : r));
     } else if (action.type === 'settle') {
       next = next.map((r) => (r.id === action.rowId ? { ...r, state: 'done' } : r));
     }

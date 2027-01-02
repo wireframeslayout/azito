@@ -126,6 +126,8 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
       forget();
     }
   }, [wide, shown, focusRow, narrow, layers.detail?.list, layers.closeDetail, list, uncover, forget]);
+  const covering = !wide && over && shown !== null;
+  useLayoutEffect(() => (covering && isVisible ? store.setCover(back) : undefined), [covering, isVisible, store, back]);
 
   // Once the list is drawn again.
   useEffect(() => {
@@ -139,7 +141,7 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
     visible,
     shown,
     request,
-    covering: !wide && over && shown !== null,
+    covering,
     open,
     load,
     back,

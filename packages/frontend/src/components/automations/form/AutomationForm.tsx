@@ -146,7 +146,17 @@ export default function AutomationForm(props: AutomationFormProps) {
       )}
       {usable.length === 0 && (
         <Notice tone="warning" action={<Button type="button" size="sm" onClick={() => props.onProjectSettings('settings')}>{t('form.missing.openServers')}</Button>}>
-          {t('form.missing.server')}
+          {servers.length === 0 ? t('form.missing.server') : (
+            <>
+              {t('form.missing.unusableServers')}
+              {servers.map((server) => (
+                <span key={server.name} className="automation-missing-server">
+                  <VisibleText text={t(`workspace:workflow.start.unusable.${server.unusable!}`, { server: server.name })} />
+                </span>
+              ))}
+              {t('workspace:workflow.start.hubOnly')}
+            </>
+          )}
         </Notice>
       )}
       {draft.afterSave && <Notice tone="info">{t('form.changedAfterSave')}</Notice>}

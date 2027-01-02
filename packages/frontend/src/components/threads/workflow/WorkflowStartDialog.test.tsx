@@ -471,6 +471,28 @@ it.each([
   await write('Do it');
   expect(screen.getByText(said, { exact: false })).toBeInTheDocument();
   expect(submit()).toBeEnabled();
+  // Nothing is said to be opened, or where to, where nothing can be.
+  const cannot = code !== 'pr_uncertain';
+  expect(screen.queryByText('Create a PR') === null).toBe(true);
+  expect(screen.queryByText(/Pull request into/) === null).toBe(cannot);
+});
+
+it('says who opens the PR only as far as one can be opened', async () => {
+  previewMore = { notices: [{ code: 'pr_uncertain', stepId: 'plan' }, { code: 'pr_by_hub', stepId: 'plan' }] };
+  await mount();
+  await write('Do it');
+  expect(screen.getByText('If one can be opened, the hub opens it', { exact: false })).toBeInTheDocument();
+});
+
+it.each([
+  ['a step pushes', true, false],
+  ['no step pushes', false, true],
+])('speaks of the PR only where one can come of it: %s', async (_what, pushes, silent) => {
+  previewMore = { pushes };
+  await mount();
+  await write('Do it');
+  expect(screen.queryByText('Create a PR') === null).toBe(silent);
+  expect(screen.queryByText(/Pull request into/) === null).toBe(silent);
 });
 
 it('begins with the only workflow of one thread, though one of several sub-threads is there too', async () => {

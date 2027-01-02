@@ -1,3 +1,4 @@
+import { hubPart } from '../steps/reasonParts';
 import type { BatchStepReason } from '@azito/shared';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { RunRef } from '../../runs/Run';
@@ -110,14 +111,15 @@ export class BatchState {
   async setWaitingToStop(rowId: number, waitedFor: ReadonlyArray<{ threadId: number; why?: string }>): Promise<void> {
     const named = waitedFor.map(({ threadId, why }) => (why === undefined ? `#${threadId}` : `#${threadId} (${why})`));
     const waiting: BatchStepReason[] = named.length === 0 ? [] : [`waiting_to_stop: ${named.join(', ')}`];
-    const said = (reason: string | null): string | null => (
-      [...(reason?.split('; ') ?? []).filter((part) => !part.startsWith('waiting_to_stop: ')), ...waiting].join('; ') || null
+    // The row of a batch's step holds the hub's words alone.
+    const said = (reason: string | null): string[] => (
+      [...(reason?.split('; ') ?? []).filter((part) => !part.startsWith('waiting_to_stop: ')), ...waiting]
     );
     const current = this.parent(rowId)?.row;
-    if (!current || said(current.reason) === current.reason) return;
+    if (!current || said(current.reason).join('; ') === (current.reason ?? '')) return;
     await this.write(rowId, () => {
       const { run, row } = this.parent(rowId)!;
-      writeStepsRun(this.db, run, () => this.rows.update(rowId, { reason: said(row.reason) }));
+      writeStepsRun(this.db, run, () => this.rows.update(rowId, { reason: said(row.reason).map(hubPart) }));
     });
   }
 

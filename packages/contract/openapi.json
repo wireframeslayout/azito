@@ -63657,6 +63657,12 @@
                         "null"
                       ]
                     },
+                    "defaultProfile": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "worktreePath": {
                       "type": [
                         "string",
@@ -64003,6 +64009,30 @@
                                     "null"
                                   ]
                                 },
+                                "reasonParts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "hub": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "agent": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "hub",
+                                      "agent"
+                                    ]
+                                  }
+                                },
                                 "summary": {
                                   "type": [
                                     "string",
@@ -64300,6 +64330,7 @@
                                 "name",
                                 "state",
                                 "reason",
+                                "reasonParts",
                                 "summary",
                                 "choice",
                                 "pushCheck",
@@ -64336,6 +64367,7 @@
                     "workflowName",
                     "workflowLabel",
                     "request",
+                    "defaultProfile",
                     "worktreePath",
                     "branch",
                     "prUrl",
@@ -72113,6 +72145,33 @@
                                 "type": "string"
                               }
                             },
+                            "reasonParts": {
+                              "type": "array",
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "hub": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "agent": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "hub",
+                                    "agent"
+                                  ]
+                                }
+                              }
+                            },
                             "workflow": {
                               "type": [
                                 "string",
@@ -72490,6 +72549,7 @@
                           },
                           "required": [
                             "reasons",
+                            "reasonParts",
                             "workflow",
                             "stepId",
                             "stepLabel",
@@ -122900,6 +122960,9 @@
                             ]
                           }
                         },
+                        "pushes": {
+                          "type": "boolean"
+                        },
                         "notices": {
                           "type": "array",
                           "items": {
@@ -122917,6 +122980,10 @@
                               },
                               "stepId": {
                                 "type": "string"
+                              },
+                              "registeredOnly": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -122934,6 +123001,7 @@
                         "previousWorktree",
                         "externalText",
                         "problems",
+                        "pushes",
                         "notices"
                       ]
                     },
@@ -124357,6 +124425,9 @@
                         ]
                       }
                     },
+                    "pushes": {
+                      "type": "boolean"
+                    },
                     "notices": {
                       "type": "array",
                       "items": {
@@ -124374,6 +124445,10 @@
                           },
                           "stepId": {
                             "type": "string"
+                          },
+                          "registeredOnly": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [
@@ -124391,6 +124466,7 @@
                     "previousWorktree",
                     "externalText",
                     "problems",
+                    "pushes",
                     "notices"
                   ]
                 }

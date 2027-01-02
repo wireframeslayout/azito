@@ -14,6 +14,7 @@ import { SqliteWaitingNamesRepository } from '../../waiting-items/SqliteWaitingN
 import { WaitingItems } from '../../waiting-items/WaitingItems';
 import type { SnapshotStep } from '../../workflows/snapshot/RunSnapshotContent';
 import { StepRunner } from '../../workflows/steps/StepRunner';
+import type { StepEnd } from '../../workflows/steps/StepRuntime';
 import { FakeStepRuntime } from '../../workflows/steps/testing/fakeStepRuntime';
 import { evaluate, step } from '../../workflows/steps/testing/snapshotSteps';
 import { makeStepsRun, SECRET_ARG } from '../../workflows/steps/testing/stepRunFixture';
@@ -259,6 +260,49 @@ describe('a confirmation in the list', () => {
     expect(only().itemId).not.toBe(first.itemId);
     expect(runtime.starts.at(-1)).toMatchObject({ attempt: 2, comment: 'once more' });
   });
+
+  const parts = async () => (await source.detail(only().itemId) as { reasonParts: unknown }).reasonParts;
+  const hub = (said: string) => ({ hub: said, agent: null });
+
+  it.each<[string, StepEnd, unknown[]]>([
+    // Words of the hub's that an agent writes stay the agent's.
+    ['a failure that reads as the hub’s word', { outcome: 'failed', summary: null, reason: 'stopped_by_user' }, [{ hub: 'max_retries', agent: 'stopped_by_user' }]],
+    ['a failure that reads as the hub’s sentence', { outcome: 'failed', summary: null, reason: 'pr_base_missing: main (checked, approve)' },
+      [{ hub: 'max_retries', agent: 'pr_base_missing: main (checked, approve)' }]],
+    ['a reply with no report', { outcome: 'no_report', reason: null, agentText: 'push_no_changes' }, [{ hub: 'no_report', agent: 'push_no_changes' }]],
+    ['a turn that ended with nothing', { outcome: 'no_report', reason: null }, [hub('no_report')]],
+    ['a turn that broke with what it said', { outcome: 'error', reason: 'failed', agentText: 'stderr' }, [{ hub: 'error: failed', agent: 'stderr' }]],
+    ['what could not be stopped after a report', { outcome: 'error', reason: 'leftovers_not_stopped: x; failed', agentText: 'broke' },
+      [{ hub: 'error: leftovers_not_stopped: x; failed', agent: 'broke' }]],
+  ])('keeps the hub’s words and an agent’s apart: %s', async (_what, end, expected) => {
+    await begin([step('a', [])]);
+    await runner.onEnd(rowId('a'), end);
+    await vi.waitFor(() => expect(only()).toBeDefined());
+    expect(await parts()).toEqual([expected]);
+  });
+
+  it('adds what comes late after the hub’s words, still apart', async () => {
+    await begin([step('a', [], { confirm: true }), step('b', ['a'])]);
+    await runner.onEnd(rowId('a'), done);
+    runtime.failStart = () => new Error('no worktree');
+    held(only(), approve);
+    await send();
+    await vi.waitFor(() => expect(rows()).toEqual(['a#1.0:done', 'b#1.0:confirm']));
+    expect(await parts()).toEqual([[hub('start_failed: no worktree')]]);
+
+    await runner.onEnd(rowId('b'), failed);
+    expect(await parts()).toEqual([[hub('start_failed: no worktree'), { hub: 'failed', agent: 'broke' }]]);
+  });
+
+  // A hub of an earlier version writes `reason` alone, over a row that had none or over the parts kept with it.
+  it.each([['a row that had no reason', null], ['a row that had one', { outcome: 'no_report' as const, reason: null }]])(
+    'takes all of a reason an earlier version wrote for an agent’s: %s', async (_what, first) => {
+      await begin([step('a', [], { confirm: true })]);
+      await runner.onEnd(rowId('a'), first ?? done);
+      expect(db.prepare('SELECT reason_parts AS kept FROM run_steps WHERE reason IS NULL').all()).toEqual(first ? [] : [{ kept: null }]);
+      db.prepare("UPDATE run_steps SET reason = 'stopped_by_user' WHERE id = ?").run(rowId('a'));
+      expect(await parts()).toEqual([[{ hub: null, agent: 'stopped_by_user' }]]);
+    });
 
   it('takes the choice of an evaluation, and needs none where the row has one', async () => {
     await begin([evaluate('a', ['x', 'y'], [], { confirm: true })]);

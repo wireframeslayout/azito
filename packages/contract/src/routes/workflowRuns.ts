@@ -169,11 +169,15 @@ export const workflowRunPreviewSchema = z.object({
     /** The sub-thread the reason is about. */
     threadId: z.number().optional(),
   })),
+  /** The workflow has a step whose push the hub checks. */
+  pushes: z.boolean(),
   /** What the person is to know before the start, of a step that pushes. Refuses nothing. */
   notices: z.array(z.object({
     /** `pr_by_hub` / `pr_by_agent`: who opens the PR. The others say what would not go through. */
     code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain', 'pr_by_hub', 'pr_by_agent']),
     stepId: z.string(),
+    /** With `pr_uncertain`: the hub opens the PR only if the branch gets to the registered repository too. */
+    registeredOnly: z.literal(true).optional(),
   })),
 });
 
@@ -227,6 +231,9 @@ const batchItemProgressSchema = z.object({
   waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
 
+/** A piece of why a step failed or waits: the hub's words, and what an agent wrote after them. */
+export const reasonPartSchema = z.object({ hub: z.string().nullable(), agent: z.string().nullable() });
+
 const stepProgressSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -248,6 +255,8 @@ const stepProgressSchema = z.object({
     name: z.string().nullable(),
     state: z.enum(['running', 'confirm', 'done', 'failed', 'cancelled']),
     reason: z.string().nullable(),
+    /** `reason` in its parts: what is the agent's is told by them, never by what the words say. */
+    reasonParts: z.array(reasonPartSchema),
     summary: z.string().nullable(),
     choice: z.string().nullable(),
     /** Of a step that pushes: where the hub's check of it stands. */
@@ -277,6 +286,8 @@ export const workflowRunProgressSchema = z.object({
   workflowName: z.string().nullable(),
   workflowLabel: z.string().nullable(),
   request: z.string().nullable(),
+  /** The profile chosen at the start for the steps that name none; null when it is not known. */
+  defaultProfile: z.string().nullable(),
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
   /** The pull request the hub found of the run's work branch after its push step; null where none is known. */

@@ -115,11 +115,27 @@ describe('ReadOnlyGuard', () => {
     expect(report!.files.changed!.names).toEqual([`${'x'.repeat(200)}…`]);
   });
 
+  it('keeps names out of the reason, so that none passes for a sentence of it', async () => {
+    await guard.capture(run, 'local', '/w');
+    const name = 'a\nb\u202etxt`; stopped_by_user';
+    changes = async () => ({ files: [name], untrackedFiles: [], branch: { from: name, to: null }, head: null });
+    expect(await guard.compare(run, 1, new AbortController().signal)).toMatchObject({
+      reason: 'read_only_changed', files: { changed: { names: [name], branch: { from: name, to: null } } },
+    });
+  });
+
+  it('marks what an error says as quoted, writing out what would end the mark or split the reason', async () => {
+    await guard.capture(run, 'local', '/w');
+    changes = async () => { throw new Error('a\u202e`; stopped_by_user'); };
+    expect(await guard.compare(run, 1, new AbortController().signal))
+      .toMatchObject({ reason: '書かないステップの前後を比べられなかった: `a<U+202E><U+0060><U+003B> stopped_by_user`' });
+  });
+
   it('says why it could not compare, and refuses to start what it could not take', async () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => { throw new Error('git status failed'); };
     expect(await guard.compare(run, 1, new AbortController().signal))
-      .toMatchObject({ reason: '書かないステップの前後を比べられなかった: git status failed' });
+      .toMatchObject({ reason: '書かないステップの前後を比べられなかった: `git status failed`' });
 
     const broken = new ReadOnlyGuard({
       db,
@@ -129,7 +145,7 @@ describe('ReadOnlyGuard', () => {
       warn: () => undefined,
     });
     db.prepare('UPDATE runs SET read_only_baseline = NULL').run();
-    await expect(broken.capture(run, 'local', '/w')).rejects.toThrow('書かないステップの前後を比べられなかった: no git');
+    await expect(broken.capture(run, 'local', '/w')).rejects.toThrow('書かないステップの前後を比べられなかった: `no git`');
   });
 
   it('with nothing taken, stops a row that was handed over and no other', async () => {

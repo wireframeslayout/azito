@@ -41,8 +41,11 @@ export default function BatchRunEnd({ host, run, resumedBy, onSelectRun }: Batch
         <Button size="sm" onClick={() => setResuming(true)}>{t('workflow.batch.resume')}</Button>
       )}
       {resuming && thread && run.workflowName !== null && (
-        <WorkflowStartDialog thread={thread} open={host.open} place="here" initial={{ workflow: run.workflowName, workspace: 'continue' }}
-          onClose={() => setResuming(false)} />
+        <WorkflowStartDialog thread={thread} open={host.open} place="here" onClose={() => setResuming(false)}
+          initial={{
+            workflow: run.workflowName, workspace: 'continue', request: run.request || undefined, profile: run.defaultProfile ?? undefined,
+            items: run.steps.flatMap((step) => step.items ?? []),
+          }} />
       )}
     </div>
   );

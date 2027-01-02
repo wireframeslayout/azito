@@ -126,6 +126,13 @@ it('says what a project lacks and where to put it right', async () => {
   expect(props.onProjectSettings).toHaveBeenCalledWith('settings');
 });
 
+it('says why none of the servers of a project can be used', async () => {
+  servers = [{ serverName: 'far', workingDirectory: '/p' }];
+  await show();
+  expect(document.querySelector('.automation-missing-server')!.textContent).toBe('far (not the hub\'s machine)');
+  expect(screen.queryByText('This project has no usable server (working folder).')).toBeNull();
+});
+
 it('offers the one that was made when no answer came, without opening it by itself', async () => {
   let made = false;
   answers['POST /api/automations'] = () => { made = true; throw new Error('gone'); };

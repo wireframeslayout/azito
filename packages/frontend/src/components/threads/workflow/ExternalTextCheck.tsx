@@ -1,6 +1,7 @@
 import { useId, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorkflowRunPreview } from '@azito/contract';
+import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
 import { Notice, VisibleText } from '../../ui';
 
 interface ExternalTextCheckProps {
@@ -18,6 +19,8 @@ export default function ExternalTextCheck({ text, request, checked, onChange, he
   const { t } = useTranslation('workspace');
   const headId = useId();
   const textId = useId();
+  // The word is of the text that was there as the press began: one that changed under the finger has not been read.
+  const guard = usePressGuard(() => {});
   return (
     <div role="group" aria-labelledby={headId} className="workflow-external-group">
       <Notice tone="warning">
@@ -34,10 +37,12 @@ export default function ExternalTextCheck({ text, request, checked, onChange, he
           )}
         </div>
       </Notice>
-      <label className="workflow-option">
-        <input type="checkbox" checked={checked} aria-describedby={textId} onChange={(event) => onChange(event.target.checked)} />
-        <span>{t('workflow.start.externalRead')}</span>
-      </label>
+      <div {...guard.handlers}>
+        <label className="workflow-option" data-press={pressValue('read', headId, text.title, text.description, request)}>
+          <input type="checkbox" checked={checked} aria-describedby={textId} onChange={(event) => onChange(event.target.checked)} />
+          <span>{t('workflow.start.externalRead')}</span>
+        </label>
+      </div>
     </div>
   );
 }

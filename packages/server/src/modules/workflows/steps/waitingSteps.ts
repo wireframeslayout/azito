@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../../../shared/db/Database';
 import { unreadableWarner, type Unreadable } from '../../../shared/readEach';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import { canRecheck } from './approval';
+import { hubPart, reasonPartsOf, type ReasonPart } from './reasonParts';
 import { laneName } from './laneName';
 import { SqliteRunStepRepository, type WaitingStepRow } from './SqliteRunStepRepository';
 import { SqliteStepsRunStore, type StepQuestion, type WaitingRun } from './SqliteStepsRunStore';
@@ -51,6 +52,8 @@ export interface WaitingStepPartner {
 export interface WaitingStepDetail {
   /** Why it waits, first: a run that goes on past a failure says so before anything else. */
   reasons: string[];
+  /** Of each of `reasons`, by its place, its parts. */
+  reasonParts: ReasonPart[][];
   workflow: string | null;
   stepId: string;
   stepLabel: string;
@@ -186,9 +189,12 @@ export class WaitingSteps {
     const snapshot = this.store.snapshots([entry.runId], this.unreadable).get(entry.runId) ?? null;
     const step = snapshot?.steps.find((s) => s.id === entry.stepId);
     const partners = rows.filter((row) => row.stepId === entry.stepId && row.attempt === entry.attempt);
-    const reasons = partners.flatMap((row) => (row.reason === null ? [] : [row.reason]));
+    const said = partners.filter((row) => row.reason !== null);
+    const reasons = said.map((row) => row.reason!);
+    const reasonParts = said.map((row) => reasonPartsOf(row.reason, row.reasonParts));
     return {
       reasons: entry.type === 'held' ? ['snapshot_mismatch', ...reasons] : reasons,
+      reasonParts: entry.type === 'held' ? [[hubPart('snapshot_mismatch')], ...reasonParts] : reasonParts,
       workflow: snapshot?.workflow.label ?? null,
       stepId: entry.stepId,
       stepLabel: entry.label,

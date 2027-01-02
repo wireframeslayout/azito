@@ -26,6 +26,8 @@ export interface NewStepsRun {
   baseBranch: string;
   /** The worktree of an earlier run it goes on in; null: it makes its own. */
   worktree: { path: string; branch: string } | null;
+  /** The profile chosen for the steps that name none; null where the start chose none (an automation's). */
+  defaultProfile: string | null;
   request: { id: string; hash: string };
   snapshot: RunSnapshot;
 }
@@ -110,9 +112,10 @@ export class SqliteRunRepository {
       const runId = createRun(this.db, () => {
         const inserted = this.db.prepare(`
           INSERT INTO runs (task_id, number, engine, status, started_at, server_name, base_branch, worktree_path, worktree_branch,
-            start_request_id, start_request_hash)
-          SELECT id, ${nextRunNumberSql('tasks.id')}, 'steps', 'running', datetime('now'), ?, ?, ?, ?, ?, ? FROM tasks WHERE id = ?
-        `).run(made.serverName, made.baseBranch, made.worktree?.path ?? null, made.worktree?.branch ?? null, made.request.id, made.request.hash, taskId);
+            start_request_id, start_request_hash, default_profile)
+          SELECT id, ${nextRunNumberSql('tasks.id')}, 'steps', 'running', datetime('now'), ?, ?, ?, ?, ?, ?, ? FROM tasks WHERE id = ?
+        `).run(made.serverName, made.baseBranch, made.worktree?.path ?? null, made.worktree?.branch ?? null, made.request.id, made.request.hash,
+          made.defaultProfile, taskId);
         if (inserted.changes === 0) throw new Error(`Task ${taskId} is gone`);
         return Number(inserted.lastInsertRowid);
       });
@@ -132,6 +135,13 @@ export class SqliteRunRepository {
     const row = this.db.prepare('SELECT task_id AS taskId, id AS runId, start_request_hash AS hash FROM runs WHERE start_request_id = ?')
       .get(requestId) as (RunRef & { hash: string }) | undefined;
     return row ?? null;
+  }
+
+  /** The profile a workflow run was started with; null when that is not known. */
+  startProfile(run: RunRef): string | null {
+    const row = this.db.prepare('SELECT default_profile AS profile FROM runs WHERE id = ? AND task_id = ?')
+      .get(run.runId, run.taskId) as { profile: string | null } | undefined;
+    return row?.profile ?? null;
   }
 
   /** The newest run of the task whose worktree was made. */
