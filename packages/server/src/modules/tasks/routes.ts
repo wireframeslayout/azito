@@ -16,9 +16,8 @@ import type { RouteResponse, KeptWorktreeView } from '@azito/contract';
 import type { WindowRespawnService } from '../windows/WindowRespawnService';
 import type { TaskRestoreService } from './TaskRestoreService';
 import type { MuxDriverRegistry } from '../tmux/MuxDriverRegistry';
-import { TaskCleanupService, type KeptWorktree } from './TaskCleanupService';
+import type { TaskCleanupService, KeptWorktree } from './TaskCleanupService';
 import { unclosedWindowText } from './execution/unclosedWindowText';
-import type { FolderGuard } from './FolderGuard';
 import type { ThreadArchiveService } from '../threads/ThreadArchiveService';
 import type { ThreadGate } from '../threads/ThreadGate';
 import type { ThreadConversations } from '../threads/ThreadConversations';
@@ -134,7 +133,8 @@ export interface TasksRouteOptions {
   threadArchiveService: ThreadArchiveService;
   /** Stops the workflow runs of a task; resolves with what is not known to have stopped. */
   stopStepRuns(taskId: number): Promise<string[]>;
-  folders: Pick<FolderGuard, 'whileUnused' | 'holderOf'>;
+  /** The hub's one: removals of a task's folder take turns through it. */
+  taskCleanupService: TaskCleanupService;
   threadGate: ThreadGate;
   /**
    * Runs `remove` once the runs of the thread's automation, which goes with it, are out of the way as `running` says.
@@ -245,10 +245,9 @@ function toListItem(task: Task, windows: Window[]): RouteResponse<'GET /api/task
 }
 
 const tasksRoutes: FastifyPluginCallback<TasksRouteOptions> = (fastify, opts, done) => {
-  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, folders, threadGate, threadConversations, deleteThread } = opts;
+  const { taskRepo, muxDriverRegistry, projectRepo, projectServerRepo, logRepo, executeTaskUseCase, unitRepo, serverRepo, worktreeServiceFactory, transportFactory, windowRepo, respawnService, taskRestoreService, unitTypeLoader, sidekickLoader, projectSecretRepo, auditLogService, originationService, taskTokenRepo, destroyPrimaryTaskWindow, scopedAuthEnabled, taskTempFiles, threadArchiveService, stopStepRuns, taskCleanupService, threadGate, threadConversations, deleteThread } = opts;
   /** The OS of a task input's server, or null when no known server is named (see validateGitFields). */
   const hostPlatformOfServer = (serverName: unknown): HostPlatform | null => hostPlatformOfServerName(serverRepo, transportFactory, serverName);
-  const taskCleanupService = new TaskCleanupService({ taskRepo, serverRepo, worktreeServiceFactory, transportFactory, projectServerRepo, projectRepo, muxDriverRegistry, windowRepo, logRepo, taskTempFiles, folders });
 
   // ── GET /api/tasks ──
   registerRoute(fastify, 'GET /api/tasks', async (request) => {

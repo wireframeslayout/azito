@@ -8,6 +8,7 @@ import misaoRoutes from '../../../agent/misaoRoutes';
 import { agentMisaoManagedSocket, MISAO_RELEASE_FILE_NAMES, readMisaoSocketStatus, type AgentMisaoHost } from '../../servers/transport/agentMisaoSocket';
 import { readMisaoBundle, type MisaoBundle } from './MisaoBundle';
 import { fakeBinaryFor, writeHubBundle as writeBundle } from './misaoBundleFixture';
+import { LocalFileOps, localFileOpsHost } from '../../../shared/fs/LocalFileOps';
 import { MisaoAgentInstaller, sanitizeServicePath, type MisaoInstallTarget } from './MisaoAgentInstaller';
 import { MisaoServiceError } from './MisaoServiceError';
 
@@ -65,6 +66,7 @@ describe('MisaoAgentInstaller (against a sandboxed agent host)', () => {
     const env = { PATH: `${path.join(tmp, 'bin')}:${process.env.PATH}`, HOME: home };
     return {
       exec: (command) => runShell(command, env),
+      files: () => new LocalFileOps(localFileOpsHost({ platform: process.platform, homeDir: home })),
       hostProfile: { platform: 'linux', arch: 'x64' },
       fetchMisaoStatus: async () => {
         const res = await app.inject({ method: 'GET', url: '/api/misao/status' });
@@ -124,6 +126,32 @@ describe('MisaoAgentInstaller (against a sandboxed agent host)', () => {
     const again = await installer().install(target({ uploadMisaoFile: upload }));
     expect(again).toEqual({ version: VERSION, runningVersion: VERSION, startMethod: 'running', updateAvailable: false });
     expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('leaves a unit of another install on the host alone', async () => {
+    installFakeSystemctl('ok');
+    const unit = path.join(home, '.config', 'systemd', 'user', 'azito-misao.service');
+    fs.mkdirSync(path.dirname(unit), { recursive: true });
+    const theirs = '[Service]\nExecStart=/srv/other/misao/current/misao serve\n';
+    fs.writeFileSync(unit, theirs);
+
+    await expect(installer().install(target())).rejects.toMatchObject({ code: 'other_install', message: expect.stringContaining('/srv/other') });
+
+    expect(fs.readFileSync(unit, 'utf-8')).toBe(theirs);
+    expect(fs.existsSync(path.join(home, '.azito', 'misao', VERSION))).toBe(false);
+    expect(fs.existsSync(systemctlLog)).toBe(false);
+  });
+
+  it('takes a unit that spells its folder through a link as its own', async () => {
+    installFakeSystemctl('ok');
+    const alias = path.join(tmp, 'alias');
+    fs.mkdirSync(path.join(home, '.azito'), { recursive: true });
+    fs.symlinkSync(path.join(home, '.azito'), alias);
+    const unit = path.join(home, '.config', 'systemd', 'user', 'azito-misao.service');
+    fs.mkdirSync(path.dirname(unit), { recursive: true });
+    fs.writeFileSync(unit, `[Service]\nExecStart=${alias}/misao/current/misao serve\n`);
+
+    expect((await installer().install(target())).startMethod).toBe('systemd');
   });
 
   it('writes the systemd unit (the binary runs directly, no node) and starts it through systemctl --user', async () => {

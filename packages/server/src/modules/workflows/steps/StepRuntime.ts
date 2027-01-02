@@ -1,3 +1,4 @@
+import type { StepFiles } from '@azito/contract';
 import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
@@ -141,6 +142,8 @@ export interface StepRuntime {
   cancel(stepRowId: number): Promise<void>;
   /** Ends what the row's partner keeps running while it does nothing, so that the worktree can be removed. */
   release(stepRowId: number): Promise<void>;
+  /** Ends the partner's idle process. False, and nothing is ended, when it is not at rest. */
+  letGoAtRest(stepRowId: number): Promise<boolean>;
   /** Ends a completed row's idle partner only when no conversation work must stay attached. */
   releaseAfterStep(stepRowId: number): Promise<void>;
   /** What a restart of the hub does about a row. Writes nothing. */
@@ -148,14 +151,14 @@ export interface StepRuntime {
   /** Whether the row's partner is still at its work. */
   isBusy(stepRowId: number): boolean;
   /**
-   * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
-   * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
+   * What became of the worktree since the read-only steps that end with this row began; null when nothing did. Does not
+   * reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
    */
-  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<TreeReport | null>;
   /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
   treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
   /** Whether the push step of a running row is done, opening its PR where that is the hub's to do. Does not reject. */
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict>;
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict>;
   /** Tells the row's conversation what its push still lacks; the row is no longer being checked once that is written. */
   tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void>;
   /**
@@ -163,6 +166,23 @@ export interface StepRuntime {
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.
    */
   resume(stepRowId: number, restored: RestoredStep): Promise<void>;
+}
+
+/** What the row of the step says of it. */
+export interface PushAsked {
+  /** The agent has been told once what was missing. */
+  told: boolean;
+  /** Where the worktree was when the step began; null when that is not known. */
+  since: string | null;
+}
+
+/** What became of the worktree during read-only steps. */
+export interface TreeReport {
+  /** Why a person has to look; null: nothing to stop for. */
+  reason: string | null;
+  files: StepFiles;
+  /** Every untracked path behind `files.changed`; null when there are too many to be kept, or none. */
+  untracked: string[] | null;
 }
 
 /** Starts the `questionId` of a permission request: it is answered in its conversation, never through the run. */
@@ -174,4 +194,8 @@ export type StepEnd =
   | { outcome: 'failed'; summary: string | null; reason: string | null }
   /** `questionId` tells one question of a row from the next; hearing of the same one again keeps it. */
   | { outcome: 'question'; questionId: string; question: string }
-  | { outcome: 'no_report' | 'error'; reason: string };
+  /**
+   * `reason`: the hub's words, which follow the word for the outcome. `agentText`: what an agent, or the program it runs
+   * in, wrote, which follows them.
+   */
+  | { outcome: 'no_report' | 'error'; reason: string | null; agentText?: string };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { keptWorktreeSchema } from '../keptWorktree';
 import { apiErrorSchema, invalidRequestSchema, okSchema } from '../common';
 import { EFFORTS, EXECUTION_HARNESSES, PERMISSION_MODES } from '../executionSettings';
 import type { RouteDefinition } from '../route';
@@ -237,6 +238,14 @@ export const automationFireSchema = z.object({
   unattendedAuthor: z.string().nullable(),
   /** The fire a person had run again. */
   rerunOf: z.number().nullable(),
+  /**
+   * What the hub did with the worktree of a fire that ended with its run done: removed it as it held nothing, or kept it for
+   * `code`. Null while that is not known, and for a fire whose worktree it does not clear.
+   */
+  worktree: z.discriminatedUnion('state', [
+    z.object({ state: z.literal('removed') }),
+    z.object({ state: z.literal('kept'), code: keptWorktreeSchema.shape.code, detail: z.string().nullable() }),
+  ]).nullable(),
 });
 
 const trialPreviewSchema = automationPreviewSchema.pick({ automation: true, workflow: true, steps: true, target: true, issueRepository: true, contents: true, problems: true }).extend({
@@ -358,7 +367,8 @@ export const automationRouteContract = {
     summary: 'The fires of an automation, newest first. `before` is the `nextBefore` of the page before.',
     params,
     query: z.object({ limit: z.string().regex(/^([1-9]|[1-9][0-9]|100)$/).optional(), before: idText.optional() }),
-    response: z.object({ fires: z.array(automationFireSchema), nextBefore: z.number().nullable() }),
+    // `worktreesLeft`: the folders of fires that are over that are not seen to be gone.
+    response: z.object({ fires: z.array(automationFireSchema), nextBefore: z.number().nullable(), worktreesLeft: z.number() }),
     errors,
     validateInput: true,
   },

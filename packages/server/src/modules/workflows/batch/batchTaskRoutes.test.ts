@@ -15,7 +15,7 @@ import { SqliteProjectServerRepository } from '../../projects/SqliteProjectServe
 import { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import { SqliteExecutionLogRepository } from '../../tasks/SqliteExecutionLogRepository';
 import { SqliteTaskRepository } from '../../tasks/SqliteTaskRepository';
-import { TaskCleanupService } from '../../tasks/TaskCleanupService';
+import { TaskCleanupService, type TaskCleanupDeps } from '../../tasks/TaskCleanupService';
 import tasksRoutes, { type TasksRouteOptions } from '../../tasks/routes';
 import { SqliteTaskTokenRepository } from '../../tasks/tokens/SqliteTaskTokenRepository';
 import { ThreadConversations } from '../../threads/ThreadConversations';
@@ -37,7 +37,7 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     return mapped ? reply.status(mapped.status).send(mapped.body) : reply.send(err);
   });
   const windows = new SqliteWindowRepository(harness.db);
-  await app.register(tasksRoutes, {
+  const options = {
     taskRepo: new SqliteTaskRepository(harness.db, new SqliteTaskTokenRepository(harness.db)),
     serverRepo: harness.serverRepo,
     worktreeServiceFactory: { create: (transport: never) => new RemoteWorktreeService(transport) },
@@ -55,6 +55,9 @@ async function request(method: 'DELETE' | 'PUT', taskId: number, payload?: objec
     threadConversations: new ThreadConversations(harness.db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
     folders: new FolderGuard(harness.db, async () => true),
+  };
+  await app.register(tasksRoutes, {
+    ...options, taskCleanupService: new TaskCleanupService(options as unknown as TaskCleanupDeps),
   } as unknown as TasksRouteOptions);
   const answer = await app.inject({ method, url: `/api/tasks/${taskId}`, ...(payload && { payload }) });
   await app.close();

@@ -26,6 +26,8 @@ export interface NewStepsRun {
   baseBranch: string;
   /** The worktree of an earlier run it goes on in; null: it makes its own. */
   worktree: { path: string; branch: string } | null;
+  /** The profile chosen for the steps that name none; null where the start chose none (an automation's). */
+  defaultProfile: string | null;
   request: { id: string; hash: string };
   snapshot: RunSnapshot;
 }
@@ -110,9 +112,10 @@ export class SqliteRunRepository {
       const runId = createRun(this.db, () => {
         const inserted = this.db.prepare(`
           INSERT INTO runs (task_id, number, engine, status, started_at, server_name, base_branch, worktree_path, worktree_branch,
-            start_request_id, start_request_hash)
-          SELECT id, ${nextRunNumberSql('tasks.id')}, 'steps', 'running', datetime('now'), ?, ?, ?, ?, ?, ? FROM tasks WHERE id = ?
-        `).run(made.serverName, made.baseBranch, made.worktree?.path ?? null, made.worktree?.branch ?? null, made.request.id, made.request.hash, taskId);
+            start_request_id, start_request_hash, default_profile)
+          SELECT id, ${nextRunNumberSql('tasks.id')}, 'steps', 'running', datetime('now'), ?, ?, ?, ?, ?, ?, ? FROM tasks WHERE id = ?
+        `).run(made.serverName, made.baseBranch, made.worktree?.path ?? null, made.worktree?.branch ?? null, made.request.id, made.request.hash,
+          made.defaultProfile, taskId);
         if (inserted.changes === 0) throw new Error(`Task ${taskId} is gone`);
         return Number(inserted.lastInsertRowid);
       });
@@ -134,6 +137,13 @@ export class SqliteRunRepository {
     return row ?? null;
   }
 
+  /** The profile a workflow run was started with; null when that is not known. */
+  startProfile(run: RunRef): string | null {
+    const row = this.db.prepare('SELECT default_profile AS profile FROM runs WHERE id = ? AND task_id = ?')
+      .get(run.runId, run.taskId) as { profile: string | null } | undefined;
+    return row?.profile ?? null;
+  }
+
   /** The newest run of the task whose worktree was made. */
   lastWorktree(taskId: number): { path: string; branch: string; serverName: string | null; skipPr: boolean | null } | null {
     const row = this.db.prepare(
@@ -151,6 +161,33 @@ export class SqliteRunRepository {
   hasPullRequest(taskId: number, branch: string): boolean {
     return this.db.prepare('SELECT 1 FROM runs WHERE task_id = ? AND worktree_branch = ? AND pr_url IS NOT NULL LIMIT 1')
       .get(taskId, branch) !== undefined;
+  }
+
+  /**
+   * What the run's worktree was made from: the commit (null when this run made none, or before it was kept), and whether
+   * its branch was made with it (false also where that is not known).
+   */
+  worktreeStart(runId: number): { commit: string | null; madeBranch: boolean } {
+    const row = this.db.prepare('SELECT worktree_base_commit AS commitId, worktree_made_branch AS made FROM runs WHERE id = ?')
+      .get(runId) as { commitId: string | null; made: number | null } | undefined;
+    return { commit: row?.commitId ?? null, madeBranch: row?.made === 1 };
+  }
+
+  /** Whether a run of another task works, or worked, on the branch. */
+  branchOfAnotherTask(taskId: number, branch: string): boolean {
+    return this.db.prepare('SELECT 1 FROM runs WHERE task_id != ? AND worktree_branch = ? LIMIT 1').get(taskId, branch) !== undefined;
+  }
+
+  /**
+   * Takes a worktree that has been removed off the task's workflow runs, so that nothing goes on in it or points at it.
+   * Its branch stays written down.
+   */
+  forgetWorktree(taskId: number, path: string): void {
+    const found = this.db.prepare("SELECT id FROM runs WHERE task_id = ? AND engine = 'steps' AND worktree_path = ?")
+      .all(taskId, path) as Array<{ id: number }>;
+    for (const { id } of found) {
+      writeStepsRun(this.db, { taskId, runId: id }, () => this.db.prepare('UPDATE runs SET worktree_path = NULL, worktree_planned_branch = NULL WHERE id = ?').run(id));
+    }
   }
 
   /** The branch the run of `lastWorktree` started from. */

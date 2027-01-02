@@ -1,3 +1,4 @@
+import type { StepFiles } from '@azito/contract';
 export type StepState = 'running' | 'confirm' | 'done' | 'failed' | 'cancelled';
 
 /** `accepted_unchecked`: a person let the step be done although the hub did not find it so. */
@@ -31,6 +32,10 @@ export interface StepRow {
   pushCheck: PushCheckState | null;
   /** The agent was told what its push step lacks; it is told once. */
   pushTold: boolean;
+  /** Where the worktree was when a push step was handed over; null when that is not known. */
+  pushBase: string | null;
+  /** Null: nothing is known of the files, which does not say there are none. */
+  files: StepFiles | null;
 }
 
 export type StepAction =
@@ -39,7 +44,7 @@ export type StepAction =
   /** Record a step nothing can carry out, to wait for a person. */
   | { type: 'hold'; stepId: string; attempt: number; reason: string; causes: number[] }
   /** A failed row has no retry left: a person decides. */
-  | { type: 'confirm'; rowId: number; reason: string }
+  | { type: 'confirm'; rowId: number }
   /** A successful partner of a failed step does not wait for an approval. */
   | { type: 'settle'; rowId: number }
   | { type: 'finish' };

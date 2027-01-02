@@ -113,16 +113,16 @@ describe('skipped fires said as one', () => {
 });
 
 describe('reading again over what is held', () => {
-  const held = { fires: [aFire(3), aFire(2), aFire(1, { state: 'waiting_approval' })], nextBefore: null };
+  const held = { fires: [aFire(3), aFire(2), aFire(1, { state: 'waiting_approval' })], nextBefore: null, worktreesLeft: 0 };
 
   it('takes what is new and what changed, and keeps the older ones', () => {
-    const merged = mergeNewest(held, { pages: { fires: [aFire(4), aFire(3, { state: 'failed' })], nextBefore: 3 }, singles: [aFire(1, { state: 'cancelled' })] });
+    const merged = mergeNewest(held, { pages: { fires: [aFire(4), aFire(3, { state: 'failed' })], nextBefore: 3, worktreesLeft: 1 }, singles: [aFire(1, { state: 'cancelled' })] });
     expect(merged.fires.map((fire) => [fire.id, fire.state])).toEqual([[4, 'ended'], [3, 'failed'], [2, 'ended'], [1, 'cancelled']]);
     expect(merged.nextBefore).toBeNull();
   });
 
   it('lets go of what it held when what was read does not reach it', () => {
-    const merged = mergeNewest(held, { pages: { fires: [aFire(9), aFire(8)], nextBefore: 8 }, singles: [] });
-    expect(merged).toEqual({ fires: [aFire(9), aFire(8)], nextBefore: 8 });
+    const merged = mergeNewest(held, { pages: { fires: [aFire(9), aFire(8)], nextBefore: 8, worktreesLeft: 0 }, singles: [] });
+    expect(merged).toEqual({ fires: [aFire(9), aFire(8)], nextBefore: 8, worktreesLeft: 0 });
   });
 });

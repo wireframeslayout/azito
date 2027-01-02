@@ -17,6 +17,7 @@ import type { AutomationFire, FireInput } from './AutomationFire';
 import type { Automation, AutomationAudit } from './Automation';
 import type { AutomationFireThreads } from './AutomationFireThreads';
 import type { AutomationOutcomes, FireResult } from './AutomationOutcomes';
+import type { AutomationWorktreeCleanup } from './AutomationWorktreeCleanup';
 import { checkDueFire, refusalNow, type DueCheckDeps, type DueVerdict } from './checkDueFire';
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
@@ -32,6 +33,8 @@ export interface AutomationFireRunnerDeps {
   threads: Pick<SqliteThreadRepository, 'find'>;
   fireThreads: Pick<AutomationFireThreads, 'make' | 'putAway' | 'putAwayUnused'>;
   outcomes: Pick<AutomationOutcomes, 'record' | 'changed'>;
+  /** Clears away the worktree of a fire that ended with its run done. */
+  cleanup: Pick<AutomationWorktreeCleanup, 'enqueue' | 'recover' | 'close'>;
   /** What a fire is held to before it is started. */
   check: DueCheckDeps;
   starter: Pick<WorkflowRunStarter, 'startFromSnapshot' | 'stop'>;
@@ -95,11 +98,14 @@ export class AutomationFireRunner {
   close(): void {
     this.closed = true;
     if (this.timer) clearInterval(this.timer);
+    this.deps.cleanup.close();
   }
 
   /** Takes up each fire not ended. One that takes long holds up neither the others nor the next look at them. */
   async recover(): Promise<void> {
     if (this.closed) return;
+    // Not waited for: a removal holds up no start.
+    void this.deps.cleanup.recover();
     await Promise.all(this.deps.fires.unfinished().filter(({ id }) => !this.takenUp.has(id)).map((fire) => this.takeUp(fire)));
   }
 
@@ -218,9 +224,14 @@ export class AutomationFireRunner {
       // A thread put away after its run had finished says `archived` of it.
       const completed = status === 'review' || (status === 'archived' && !byPerson && rows.length > 0);
       const result: FireResult = completed ? 'success' : byPerson ? 'neither' : 'failure';
-      this.deps.outcomes.record(fire, result, () => (completed
-        ? this.deps.fires.setEnded(fire.id, 'completed', null)
-        : this.deps.fires.setEnded(fire.id, 'stopped', byPerson ? 'stopped_by_user' : 'stopped_by_hub')));
+      let due = false;
+      this.deps.outcomes.record(fire, result, () => {
+        if (!completed) return this.deps.fires.setEnded(fire.id, 'stopped', byPerson ? 'stopped_by_user' : 'stopped_by_hub');
+        due = this.deps.fires.setEnded(fire.id, 'completed', null);
+        if (due) this.deps.fires.setCleanupDue(fire.id, new Date(this.deps.now()).toISOString());
+        return due;
+      });
+      if (due) this.deps.cleanup.enqueue(fire.id);
     }
     this.changed(fire.automationId);
   }

@@ -2,7 +2,7 @@ import type { TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, BatchStart, PartnerStart, StepRuntime, StepStart, TreeReport, PushAsked } from '../StepRuntime';
 
 /** A partner that only writes down what it is asked. `failStart` / `failAnswer` / `failCancel` make it refuse. */
 export class FakeStepRuntime implements StepRuntime {
@@ -24,7 +24,7 @@ export class FakeStepRuntime implements StepRuntime {
   onRelease: (stepRowId: number) => Promise<void> = async () => undefined;
   /** The rows the worktree was compared for. */
   readonly compared: number[] = [];
-  changes: (stepRowId: number) => Promise<string | null> = async () => null;
+  changes: (stepRowId: number) => Promise<TreeReport | null> = async () => null;
   now: TreeState | null = null;
 
   /** The runs whose push was checked. */
@@ -34,7 +34,10 @@ export class FakeStepRuntime implements StepRuntime {
   /** What the real runtime writes with the message it hands over. */
   onTell: (stepRowId: number) => Promise<void> = async () => undefined;
 
-  async checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+  readonly pushAsked: PushAsked[] = [];
+
+  async checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    this.pushAsked.push(asked);
     this.pushChecks.push(run.runId);
     return this.push(calledOff);
   }
@@ -68,6 +71,10 @@ export class FakeStepRuntime implements StepRuntime {
     await this.onRelease(stepRowId);
   }
 
+  async letGoAtRest(): Promise<boolean> {
+    return true;
+  }
+
   async releaseAfterStep(stepRowId: number): Promise<void> {
     this.releasedAfterStep.push(stepRowId);
     await this.onRelease(stepRowId);
@@ -83,7 +90,7 @@ export class FakeStepRuntime implements StepRuntime {
     return this.now;
   }
 
-  async treeChanges(_run: RunRef, stepRowId: number, _calledOff: AbortSignal): Promise<string | null> {
+  async treeChanges(_run: RunRef, stepRowId: number, _calledOff: AbortSignal): Promise<TreeReport | null> {
     this.compared.push(stepRowId);
     return this.changes(stepRowId);
   }

@@ -219,7 +219,8 @@
     "fork_unchecked": "選んだ返事から分かれたことを、まだ確かめられていません（元の会話の記録を読めないことがあります）。チャットではこのまま続けられます。",
     "fork_source_missing": "元の会話の記録が見つからないため、始められません。",
     "fork_point_missing": "選んだ返事から分かれなかったため停止しました。",
-    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。"
+    "fork_incomplete": "会話の引き継ぎが途中で切れたため停止しました。",
+    "folder_removed": "作業フォルダーは片付けました。新しい会話で始めてください。"
   },
   "firstMessage": "最初の発言",
   "firstMessagePlaceholder": "空のまま始めることもできます",

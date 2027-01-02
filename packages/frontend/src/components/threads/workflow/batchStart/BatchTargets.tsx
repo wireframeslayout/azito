@@ -85,6 +85,9 @@ export default function BatchTargets(props: BatchTargetsProps) {
               ? t('workflow.batchStart.gone', { names: [batch.notice.threadId, ...batch.notice.others].map((id) => `#${id}`).join(', ') })
               : t('workflow.batchStart.unlinked', { name: titleOf(batch.notice.threadId), others: batch.notice.others.map(titleOf).join(', ') })}
             />
+            {!!batch.notice.unlinked?.length && (
+              <p className="workflow-meta"><VisibleText text={t('workflow.batchStart.goneUnlinked', { names: batch.notice.unlinked.map(titleOf).join(', ') })} /></p>
+            )}
           </Notice>
         )}
       </div>

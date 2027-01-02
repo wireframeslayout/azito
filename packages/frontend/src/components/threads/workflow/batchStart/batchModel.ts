@@ -77,11 +77,18 @@ export function change(selection: BatchSelection, threadId: number, patch: Parti
   return { ...selection, items: selection.items.map((item) => (item.threadId === threadId ? { ...item, ...patch } : item)) };
 }
 
+/** The sub-threads that can be chosen: those a batch before worked on are not taken in where they cannot. */
+export const choosable = (candidates: readonly BatchCandidate[]): ReadonlySet<number> => (
+  new Set(candidates.filter((item) => item.unavailable === null).map((item) => item.threadId))
+);
+
 /**
  * Takes in the sub-threads of the batch before that are still there and were not left out, with what they waited for as far
  * as that makes no circle with what is chosen. The same selection when there is nothing to take in.
  */
-export function takePrevious(selection: BatchSelection, previous: readonly PreviousItem[], known: ReadonlySet<number>): BatchSelection {
+export function takePrevious(
+  selection: BatchSelection, previous: ReadonlyArray<Pick<PreviousItem, 'threadId' | 'after'>>, known: ReadonlySet<number>,
+): BatchSelection {
   const fresh = previous.filter((item) => (
     known.has(item.threadId) && !itemOf(selection.left, item.threadId) && !itemOf(selection.items, item.threadId)
   ));

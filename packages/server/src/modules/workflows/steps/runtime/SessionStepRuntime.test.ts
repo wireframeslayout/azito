@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { SqliteRunStepRepository } from '../SqliteRunStepRepository';
 import { OPERATOR_PRINCIPAL } from '../../../../shared/auth/Principal';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
@@ -445,6 +446,35 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     expect(() => report(a)).toThrow('No step waits for this report');
   });
 
+  it('ends the processes of a stopped step once it has stopped, keeps its record, and starts one again for what is said next', async () => {
+    await start();
+    const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    await execution.runner.stop(run);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the process of the stopped step to end');
+    expect(rowOf('a')).toMatchObject({ state: 'cancelled', reason: 'stopped_by_user' });
+    const { session, turns } = harness.sessions.service.detail(a.sessionId!);
+    expect([session.id, turns.length]).toEqual([a.sessionId, 1]);
+
+    const id = randomUUID();
+    await harness.sessions.service.send(a.sessionId!, { id, text: 'and now?', kind: 'typed' });
+    await stepsUntil(() => harness.sessions.service.commandState(id) !== null && deliveries(fixture, id) === 1, 'the next message to be handed over');
+    expect(liveClaudes(fixture)).toHaveLength(1);
+  });
+
+  it('ends the process behind a confirmation that is stopped', async () => {
+    await start();
+    const run = makeRun([step('a', [], { confirm: true })], { a: '' });
+    await execution.runner.begin(run);
+    const a = await handedOver('a');
+    report(a);
+    await stateIs('a', 'confirm');
+    expect(liveClaudes(fixture)).toHaveLength(1);
+    await execution.runner.stop(run);
+    await stepsUntil(() => liveClaudes(fixture).length === 0, 'the process to end');
+  });
+
   it('waits for a place instead of failing', async () => {
     await start({ maxChatsOf: () => 1 });
     const run = makeRun([step('a', [], { profiles: ['p1', 'p2'] })], { a: `hold:${flag('a')}{{selfReview.attempt}}` });
@@ -452,6 +482,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await stepsUntil(() => rows().some((row) => row.reason === 'waiting_for_place'), 'one partner to wait');
     const waiting = rows().find((row) => row.reason === 'waiting_for_place')!;
     expect(waiting.state).toBe('running');
+    // The hub's own word: not to be shown as what an agent wrote.
+    expect(new SqliteRunStepRepository(harness.db).reasonParts(waiting.id)).toEqual([{ hub: 'waiting_for_place', agent: null }]);
     const other = rows().find((row) => row.id !== waiting.id)!;
     await handedOver('a', other.lane);
     report(rowOf('a', other.lane)!);
@@ -917,6 +949,11 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       git('commit', '-m', 'files');
     });
 
+    /** What the latest row of the step says was changed: its files, and where the branch and the commit went. */
+    const changedIn = (stepId: string): string => JSON.stringify(
+      (harness.db.prepare('SELECT files FROM run_steps WHERE step_id = ? ORDER BY id DESC').get(stepId) as { files: string }).files,
+    );
+
     /** Step a, held while `act` is done in its worktree, then reported done. */
     async function runActing(act: (cwd: string) => void): Promise<RunRef> {
       const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
@@ -940,8 +977,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await start();
       const run = await runActing(act);
       await stateIs('a', 'confirm');
-      expect(rowOf('a')!.reason).toContain('書かないステップがファイルを変えた');
-      expect(rowOf('a')!.reason).toContain(named);
+      expect(rowOf('a')!.reason).toBe('read_only_changed');
+      expect(changedIn('a')).toContain(named);
       expect(runStatus(run)).toBe('phase_review');
     });
 
@@ -964,7 +1001,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(second);
       release('a');
       await stepsUntil(() => rowOf('a')!.attempt === 2 && rowOf('a')!.state === 'confirm', 'the second look');
-      expect(rowOf('a')!.reason).toContain('kept.txt');
+      expect(changedIn('a')).toContain('kept.txt');
 
       fs.rmSync(flag('a'));
       await sendBack(rowOf('a')!);
@@ -990,7 +1027,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(await handedOver('b'));
       release('b');
       await stateIs('b', 'confirm');
-      expect(rowOf('b')!.reason).toContain('kept.txt');
+      expect(changedIn('b')).toContain('kept.txt');
     });
 
     it('goes on when only ignored output was made', async () => {
@@ -1017,7 +1054,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(rowOf('a')!);
       release('a');
       await stateIs('a', 'confirm');
-      expect(rowOf('a')!.reason).toContain('kept.txt');
+      expect(changedIn('a')).toContain('kept.txt');
     });
 
     it('takes the tools that write files from the conversation for as long as its step does not write', async () => {

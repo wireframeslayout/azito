@@ -23,6 +23,7 @@ const KEPT = new Set([
   'azito-hotkeys',
   'azito-hotkeys-chord-ms',
   'azito-update-dismissed',
+  'azito-update-watched',
   'azito-md-view-mode',
   'azito-editor-vim-mode',
   'azito:chat-defaults',

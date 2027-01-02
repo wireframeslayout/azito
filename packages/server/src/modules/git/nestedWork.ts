@@ -1,5 +1,5 @@
 import { hostPathFor } from '@azito/shared';
-import type { IFileOps } from '../../shared/fs/fileOps';
+import { FileOpsError, type IFileOps } from '../../shared/fs/fileOps';
 import { isHostPathContained } from '../../shared/os/hostPath';
 import { keptFor, type KeptReason } from './keptReason';
 import type { WorktreeEntry } from './parseWorktreePorcelain';
@@ -16,8 +16,12 @@ export async function nestedWork(
   for (const { path } of worktrees) {
     if (await files.stat(path) === null) continue;
     // Both as the host spells them: git may print a short name or another case than `target` has.
-    const real = await files.realpath(path);
-    if (api.samePath(real, target) || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
+    // A worktree removed since it was listed (another one being cleared beside this) is no work inside this one.
+    const real = await files.realpath(path).catch((err: unknown) => {
+      if (err instanceof FileOpsError && err.code === 'NOT_FOUND') return null;
+      throw err;
+    });
+    if (real === null || api.samePath(real, target) || !isHostPathContained(files.platform, { target: real, allowedRoot: target })) continue;
     return keptFor('nested_worktree', `another worktree is inside it (${path})`, path);
   }
   const isRepository = async (folder: string) => await files.stat(api.join(folder, '.git'), { followLinks: false }) !== null;

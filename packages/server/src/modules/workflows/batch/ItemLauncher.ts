@@ -1,3 +1,5 @@
+import { conflictedBefore } from './applyMerge';
+import type { MergePort } from './MergePort';
 import { randomUUID } from 'crypto';
 import type { BatchSubChange } from '@azito/shared';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
@@ -11,6 +13,7 @@ import type { BatchWorkspace } from './batchWorkspace';
 import { childSnapshot, itemFingerprint, type ChildPlace } from './childSnapshot';
 import { fixRequest } from './fixRequest';
 import type { RunAttempt, RunItem } from './SqliteRunItemRepository';
+import { acceptedFiles } from '../steps/stepFiles';
 
 /** How many times in a row an item may be refused before a person is asked. */
 const REFUSALS_BEFORE_ASKING = 3;
@@ -18,6 +21,7 @@ const REFUSALS_BEFORE_ASKING = 3;
 export interface ItemLauncherDeps {
   state: BatchState;
   workspace: BatchWorkspace;
+  merge: Pick<MergePort, 'blockingUntracked'>;
   starter: () => Pick<WorkflowRunStarter, 'startFromSnapshot'>;
   /** Looks at the step's items again. */
   schedule(rowId: number): void;
@@ -113,7 +117,9 @@ export class ItemLauncher {
       // What was carried over and is done again is done with what is asked now.
       const asked = parent.snapshot!.batch!.items.find((each) => each.threadId === item.threadId)!;
       state.items.setFingerprint(item.id, itemFingerprint(parent.snapshot!, asked));
-      return state.items.insertAttempt(item.id, { kind: 'work', startRequestId: randomUUID(), baseCommit });
+      // The fix a person asked for again; without its worktree there is nothing it could be made in.
+      const fixing = baseCommit === null && state.items.latestAttempt(item.id)?.fixAgain;
+      return state.items.insertAttempt(item.id, { kind: fixing ? 'fix' : 'work', startRequestId: randomUUID(), baseCommit });
     });
     if (attempt) await this.launch(rowId, item, attempt);
   }
@@ -129,8 +135,11 @@ export class ItemLauncher {
       const now = await workspace.state(last.serverName, last.path);
       if (now.branch !== shown.branch) return `branch_changed: ${now.branch}`;
       if (now.head !== shown.head) return `head_changed: ${now.head}`;
+      // Only to be merged, it was shown with nothing uncommitted but what is accepted as it lies.
+      const accepted = shown.kind === 'merge' ? acceptedFiles(state.db, shown.childRunId) : new Set<string>();
+      const uncommittedNow = now.uncommittedFiles - now.untracked.filter((path) => accepted.has(path)).length;
       const uncommitted = shown.kind === 'continue' ? shown.uncommittedFiles : 0;
-      return now.uncommittedFiles === uncommitted ? null : `uncommitted_changed: ${uncommitted} -> ${now.uncommittedFiles}`;
+      return uncommittedNow === uncommitted ? null : `uncommitted_changed: ${uncommitted} -> ${uncommittedNow}`;
     } catch (err) {
       return `worktree_unreadable: ${redactGitUrlCredentials(messageOf(err))}`;
     }
@@ -198,18 +207,27 @@ export class ItemLauncher {
       if (!previous) throw new Error('worktree_missing: the worktree the attempt was to go on in is not there any more');
       place = { base: branch, continues: { path: previous.path, branch: previous.branch } };
     }
-    const made = childSnapshot(snapshot, asked, place, this.askedOf(snapshot.batch!, asked, attempt));
+    const made = childSnapshot(snapshot, asked, place, await this.askedOf(snapshot.batch!, asked, attempt));
     const { projectId } = state.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id = ?').get(parent.run.taskId) as { projectId: number };
     await starter().startFromSnapshot(item.threadId, {
       snapshot: made, projectId, fingerprint: hashRunSnapshot(made), serverName: made.target.server.name!, requestId: attempt.startRequestId,
     }, beforeCreate);
   }
 
+  /** The untracked files of the sub-thread's folder that taking the parent's commit in would write over. */
+  async blocking(fix: RunAttempt): Promise<string[]> {
+    const conflicted = conflictedBefore(this.deps.state.items.attempts(fix.itemId), fix);
+    return this.deps.merge.blockingUntracked(conflicted.childRunId!, conflicted.mergeInto!);
+  }
+
   /** Which workflow the attempt's run follows, and what it is asked to do. */
-  private askedOf(batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt): { copy: SnapshotWorkflowCopy; request: string } {
+  private async askedOf(
+    batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt,
+  ): Promise<{ copy: SnapshotWorkflowCopy; request: string }> {
     if (attempt.kind === 'work') return { copy: batch.child, request: asked.request };
-    const conflicted = this.deps.state.items.attempts(attempt.itemId)[attempt.number - 2];
-    const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request });
+    const conflicted = conflictedBefore(this.deps.state.items.attempts(attempt.itemId), attempt);
+    const blocking = await this.blocking(attempt);
+    const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request, blocking });
     return { copy: batch.fix, request };
   }
 

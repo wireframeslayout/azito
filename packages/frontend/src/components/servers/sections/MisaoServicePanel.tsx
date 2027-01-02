@@ -98,8 +98,8 @@ export function MisaoServicePanel({ onChanged }: MisaoServicePanelProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
         <span style={mutedStyle}>{t('misaoService.service')}</span>
-        {mode === 'other_task' || mode === 'unknown_task'
-          ? <Chip tone="orange">{t(`misaoService.${mode === 'other_task' ? 'otherTask' : 'unknownTask'}`)}</Chip>
+        {mode === 'other_task' || mode === 'unknown_task' || mode === 'other_install'
+          ? <Chip tone="orange">{t(`misaoService.${mode === 'unknown_task' ? 'unknownTask' : 'otherTask'}`)}</Chip>
           : chipState
           ? <Chip tone={STATE_CHIP[chipState].tone}>{t(`misaoService.${STATE_CHIP[chipState].key}`)}</Chip>
           : <Chip tone="orange">{t('misaoService.stateNotInstalled')}</Chip>}
@@ -108,6 +108,14 @@ export function MisaoServicePanel({ onChanged }: MisaoServicePanelProps) {
       </div>
 
       {(mode === 'other_task' || mode === 'unknown_task') && <Notice tone="warning">{t(`misaoService.${mode === 'other_task' ? (otherTaskRunning ? 'otherTaskRunning' : 'otherTaskDetail') : 'unknownTaskDetail'}`)}</Notice>}
+
+      {mode === 'other_install' && status.otherInstall && (
+        <Notice tone="warning">
+          {status.otherInstall.registered
+            ? t('misaoService.otherInstallDetail', { registered: status.otherInstall.registered, own: status.otherInstall.own })
+            : t('misaoService.unconfirmedInstallDetail', { own: status.otherInstall.own })}
+        </Notice>
+      )}
 
       {notices.map((notice) => (
         <Notice key={notice} tone={NOTICE_TONE[notice]} sub={t(`misaoService.notice.${notice}Sub`)}>

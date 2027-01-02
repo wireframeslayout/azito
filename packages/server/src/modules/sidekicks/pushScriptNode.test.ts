@@ -78,6 +78,8 @@ function setupRepo(): TestEnv {
 function runPush(env: TestEnv, extraEnv: Record<string, string | undefined>): { stdout: string; stderr: string; status: number } {
   const childEnv: Record<string, string | undefined> = {
     ...process.env,
+    // Run from the conversation of a workflow step, this would be set.
+    AZITO_COMMIT_TRACKED_ONLY: undefined,
     PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ''}`,
     NODE_OPTIONS: `--require ${JSON.stringify(path.join(fakeBin, 'fake-gh.cjs'))}`,
     GH_CALL_LOG: env.ghCallLog,
@@ -206,5 +208,77 @@ describe('push.mjs', () => {
     expect(stdout).toContain('=== Hub-proxied push mode ===');
     expect(git(env.workDir, ['ls-remote', '--heads', 'origin', 'task/42-feature']).trim()).toBe('');
     expect(git(env.workDir, ['log', '-1', '--format=%s']).trim()).toBe('feat: test change');
+  });
+});
+
+describe('push.mjs in a step of a workflow (AZITO_COMMIT_TRACKED_ONLY=1)', () => {
+  let env: TestEnv;
+  const TRACKED_ONLY = { AZITO_COMMIT_TRACKED_ONLY: '1', AZITO_SKIP_PR: '1' };
+  const write = (name: string, content = 'x\n'): void => {
+    fs.mkdirSync(path.dirname(path.join(env.workDir, name)), { recursive: true });
+    fs.writeFileSync(path.join(env.workDir, name), content);
+  };
+  const committed = (): string[] => git(env.workDir, ['diff', '--name-only', '-z', 'master', 'HEAD']).split('\0').filter((name) => name !== '').sort();
+
+  beforeEach(() => {
+    env = setupRepo();
+    write('gone.txt');
+    git(env.workDir, ['add', '-A']);
+    git(env.workDir, ['commit', '-m', 'second']);
+    git(env.workDir, ['push', 'origin', 'master']);
+    git(env.workDir, ['checkout', '-b', 'task/42-feature']);
+  });
+
+  afterEach(() => {
+    fs.rmSync(env.root, { recursive: true, force: true });
+  });
+
+  it('commits the tracked changes, removals included, and leaves untracked files where they are, named', () => {
+    write('README.md', 'changed\n');
+    fs.rmSync(path.join(env.workDir, 'gone.txt'));
+    write('pkg/__pycache__/a.pyc');
+    const { stdout, status } = runPush(env, TRACKED_ONLY);
+    expect(status).toBe(0);
+    expect(committed()).toEqual(['README.md', 'gone.txt']);
+    expect(fs.existsSync(path.join(env.workDir, 'pkg/__pycache__/a.pyc'))).toBe(true);
+    expect(stdout).toContain('NOT_ADDED: 1 untracked file(s) were not committed\n  pkg/__pycache__/a.pyc\n');
+  });
+
+  it('commits the new files that were named with git add, whatever their names are', () => {
+    const named = ['with space.txt', '日本語.txt', '-dash.txt', ...(process.platform === 'win32' ? [] : ['line\nbreak.txt'])];
+    for (const name of named) write(name);
+    write('left.log');
+    git(env.workDir, ['add', '--', ...named]);
+    const { stdout, status } = runPush(env, TRACKED_ONLY);
+    expect(status).toBe(0);
+    expect(committed()).toEqual([...named].sort());
+    expect(stdout).toContain('NOT_ADDED: 1 untracked file(s)');
+  });
+
+  it('succeeds with nothing to commit but untracked files, and shows only the first of many', () => {
+    for (let i = 0; i < 25; i += 1) write(`left-${String(i).padStart(2, '0')}.log`);
+    const { stdout, status } = runPush(env, TRACKED_ONLY);
+    expect(status).toBe(0);
+    expect(stdout).toContain('No changes to commit.');
+    expect(stdout).toContain('NOT_ADDED: 25 untracked file(s)');
+    expect(stdout).toContain('left-19.log\n  ... and 5 more');
+    expect(stdout).not.toContain('left-20.log');
+  });
+
+  it('looks at the whole worktree when run from a folder of it', () => {
+    write('README.md', 'changed\n');
+    write('sub/new.log');
+    const result = spawnSync(process.execPath, [PUSH_MJS], {
+      cwd: path.join(env.workDir, 'sub'),
+      env: { ...process.env, AZITO_COMMIT_MESSAGE: 'feat: from below', ...TRACKED_ONLY },
+    });
+    expect(result.status).toBe(0);
+    expect(committed()).toEqual(['README.md']);
+  });
+
+  it('commits everything as before without the variable', () => {
+    write('new.txt');
+    expect(runPush(env, { AZITO_SKIP_PR: '1' }).status).toBe(0);
+    expect(committed()).toEqual(['new.txt']);
   });
 });

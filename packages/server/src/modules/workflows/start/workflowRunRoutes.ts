@@ -1,5 +1,6 @@
 import type { FastifyPluginCallback, FastifyReply } from 'fastify';
 import { requireOperator } from '../../../shared/auth/requireOperator';
+import { answerUnlessGone } from '../../../shared/http/answerUnlessGone';
 import { registerRoute } from '../../../shared/http/registerRoute';
 import { ResourceExhaustedError } from '../../servers/resources/ResourceGuard';
 import { ThreadError } from '../../threads/Thread';
@@ -39,7 +40,8 @@ const workflowRunRoutes: FastifyPluginCallback<WorkflowRunRouteOptions> = (fasti
   ), options);
 
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs/preview', async (request, reply) => (
-    answer(reply, () => starter.preview(Number(request.params.id), request.body))
+    // One who changes a choice drops the preview under way: that is no failure to report.
+    answerUnlessGone(reply, () => answer(reply, () => starter.preview(Number(request.params.id), request.body)))
   ), { ...options, bodyLimit: BODY_LIMIT });
 
   registerRoute(fastify, 'POST /api/threads/:id/workflow-runs', async (request, reply) => answer(reply, async () => {

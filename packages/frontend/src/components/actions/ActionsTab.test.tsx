@@ -1506,3 +1506,24 @@ it('tells what a permission request is about after the name of the tool, as writ
   const title = document.querySelector('.action-row-title')!;
   expect(title).toHaveTextContent('Bash git pushU+000Arm -r buildU+202E');
 });
+
+describe('the narrow screen’s own way to the list', () => {
+  function ToList() {
+    const store = useActionStore();
+    return <button type="button" onClick={() => store.closeCover()}>to the list</button>;
+  }
+
+  // With no tabs of the screen here, the history is never told of the item: as in the moment after it is drawn.
+  it('closes the item over the list before the history holds it', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    hub.items = [confirmation(1)];
+    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><ToList /><ActionsTab isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    fireEvent.click(screen.getByText('Question 1', { selector: '.action-row-title' }));
+    await settle();
+    expect(screen.getByRole('region', { name: 'Detail' })).toBeInTheDocument();
+
+    await press('to the list');
+    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+  });
+});

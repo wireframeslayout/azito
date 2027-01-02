@@ -1,3 +1,4 @@
+import { prefixed, reasonPartsOf, renderReason } from './reasonParts';
 import { describe, expect, it } from 'vitest';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { decideNext } from './decideNext';
@@ -25,7 +26,7 @@ function scripted(
 
 function row(rows: readonly StepRow[], data: Pick<StepRow, 'stepId' | 'attempt' | 'lane' | 'state' | 'reason' | 'causedBy'>): StepRow {
   const id = rows.length + 1;
-  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, ...data };
+  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, pushBase: null, files: null, ...data };
 }
 
 function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
@@ -44,7 +45,9 @@ function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {
         })];
       }
     } else if (action.type === 'confirm') {
-      next = next.map((r) => (r.id === action.rowId ? { ...r, state: 'confirm', reason: action.reason } : r));
+      // As `applyDecision` writes it.
+      next = next.map((r) => (r.id === action.rowId
+        ? { ...r, state: 'confirm', reason: renderReason(prefixed('max_retries', reasonPartsOf(r.reason, null))) } : r));
     } else if (action.type === 'settle') {
       next = next.map((r) => (r.id === action.rowId ? { ...r, state: 'done' } : r));
     }
@@ -424,4 +427,13 @@ describe('decideNext', () => {
       everyOrder(steps, scripted(outcomes, [], answers));
     }
   }, 30_000);
+});
+
+describe('a reason whose writer an earlier version did not keep', () => {
+  it('stays of unknown writer when the hub says something before it, and reads the same', () => {
+    const parts = prefixed('max_retries', reasonPartsOf('something was said', null));
+    expect(parts).toEqual([{ hub: 'max_retries', agent: null, unknown: 'something was said' }]);
+    expect(reasonPartsOf(renderReason(parts), JSON.stringify(parts))).toEqual(parts);
+    expect(renderReason(parts)).toBe('max_retries: something was said');
+  });
 });

@@ -146,7 +146,7 @@ export function UpdateDropdown({ onStartUpdate, onCheckNow }: UpdateDropdownProp
           </button>
         </div>
         <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
-          {checking ? t('system.statusChecking') : status.latestDate ? `${t('system.lastChecked')}: ${formatLastChecked(status.latestDate)}` : ''}
+          {checking ? t('system.statusChecking') : status.latestDate ? t('system.lastChecked', { time: formatLastChecked(status.latestDate) }) : ''}
         </div>
       </div>
     </div>

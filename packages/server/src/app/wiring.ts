@@ -45,6 +45,7 @@ import { runAnnouncer } from '../modules/workflows/start/announceRun';
 import { WorkflowRunStarter } from '../modules/workflows/start/WorkflowRunStarter';
 import { AutomationFireApproval } from '../modules/automations/AutomationFireApproval';
 import { AutomationFireRunner } from '../modules/automations/AutomationFireRunner';
+import { AutomationWorktreeCleanup } from '../modules/automations/AutomationWorktreeCleanup';
 import { AutomationIssueWatch } from '../modules/automations/issues/AutomationIssueWatch';
 import { IssueBaseline } from '../modules/automations/issues/enableBaseline';
 import { SqliteAutomationIssueRepository } from '../modules/automations/issues/SqliteAutomationIssueRepository';
@@ -256,7 +257,7 @@ import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
-import { findRunningTasks } from '../modules/system/generation/activeWork';
+import { findRunningWork } from '../modules/system/generation/activeWork';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../shared/os/taskScheduler/schtasks';
@@ -953,7 +954,7 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
     pathsError = err instanceof Error ? err.message : String(err);
     console.warn(`[misao] the managed misao service is unavailable: ${pathsError}`);
   }
-  const serviceManager = createMisaoServiceManager(hostEnv, runCommand);
+  const serviceManager = createMisaoServiceManager(hostEnv, runCommand, paths?.prefix ?? null);
   return new MisaoServiceService({
     paths,
     ...(pathsError ? { pathsError } : {}),
@@ -983,8 +984,8 @@ function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv
 function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
-  const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
-  const hubService = createServiceManager(hostEnv, HUB_SERVICE, runCommand);
+  const hubService = createServiceManager(hostEnv, HUB_SERVICE, runCommand, resolveInstallPrefix(getBundleRoot()));
+  const deployModeDetector = new DeployModeDetector(launchedByTaskScheduler, hostEnv.arch, 'manager' in hubService ? hubService.manager : null);
   // Windows updates through a one-shot task of their own: the means to register and start it, resolved here once.
   const windowsUpdate: WindowsUpdateHost | null = hostEnv.platform === 'win32' && hostEnv.systemRoot
     ? { launcher: { client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv), guard: secretFileGuard, run: (spec) => runCommandSpec(spec, runHostOf(hostEnv)) }, systemRoot: hostEnv.systemRoot }
@@ -992,7 +993,7 @@ function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos
   const systemUpdateService = new SystemUpdateService(
     channelResolver, stateManager, deployModeDetector, dataPaths, repos.taskRepo, 'manager' in hubService ? hubService.manager : null,
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
-    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningTasks(db) },
+    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningWork(db) },
   );
   return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }
@@ -1456,6 +1457,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
   const workflowRunStarter = new WorkflowRunStarter({
     gitProvider: infra.gitProvider,
     folders: folderGuard,
+    db,
     ...runSources,
     items: new SqliteRunItemRepository(db),
     threads: repos.threadRepo,
@@ -1483,7 +1485,25 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
   });
-  const fireRunner = new AutomationFireRunner({
+  const worktreeCleanup: AutomationWorktreeCleanup = new AutomationWorktreeCleanup({
+    fires: automationFireRepo,
+    automations: automationRepo,
+    worktrees: taskCleanupService,
+    runs: repos.runRepo,
+    store: new SqliteStepsRunStore(db),
+    rows: new SqliteRunStepRepository(db),
+    steps: stepExecution.runner,
+    gate: appServices.threadGate,
+    // The runner is made below, from this.
+    isHeld: (automationId) => fireRunner.isHeld(automationId),
+    serverRepo: repos.serverRepo,
+    transportFactory: infra.transportFactory,
+    worktreeServiceFactory: infra.worktreeServiceFactory,
+    notificationBus: infra.notificationBus,
+    now: Date.now,
+    warn: (message) => console.warn(message),
+  });
+  const fireRunner: AutomationFireRunner = new AutomationFireRunner({
     fires: automationFireRepo,
     automations: automationRepo,
     threads: repos.threadRepo,
@@ -1507,6 +1527,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
       isBlocked: () => confirmationGate.blockedReason() !== null,
       now: Date.now,
     },
+    cleanup: worktreeCleanup,
     starter: workflowRunStarter,
     runs: repos.runRepo,
     store: new SqliteStepsRunStore(db),
@@ -1530,6 +1551,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     auditLog: repos.auditLogService,
     notificationBus: infra.notificationBus,
     preview: automationPreview,
+    cleanup: worktreeCleanup,
     issues: automationIssueRepo,
     baseline: issueBaseline,
     now: Date.now,

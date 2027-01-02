@@ -60,6 +60,10 @@ export class ScriptedMerge implements MergePort {
   during: () => Promise<void> = async () => undefined;
   midMerge = false;
 
+  async blockingUntracked(): Promise<string[]> {
+    return [];
+  }
+
   async parentInOperation(): Promise<boolean> {
     return this.midMerge;
   }
@@ -165,7 +169,8 @@ export async function startBatch(parent: number, asked: ReturnType<typeof item>[
   const snapshot = described.snapshot!;
   const fingerprint = hashRunSnapshot(snapshot);
   const run = deps.runs.startSteps(parent, {
-    serverName: 'local', baseBranch: 'main', worktree: null, request: { id: randomUUID(), hash: 'h' },
+    serverName: 'local', baseBranch: 'main', worktree: null, defaultProfile: null,
+    request: { id: randomUUID(), hash: 'h' },
     snapshot: { content: JSON.stringify(snapshot), fingerprint },
   });
   await execution.runner.kickoff(run);

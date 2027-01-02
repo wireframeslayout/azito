@@ -5,7 +5,7 @@ import { useLoaded } from '../../../../hooks/useLoaded';
 import { useThreadNotices } from '../useThreadNotices';
 import { loadBatchDraft, saveBatchDraft } from './batchDraft';
 import {
-  change, firstSeen, isTextUnseen, leaveOut, REQUEST_MAX, requestOf, select, takePrevious, textsOf,
+  change, choosable, firstSeen, isTextUnseen, leaveOut, REQUEST_MAX, requestOf, select, takePrevious, textsOf,
   type BatchSelection, type PreviousChoice, type PreviousItem,
 } from './batchModel';
 
@@ -25,12 +25,15 @@ interface BatchNotice {
   kind: 'left' | 'gone';
   threadId: number;
   others: number[];
+  /** With `gone`: those that waited for one of them. */
+  unlinked?: number[];
 }
 
 /**
  * The sub-threads chosen for a batch of the thread. `active`: the chosen workflow takes many; nothing is read otherwise.
+ * `seed`: those of the run that is gone on from, chosen at once, also while no preview can be read.
  */
-export function useBatchTarget(threadId: number, active: boolean) {
+export function useBatchTarget(threadId: number, active: boolean, seed?: ReadonlyArray<Pick<PreviousItem, 'threadId' | 'after'>>) {
   const [selection, setSelection] = useState<BatchSelection>(() => loadBatchDraft(threadId));
   const update = useCallback((next: (held: BatchSelection) => BatchSelection) => setSelection((held) => next(held)), []);
   useEffect(() => saveBatchDraft(threadId, selection), [threadId, selection]);
@@ -41,6 +44,19 @@ export function useBatchTarget(threadId: number, active: boolean) {
   const candidates = loaded.data ? loaded.data.items : null;
   const { refresh } = loaded;
   useThreadNotices((id) => active && (id === threadId || (candidates?.some((item) => item.threadId === id) ?? false)), refresh);
+
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!seed || !candidates || seeded.current) return;
+    seeded.current = true;
+    const known = new Set(candidates.map((item) => item.threadId));
+    update((held) => takePrevious(held, seed, choosable(candidates)));
+    // One that was deleted since is in nothing that could be chosen: said here, or it would go without a word.
+    const gone = seed.filter((item) => !known.has(item.threadId)).map((item) => item.threadId);
+    if (gone.length === 0) return;
+    const unlinked = seed.filter((item) => known.has(item.threadId) && item.after.some((id) => gone.includes(id))).map((item) => item.threadId);
+    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1), unlinked });
+  }, [seed, candidates, update]);
 
   const [previous, setPrevious] = useState<PreviousItem[]>([]);
   const [notice, setNotice] = useState<BatchNotice | null>(null);
@@ -73,7 +89,8 @@ export function useBatchTarget(threadId: number, active: boolean) {
     const gone = selection.items.filter((item) => !known.has(item.threadId)).map((item) => item.threadId);
     if (gone.length === 0) return;
     update((held) => gone.reduce((next, id) => leaveOut(next, id).selection, held));
-    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1) });
+    const unlinked = selection.items.filter((item) => known.has(item.threadId) && item.after.some((id) => gone.includes(id))).map((item) => item.threadId);
+    setNotice({ kind: 'gone', threadId: gone[0], others: gone.slice(1), unlinked });
   }, [candidates, adding, selection, update]);
 
   // What each request comes from is seen when it is first on the screen.
@@ -89,9 +106,8 @@ export function useBatchTarget(threadId: number, active: boolean) {
   /** Takes what a preview of what is chosen says of the batch before. */
   const follow = useCallback((batch: BatchPreview) => {
     setPrevious((held) => (JSON.stringify(held) === JSON.stringify(batch.previous) ? held : batch.previous));
-    const known = new Set(candidates?.map((item) => item.threadId));
     update((held) => {
-      let next = takePrevious(held, batch.previous, known);
+      let next = takePrevious(held, batch.previous, choosable(candidates ?? []));
       // A choice the sub-thread no longer offers cannot be taken back on the screen: it is dropped.
       for (const view of batch.items) {
         const chosen = next.items.find((item) => item.threadId === view.threadId)?.previous;

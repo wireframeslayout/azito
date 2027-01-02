@@ -6,6 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
+import { headMark, trackedSince, type HeadMark } from './trackedEver';
 import { containsTaskWorktreeStatusPath, createTaskWorktreeStatusPathMatcher, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
@@ -363,6 +364,16 @@ export class GitDiffService {
   /** What differs from `before` in that working tree; null when nothing does. */
   async getTreeChanges(srv: ServerConfig, requestedDirPath: string, before: TreeState, calledOff?: AbortSignal): Promise<TreeChanges | null> {
     return this.readTree(srv, requestedDirPath, calledOff, (reader) => treeChangesSince(reader, before));
+  }
+
+  /** Where the HEAD of that working tree stands, to be asked later what was tracked since. */
+  async getHeadMark(srv: ServerConfig, requestedDirPath: string): Promise<HeadMark | null> {
+    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => headMark(gitFor(root).git));
+  }
+
+  /** Of `paths`, those git tracks or has had in a commit since `mark`; all where that cannot be told. */
+  async getTrackedSince(srv: ServerConfig, requestedDirPath: string, mark: HeadMark | null, paths: readonly string[]): Promise<Set<string>> {
+    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => trackedSince(gitFor(root).git, mark, paths));
   }
 
   /**

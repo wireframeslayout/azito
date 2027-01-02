@@ -17,6 +17,15 @@ export function chromiumBinaryGlob(osName: string): string {
   return '"$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome';
 }
 
+/** The browser revision required by the Playwright package bundled with this hub. */
+export function getPlaywrightChromiumRevision(): string {
+  const req = createRequire(__filename);
+  const { chromium } = req('playwright') as { chromium: { executablePath(): string } };
+  const match = chromium.executablePath().match(/chromium-(\d+)/);
+  if (!match) throw new Error('Playwright Chromium revision not found');
+  return match[1];
+}
+
 /**
  * Shell snippet printing the first existing Chromium executable, or nothing.
  *
@@ -25,11 +34,31 @@ export function chromiumBinaryGlob(osName: string): string {
  * arguments and then prints as separate lines — `head -1` would return a
  * fragment of the path. Loop expansion keeps each match a single word.
  */
-export function findChromiumBinaryCommand(osName: string): string {
+export function findChromiumBinaryCommand(osName: string, revision?: string): string {
+  const chromiumPath = revision ? `chromium-${revision}` : 'chromium-*';
+  if (osName === 'Windows_NT') {
+    // PowerShell. Playwright's folder is `chrome-win64` (`chrome-win` before its Chrome for Testing builds).
+    return [
+      `$found = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'ms-playwright') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '${chromiumPath}' }`,
+      "foreach ($folder in $found) { foreach ($sub in 'chrome-win64', 'chrome-win') { $p = Join-Path $folder.FullName (Join-Path $sub 'chrome.exe'); if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p; exit 0 } } }",
+    ].join('\n');
+  }
   // Trailing `:` forces exit 0. With no match the loop ends on a failed `[ -x ]`,
   // and local/agent transports turn a non-zero exit into a thrown error — "no
   // browser installed" has to read as an empty result, not a failure.
-  return `for p in ${chromiumBinaryGlob(osName)}; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
+  return `for p in "$HOME"/.cache/ms-playwright/${chromiumPath}/chrome-linux*/chrome "$HOME"/Library/Caches/ms-playwright/${chromiumPath}/chrome-mac*/*.app/Contents/MacOS/*; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
+}
+
+/**
+ * What the probe prints: the required revision when it is there, else any Chromium there is (an older revision beside the
+ * required one must not hide it), else nothing. `revision` null: only whether there is any.
+ */
+export async function probeChromium(exec: (command: string) => Promise<{ stdout: string }>, osName: string, revision: string | null): Promise<string> {
+  if (revision !== null) {
+    const { stdout } = await exec(findChromiumBinaryCommand(osName, revision));
+    if (stdout.trim()) return stdout;
+  }
+  return (await exec(findChromiumBinaryCommand(osName))).stdout;
 }
 
 /**

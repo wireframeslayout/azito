@@ -21,6 +21,7 @@ import type { SqliteAutomationIssueRepository } from './issues/SqliteAutomationI
 import type { SqliteAutomationFireRepository } from './SqliteAutomationFireRepository';
 import { isTimeZone, nextRunAt } from './nextRunAt';
 import { READ_REQUEST_MS, readFailure } from './issues/readOpenIssues';
+import type { AutomationWorktreeCleanup } from './AutomationWorktreeCleanup';
 import { recordDueTime } from './recordDueTime';
 import type { SqliteAutomationRepository } from './SqliteAutomationRepository';
 
@@ -31,6 +32,7 @@ export interface AutomationServiceDeps extends SettingsCheckDeps {
     'find' | 'page' | 'markSeen' | 'nextNumber' | 'insertDue' | 'setSkipped' | 'unstartedDue' | 'cancelUnstartedDue' | 'adoptWaiting'>;
   runner: Pick<AutomationFireRunner, 'locked' | 'hold' | 'atWork' | 'runOf' | 'callOff' | 'stopAndSettle' | 'discard'>;
   issues: Pick<SqliteAutomationIssueRepository, 'baselineTarget' | 'writeBaseline'>;
+  cleanup: Pick<AutomationWorktreeCleanup, 'settled' | 'worktreesLeft'>;
   baseline: Pick<IssueBaseline, 'keys'>;
   threads: Pick<SqliteThreadRepository, 'find' | 'create' | 'keepWithoutConversations'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
@@ -213,6 +215,10 @@ export class AutomationService {
     for (;;) {
       const toStop = await this.deps.runner.locked(id, async () => {
         const automation = this.require(id);
+        // Before anything is called off: the record of a removal under way must not go with the automation.
+        if (!await this.deps.cleanup.settled(id)) {
+          throw new AutomationError(409, 'worktree_cleanup_running', 'A working folder is being cleared away: wait a moment and delete again');
+        }
         const atWork = this.deps.runner.atWork(id);
         if (atWork.length > 0 && running === undefined) {
           throw new AutomationError(409, 'automation_has_running', 'Runs of the automation are at work: stop them or keep them going', { fires: atWork.map(fireView) });
@@ -229,12 +235,13 @@ export class AutomationService {
     }
   }
 
-  fires(id: number, limit: number, before: number | null): { fires: AutomationFireView[]; nextBefore: number | null } {
+  fires(id: number, limit: number, before: number | null): { fires: AutomationFireView[]; nextBefore: number | null; worktreesLeft: number } {
     this.require(id);
+    const worktreesLeft = this.deps.cleanup.worktreesLeft(id);
     // One more than asked for says whether there is a page after this one.
     const found = this.deps.fires.page(id, limit + 1, before);
     const page = found.slice(0, limit);
-    return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null };
+    return { fires: page.map(fireView), nextBefore: found.length > limit ? page[page.length - 1].id : null, worktreesLeft };
   }
 
   /** `seen`: the state the person was shown; in another, what they agreed to is not what would be done. */

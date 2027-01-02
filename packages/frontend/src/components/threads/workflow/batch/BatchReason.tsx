@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { VisibleText } from '../../../ui';
-import { readBatchReason } from '../reasonText';
+import { NAMING_FILES, readBatchReason } from '../reasonText';
 
 interface BatchReasonProps {
   reason: string;
@@ -21,7 +21,7 @@ export default function BatchReason({ reason, withNext, retrying = false }: Batc
     <div className="batch-reason">
       {words.length > 0 && <p className="batch-reason-said">{words.map((word) => t(`workflow.batch.reason.${word}`)).join(' ')}</p>}
       {withNext && main !== null && <p className="batch-reason-next">{t(`workflow.batch.next.${retrying && main === 'start_refused' ? 'start_refused_retrying' : main}`)}</p>}
-      {quoted !== '' && (words.length === 0
+      {quoted !== '' && (words.length === 0 || words.some((word) => NAMING_FILES.has(word))
         ? <p className="batch-reason-said"><VisibleText text={quoted} /></p>
         : (
           <details className="batch-reason-original">

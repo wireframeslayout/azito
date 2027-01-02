@@ -21,6 +21,8 @@ import { SqliteTaskRepository } from '../tasks/SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from '../tasks/tokens/SqliteTaskTokenRepository';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import tasksRoutes, { type TasksRouteOptions } from '../tasks/routes';
+import { TaskCleanupService, type TaskCleanupDeps } from '../tasks/TaskCleanupService';
+import { UNGUARDED_FOLDERS } from '../tasks/testing/unguardedFolders';
 import { ThreadConversations } from '../threads/ThreadConversations';
 import { EXECUTION_ROUTES } from '../system/generation/executionGate';
 import { SqliteWindowRepository } from '../windows/SqliteWindowRepository';
@@ -119,7 +121,7 @@ async function deleteThread(threadId: number, query = '') {
   const projectRepo = new SqliteProjectRepository(db, new SqliteWindowRepository(db));
   const routes = Fastify();
   routes.addHook('onRequest', async (request) => { request.principal = OPERATOR_PRINCIPAL; });
-  await routes.register(tasksRoutes, {
+  const options = {
     taskRepo: new SqliteTaskRepository(db, new SqliteTaskTokenRepository(db)),
     serverRepo: harness.serverRepo,
     worktreeServiceFactory: { create: (transport: never) => new RemoteWorktreeService(transport) },
@@ -135,6 +137,9 @@ async function deleteThread(threadId: number, query = '') {
     threadConversations: new ThreadConversations(db),
     stopStepRuns: (id: number) => execution.runner.stopAndLetGo(id),
     deleteThread: threadDeletion(service),
+  };
+  await routes.register(tasksRoutes, {
+    ...options, taskCleanupService: new TaskCleanupService({ ...options, folders: UNGUARDED_FOLDERS } as unknown as TaskCleanupDeps),
   } as unknown as TasksRouteOptions);
   const answered = await routes.inject({ method: 'DELETE', url: `/api/tasks/${threadId}${query}` });
   await routes.close();

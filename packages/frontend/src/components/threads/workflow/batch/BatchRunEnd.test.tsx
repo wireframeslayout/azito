@@ -32,9 +32,11 @@ it('links the pull request recorded on the run, and none where the hub found non
 });
 
 it('offers to go on from a run that did not finish, with its workflow and worktree chosen', async () => {
-  mount(run({ status: 'failed' }));
+  const items = [{ state: 'skipped', threadId: 2, after: [1] }];
+  mount(run({ status: 'failed', request: 'Carry them out', defaultProfile: 'std', steps: [{ items, partners: [] }] } as never));
   await act(async () => { screen.getByRole('button', { name: 'Go on from here' }).click(); });
-  expect(screen.getByText('{"workflow":"batch","workspace":"continue"}')).toBeInTheDocument();
+  expect(JSON.parse(screen.getByText(/"workflow":"batch"/).textContent!))
+    .toEqual({ workflow: 'batch', workspace: 'continue', request: 'Carry them out', profile: 'std', items });
 });
 
 it('leads to the run that already went on, instead of going on again', () => {

@@ -10,6 +10,8 @@ export function batchPartner(coordinator: BatchCoordinator): BatchStepPartner {
     cancel: (rowId) => coordinator.cancel(rowId),
     release: () => Promise.resolve(),
     releaseAfterStep: () => Promise.resolve(),
+    // A batch has no conversation of its own.
+    letGoAtRest: () => Promise.resolve(true),
     decideRecovery: ({ row }) => {
       if (row.state === 'running') return { type: 'resume', send: false, restored: { told: null, requestId: null, answer: null } };
       return coordinator.state.items.list(row.id).some((item) => item.endedAt === null) ? { type: 'stop' } : { type: 'none' };

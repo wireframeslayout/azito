@@ -44,7 +44,7 @@ describe('StepEndWatcher', () => {
     const report: StepReport = { outcome: 'done', summary: 's', reason: null, choice: null, question: null, questionId: 'q' };
     expect(await endOf(report)).toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; done' });
     expect(await endOf({ ...report, outcome: 'failed', reason: 'broke' }))
-      .toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; failed: broke' });
+      .toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; failed', agentText: 'broke' });
     expect(await endOf({ ...report, outcome: 'question', question: 'Which?' }))
       .toEqual({ outcome: 'error', reason: 'leftovers_not_stopped: runner_still_running; question' });
   });

@@ -57,6 +57,11 @@ export function AgentText(props: AgentTextProps) {
   );
 }
 
+/** Every second piece stood between backquotes. */
+const Named = ({ text }: { text: string }) => text.split(/`([^`]*)`/).map((piece, index) => (
+  index % 2 === 1 ? <code key={index} className="action-quote-name raised-surface"><VisibleText text={piece} /></code> : <VisibleText key={index} text={piece} />
+));
+
 interface QuoteCardProps {
   /** Said above the text: what kind of text it is, and that the hub has not checked it. */
   label: string;
@@ -67,9 +72,11 @@ interface QuoteCardProps {
   url?: string;
   /** Shown as it is written, nothing of it drawn: a text of the hub's own that quotes others. */
   plain?: boolean;
+  /** Of a `plain` text of the hub's own: what stands between backquotes in it is a name, and is drawn as one. */
+  marksNames?: boolean;
 }
 
-export default function QuoteCard({ label, content, source, when, url, plain }: QuoteCardProps) {
+export default function QuoteCard({ label, content, source, when, url, plain, marksNames }: QuoteCardProps) {
   const { t } = useTranslation('workspace');
   const [full, setFull] = useState(false);
   const [unshown, setUnshown] = useState(false);
@@ -100,7 +107,7 @@ export default function QuoteCard({ label, content, source, when, url, plain }: 
       {unshown && <Unshown />}
       <div ref={body} id={bodyId} className={full ? 'action-quote-body' : 'action-quote-body is-clamped'}>
         {plain
-          ? <p className="action-quote-plain"><VisibleText text={content} /></p>
+          ? <p className="action-quote-plain">{marksNames ? <Named text={content} /> : <VisibleText text={content} />}</p>
           : <AgentMarkdown content={content} onUnshown={setUnshown} />}
       </div>
       {cut && (

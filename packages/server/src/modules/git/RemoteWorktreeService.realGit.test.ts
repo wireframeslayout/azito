@@ -10,6 +10,7 @@ import { LocalTransport } from '../servers/transport/LocalTransport';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { resolveCurrentHostEnv } from '../../shared/os/hostEnv';
 import { toHostProfile } from '../../shared/os/hostProfile';
+import { MAX_COMMAND_TIMEOUT_MS } from '../../shared/exec/commandSpec';
 import { RemoteWorktreeService } from './RemoteWorktreeService';
 import { WorktreeServiceFactory } from './WorktreeServiceFactory';
 import { runGit } from './runGit';
@@ -70,7 +71,7 @@ describe('RemoteWorktreeService over LocalTransport with a real git', () => {
 
   it('creates and removes a worktree in a directory with a space and Japanese characters', async () => {
     const created = await svc.create(repo, 1, 'slug', 'main', undefined, NONE);
-    expect(created).toEqual({ path: join(repo, '.worktrees', 'g2-1'), branch: 'task/g2-1-slug' });
+    expect(created).toEqual({ path: join(repo, '.worktrees', 'g2-1'), branch: 'task/g2-1-slug', madeBranch: true });
     expect(existsSync(join(created.path, 'a.txt'))).toBe(true);
     expect(await svc.exists(created.path)).toBe(true);
     expect(await svc.getBranch(created.path)).toBe('task/g2-1-slug');
@@ -433,5 +434,25 @@ describe('the base of a new branch, however it is written, with a real git', () 
     await expect(svc.create(clone, 290, 'slug', 'main', 'upstream/dev', NONE)).rejects.toThrow('not a work branch name');
     expect(existsSync(join(clone, '.worktrees', 'g2-290'))).toBe(false);
     expect(git(clone, 'branch', '--list', 'upstream/dev')).toBe('');
+  });
+});
+
+describe('the removal of a worktree that may hold much', () => {
+  it('gives git the longest a command may take, not the usual 15 seconds', async () => {
+    const made = join(root, 'long-removal');
+    initRepo(made);
+    const { path } = await svc.create(made, 5, 'slow', 'main', undefined, NONE);
+    const timeouts: number[] = [];
+    const watched = Object.assign(Object.create(transport) as LocalTransport, {
+      run: (...args: Parameters<LocalTransport['run']>) => {
+        const [spec] = args;
+        if (spec.args[0] === 'worktree' && spec.args[1] === 'remove') timeouts.push(spec.timeoutMs);
+        return transport.run(...args);
+      },
+    });
+
+    await expect(new WorktreeServiceFactory().create(watched).removeIfClean(made, path, false)).resolves.toBeNull();
+
+    expect(timeouts).toEqual([MAX_COMMAND_TIMEOUT_MS]);
   });
 });

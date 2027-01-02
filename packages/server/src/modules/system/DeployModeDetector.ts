@@ -1,13 +1,9 @@
-import fs from 'fs';
-import path from 'path';
 import { execFileSync } from 'child_process';
 import { isReleaseMode } from '../../shared/releaseInfo';
-import type { ServiceManagerKind } from './serviceManager';
+import type { ServiceManager, ServiceManagerKind } from './serviceManager';
 import { assertSupportedHubHost } from './hubInstall';
 
 export type DeployMode = 'systemd' | 'launchd' | 'taskscheduler' | 'source';
-
-const LAUNCHD_PLIST_PATH = path.join('Library', 'LaunchAgents', 'com.azito.hub.plist');
 
 /**
  * Detects how the hub was launched, to decide whether an in-app "run system
@@ -16,6 +12,8 @@ const LAUNCHD_PLIST_PATH = path.join('Library', 'LaunchAgents', 'com.azito.hub.p
  *    switch, the operator must `git pull` themselves.
  *  - launchd: macOS release install managed by a per-user LaunchAgent.
  *  - systemd: Linux release install managed by `systemctl --user`.
+ *    For both, only when the registered service is this install's: a trial install beside the usual one is 'source' (an update
+ *    from its screen would restart the usual hub).
  *  - taskscheduler: Windows release install running as the Task Scheduler task
  *    (`run.ps1 -Service` hands the hub AZITO_HUB_EXIT_WITH_PID; no schtasks call is needed).
  *
@@ -34,8 +32,9 @@ export class DeployModeDetector {
   /**
    * `launchedByTaskScheduler`: this hub was started by its Task Scheduler task (resolved once at the entry point from the environment `run.ps1 -Service` sets).
    * `arch`: the host's CPU architecture (`HostEnv.arch`); a Windows task on one with no release asset cannot update.
+   * `service`: this install's view of the hub's service (null on a host with no service manager).
    */
-  constructor(private homeDir: string, private launchedByTaskScheduler: boolean, private arch: string) {}
+  constructor(private launchedByTaskScheduler: boolean, private arch: string, private service: ServiceManager | null) {}
 
   detect(): DeployMode {
     if (this.cached) return this.cached;
@@ -48,14 +47,9 @@ export class DeployModeDetector {
 
     if (process.platform === 'win32') return this.launchedByTaskScheduler ? 'taskscheduler' : 'source';
 
-    if (process.platform === 'darwin') {
-      const plistPath = path.join(this.homeDir, LAUNCHD_PLIST_PATH);
-      if (fs.existsSync(plistPath)) return 'launchd';
-    }
-
-    if (this.isSystemdUnitActive()) return 'systemd';
-
-    return 'source';
+    if (this.service?.ownership?.().kind !== 'same') return 'source';
+    if (this.service.kind === 'launchd') return 'launchd';
+    return this.isSystemdUnitActive() ? 'systemd' : 'source';
   }
 
   canUpdate(): boolean {
@@ -89,6 +83,10 @@ export class DeployModeDetector {
       if (isReleaseMode()) {
         if (process.platform === 'win32') {
           return 'タスクスケジューラのタスクとして起動されていないため、画面からは更新できません。install.ps1 でタスクを登録するか、手動で zip を展開して hub\\current.txt を書き換えてください';
+        }
+        const ownership = this.service?.ownership?.();
+        if (ownership?.kind === 'different') {
+          return `登録されているサービスは別の場所（${ownership.registered}）のものです。この場所（${ownership.own}）のハブは画面から更新できません`;
         }
         return 'サービスとして登録されていないため、画面からは更新できません。install.sh でサービスを設定するか、手動で tarball を展開して current を切り替えてください';
       }

@@ -1,6 +1,6 @@
 import type { SqliteDatabase } from '../../shared/db/Database';
 import type { RunRef } from '../runs/Run';
-import { hashFireInput, type AutomationFire, type FireInput } from './AutomationFire';
+import { hashFireInput, type AutomationFire, type FireCleanup, type FireInput } from './AutomationFire';
 
 interface FireRow {
   id: number;
@@ -24,6 +24,12 @@ interface FireRow {
   child_state: 'open' | 'archived' | null;
   run_id: number | null;
   cancel_requested: number;
+  worktree_cleanup: FireCleanup['state'] | null;
+  worktree_code: FireCleanup['code'];
+  worktree_detail: string | null;
+  worktree_path: string | null;
+  worktree_branch: string | null;
+  worktree_since: string | null;
   waiting_since: string | null;
   created_at: string;
   ended_at: string | null;
@@ -31,6 +37,7 @@ interface FireRow {
 
 const COLUMNS = `id, automation_id, automation_rev, approval_no, due_at, number, kind, state, outcome, reason, reason_detail, input_json, start_request_id, child_thread_id,
   run_id, cancel_requested, waiting_since, created_at, ended_at, rev, answer_id, unattended_author_id, rerun_of,
+  worktree_cleanup, worktree_code, worktree_detail, worktree_path, worktree_branch, worktree_since,
   (SELECT CASE WHEN t.archived_at IS NULL THEN 'open' ELSE 'archived' END FROM tasks t WHERE t.id = child_thread_id) AS child_state`;
 
 /** Whether the run of the fire `f` has a partner not seen to have stopped. */
@@ -65,6 +72,10 @@ function toFire(row: FireRow): AutomationFire {
     answerId: row.answer_id,
     unattendedAuthorId: row.unattended_author_id,
     rerunOf: row.rerun_of,
+    cleanup: row.worktree_cleanup === null ? null : {
+      state: row.worktree_cleanup, code: row.worktree_code, detail: row.worktree_detail,
+      path: row.worktree_path, branch: row.worktree_branch, since: row.worktree_since!,
+    },
   };
 }
 
@@ -358,6 +369,54 @@ export class SqliteAutomationFireRepository {
   setEnded(id: number, outcome: NonNullable<AutomationFire['outcome']>, reason: string | null): boolean {
     return this.db.prepare(`UPDATE automation_fires SET state = 'ended', outcome = ?, reason = ?, ended_at = datetime('now')
       WHERE id = ? AND state = 'started'`).run(outcome, reason, id).changes > 0;
+  }
+
+  /** Of a fire that has just ended with its run done: its worktree is to be looked at. */
+  setCleanupDue(id: number, since: string): void {
+    this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'pending', worktree_since = ? WHERE id = ?").run(since, id);
+  }
+
+  /** The removal did not happen: it is looked at again later. */
+  setCleanupPending(id: number): void {
+    this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'pending', worktree_path = NULL, worktree_branch = NULL WHERE id = ?").run(id);
+  }
+
+  /** Written right before the folder is removed: what a hub that goes away in the middle reads. */
+  setCleanupRemoving(id: number, path: string, branch: string | null): void {
+    this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'removing', worktree_path = ?, worktree_branch = ? WHERE id = ?")
+      .run(path, branch, id);
+  }
+
+  setCleanupRemoved(id: number): void {
+    this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'removed', worktree_code = NULL, worktree_detail = NULL WHERE id = ?").run(id);
+  }
+
+  /** `path`: the folder, by which one that is kept as partly removed or moved aside is looked at again. */
+  setCleanupKept(id: number, code: NonNullable<FireCleanup['code']>, detail: string | null, path: string): void {
+    this.db.prepare(`UPDATE automation_fires SET worktree_cleanup = 'kept', worktree_code = ?, worktree_detail = ?, worktree_path = ?
+      WHERE id = ?`).run(code, detail, path, id);
+  }
+
+  /** Nothing is said of the worktree: it was gone already, or another run has taken this one's place. */
+  dropCleanup(id: number): void {
+    this.db.prepare('UPDATE automation_fires SET worktree_cleanup = NULL, worktree_path = NULL, worktree_branch = NULL WHERE id = ?').run(id);
+  }
+
+  /**
+   * The fires whose worktree is still to be looked at, or was being removed; and those left partly removed or moved aside,
+   * which may since have been finished or put back.
+   */
+  cleanupUnfinished(): number[] {
+    return this.db.prepare(`SELECT id FROM automation_fires WHERE worktree_cleanup IN ('pending', 'removing')
+      OR (worktree_cleanup = 'kept' AND worktree_code IN ('partly_removed', 'moved_aside')) ORDER BY id`).pluck().all() as number[];
+  }
+
+  /** The worktrees written on the runs of the automation's fires that are over, by server and path. */
+  worktreesOfEndedFires(automationId: number): Array<{ serverName: string | null; path: string }> {
+    return this.db.prepare(`SELECT DISTINCT r.server_name AS serverName, r.worktree_path AS path
+      FROM automation_fires f JOIN runs r ON r.task_id = f.child_thread_id
+      WHERE f.automation_id = ? AND f.state IN ('ended', 'failed', 'cancelled', 'skipped') AND r.worktree_path IS NOT NULL`)
+      .all(automationId) as Array<{ serverName: string | null; path: string }>;
   }
 
   setFailed(id: number, reason: string, detail: string | null, runId: number | null): boolean {

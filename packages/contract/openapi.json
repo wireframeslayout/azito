@@ -805,6 +805,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -824,7 +893,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     }
@@ -3455,7 +3525,13 @@
                                   "unconfirmed",
                                   "check_failed",
                                   "in_use_elsewhere",
-                                  "own_window_open"
+                                  "own_window_open",
+                                  "has_commits",
+                                  "has_pull_request",
+                                  "conversation_at_work",
+                                  "partly_removed",
+                                  "moved_aside",
+                                  "loose_commits"
                                 ]
                               },
                               "detail": {
@@ -9284,7 +9360,13 @@
                             "unconfirmed",
                             "check_failed",
                             "in_use_elsewhere",
-                            "own_window_open"
+                            "own_window_open",
+                            "has_commits",
+                            "has_pull_request",
+                            "conversation_at_work",
+                            "partly_removed",
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9407,7 +9489,13 @@
                             "unconfirmed",
                             "check_failed",
                             "in_use_elsewhere",
-                            "own_window_open"
+                            "own_window_open",
+                            "has_commits",
+                            "has_pull_request",
+                            "conversation_at_work",
+                            "partly_removed",
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9619,6 +9707,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -9638,7 +9795,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     }
@@ -16889,6 +17047,75 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "worktree": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "removed"
+                                      }
+                                    },
+                                    "required": [
+                                      "state"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string",
+                                        "const": "kept"
+                                      },
+                                      "code": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_on_branch",
+                                          "uncommitted_changes",
+                                          "ignored_files",
+                                          "unseen_changes",
+                                          "nested_worktree",
+                                          "nested_repository",
+                                          "in_use",
+                                          "git_refused",
+                                          "changes_unreadable",
+                                          "index_unreadable",
+                                          "server_missing",
+                                          "unconfirmed",
+                                          "check_failed",
+                                          "in_use_elsewhere",
+                                          "own_window_open",
+                                          "has_commits",
+                                          "has_pull_request",
+                                          "conversation_at_work",
+                                          "partly_removed",
+                                          "moved_aside",
+                                          "loose_commits"
+                                        ]
+                                      },
+                                      "detail": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "code",
+                                      "detail"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -16908,7 +17135,8 @@
                           "endedAt",
                           "issue",
                           "unattendedAuthor",
-                          "rerunOf"
+                          "rerunOf",
+                          "worktree"
                         ]
                       }
                     },
@@ -16917,11 +17145,15 @@
                         "number",
                         "null"
                       ]
+                    },
+                    "worktreesLeft": {
+                      "type": "number"
                     }
                   },
                   "required": [
                     "fires",
-                    "nextBefore"
+                    "nextBefore",
+                    "worktreesLeft"
                   ]
                 }
               }
@@ -35374,6 +35606,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35441,6 +35681,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
@@ -35510,6 +35758,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35577,6 +35833,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
@@ -35646,6 +35910,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35714,6 +35986,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35781,6 +36061,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
@@ -49025,6 +49313,20 @@
                     "windowsTaskRunning": {
                       "type": "boolean"
                     },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
+                    },
                     "serviceState": {
                       "type": "string",
                       "enum": [
@@ -49414,11 +49716,15 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "logPath": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "state",
-                    "log"
+                    "log",
+                    "logPath"
                   ]
                 }
               }
@@ -49576,6 +49882,25 @@
                     },
                     "diagnosticsEnabled": {
                       "type": "boolean"
+                    },
+                    "checkError": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "github_rate_limited"
+                        },
+                        "retryAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "retryAt"
+                      ]
                     }
                   },
                   "required": [
@@ -49674,6 +49999,25 @@
                           "relation"
                         ]
                       }
+                    },
+                    "checkError": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "github_rate_limited"
+                        },
+                        "retryAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "retryAt"
+                      ]
                     }
                   },
                   "required": [
@@ -63425,6 +63769,12 @@
                         "null"
                       ]
                     },
+                    "defaultProfile": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "worktreePath": {
                       "type": [
                         "string",
@@ -63624,6 +63974,49 @@
                                     "null"
                                   ]
                                 },
+                                "left": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "total": {
+                                          "type": "number"
+                                        },
+                                        "names": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "folders": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "path": {
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "number"
+                                              }
+                                            },
+                                            "required": [
+                                              "path",
+                                              "count"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "total",
+                                        "names"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "current": {
                                   "anyOf": [
                                     {
@@ -63691,6 +64084,7 @@
                                 "attempt",
                                 "run",
                                 "mergedCommit",
+                                "left",
                                 "current",
                                 "unstopped",
                                 "waitingItem"
@@ -63727,6 +64121,33 @@
                                     "null"
                                   ]
                                 },
+                                "reasonParts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "hub": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "agent": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "unknown": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "hub",
+                                      "agent"
+                                    ]
+                                  }
+                                },
                                 "summary": {
                                   "type": [
                                     "string",
@@ -63755,6 +64176,257 @@
                                     }
                                   ]
                                 },
+                                "files": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "left": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "added": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "changed": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            },
+                                            "branch": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "head": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "newFiles": {
+                                              "type": "number"
+                                            },
+                                            "remembered": {
+                                              "type": "boolean"
+                                            },
+                                            "approved": {
+                                              "type": "boolean"
+                                            },
+                                            "since": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "head": {
+                                                      "type": "string"
+                                                    },
+                                                    "entries": {
+                                                      "type": "number"
+                                                    },
+                                                    "top": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "head",
+                                                    "entries",
+                                                    "top"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names",
+                                            "branch",
+                                            "head",
+                                            "newFiles",
+                                            "remembered"
+                                          ]
+                                        },
+                                        "changedAgain": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "sessionId": {
                                   "type": [
                                     "number",
@@ -63773,9 +64445,11 @@
                                 "name",
                                 "state",
                                 "reason",
+                                "reasonParts",
                                 "summary",
                                 "choice",
                                 "pushCheck",
+                                "files",
                                 "sessionId",
                                 "sessionNumber"
                               ]
@@ -63808,6 +64482,7 @@
                     "workflowName",
                     "workflowLabel",
                     "request",
+                    "defaultProfile",
                     "worktreePath",
                     "branch",
                     "prUrl",
@@ -71585,6 +72260,36 @@
                                 "type": "string"
                               }
                             },
+                            "reasonParts": {
+                              "type": "array",
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "hub": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "agent": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "unknown": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "hub",
+                                    "agent"
+                                  ]
+                                }
+                              }
+                            },
                             "workflow": {
                               "type": [
                                 "string",
@@ -71663,6 +72368,257 @@
                                       "null"
                                     ]
                                   },
+                                  "files": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "left": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "added": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "changed": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              },
+                                              "branch": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "head": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "newFiles": {
+                                                "type": "number"
+                                              },
+                                              "remembered": {
+                                                "type": "boolean"
+                                              },
+                                              "approved": {
+                                                "type": "boolean"
+                                              },
+                                              "since": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "head": {
+                                                        "type": "string"
+                                                      },
+                                                      "entries": {
+                                                        "type": "number"
+                                                      },
+                                                      "top": {
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "head",
+                                                      "entries",
+                                                      "top"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names",
+                                              "branch",
+                                              "head",
+                                              "newFiles",
+                                              "remembered"
+                                            ]
+                                          },
+                                          "changedAgain": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "sessionNumber": {
                                     "type": [
                                       "number",
@@ -71678,6 +72634,7 @@
                                   "summary",
                                   "byHub",
                                   "choice",
+                                  "files",
                                   "sessionNumber"
                                 ]
                               }
@@ -71710,6 +72667,7 @@
                           },
                           "required": [
                             "reasons",
+                            "reasonParts",
                             "workflow",
                             "stepId",
                             "stepLabel",
@@ -84444,6 +85402,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -84463,7 +85490,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -84853,6 +85881,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -84872,7 +85969,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -87233,6 +88331,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -87252,7 +88419,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -88687,6 +89855,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -88706,7 +89943,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -90224,6 +91462,75 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "worktree": {
+                          "anyOf": [
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "removed"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "const": "kept"
+                                    },
+                                    "code": {
+                                      "type": "string",
+                                      "enum": [
+                                        "not_on_branch",
+                                        "uncommitted_changes",
+                                        "ignored_files",
+                                        "unseen_changes",
+                                        "nested_worktree",
+                                        "nested_repository",
+                                        "in_use",
+                                        "git_refused",
+                                        "changes_unreadable",
+                                        "index_unreadable",
+                                        "server_missing",
+                                        "unconfirmed",
+                                        "check_failed",
+                                        "in_use_elsewhere",
+                                        "own_window_open",
+                                        "has_commits",
+                                        "has_pull_request",
+                                        "conversation_at_work",
+                                        "partly_removed",
+                                        "moved_aside",
+                                        "loose_commits"
+                                      ]
+                                    },
+                                    "detail": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "code",
+                                    "detail"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -90243,7 +91550,8 @@
                         "endedAt",
                         "issue",
                         "unattendedAuthor",
-                        "rerunOf"
+                        "rerunOf",
+                        "worktree"
                       ]
                     }
                   },
@@ -95969,6 +97277,47 @@
                           },
                           "detail": {
                             "type": "string"
+                          },
+                          "detailCode": {
+                            "type": "string"
+                          },
+                          "detailValues": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
+                          },
+                          "detailParts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "string"
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "code"
+                              ]
+                            }
                           }
                         },
                         "required": [
@@ -112543,6 +113892,20 @@
                     "windowsTaskRunning": {
                       "type": "boolean"
                     },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
+                    },
                     "serviceState": {
                       "type": "string",
                       "enum": [
@@ -112790,6 +114153,20 @@
                     },
                     "windowsTaskRunning": {
                       "type": "boolean"
+                    },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
                     },
                     "serviceState": {
                       "type": "string",
@@ -113057,6 +114434,20 @@
                     },
                     "windowsTaskRunning": {
                       "type": "boolean"
+                    },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
                     },
                     "serviceState": {
                       "type": "string",
@@ -113346,6 +114737,59 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "retryAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "activeWork": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "thread",
+                              "workflow",
+                              "batch"
+                            ]
+                          },
+                          "threadId": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "running",
+                              "in_progress",
+                              "phase_review",
+                              "waiting_input"
+                            ]
+                          },
+                          "parentThreadId": {
+                            "type": "number"
+                          },
+                          "subThreadIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "threadId",
+                          "title",
+                          "status",
+                          "subThreadIds"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -116570,7 +118014,13 @@
                               "unconfirmed",
                               "check_failed",
                               "in_use_elsewhere",
-                              "own_window_open"
+                              "own_window_open",
+                              "has_commits",
+                              "has_pull_request",
+                              "conversation_at_work",
+                              "partly_removed",
+                              "moved_aside",
+                              "loose_commits"
                             ]
                           },
                           "detail": {
@@ -121764,6 +123214,9 @@
                             ]
                           }
                         },
+                        "pushes": {
+                          "type": "boolean"
+                        },
                         "notices": {
                           "type": "array",
                           "items": {
@@ -121781,6 +123234,10 @@
                               },
                               "stepId": {
                                 "type": "string"
+                              },
+                              "registeredOnly": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [
@@ -121798,6 +123255,7 @@
                         "previousWorktree",
                         "externalText",
                         "problems",
+                        "pushes",
                         "notices"
                       ]
                     },
@@ -123221,6 +124679,9 @@
                         ]
                       }
                     },
+                    "pushes": {
+                      "type": "boolean"
+                    },
                     "notices": {
                       "type": "array",
                       "items": {
@@ -123238,6 +124699,10 @@
                           },
                           "stepId": {
                             "type": "string"
+                          },
+                          "registeredOnly": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [
@@ -123255,6 +124720,7 @@
                     "previousWorktree",
                     "externalText",
                     "problems",
+                    "pushes",
                     "notices"
                   ]
                 }

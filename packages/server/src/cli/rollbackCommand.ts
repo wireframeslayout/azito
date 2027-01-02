@@ -38,6 +38,8 @@ import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
 import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 import { rollbackDatabaseNote, undeliveredAnswerCount } from './rollbackExplanation';
+import { ownershipMessage } from '../modules/system/serviceOwnership';
+import { resolveInstallPrefix } from '../modules/system/misao/misaoPaths';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
 
@@ -125,19 +127,28 @@ interface ServiceControl {
 }
 
 function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceControl {
-  const created = createServiceManager(host, HUB_SERVICE, runCommand);
+  const created = createServiceManager(host, HUB_SERVICE, runCommand, resolveInstallPrefix(context.bundleRoot));
   if ('error' in created) throw created.error;
   const manager: ServiceManager = created.manager;
-  if (!manager.isInstalled()) {
+  // systemd / launchd. A service registered for another install is none of this one's: rolled back like an install without one.
+  const ownership = manager.ownership?.();
+  if (!manager.isInstalled() || ownership?.kind === 'different') {
+    const none = ownership?.kind === 'different'
+      ? `This install has no hub service (the registered one belongs to ${ownership.registered})`
+      : 'No hub service is installed';
     return {
-      stop: async () => console.log('No hub service is installed: the hub has to be stopped by hand.'),
+      stop: async () => console.log(`${none}: the hub has to be stopped by hand.`),
       start: async () => {
-        console.log('No hub service is installed: start the hub with `azito start`.');
+        console.log(`${none}: start the hub with \`azito start\`.`);
         return false;
       },
     };
   }
-  if (manager.kind !== 'taskscheduler') return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
+  if (manager.kind !== 'taskscheduler') {
+    // Refused before anything is switched, not when the service is to be stopped.
+    if (ownership?.kind !== 'same') throw new Error(ownershipMessage(ownership!, 'hub'));
+    return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
+  }
   const hub = resolveWindowsHub(host, context);
   return { stop: () => runOnWindows('stop', manager, hub, context), start: () => runOnWindows('start', manager, hub, context).then(() => true) };
 }

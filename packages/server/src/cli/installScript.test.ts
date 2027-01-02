@@ -2,6 +2,8 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { parseEnv } from 'util';
+import { readEnvValue } from '../shared/envFile';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // install.sh is a script run once on a user's machine, so its parts are exercised by cutting them out of the file
@@ -16,10 +18,13 @@ function extractFunction(name: string): string {
 }
 
 function extractWrapper(): string {
-  const match = /<<'WRAPPER'\n([\s\S]*?)\nWRAPPER\n/.exec(INSTALL_SH);
+  const match = /<<(?:'WRAPPER'|WRAPPER)\n([\s\S]*?)\nWRAPPER\n/.exec(INSTALL_SH);
   if (!match) throw new Error('install.sh has no CLI wrapper');
   return match[1];
 }
+
+/** The released forms of the script, byte for byte. */
+const released = (version: 'v0.12' | 'v0.14'): string => fs.readFileSync(path.resolve(__dirname, '..', 'modules', 'system', 'generation', 'testing', `wrapper-${version}.sh`), 'utf-8').replace(/\r\n/g, '\n');
 
 describe('install.sh', () => {
   let dir: string;
@@ -61,7 +66,8 @@ describe('install.sh', () => {
     scriptStub(path.join(bin, 'git'), 'exit 0');
     scriptStub(path.join(bin, 'node'), 'exit 0');
     scriptStub(path.join(bin, 'openssl'), 'echo token-from-openssl');
-    scriptStub(path.join(bin, 'sha256sum'), 'echo "deadbeef  $1"');
+    // A download is "deadbeef"; what the installer hashes from its input (a script's text) is hashed for real.
+    scriptStub(path.join(bin, 'sha256sum'), 'if [ $# -eq 0 ]; then exec /usr/bin/sha256sum; fi\necho "deadbeef  $1"');
     scriptStub(path.join(bin, 'systemctl'), `echo "systemctl $*" >> "${callsFile}"
 case "$2" in
   is-enabled) [ "\${AZITO_SYSTEMCTL_ENABLED:-no}" = yes ] ;;
@@ -90,8 +96,8 @@ printf '#!/bin/bash\\nexit 0\\n' > "$destination/node"
 chmod +x "$destination/node"
 : > "$destination/azito-hub.cjs"
 : > "$destination/run.sh"
-: > "$destination/deploy/azito-release.service"
-: > "$destination/deploy/com.azito.hub.plist"`);
+printf '[Service]\\nExecStart=__AZITO_PREFIX__/hub/current/run.sh\\n' > "$destination/deploy/azito-release.service"
+printf '<dict><key>ProgramArguments</key><array><string>__AZITO_PREFIX__/hub/current/run.sh</string></array></dict>' > "$destination/deploy/com.azito.hub.plist"`);
     const tailscaleScript = tailscale === 'hang'
       ? `echo $$ > "${tailPidFile}"; exec sleep 30`
       : tailscale === 'dns'
@@ -105,18 +111,23 @@ chmod +x "$destination/node"
     const args = [INSTALL_PATH, '--version', options.version ?? 'v9.9.9', '--prefix', prefix, '--yes'];
     if (!options.service) args.push('--no-service');
     return spawnSync('bash', args, {
+      cwd: dir,
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: dir, ...options.env },
       encoding: 'utf-8',
       timeout: 15000,
     });
   }
 
+  /** The released script with the marker lines an installer puts into its own. */
+  const marked = (quoted: string, real: string): string => released('v0.14').replace('set -euo pipefail\n', `set -euo pipefail\n# AZITO install prefix: ${quoted}\n# AZITO install prefix real: ${real}\n`);
+
   function prepareCompleteInstall(home: string, prefix: string, version = 'v9.9.9', envContents?: string): string {
     const versionDir = path.join(prefix, 'hub', version);
     fs.mkdirSync(path.join(versionDir, 'deploy'), { recursive: true });
     for (const [file, contents] of Object.entries({
       'azito-hub.cjs': 'bundle', 'version.txt': `${version}\n`, 'run.sh': 'run',
-      'deploy/azito-release.service': '[Unit]\nDescription=AZITO\n', 'deploy/com.azito.hub.plist': 'plist',
+      'deploy/azito-release.service': `[Unit]\nDescription=AZITO\n[Service]\nExecStart=${prefix}/hub/current/run.sh\n`,
+      'deploy/com.azito.hub.plist': `<dict><key>ProgramArguments</key><array><string>${prefix}/hub/current/run.sh</string></array></dict>`,
     })) fs.writeFileSync(path.join(versionDir, file), contents);
     fs.writeFileSync(path.join(versionDir, 'node'), `#!/bin/bash\necho "bundle $*" >> "${path.join(dir, 'installer-calls.log')}"\nexit 0\n`, { mode: 0o755 });
     fs.symlinkSync(versionDir, path.join(prefix, 'hub', 'current'));
@@ -243,7 +254,7 @@ chmod +x "$destination/node"
       const beforeCompleteRerun = fs.readFileSync(callsFile, 'utf-8');
       const completeRerun = runFullInstaller(home, prefix);
       expect(completeRerun.status).toBe(0);
-      expect(completeRerun.stdout).toContain('already installed');
+      expect(completeRerun.stdout).toContain('is already installed');
       expect(fs.readFileSync(callsFile, 'utf-8')).toBe(beforeCompleteRerun);
     });
 
@@ -349,11 +360,12 @@ chmod +x "$destination/node"
       prepareCompleteInstall(home, prefix, 'v9.9.9', 'AZITO_UI_TOKEN=keep\n');
       fs.mkdirSync(path.join(home, '.config/systemd/user'), { recursive: true });
       const unit = path.join(home, '.config/systemd/user/azito.service');
-      fs.writeFileSync(unit, 'handwritten unit\n');
+      const unitText = `[Service]\nExecStart=${prefix}/hub/current/run.sh\n`;
+      fs.writeFileSync(unit, unitText);
       const result = runFullInstaller(home, prefix, { service: true });
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Existing service configuration differs from the bundled template; leaving it unchanged.');
-      expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
+      expect(fs.readFileSync(unit, 'utf-8')).toBe(unitText);
       expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user enable azito');
       expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
       expect(fs.readdirSync(dir).some((name) => name.startsWith('azito-service.'))).toBe(false);
@@ -363,7 +375,7 @@ chmod +x "$destination/node"
       const { home, prefix, callsFile } = prepareInstaller('empty');
       prepareCompleteInstall(home, prefix, 'v9.9.9', 'AZITO_UI_TOKEN=keep\n');
       fs.mkdirSync(path.join(home, '.config/systemd/user'), { recursive: true });
-      fs.writeFileSync(path.join(home, '.config/systemd/user/azito.service'), 'handwritten unit\n');
+      fs.writeFileSync(path.join(home, '.config/systemd/user/azito.service'), `[Service]\nExecStart=${prefix}/hub/current/run.sh\n`);
       const result = runFullInstaller(home, prefix, { service: true, env: { AZITO_SYSTEMCTL_ENABLED: 'yes', AZITO_SYSTEMCTL_ACTIVE: 'yes' } });
       expect(result.status).toBe(0);
       const recorded = fs.readFileSync(callsFile, 'utf-8');
@@ -381,7 +393,7 @@ chmod +x "$destination/node"
       fs.writeFileSync(path.join(units, 'azito-misao.service'), 'misao unit\n');
       fs.writeFileSync(path.join(home, '.local/bin/azito'), 'keep-cli', { mode: 0o755 });
       const unit = path.join(units, 'azito.service');
-      fs.writeFileSync(unit, 'handwritten unit\n');
+      fs.writeFileSync(unit, `[Service]\nExecStart=${prefix}/hub/current/run.sh\n`);
       return { home, prefix, callsFile, unit, versionDir };
     }
     const RUNNING = { AZITO_SYSTEMCTL_ENABLED: 'yes', AZITO_SYSTEMCTL_ACTIVE: 'yes' };
@@ -394,10 +406,10 @@ chmod +x "$destination/node"
       const { home, prefix, callsFile, unit, versionDir } = prepareEverything();
       const result = rerun(home, prefix, RUNNING);
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
-      expect(result.stdout).toContain('already installed');
+      expect(result.stdout).toContain('Already installed');
       expect(result.stdout).toContain('v9.9.9-rc.1');
-      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
-      expect(fs.readFileSync(unit, 'utf-8')).toBe('handwritten unit\n');
+      expect(fs.readFileSync(callsFile, 'utf-8').trim().split('\n')).toEqual(['systemctl --user is-active azito', 'systemctl --user is-active azito', 'systemctl --user is-enabled azito']);
+      expect(fs.readFileSync(unit, 'utf-8')).toBe(`[Service]\nExecStart=${prefix}/hub/current/run.sh\n`);
       expect(fs.readFileSync(path.join(home, '.local/bin/azito'), 'utf-8')).toBe('keep-cli');
       expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(versionDir);
     });
@@ -420,7 +432,7 @@ chmod +x "$destination/node"
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
       expect(result.stderr).toContain('the misao service could not be installed');
       expect(fs.readFileSync(callsFile, 'utf-8')).toContain('systemctl --user start azito');
-      expect(result.stdout).toContain('not installed yet: azito misao install');
+      expect(result.stdout).toContain(`not installed yet: ${path.join(prefix, 'bin/azito')} misao install`);
     });
 
     it.each(['v0.10.1', 'v0.11.2'])('runs no command of a bundle from before `service` (%s), which would start a second hub', (version) => {
@@ -496,7 +508,7 @@ chmod +x "$destination/node"
       });
       expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
       expect(fs.realpathSync(path.join(prefix, 'hub', 'current'))).toBe(path.join(prefix, 'hub', 'v9.9.9'));
-      expect(result.stdout).toContain('systemctl --user restart azito');
+      expect(result.stdout).toContain(`${path.join(prefix, 'bin/azito')} service reload`);
       expect(fs.readFileSync(callsFile, 'utf-8')).not.toMatch(/restart azito|start azito/);
     });
 
@@ -681,17 +693,22 @@ chmod +x "$destination/node"
   });
 
   describe('the azito CLI wrapper', () => {
-    function runWrapper(os_: 'Darwin' | 'Linux', command: string): ReturnType<typeof bash> {
-      const prefix = path.join(dir, 'prefix');
+    function runWrapper(os_: 'Darwin' | 'Linux', command: string, passPrefix = true, prefix = path.join(dir, 'prefix')): ReturnType<typeof bash> {
       fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
       stub(path.join(prefix, 'hub', 'current', 'node'));
+      const otherPrefix = path.join(dir, '.azito');
+      fs.mkdirSync(path.join(otherPrefix, 'hub', 'current'), { recursive: true });
+      stub(path.join(otherPrefix, 'hub', 'current', 'node'));
       fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/bash\necho ${os_}\n`, { mode: 0o755 });
       stub(path.join(bin, 'systemctl'));
-      fs.writeFileSync(path.join(dir, 'azito'), extractWrapper(), { mode: 0o755 });
-      return bash(`"${dir}/azito" ${command}`, { AZITO_PREFIX: prefix });
+      const shellLiteral = `'${prefix.replaceAll("'", () => "'\\''")}'`;
+      const wrapper = extractWrapper().replace('AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"', () => `AZITO_PREFIX="\${AZITO_PREFIX:-}"\nif [ -z "$AZITO_PREFIX" ]; then\n  AZITO_PREFIX=${shellLiteral}\nfi`);
+      fs.writeFileSync(path.join(dir, 'azito'), wrapper, { mode: 0o755 });
+      return bash(`"${dir}/azito" ${command}`, passPrefix ? { AZITO_PREFIX: prefix } : {});
     }
 
     it('stops and reports the status on macOS through the bundled CLI (launchd domain chosen there), not launchctl directly', () => {
+      register('Darwin', path.join(dir, 'prefix'));
       expect(runWrapper('Darwin', 'stop').status).toBe(0);
       expect(runWrapper('Darwin', 'status').status).toBe(0);
       expect(calls()).toEqual([
@@ -703,6 +720,7 @@ chmod +x "$destination/node"
     it('starts through the service on macOS (no second hub in the foreground beside it), and keeps run.sh in the foreground on Linux', () => {
       fs.mkdirSync(path.join(dir, 'prefix', 'hub', 'current'), { recursive: true });
       stub(path.join(dir, 'prefix', 'hub', 'current', 'run.sh'));
+      register('Darwin', path.join(dir, 'prefix'));
       expect(runWrapper('Darwin', 'start').status).toBe(0);
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service start`]);
 
@@ -712,20 +730,402 @@ chmod +x "$destination/node"
       expect(calls()).toEqual(['run.sh ']);
     });
 
-    it('keeps using systemctl on Linux', () => {
-      runWrapper('Linux', 'stop');
-      runWrapper('Linux', 'status');
-      expect(calls()).toEqual(['systemctl --user stop azito', 'systemctl --user status azito --no-pager']);
+    function register(os_: 'Darwin' | 'Linux', prefix: string): void {
+      fs.mkdirSync(path.join(prefix, 'hub', 'current'), { recursive: true });
+      const run = `${prefix}/hub/current/run.sh`;
+      const file = os_ === 'Linux'
+        ? path.join(dir, '.config', 'systemd', 'user', 'azito.service')
+        : path.join(dir, 'Library', 'LaunchAgents', 'com.azito.hub.plist');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, os_ === 'Linux'
+        ? `[Service]\nExecStart=${run}\n`
+        : `<dict>\n  <key>ProgramArguments</key>\n  <array>\n    <string>${run}</string>\n  </array>\n</dict>\n`);
+    }
+
+    it('keeps using systemctl on Linux for the service registered for its own prefix', () => {
+      register('Linux', path.join(dir, 'prefix'));
+      for (const command of ['stop', 'status', 'restart']) expect(runWrapper('Linux', command).status).toBe(0);
+      expect(calls()).toEqual(['systemctl --user stop azito --no-pager', 'systemctl --user status azito --no-pager', 'systemctl --user restart azito --no-pager']);
+    });
+
+    it.runIf(process.platform !== 'win32').each([
+      ['Linux', 'stop'], ['Linux', 'status'], ['Linux', 'service restart'], ['Darwin', 'stop'], ['Darwin', 'service start'], ['Linux', 'restart'],
+    ] as const)('on %s does not run `%s` against a service registered for another prefix', (os_, command) => {
+      register(os_, path.join(dir, '.azito'));
+      const result = runWrapper(os_, command);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(path.join(dir, '.azito'));
+      expect(calls()).toEqual([]);
+    });
+
+    it.runIf(process.platform !== 'win32')('runs the hub in the foreground on macOS when no service of its own is registered', () => {
+      register('Darwin', path.join(dir, '.azito'));
+      fs.mkdirSync(path.join(dir, 'prefix', 'hub', 'current'), { recursive: true });
+      stub(path.join(dir, 'prefix', 'hub', 'current', 'run.sh'));
+      const result = runWrapper('Darwin', 'start');
+      expect(result.stdout).toContain('Ctrl-C stops it');
+      expect(calls()).toEqual(['run.sh ']);
+    });
+
+    // A version from before its own commands asked whose service they operate: its cli.sh is not handed a command it would misuse.
+    it.runIf(process.platform !== 'win32').each([
+      ['Linux', 'stop', 'azito'], ['Linux', 'service restart', 'azito'], ['Linux', 'rollback', 'azito'], ['Darwin', 'stop', 'azito'], ['Linux', 'misao install', 'azito-misao'],
+    ] as const)('on %s checks `%s` before an older cli.sh gets it', (os_, command, unit) => {
+      register(os_, path.join(dir, '.azito'));
+      if (unit === 'azito-misao') fs.writeFileSync(path.join(dir, '.config', 'systemd', 'user', 'azito-misao.service'), `ExecStart=${dir}/.azito/misao/current/misao serve\n`);
+      fs.mkdirSync(path.join(dir, 'prefix', 'hub', 'current'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'prefix', 'hub', 'current', 'cli.sh'), `echo "old cli.sh $*" >> "${log}"\n`);
+      expect(runWrapper(os_, command).status).toBe(1);
+      expect(calls()).toEqual([]);
+      // Commands that touch no service are handed over as before.
+      expect(runWrapper(os_, 'token show').status).toBe(0);
+      expect(calls()).toEqual(['old cli.sh token show']);
     });
 
     it('passes `azito service ...` to the bundled CLI', () => {
+      register('Darwin', path.join(dir, 'prefix'));
       runWrapper('Darwin', 'service reload');
       expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
     });
+
+    it('uses the prefix captured by the installed wrapper when AZITO_PREFIX is absent, even if ~/.azito also exists', () => {
+      register('Darwin', path.join(dir, 'prefix'));
+      runWrapper('Darwin', 'service reload', false);
+      expect(calls()).toEqual([`node ${dir}/prefix/hub/current/azito-hub.cjs service reload`]);
+    });
+
+    it('keeps spaces in its captured prefix when AZITO_PREFIX is absent', () => {
+      const prefix = path.join(dir, 'install prefix');
+      register('Darwin', prefix);
+      runWrapper('Darwin', 'service reload', false, prefix);
+      expect(calls()).toEqual([`node ${prefix}/hub/current/azito-hub.cjs service reload`]);
+    });
+  });
+
+  it('runs the full installer for shell-special and relative prefixes without replacing another installation CLI', () => {
+    const { home } = prepareInstaller('empty');
+    const prefix = `${path.join(dir, "space ' quote 日本")}/`;
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    fs.writeFileSync(globalCli, '#!/bin/bash\n# AZITO install prefix: /other/prefix\necho other\n', { mode: 0o755 });
+    const special = runFullInstaller(home, prefix);
+    expect(special.status, `${special.stderr}\n${special.stdout}`).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('/other/prefix');
+    const localCli = path.join(prefix, 'bin', 'azito');
+    expect(fs.readFileSync(localCli, 'utf-8')).toContain('# AZITO install prefix:');
+    // The command is printed so that it can be pasted as it is.
+    const printed = /^Use this installation with: (.*)$/m.exec(String(special.stdout))![1]!;
+    const pasted = spawnSync('bash', ['-c', `${printed} version`], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home }, encoding: 'utf-8' });
+    expect(pasted.stdout.trim(), pasted.stderr).toBe('v9.9.9');
+    expect(printed).not.toBe(localCli);
+    const repairedSpecial = runFullInstaller(home, prefix);
+    expect(repairedSpecial.status).toBe(0);
+    expect(repairedSpecial.stdout).toContain('AZITO is already installed');
+    const localVersion = spawnSync('bash', [localCli, 'version'], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home }, encoding: 'utf-8' });
+    expect(localVersion.stdout.trim()).toBe('v9.9.9');
+
+    const relativeHome = path.join(dir, 'relative-home');
+    const relative = runFullInstaller(relativeHome, 'relative prefix');
+    expect(relative.status).toBe(0);
+    const relativeWrapper = path.join(relativeHome, '.local', 'bin', 'azito');
+    expect(fs.existsSync(relativeWrapper)).toBe(true);
+    expect(bash(`"${relativeWrapper}" version`).stdout.trim()).toBe('v9.9.9');
+  });
+
+  it('rewrites a wrapper for the same prefix and an unmarked legacy wrapper only when ~/.azito is absent', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'same-prefix-home');
+    const prefix = path.join(dir, 'same-prefix');
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    const escapedPrefix = bash(`printf '%q' '${prefix}'`).stdout.trim();
+    fs.writeFileSync(globalCli, marked(escapedPrefix, prefix), { mode: 0o755 });
+    const same = runFullInstaller(home, prefix);
+    expect(same.status).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('service_owner');
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('AZITO_PREFIX=');
+
+    const legacyHome = path.join(dir, 'legacy-home');
+    const legacyCli = path.join(legacyHome, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(legacyCli), { recursive: true });
+    fs.writeFileSync(legacyCli, released('v0.14'), { mode: 0o755 });
+    const legacy = runFullInstaller(legacyHome, path.join(dir, 'legacy-prefix'));
+    expect(legacy.status).toBe(0);
+    expect(fs.readFileSync(legacyCli, 'utf-8')).toContain('# AZITO install prefix:');
+
+    const keptHome = path.join(dir, 'legacy-kept-home');
+    const keptCli = path.join(keptHome, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.join(keptHome, '.azito', 'hub', 'current'), { recursive: true });
+    fs.mkdirSync(path.dirname(keptCli), { recursive: true });
+    const legacyText = released('v0.14');
+    fs.writeFileSync(keptCli, legacyText, { mode: 0o755 });
+    const kept = runFullInstaller(keptHome, path.join(dir, 'kept-prefix'));
+    expect(kept.status).toBe(0);
+    expect(fs.readFileSync(keptCli, 'utf-8')).toBe(legacyText);
+    expect(fs.existsSync(path.join(dir, 'kept-prefix', 'bin', 'azito'))).toBe(true);
+  });
+
+  it.each([
+    ['missing', false], ['same-prefix marker', true], ['other-prefix marker', true],
+    ['v0.14–rc.4 unmarked wrapper', true], ['v0.13 unmarked wrapper', true], ['user wrapper', true],
+    ['gone-prefix marker', true], ['wrapper the user changed', true],
+  ] as const)('routes %s wrappers correctly for both prefixes and ~/.azito hub presence', (kind, hasGlobalCli) => {
+    const table = [
+      { defaultPrefix: true, homeHub: false }, { defaultPrefix: true, homeHub: true },
+      { defaultPrefix: false, homeHub: false }, { defaultPrefix: false, homeHub: true },
+    ];
+    for (const { defaultPrefix, homeHub } of table) {
+      prepareInstaller('empty');
+      const home = path.join(dir, `matrix-${kind}-${defaultPrefix}-${homeHub}`);
+      const prefix = defaultPrefix ? `${home}/.azito/` : path.join(dir, `separate-${kind}-${homeHub}`);
+      const canonicalPrefix = defaultPrefix ? path.join(home, '.azito') : prefix;
+      const globalCli = path.join(home, '.local', 'bin', 'azito');
+      fs.mkdirSync(home, { recursive: true });
+      if (homeHub) {
+        const oldHub = path.join(home, '.azito', 'hub');
+        fs.mkdirSync(oldHub, { recursive: true });
+        const incomplete = path.join(oldHub, 'incomplete');
+        fs.mkdirSync(incomplete);
+        fs.symlinkSync(incomplete, path.join(oldHub, 'current'));
+      }
+      let original: string | null = null;
+      if (hasGlobalCli) {
+        fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+        const escapedPrefix = bash(`printf '%q' '${canonicalPrefix}'`).stdout.trim();
+        const other = path.join(dir, 'another-azito');
+        fs.mkdirSync(path.join(other, 'hub', 'current'), { recursive: true });
+        original = kind === 'same-prefix marker' ? marked(escapedPrefix, canonicalPrefix)
+          : kind === 'other-prefix marker' ? marked(other, other)
+            : kind === 'gone-prefix marker' ? marked('/gone/azito', '/gone/azito')
+              : kind === 'v0.14–rc.4 unmarked wrapper' ? released('v0.14')
+                : kind === 'v0.13 unmarked wrapper' ? released('v0.12')
+                  : kind === 'wrapper the user changed' ? `${released('v0.14')}# mine\n` : '#!/bin/bash\necho user-owned\n';
+        fs.writeFileSync(globalCli, original, { mode: 0o755 });
+      }
+
+      const result = runFullInstaller(home, prefix);
+      expect(result.status, `${kind}, default=${defaultPrefix}, homeHub=${homeHub}: ${result.stderr}\n${result.stdout}`).toBe(0);
+
+      const separateCli = path.join(canonicalPrefix, 'bin', 'azito');
+      const useGlobal = kind === 'missing' || kind === 'same-prefix marker' || kind === 'gone-prefix marker'
+        || ((kind === 'v0.14–rc.4 unmarked wrapper' || kind === 'v0.13 unmarked wrapper') && (defaultPrefix || !homeHub));
+      const expectedPath = useGlobal ? globalCli : separateCli;
+      expect(fs.existsSync(expectedPath), `${kind}, default=${defaultPrefix}, homeHub=${homeHub}: expected ${expectedPath}`).toBe(true);
+      // The script written (or rewritten) names this install.
+      expect(fs.readFileSync(expectedPath, 'utf-8')).toContain(`# AZITO install prefix real: ${canonicalPrefix}\n`);
+      if (hasGlobalCli && !useGlobal) expect(fs.readFileSync(globalCli, 'utf-8')).toBe(original);
+    }
+  }, 60000);
+
+  it('treats a symlinked ~/.azito spelling with a trailing slash as the same install prefix', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'canonical-home');
+    const realPrefix = path.join(dir, 'real-azito');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(realPrefix);
+    fs.symlinkSync(realPrefix, path.join(home, '.azito'));
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    fs.writeFileSync(globalCli, released('v0.14'), { mode: 0o755 });
+    const result = runFullInstaller(home, `${path.join(home, '.azito')}/`);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.readFileSync(globalCli, 'utf-8')).toContain('# AZITO install prefix:');
+    expect(fs.existsSync(path.join(realPrefix, 'bin', 'azito'))).toBe(false);
+  });
+
+  it.each(['broken symlink', 'non-executable user file'] as const)('preserves a %s at ~/.local/bin/azito when the hub is incomplete', (kind) => {
+    const { home: stubHome } = prepareInstaller('empty');
+    const home = path.join(dir, `protected-${kind}`);
+    const prefix = path.join(home, '.azito');
+    fs.mkdirSync(home, { recursive: true });
+    const globalCli = path.join(home, '.local', 'bin', 'azito');
+    fs.mkdirSync(path.dirname(globalCli), { recursive: true });
+    const target = path.join(home, 'operator-cli');
+    fs.writeFileSync(target, '#!/bin/bash\necho operator\n', { mode: 0o755 });
+    const contents = fs.readFileSync(target, 'utf-8');
+    if (kind === 'broken symlink') fs.symlinkSync(path.join(home, 'missing-target'), globalCli);
+    else {
+      fs.writeFileSync(globalCli, contents, { mode: 0o644 });
+      fs.chmodSync(globalCli, 0o644);
+    }
+
+    const result = runFullInstaller(home, prefix);
+    expect(result.status, `${stubHome}: ${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.existsSync(path.join(prefix, 'bin', 'azito'))).toBe(true);
+    if (kind === 'broken symlink') {
+      expect(fs.lstatSync(globalCli).isSymbolicLink()).toBe(true);
+      expect(fs.existsSync(path.join(home, 'missing-target'))).toBe(false);
+    } else {
+      expect(fs.readFileSync(globalCli, 'utf-8')).toBe(contents);
+      expect(fs.statSync(globalCli).mode & 0o777).toBe(0o644);
+    }
+  });
+
+  it('refuses, before installing anything, a link to a folder with a line break in its name', () => {
+    prepareInstaller('empty');
+    const real = path.join(dir, 'real\ntouch INJECTED\nx');
+    fs.mkdirSync(real);
+    const link = path.join(dir, 'linked-prefix');
+    fs.symlinkSync(real, link);
+    const home = path.join(dir, 'newline-home');
+    const result = runFullInstaller(home, link);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('control character');
+    expect(fs.readdirSync(real)).toEqual([]);
+    expect(fs.existsSync(path.join(home, '.local', 'bin', 'azito'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'INJECTED'))).toBe(false);
+  });
+
+  it('refuses, before installing anything, a service under a folder systemd would read apart', () => {
+    prepareInstaller('empty');
+    const prefix = path.join(dir, 'with blank');
+    const result = runFullInstaller(path.join(dir, 'blank-home'), prefix, { service: true });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('--no-service');
+    expect(fs.existsSync(prefix)).toBe(false);
+  });
+
+  it('beside another install, leaves its hub and misao services alone and names only commands of its own', () => {
+    const { home, callsFile } = prepareInstaller('empty');
+    const usual = path.join(home, '.azito');
+    fs.mkdirSync(path.join(usual, 'hub', 'current'), { recursive: true });
+    const units = path.join(home, '.config', 'systemd', 'user');
+    fs.mkdirSync(units, { recursive: true });
+    const hubUnit = `[Service]\nExecStart=${usual}/hub/current/run.sh\n`;
+    const misaoUnit = `[Service]\nExecStart=${usual}/misao/current/misao serve\n`;
+    fs.writeFileSync(path.join(units, 'azito.service'), hubUnit);
+    fs.writeFileSync(path.join(units, 'azito-misao.service'), misaoUnit);
+    // Somebody's own script in the way of both places a script of this install could go.
+    const prefix = path.join(dir, 'trial');
+    for (const file of [path.join(home, '.local', 'bin', 'azito'), path.join(prefix, 'bin', 'azito')]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '#!/bin/bash\necho user-owned\n', { mode: 0o755 });
+    }
+    const versionDir = prepareCompleteInstall(home, prefix);
+    fs.writeFileSync(path.join(versionDir, 'cli.sh'), 'exit 0\n');
+
+    const result = runFullInstaller(home, prefix, { service: true, env: { AZITO_SYSTEMCTL_ACTIVE: 'yes' } });
+
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.readFileSync(path.join(units, 'azito.service'), 'utf-8')).toBe(hubUnit);
+    expect(fs.readFileSync(path.join(units, 'azito-misao.service'), 'utf-8')).toBe(misaoUnit);
+    expect(fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8') : '').not.toMatch(/misao install|systemctl --user (start|stop|restart|enable|daemon-reload)/);
+    expect(result.stderr).toContain(`registered for ${usual}`);
+    const closing = String(result.stdout).slice(String(result.stdout).indexOf('Installation complete!'));
+    for (const command of ['start', 'status', 'token show']) expect(closing).toContain(`bash ${prefix}/hub/current/cli.sh ${command}`);
+    expect(closing).not.toContain(`${home}/.local/bin/azito`);
+    expect(closing).not.toContain(`${prefix}/bin/azito`);
+  });
+
+  it('does not replace a linked prefix-local CLI target and tells how to run the installed CLI directly', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'linked-prefix-home');
+    const prefix = path.join(dir, 'linked-prefix');
+    const target = path.join(dir, 'operator-cli');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true });
+    fs.writeFileSync(target, '#!/bin/bash\necho keep-me\n', { mode: 0o755 });
+    const localCli = path.join(prefix, 'bin', 'azito');
+    fs.symlinkSync(target, localCli);
+    const global = path.join(home, '.local/bin/azito');
+    fs.mkdirSync(path.dirname(global), { recursive: true });
+    fs.writeFileSync(global, '# not an AZITO CLI\n', { mode: 0o755 });
+    const result = runFullInstaller(home, prefix);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.lstatSync(localCli).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(target, 'utf-8')).toContain('keep-me');
+    expect(result.stderr).toContain('could not install the CLI');
+    expect(result.stderr).toContain(`${prefix}/hub/current/run.sh`);
+  });
+
+  it.each([
+    "data with spaces $(touch SHOULD_NOT_EXIST) `touch SHOULD_NOT_EXIST` $HOME",
+    "operator's 日本 folder",
+  ])('writes a new hub/.env that every reader gets the same data folder from: %s', (name) => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'env-home');
+    const prefix = path.join(dir, name);
+    const result = runFullInstaller(home, prefix);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    const envFile = path.join(prefix, 'hub', '.env');
+    const sourced = spawnSync('bash', ['-c', 'set -a; . "$1"; printf %s "$AZITO_DATA_DIR"', '_', envFile], { cwd: dir, encoding: 'utf-8' });
+    expect(sourced.stdout).toBe(path.join(prefix, 'data'));
+    expect(parseEnv(fs.readFileSync(envFile, 'utf-8')).AZITO_DATA_DIR).toBe(path.join(prefix, 'data'));
+    expect(readEnvValue(envFile, 'AZITO_DATA_DIR')).toBe(path.join(prefix, 'data'));
+    expect(fs.existsSync(path.join(dir, 'SHOULD_NOT_EXIST'))).toBe(false);
+  });
+
+  it('refuses, before installing anything, a prefix that .env cannot carry', () => {
+    prepareInstaller('empty');
+    const prefix = path.join(dir, "it's $HOME");
+    const result = runFullInstaller(path.join(dir, 'refused-home'), prefix);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('cannot be written to hub/.env');
+    expect(fs.existsSync(prefix)).toBe(false);
+  });
+
+  it('copies a .env under a shell-special prefix as literal data without evaluating its contents', () => {
+    prepareInstaller('empty');
+    const home = path.join(dir, 'special-home');
+    const prefix = path.join(dir, 'prefix-with-$(>SHOULD_NOT_EXIST)');
+    const versionDir = prepareCompleteInstall(home, prefix, 'v9.9.9');
+    const envPath = path.join(versionDir, '.env');
+    fs.writeFileSync(envPath, 'TOKEN_VALUE=$(touch SHOULD_NOT_EXIST)\n');
+    const result = runFullInstaller(home, prefix, { service: true });
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(fs.readFileSync(path.join(prefix, 'hub', '.env'), 'utf-8')).toContain('TOKEN_VALUE=$(touch SHOULD_NOT_EXIST)');
+    expect(fs.existsSync(path.join(dir, 'SHOULD_NOT_EXIST'))).toBe(false);
   });
 });
 
 // No PowerShell runs here: what install.ps1 says is read from its text, and it runs as a whole on Windows CI.
+describe.runIf(process.platform !== 'win32')('cli.sh', () => {
+  it.each([
+    ['Linux', 'stop'], ['Linux', 'status'], ['Darwin', 'stop'], ['Darwin', 'status'],
+  ])('on %s sends `%s` through the bundled CLI, which checks whose service it is', (os_, command) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azc-'));
+    try {
+      const log = path.join(dir, 'calls.log');
+      for (const name of ['node', 'systemctl']) {
+        fs.writeFileSync(path.join(dir, name), `#!/bin/bash\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
+      }
+      fs.writeFileSync(path.join(dir, 'uname'), `#!/bin/bash\necho ${os_}\n`, { mode: 0o755 });
+      fs.copyFileSync(path.resolve(__dirname, '..', '..', 'scripts', 'cli.sh'), path.join(dir, 'cli.sh'));
+      const result = spawnSync('bash', [path.join(dir, 'cli.sh'), command], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, encoding: 'utf-8' });
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.readFileSync(log, 'utf-8').trim()).toBe(`node ${dir}/azito-hub.cjs service ${command}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// The source checkout's daemon scripts write and remove the same unit name as a release install.
+describe.runIf(process.platform !== 'win32')('deploy/daemon-*.sh', () => {
+  it.each(['daemon-install.sh', 'daemon-uninstall.sh'])('%s leaves a unit of another install alone', (script) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azd-'));
+    try {
+      const log = path.join(dir, 'calls.log');
+      for (const name of ['systemctl', 'loginctl', 'npm', 'ss', 'curl', 'sleep']) {
+        fs.writeFileSync(path.join(dir, name), `#!/bin/bash\necho "${name} $*" >> "${log}"\n`, { mode: 0o755 });
+      }
+      const unit = path.join(dir, '.config', 'systemd', 'user', 'azito.service');
+      fs.mkdirSync(path.dirname(unit), { recursive: true });
+      const theirs = '[Service]\nExecStart=/home/u/.azito/hub/current/run.sh\n';
+      fs.writeFileSync(unit, theirs);
+
+      const result = spawnSync('bash', [path.resolve(path.dirname(INSTALL_PATH), 'deploy', script)], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir }, encoding: 'utf-8' });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('belongs to another install');
+      expect(fs.existsSync(log) ? fs.readFileSync(log, 'utf-8') : '').toBe('');
+      expect(fs.readFileSync(unit, 'utf-8')).toBe(theirs);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('install.ps1', () => {
   const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'install.ps1'), 'utf-8').replaceAll('\r\n', '\n');
 

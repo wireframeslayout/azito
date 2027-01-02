@@ -13,6 +13,9 @@ export function itemDecisions({ item, dependents, attempt }: WaitingBatchItem): 
   return item.reason?.startsWith('merge_') && attempt?.childRunId ? ['remerge', ...decisions] : decisions;
 }
 
+/** The reasons a file in its way gives a fix: once it is moved, "again" is the fix, not the sub-thread's whole work. */
+const BLOCKED_FIX = /^(merge_check|child_failed): fix_blocked_by_untracked: /;
+
 export interface DecideItemDeps {
   waiting: WaitingBatchItems;
   coordinator: BatchCoordinator;
@@ -51,6 +54,7 @@ export async function decideItem(
         // A sub-thread that was deleted is not waited for again.
         state.items.setAfter(itemId, now.item.after.filter((threadId) => present.has(threadId)));
         state.items.setState(itemId, 'waiting', null);
+        if (BLOCKED_FIX.test(now.item.reason ?? '')) state.items.setFixAgain(now.attempt!.id);
       } else state.items.setState(itemId, 'skipped', now.item.reason);
       if (decision === 'skip_dependents') {
         const along = new Set(now.dependents.map((each) => each.threadId));

@@ -14,6 +14,7 @@ import { useToast } from '../hooks/useToast';
 import { useActivityDiagnostics, DIAGNOSTICS_POLL_INTERVAL_MS } from '../hooks/useActivityDiagnostics';
 import { activityDotState } from '../lib/activityDiagnostics';
 import { ActivityDiagnosticsDropdown } from './activity/ActivityDiagnosticsDropdown';
+import { updateStartRefusal } from './system/updateStatusView';
 
 const ACTIVITY_ITEM_ID = 'activity-diagnostics';
 const DEFAULT_DROPDOWN_WIDTH = 360;
@@ -37,6 +38,7 @@ interface RegistryItem {
 export function StatusBar({ servers }: StatusBarProps) {
   const { t } = useTranslation('common');
   const { t: tn } = useTranslation('navigation');
+  const { t: ts } = useTranslation('settings');
   const openSearch = useOpenGlobalSearch();
   const { focusedTargetDisplay } = useWorkspaceTargets();
   const { status: updateStatus, startUpdate, checkNow } = useSystemUpdate();
@@ -61,8 +63,8 @@ export function StatusBar({ servers }: StatusBarProps) {
 
   const handleStartUpdate = useCallback(async () => {
     const res = await startUpdate();
-    if (!res.started && res.error) showToast(res.error);
-  }, [startUpdate, showToast]);
+    if (!res.started) showToast(updateStartRefusal(res, ts));
+  }, [startUpdate, showToast, ts]);
 
   const registry: RegistryItem[] = useMemo(() => {
     const items: RegistryItem[] = [];

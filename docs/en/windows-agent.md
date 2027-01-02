@@ -204,6 +204,7 @@ A run **with a prefix** (`--prefix <p>`, for a second hub) writes only the hooks
 - **Resizing a TUI.** A Node TUI (Claude Code and the like) in a Windows pane does not follow a terminal resize (ConPTY resize). Panes start at 120x40, so resizing the browser window may not change how the TUI draws. This is a known limit on the misao side.
 - **misao does not run on a Windows with application control turned on.** `misao.exe` is not signed. Where Smart App Control, WDAC or AppLocker stops unsigned programs, it cannot start and no pane (misao window) can be opened; the same holds for a Windows hub. AZITO gives that reason at install, in the status, in the Setup row and when "Open in CLI" fails, and ends a task that keeps trying to start it. Smart App Control is under Windows Security > App & browser control. On some versions of Windows it cannot be turned on again once turned off.
 - **Code distribution and isolation are not available, and Setup cannot install the browser runtime** (the table in [What works](#what-works)).
+- The Overview's browser execution support describes whether the hub can run a browser on this server; it is separate from whether Setup can install Chromium there. Removal step reasons are presented in the selected screen language, while paths, task names and process IDs remain as reported by the host.
 - **Windows panes are cmd.exe, and a command with shell syntax cannot be started** (the same table).
 
 ## Troubleshooting

@@ -169,13 +169,43 @@ export const workflowRunPreviewSchema = z.object({
     /** The sub-thread the reason is about. */
     threadId: z.number().optional(),
   })),
+  /** The workflow has a step whose push the hub checks. */
+  pushes: z.boolean(),
   /** What the person is to know before the start, of a step that pushes. Refuses nothing. */
   notices: z.array(z.object({
     /** `pr_by_hub` / `pr_by_agent`: who opens the PR. The others say what would not go through. */
     code: z.enum(['push_no_remote', 'pr_not_possible', 'pr_uncertain', 'pr_by_hub', 'pr_by_agent']),
     stepId: z.string(),
+    /** With `pr_uncertain`: the hub opens the PR only if the branch gets to the registered repository too. */
+    registeredOnly: z.literal(true).optional(),
   })),
 });
+
+const fileListSchema = z.object({
+  total: z.number(),
+  names: z.array(z.string()),
+  /** Where the names would be cut: the folders whose files are counted instead of named. */
+  folders: z.array(z.object({ path: z.string(), count: z.number() })).optional(),
+});
+const movedSchema = z.object({ from: z.string().nullable(), to: z.string().nullable() }).nullable();
+
+/** The names of files a person should know of, by what happened to them. What is not there is not known, or is none. */
+export const stepFilesSchema = z.object({
+  /** Untracked files that were there when the push was looked at: they are in no commit. */
+  left: fileListSchema.optional(),
+  /** What the commits made during the push step changed. */
+  added: fileListSchema.optional(),
+  /** What a step that was not to change files found changed, the `newFiles` of it first. `remembered`: false when not all
+   * the new ones can be kept. */
+  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, newFiles: z.number(), remembered: z.boolean(), approved: z.boolean().optional(),
+    /** Where HEAD stood when the names were taken: an approval holds against what is committed after it. */
+    since: z.object({ head: z.string(), entries: z.number(), top: z.string() }).nullable().optional(),
+  }).optional(),
+  /** Untracked files a person had approved, which changed again; nothing waits for this. */
+  changedAgain: fileListSchema.optional(),
+});
+export type StepFiles = z.infer<typeof stepFilesSchema>;
+export type FileList = z.infer<typeof fileListSchema>;
 
 /** One sub-thread of a `threads` step. */
 const batchItemProgressSchema = z.object({
@@ -191,6 +221,8 @@ const batchItemProgressSchema = z.object({
   /** The sub-thread's run of the latest attempt. */
   run: z.object({ id: z.number(), number: z.number() }).nullable(),
   mergedCommit: z.string().nullable(),
+  /** The untracked files its push left out of what is taken in: how many, and the first of them. */
+  left: fileListSchema.nullable(),
   /** The step the sub-thread's run is at, while it is carried out; null where none can be told. */
   current: z.object({ label: z.string(), status: z.enum(['running', 'confirm']) }).nullable(),
   /** A run asked for it is not known to have stopped, though nothing of it should be going on. */
@@ -198,6 +230,9 @@ const batchItemProgressSchema = z.object({
   /** `run_item`: the batch asks about the sub-thread. The others: a step of the sub-thread's own run asks. */
   waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
+
+/** A piece of why a step failed or waits: the hub's words, and what an agent wrote after them; `unknown`: kept without its writer. */
+export const reasonPartSchema = z.object({ hub: z.string().nullable(), agent: z.string().nullable(), unknown: z.string().optional() });
 
 const stepProgressSchema = z.object({
   id: z.string(),
@@ -220,10 +255,13 @@ const stepProgressSchema = z.object({
     name: z.string().nullable(),
     state: z.enum(['running', 'confirm', 'done', 'failed', 'cancelled']),
     reason: z.string().nullable(),
+    /** `reason` in its parts: what is the agent's is told by them, never by what the words say. */
+    reasonParts: z.array(reasonPartSchema),
     summary: z.string().nullable(),
     choice: z.string().nullable(),
     /** Of a step that pushes: where the hub's check of it stands. */
     pushCheck: z.enum(['checking', 'verified', 'pr_not_checked', 'accepted_unchecked']).nullable(),
+    files: stepFilesSchema.nullable(),
     sessionId: z.number().nullable(),
     sessionNumber: z.number().nullable(),
   })),
@@ -248,6 +286,8 @@ export const workflowRunProgressSchema = z.object({
   workflowName: z.string().nullable(),
   workflowLabel: z.string().nullable(),
   request: z.string().nullable(),
+  /** The profile chosen at the start for the steps that name none; null when it is not known. */
+  defaultProfile: z.string().nullable(),
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
   /** The pull request the hub found of the run's work branch after its push step; null where none is known. */

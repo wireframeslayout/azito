@@ -1,7 +1,9 @@
+import type { PushAsked } from '../StepRuntime';
 import type { PrOtherBase } from '@azito/shared';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { GitProviderHttpError, type CreatePullRequestParams, type RemotePullRequest } from '../../../git/providers/types';
 import type { GitProviderService } from '../../../git/providers/GitProviderService';
+import { parsePorcelainStatus } from '../../../git/porcelainStatus';
 import { runGit } from '../../../git/runGit';
 import type { IProjectRepository, ProjectRepository, ProjectRepositoryWithToken } from '../../../projects/Project';
 import type { RunRef } from '../../../runs/Run';
@@ -16,7 +18,8 @@ import { issueNumberIn } from '../../../threads/issueSubthread';
 import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
-import type { PushLack, PushVerdict } from '../pushVerdict';
+import type { PushFound, PushLack, PushVerdict } from '../pushVerdict';
+import { fileList, folderedList, remembered } from '../stepFiles';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { StepWorkspace } from './StepWorkspace';
 
@@ -38,7 +41,10 @@ export interface PushCheckDeps {
 
 const RETRY_DELAYS_MS = [2_000, 5_000];
 const REQUEST_MS = 15_000;
-const GIT_OPTIONS = { timeoutMs: 15_000, env: { GIT_TERMINAL_PROMPT: '0' } };
+const GIT_OPTIONS = { timeoutMs: 15_000, env: { GIT_TERMINAL_PROMPT: '0' }, maxOutputBytes: 64 * 1024 * 1024 };
+/** How many new files the agent is told by name. */
+const TOLD_FILES = 50;
+
 
 interface PushedBranch {
   name: string;
@@ -70,6 +76,10 @@ function pause(ms: number, calledOff: AbortSignal): Promise<void> {
   });
 }
 
+const withFound = (verdict: PushVerdict, found: PushFound): PushVerdict => (
+  Object.keys(found.files).length > 0 ? { ...verdict, found } : verdict
+);
+
 /**
  * Looks whether a push step of a run is done: what is committed is pushed, nothing is left uncommitted, and the work
  * branch has an open PR, which is opened here where there is none. git is only read from.
@@ -78,17 +88,29 @@ export class PushCheck {
   constructor(private deps: PushCheckDeps) {}
 
   /** Does not reject: what cannot be looked at is `unverifiable`. */
-  async check(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+  async check(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    const found: PushFound = { files: {}, untracked: null };
     try {
-      return await this.look(run, calledOff);
+      return withFound(await this.look(run, calledOff, asked, found), found);
     } catch (err) {
       const code = err instanceof Unverifiable ? err.code : 'check_failed';
       this.deps.warn(`[steps] the push of run ${run.runId} could not be checked: ${code}`);
-      return { type: 'unverifiable', code };
+      return withFound({ type: 'unverifiable', code }, found);
     }
   }
 
-  private async look(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
+  /** The commit checked out in a folder of a server; null when it cannot be told. */
+  async head(serverName: string, cwd: string): Promise<string | null> {
+    try {
+      const transport = this.deps.transportFactory.getTransport(this.deps.serverRepo.findByName(serverName)!);
+      return (await this.git(transport, cwd, ['rev-parse', '--verify', 'HEAD'])).trim();
+    } catch (err) {
+      this.deps.warn(`[steps] where ${serverName} was before a push could not be read: ${err instanceof Error ? err.name : 'error'}`);
+      return null;
+    }
+  }
+
+  private async look(run: RunRef, calledOff: AbortSignal, { told, since }: PushAsked, found: PushFound): Promise<PushVerdict> {
     const snapshot = this.deps.store.snapshot(run);
     if (!snapshot) throw new Unverifiable('snapshot_mismatch');
     const { target } = snapshot;
@@ -96,17 +118,31 @@ export class PushCheck {
     const { worktreePath: cwd, worktreeBranch: branch } = this.deps.taskRepo.findByRun(run)!;
     const server = this.deps.serverRepo.findByName(target.server.name!)!;
     const transport = this.deps.transportFactory.getTransport(server);
-    const files = await this.uncommitted(transport, cwd!);
-    if (files === 0 && await this.commitsAhead(transport, cwd!, target) === 0) {
-      // A sub-thread of a batch with nothing to do is done: its batch says that it brought no change.
-      return this.isOfBatch(run) ? { type: 'verified', prUrl: null } : { type: 'no_changes' };
+    const { changed, untracked } = await this.uncommitted(transport, cwd!);
+    if (untracked.length > 0) {
+      found.files.left = folderedList(untracked);
+      found.untracked = remembered(untracked);
     }
-    const lacks: PushLack[] = files > 0 ? [{ kind: 'uncommitted', files }] : [];
+    await this.readAdded(transport, cwd!, since, found);
+    const unsaid: PushLack[] = !told && untracked.length > 0
+      ? [{ kind: 'untracked', names: untracked.slice(0, TOLD_FILES), total: untracked.length }] : [];
+    if (changed === 0 && await this.commitsAhead(transport, cwd!, target) === 0) {
+      if (unsaid.length > 0) return { type: 'missing', lacks: unsaid };
+      // A sub-thread of a batch with nothing to do is done: its batch says that it brought no change. New files that are
+      // still there are not nothing: a person looks.
+      return this.isOfBatch(run) && untracked.length === 0 ? { type: 'verified', prUrl: null } : { type: 'no_changes' };
+    }
+    const lacks: PushLack[] = changed > 0 ? [{ kind: 'uncommitted', files: changed }] : [];
     const heads = await this.heads(transport, cwd!, branch!, calledOff);
     if (!isPushed(heads)) lacks.push({ kind: 'not_pushed' });
-    if (lacks.length > 0) return { type: 'missing', lacks };
-    if (target.task.skipPr) return { type: 'verified', prUrl: null };
-    return this.pullRequest(run, snapshot, { name: branch!, head: heads.localSha }, calledOff);
+    if (lacks.length > 0) return { type: 'missing', lacks: [...lacks, ...unsaid] };
+    const verdict: PushVerdict = target.task.skipPr
+      ? { type: 'verified', prUrl: null }
+      : await this.pullRequest(run, snapshot, { name: branch!, head: heads.localSha }, calledOff);
+    if (unsaid.length === 0) return verdict;
+    // All that is lacking is said at once: the agent is told only this one time.
+    const noPr: PushLack[] = verdict.type === 'keyless_no_pr' ? [{ kind: 'no_pr', content: verdict.content }] : [];
+    return { type: 'missing', lacks: [...noPr, ...unsaid] };
   }
 
   /** The reasons of the place are words of the hub's; what follows them names paths and is left out. */
@@ -125,9 +161,25 @@ export class PushCheck {
     return result.stdout;
   }
 
-  private async uncommitted(transport: IServerTransport, cwd: string): Promise<number> {
-    const status = await this.git(transport, cwd, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=untracked']);
-    return status.split('\n').filter((line) => line !== '').length;
+  /** How many tracked files are changed, and the paths git does not track. */
+  private async uncommitted(transport: IServerTransport, cwd: string): Promise<{ changed: number; untracked: string[] }> {
+    const entries = parsePorcelainStatus(await this.git(
+      transport, cwd, ['status', '--porcelain', '-z', '--untracked-files=all', '--ignore-submodules=untracked'],
+    ));
+    const untracked = entries.filter((entry) => entry.untracked).map((entry) => entry.path);
+    return { changed: entries.length - untracked.length, untracked };
+  }
+
+  /** What the commits made since the step began changed. Left out when it cannot be told: the push is judged without it. */
+  private async readAdded(transport: IServerTransport, cwd: string, since: string | null, found: PushFound): Promise<void> {
+    if (since === null) return;
+    const diff = await runGit(transport, cwd, [
+      '-c', 'core.fsmonitor=false', 'diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', '--no-textconv',
+      '--end-of-options', since, 'HEAD', '--',
+    ], GIT_OPTIONS);
+    if (diff.exitCode !== 0) return;
+    const names = diff.stdout.split('\0').filter((name) => name !== '');
+    if (names.length > 0) found.files.added = fileList(names);
   }
 
   /** The commits of the folder that the branch the work started from does not have, here or on `origin`. */

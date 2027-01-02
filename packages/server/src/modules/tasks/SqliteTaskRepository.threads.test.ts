@@ -6,6 +6,7 @@ import { ThreadConversations } from '../threads/ThreadConversations';
 import { SqliteTaskRepository } from './SqliteTaskRepository';
 import { SqliteTaskTokenRepository } from './tokens/SqliteTaskTokenRepository';
 import tasksRoutes, { type TasksRouteOptions } from './routes';
+import { TaskCleanupService, type TaskCleanupDeps } from './TaskCleanupService';
 import { noAutomation } from '../../app/testing/noAutomation';
 
 let db: SqliteDatabase;
@@ -142,6 +143,9 @@ describe('threads in the task lists', () => {
       projectServerRepo: { findByProject: () => [] },
       logRepo: { findByTask: () => [] },
       executeTaskUseCase: { stopByTaskId: () => false, stopSettled: async () => null },
+      taskCleanupService: new TaskCleanupService({
+        taskRepo: repo, projectServerRepo: { findByProject: () => [] }, logRepo: { findByTask: () => [] },
+      } as unknown as TaskCleanupDeps),
       stopStepRuns: async () => [],
       threadGate: { withThreadLock: async (_id: number, work: () => unknown) => work() },
       threadConversations: new ThreadConversations(db),

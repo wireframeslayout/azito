@@ -7,20 +7,20 @@ const host = (platform: NodeJS.Platform): ServiceHost => ({ platform, homeDir: p
 
 describe('createServiceManager', () => {
   it('picks systemd on Linux, launchd on macOS and the Task Scheduler on Windows', () => {
-    expect(createServiceManager(host('linux'), HUB_SERVICE, run)).toMatchObject({ manager: { kind: 'systemd' } });
-    expect(createServiceManager(host('darwin'), HUB_SERVICE, run)).toMatchObject({ manager: { kind: 'launchd' } });
-    expect(createServiceManager(host('win32'), HUB_SERVICE, run)).toMatchObject({ manager: { kind: 'taskscheduler', templateName: undefined } });
+    expect(createServiceManager(host('linux'), HUB_SERVICE, run, null)).toMatchObject({ manager: { kind: 'systemd' } });
+    expect(createServiceManager(host('darwin'), HUB_SERVICE, run, null)).toMatchObject({ manager: { kind: 'launchd' } });
+    expect(createServiceManager(host('win32'), HUB_SERVICE, run, null)).toMatchObject({ manager: { kind: 'taskscheduler', templateName: undefined } });
   });
 
   it('refuses an OS AZITO does not know with unsupported_host, instead of falling back to another manager', () => {
-    expect(createServiceManager(host('freebsd'), HUB_SERVICE, run)).toMatchObject({ error: { code: 'unsupported_host', message: expect.stringContaining('freebsd') } });
+    expect(createServiceManager(host('freebsd'), HUB_SERVICE, run, null)).toMatchObject({ error: { code: 'unsupported_host', message: expect.stringContaining('freebsd') } });
   });
 });
 
 describe('createMisaoServiceManager', () => {
   it('is the hub\'s kind of manager on every OS: systemd, launchd and the Task Scheduler (Windows is no longer unsupported_os)', () => {
-    expect(createMisaoServiceManager(host('linux'), run)).toMatchObject({ manager: { kind: 'systemd' } });
-    expect(createMisaoServiceManager(host('darwin'), run)).toMatchObject({ manager: { kind: 'launchd' } });
-    expect(createMisaoServiceManager(host('win32'), run)).toMatchObject({ manager: { kind: 'taskscheduler', templateName: undefined } });
+    expect(createMisaoServiceManager(host('linux'), run, null)).toMatchObject({ manager: { kind: 'systemd' } });
+    expect(createMisaoServiceManager(host('darwin'), run, null)).toMatchObject({ manager: { kind: 'launchd' } });
+    expect(createMisaoServiceManager(host('win32'), run, null)).toMatchObject({ manager: { kind: 'taskscheduler', templateName: undefined } });
   });
 });

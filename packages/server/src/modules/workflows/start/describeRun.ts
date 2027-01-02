@@ -2,7 +2,7 @@ import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
 import { buildRunSnapshot } from '../snapshot/buildRunSnapshot';
 import type { RunTarget, SnapshotBatchItem, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
 import type { LoadedWorkflow } from '../WorkflowLoader';
-import { batchView, stepViews } from './previewView';
+import { batchView, hasPushStep, stepViews } from './previewView';
 import { problem, type StartProblem } from './problems';
 import { inputPolicyProblem, resolveRunTarget, type RunSubject, type RunTargetDeps } from './resolveRunTarget';
 import { snapshotSources, type SnapshotSourceDeps } from './snapshotSources';
@@ -23,6 +23,8 @@ export interface DescribedRun {
   snapshot: WorkflowRunSnapshot | null;
   workflow: WorkflowRunPreview['workflow'];
   steps: WorkflowRunPreview['steps'];
+  /** The workflow has a step that pushes. */
+  pushes: boolean;
   /** Of a `many` workflow. */
   batch: WorkflowRunPreview['batch'];
 }
@@ -63,6 +65,7 @@ export async function describeRun(
     snapshot: result.ok ? result.snapshot : null,
     workflow: loaded ? { name: loaded.workflow.name, label: loaded.workflow.label, layer: loaded.layer } : null,
     steps: loaded ? stepViews(loaded, defaultProfile, sources) : [],
+    pushes: loaded !== null && hasPushStep(loaded),
     batch: loaded ? batchView(loaded, { items: batch?.items ?? [], maxParallel, defaultProfile, projectId: task.projectId }, sources) : undefined,
   };
 }

@@ -11,8 +11,9 @@ import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schta
 import { getBundleRoot } from '../../shared/releaseInfo';
 import { UPDATE_RUN_DEADLINE_MS, UpdateStateManager, updateSucceededLine, type UpdateState, type UpdateStep } from './UpdateStateManager';
 import { computeLocalSha256, readSha256FromSumsFile } from '../servers/agent-deploy/integrityVerifier';
-import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind } from './serviceManager';
-import { createServiceManager } from './createServiceManager';
+import { HUB_SERVICE, runCommand, type AnyServiceManagerKind, type ServiceManager } from './serviceManager';
+import { ownershipMessage } from './serviceOwnership';
+import { createServiceManager, serviceManagerOfKind } from './createServiceManager';
 import type { UpdateBackend } from './updateBackend';
 import { createUnixUpdateBackend } from './unixUpdateBackend';
 import { healthUrlOf, waitForHealthyVersion } from './updateHealth';
@@ -29,6 +30,8 @@ interface UpdateArgs {
   tarballUrl: string;
   sha256sumsUrl: string;
   oldVersion: string;
+  /** When the hub started this run, as it wrote it in the record. Absent from a hub of v0.15.0-rc.4 or earlier: this run says its own. */
+  startedAt?: string;
   serviceManager: AnyServiceManagerKind;
   /** A file holding the GitHub token (Windows: a task cannot carry an environment variable, and a command line is no place for a secret). Read, then deleted. */
   tokenFile?: string;
@@ -51,6 +54,7 @@ function parseArgs(argv: string[]): UpdateArgs {
       case '--tarball-url': args.tarballUrl = argv[++i]; break;
       case '--sha256sums-url': args.sha256sumsUrl = argv[++i]; break;
       case '--old-version': args.oldVersion = argv[++i]; break;
+      case '--started-at': args.startedAt = argv[++i]; break;
       case '--token-file': args.tokenFile = argv[++i]; break;
       case '--health-url': args.healthUrl = argv[++i]; break;
       case '--service-manager': args.serviceManager = parseServiceManager(argv[++i]); break;
@@ -99,12 +103,19 @@ function takeToken(tokenFile: string | undefined): string | undefined {
   }
 }
 
+/** Before anything is downloaded or switched: a restart of another install's service is not how this update ends. */
+function ownService(service: ServiceManager): ServiceManager {
+  const ownership = service.ownership!();
+  if (ownership.kind !== 'same') throw new Error(ownershipMessage(ownership, 'hub'));
+  return service;
+}
+
 /** The backend of this OS. Windows also needs what `azito service restart` needs: the task, the hub's layout and the bundle's location. */
 function createBackend(args: UpdateArgs, host: HostEnv, secretFileGuard: SecretFileGuard, healthUrl: string): UpdateBackend {
   if (args.serviceManager !== 'taskscheduler') {
-    return createUnixUpdateBackend(args.hubDir, serviceManagerOfKind(args.serviceManager, HUB_SERVICE, runCommand, host), host.platform);
+    return createUnixUpdateBackend(args.hubDir, ownService(serviceManagerOfKind(args.serviceManager, HUB_SERVICE, runCommand, host, path.dirname(args.hubDir))), host.platform);
   }
-  const created = createServiceManager(host, HUB_SERVICE, runCommand);
+  const created = createServiceManager(host, HUB_SERVICE, runCommand, path.dirname(args.hubDir));
   if ('error' in created) throw created.error;
   const context = { bundleRoot: getBundleRoot(), pid: process.pid, secretFileGuard };
   return createWindowsUpdateBackend({
@@ -141,7 +152,7 @@ export async function runUpdate(argv: string[], host: HostEnv, secretFileGuard: 
     step: 'download',
     fromVersion: args.oldVersion,
     toVersion: args.version,
-    startedAt: new Date().toISOString(),
+    startedAt: args.startedAt ?? new Date().toISOString(),
     steps: [],
   };
 

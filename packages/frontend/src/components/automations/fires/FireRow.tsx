@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { AutomationFireView } from '@azito/contract';
 import { pressValue } from '../../../hooks/usePressGuard';
@@ -22,6 +23,12 @@ const RESULTS: Record<FireResult, { tone: ChipTone; icon: IconName }> = {
   stopped: { tone: 'default', icon: 'circle-stop' },
   cancelled: { tone: 'default', icon: 'circle-stop' },
 };
+
+/** What the hub did with the folder of a run that ended done. */
+function worktreeText(t: TFunction<'automations'>, workspace: TFunction<'workspace'>, worktree: NonNullable<AutomationFireView['worktree']>): string {
+  if (worktree.state === 'removed') return t('fires.worktreeRemoved');
+  return workspace(`workflow.kept.${worktree.code}`, { detail: worktree.detail ?? '' });
+}
 
 interface FireRowProps {
   fire: AutomationFireView;
@@ -62,6 +69,7 @@ export default function FireRow({ fire, grouped, operation, rerunNumber, busy, o
         </span>
       )}
       {reason !== null && <span className="fire-row-meta">{reason}</span>}
+      {fire.worktree !== null && <span className="fire-row-meta"><VisibleText text={worktreeText(t, workspace, fire.worktree)} /></span>}
       {fire.unattendedAuthor !== null && <span className="fire-row-meta"><VisibleText text={t('fires.unattended', { author: fire.unattendedAuthor })} /></span>}
       {fire.cancelRequested && fire.state === 'started' && <span className="fire-row-meta">{t('fires.stopping')}</span>}
       {(fire.childThread === 'archived' || fire.childThread === 'gone') && <span className="fire-row-meta">{t(`fires.thread.${fire.childThread}`)}</span>}

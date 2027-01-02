@@ -1,4 +1,6 @@
 // What a `threads` step does next, from its items alone. No side effects.
+import type { FileList } from '@azito/contract';
+import { jsonName } from '../steps/stepFiles';
 import { NOTHING_MERGED, type BatchStepReason } from '@azito/shared';
 import type { RunItem } from './SqliteRunItemRepository';
 
@@ -36,6 +38,7 @@ export function dependentsOf(items: readonly RunItem[], threadId: number): RunIt
  */
 export function batchResult(
   items: readonly RunItem[], titleOf: (threadId: number) => string, fixed: (item: RunItem) => boolean,
+  leftOf: (item: RunItem) => { list: FileList; folder: string } | null,
 ): { summary: string; reason: BatchStepReason | null } {
   const merged = items.filter((item) => item.state === 'done').length;
   const notes: Record<string, string> = { no_changes: ' (no changes)', by_hand: ' (taken in by hand)', carried: ' (carried over)' };
@@ -43,8 +46,18 @@ export function batchResult(
     if (item.state !== 'done') return `skipped${item.reason === null ? '' : ` (${item.reason})`}`;
     return `merged${item.reason === null ? '' : notes[item.reason]}${fixed(item) ? ' (a conflict was fixed)' : ''}`;
   };
+  // What is in no commit is said where the person approves the whole, with where all of it can be looked at.
+  const leftLine = (item: RunItem): string => {
+    const left = item.state === 'done' ? leftOf(item) : null;
+    if (left === null) return '';
+    const { total, names, folders = [] } = left.list;
+    const listed = [...names.map(jsonName), ...folders.map(({ path, count }) => `${jsonName(path)} (${count} files)`)];
+    const more = total - names.length - folders.reduce((sum, { count }) => sum + count, 0);
+    return `\n  ${total} file(s) were not committed when it pushed: ${listed.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      + `\n  (all of them: \`git status --untracked-files=all\` in ${jsonName(left.folder)})`;
+  };
   // One line each, whatever a title holds.
-  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId).replace(/\s+/g, ' ')}: ${became(item)}`);
+  const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId).replace(/\s+/g, ' ')}: ${became(item)}${leftLine(item)}`);
   return {
     summary: [`${merged} merged, ${items.length - merged} skipped`, '', ...lines].join('\n'),
     reason: merged === 0 ? NOTHING_MERGED : null,

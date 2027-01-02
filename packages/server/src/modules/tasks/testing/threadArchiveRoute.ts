@@ -118,7 +118,7 @@ class TaskBackedThreadRepo {
 export function withThreadArchive<T extends ArchiveDeps>(
   options: T,
   threadRepo: SqliteThreadRepository = new TaskBackedThreadRepo(options.taskRepo) as unknown as SqliteThreadRepository,
-): T & { threadRepo: SqliteThreadRepository; threadArchiveService: ThreadArchiveService; threadGate: ThreadGate } {
+): T & { threadRepo: SqliteThreadRepository; threadArchiveService: ThreadArchiveService; threadGate: ThreadGate; taskCleanupService: TaskCleanupService } {
   const taskCleanupService = new TaskCleanupService({
     taskRepo: options.taskRepo,
     serverRepo: options.serverRepo,
@@ -145,5 +145,5 @@ export function withThreadArchive<T extends ArchiveDeps>(
   });
   const threadGate = new ThreadGate(threadRepo, new KeyedMutex());
   const threadArchiveService = new ThreadArchiveService(threadRepo, closer, NO_CONVERSATIONS, threadGate);
-  return { ...options, threadRepo, threadArchiveService, threadGate };
+  return { ...options, threadRepo, threadArchiveService, threadGate, taskCleanupService };
 }

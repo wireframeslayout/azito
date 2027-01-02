@@ -88,6 +88,8 @@ describe('MisaoAgentInstaller on a win32 hub', () => {
       hostProfile: { platform: 'linux', arch: 'x64' },
       fetchMisaoStatus: async () => status,
       uploadMisaoFile: async (_version: string, _name: string, data: Buffer) => ({ size: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') }),
+      // No unit is there yet; what is asked for is recorded with the scripts.
+      files: () => ({ stat: async (file: string) => { scripts.push(file); return null; } }),
       exec: async (command: string) => {
         if (command.startsWith("'/usr/bin/node' -e")) return { code: started ? 0 : 1, stdout: '', stderr: '' };
         scripts.push(command);

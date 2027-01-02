@@ -3,6 +3,11 @@ import type { BatchState } from './BatchState';
 import type { MergeResult } from './MergePort';
 import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunItemRepository';
 
+/** The attempt whose merge conflicted, which `fix` is to take in: the one before it, fixes made again passed over. */
+export function conflictedBefore(attempts: readonly RunAttempt[], fix: RunAttempt): RunAttempt {
+  return attempts.slice(0, fix.number - 1).filter((each) => !each.fixAgain).at(-1)!;
+}
+
 /** An item is given one run to resolve a conflict, ever: whether it has been made. */
 export function fixUsed(items: Pick<SqliteRunItemRepository, 'attempts'>, itemId: number): boolean {
   return items.attempts(itemId).some((each) => each.kind === 'fix' && each.childRunId !== null);

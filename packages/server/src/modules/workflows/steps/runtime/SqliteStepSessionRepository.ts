@@ -3,8 +3,10 @@ import type { RunRef } from '../../../runs/Run';
 import { writeStepsRun } from '../../../runs/runWrite';
 import type { StepState } from '../StepRow';
 import type { StepReport } from './decideStepEnd';
+import { hubPart } from '../reasonParts';
 
 /** Why a running row has not been handed over yet. */
+
 const WAITING_FOR_PLACE = 'waiting_for_place';
 
 /** What a row of `run_steps` holds about the conversation that carries it out. */
@@ -94,6 +96,11 @@ export class SqliteStepSessionRepository {
       [sessionId, commandId, text, reportCode], id);
   }
 
+  /** Written with the first message of a push step: what is committed after it is what the step added. */
+  setPushBase(run: RunRef, id: number, commit: string): void {
+    this.write(run, 'push_base = ?', [commit], id);
+  }
+
   /** The next message of the same conversation: the report before it does not speak for it. */
   nextCommand(run: RunRef, id: number, commandId: string, askedAgain: boolean, text: string): boolean {
     return this.write(run, 'command_id = ?, command_text = ?, report = NULL, report_turn = NULL, asked_again = MAX(asked_again, ?)',
@@ -126,8 +133,9 @@ export class SqliteStepSessionRepository {
 
   /** A row that says something else by now (it was stopped, or given up) keeps it. */
   setWaitingForPlace(run: RunRef, id: number, waiting: boolean): void {
-    writeStepsRun(this.db, run, () => this.db.prepare("UPDATE run_steps SET reason = ? WHERE id = ? AND state = 'running' AND reason IS ?")
-      .run(waiting ? WAITING_FOR_PLACE : null, id, waiting ? null : WAITING_FOR_PLACE));
+    const parts = waiting ? JSON.stringify([hubPart(WAITING_FOR_PLACE)]) : null;
+    writeStepsRun(this.db, run, () => this.db.prepare("UPDATE run_steps SET reason = ?, reason_parts = ? WHERE id = ? AND state = 'running' AND reason IS ?")
+      .run(waiting ? WAITING_FOR_PLACE : null, parts, id, waiting ? null : WAITING_FOR_PLACE));
   }
 
   private write(run: RunRef, sets: string, values: unknown[], id: number): boolean {

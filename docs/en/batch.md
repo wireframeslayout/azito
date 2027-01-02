@@ -44,12 +44,21 @@ used” where one is on record). An open pull request is used as it is: its targ
 Where that differs, the head of the run says so (“PR #3 goes into main (the check showed release)”); change its target in the
 repository if you need to. Press **Trust this folder** if asked, then **Start**.
 
+The pull request is spoken of only where one can come of the run: nothing is said of its target when none is asked for, no step
+pushes, or `origin` is missing or a folder on the machine. Where it cannot be told whether `origin` takes one, the screen says it
+may not be possible. With a folder `origin` and a token of the registered repository, the hub opens the PR only if the work branch
+is in that repository too.
+
 ## 4. Answer when it stops
 
 Follow the progress in the **Workflow** tab of the parent thread, which comes forward when you open a thread with a run at
 work. Without the tab (a run that is over, a thread opened at a conversation), press **Activity** and choose the run (“#1 · date”)
 under Workflow. The run goes on when you close the screen. When an answer
 is needed, the heading says “Waiting for your answer (N)” and the item is in the **Actions** list.
+
+A workflow tab left on an earlier run turns to the run at work or waiting when the thread is opened (a reload too). A run that
+starts while you look is only told of (“A newer run, #N, is there.”, **Show it**). Coming back to a thread from another counts as
+opening it, unless you chose the earlier run after the newer one was there.
 
 | What asks | How to answer |
 |---|---|
@@ -79,6 +88,10 @@ After a stop, a failure or a skipped sub-thread, press **Go on from here** on th
 sub-thread (**Keep as done**, **Go on**, **Do again**, **Remove**). The rules are in
 [Going on from the batch before](./sessions.md#going-on-from-the-batch-before).
 
+The start screen opens with the request, the execution profile and the sub-threads of the run before. A request you were writing is
+kept, and the screen says which one is there. Where that profile is gone, choose one (also for a run started by an earlier version,
+which did not record it). A sub-thread that cannot be chosen now is left out, with why.
+
 ## When the pull request cannot be opened
 
 Where the branch it was to go into is not in the registered repository, you are asked, with the branch named. Bring the branch
@@ -101,6 +114,11 @@ used (project, then global, then builtin). The screen does not write definitions
   check says “The hub checks no PR. The agent may open one.”)
 - A step with `writes = true` after a `threads` step needs a person's confirmation (`confirm = true`) on every route of the
   workflow the sub-threads are carried out with; without one, add a step with `confirm = true` before it
+
+## When something goes wrong
+
+- **It could not be merged (uncommitted files)**: the sub-thread's row names the files (the first ten and how many more). In the sub-thread's folder, add them to `.gitignore`, delete them or commit them, and choose **Merge again**. Files a push left out, and files you approved, do not stop a merge
+- **What a push takes**: the push of a workflow does not take untracked files by itself. See [what a push takes](./sessions.md#what-a-push-takes)
 
 ## Limits
 
