@@ -56,6 +56,20 @@ describe('update status view', () => {
     expect(updateStartRefusal({ started: false, error: 'raw server message' }, (() => 'fallback') as never)).toBe('raw server message');
   });
 
+  it.each([['ja', jaSettings], ['en', enSettings]])('%s says how to stop each kind of work, and whose batch holds it', (_l, tree) => {
+    for (const kind of ['taskWaits', 'workflowWaits']) {
+      for (const status of ['running', 'in_progress', 'phase_review', 'waiting_input']) expect(typeof lookup(tree, `system.${kind}.${status}`)).toBe('string');
+    }
+    expect(lookup(tree, 'system.workBatchMember')).toContain('{{parentThreadId}}');
+    const t = ((key: string) => key) as never;
+    const refusal = updateStartRefusal({ started: false, code: 'active_work', activeWork: [
+      { kind: 'workflow', threadId: 9, title: 'Sub', status: 'running', parentThreadId: 8, subThreadIds: [] },
+      { kind: 'thread', threadId: 3, title: 'Old', status: 'phase_review', subThreadIds: [] },
+    ] }, t);
+    expect(refusal).toContain('system.workBatchMember');
+    expect(refusal).toContain('system.workThread');
+  });
+
   it.each<SystemUpdateStatus>(['up-to-date', 'update-available', 'disabled'])('has no notice for %s', (status) => {
     expect(updateStatusNotice({ status, latestVersion: 'v1.0.0', missingAsset: null })).toBeNull();
   });

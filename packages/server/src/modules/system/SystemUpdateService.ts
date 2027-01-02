@@ -78,7 +78,7 @@ export interface VersionEntry {
   relation: 'newer' | 'same' | 'older';
 }
 
-export interface StartUpdateResult { started: boolean; error?: string; code?: 'active_work'; activeWork?: RunningWorkDetail[] }
+export interface StartUpdateResult { started: boolean; error?: string; code?: 'active_work'; activeWork?: Omit<RunningWorkDetail, 'line'>[] }
 
 interface UpdateTarget {
   version: string;
@@ -281,7 +281,7 @@ export class SystemUpdateService {
 
     const runningTasks = this.countRunningTasks();
     if (runningTasks > 0) {
-      return { started: false, code: 'active_work', activeWork: await this.options.runningWork(), error: `実行中または確認待ちのタスク・ワークフローが ${runningTasks} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）` };
+      return this.refusalForActiveWork(runningTasks);
     }
 
     const existing = this.stateManager.read();
@@ -342,6 +342,23 @@ export class SystemUpdateService {
     }
 
     return { started: true };
+  }
+
+  /** Names what stands in the way: as codes and values for the screen, and as lines in `error` for a client that only prints it. */
+  private async refusalForActiveWork(count: number): Promise<StartUpdateResult> {
+    const error = `実行中または確認待ちのタスク・ワークフローが ${count} 件あります。終わるのを待つか、止めてから更新してください（ワークフローはスレッドの「ワークフロー」タブの「止める」）`;
+    try {
+      const work = await this.options.runningWork();
+      return {
+        started: false,
+        code: 'active_work',
+        activeWork: work.map(({ line: _line, ...detail }) => detail),
+        error: `${error}${work.map(({ line }) => `\n- ${line}`).join('')}`,
+      };
+    } catch (err) {
+      // "Could not look" still refuses, and says why nothing is named.
+      return { started: false, error: `${error}\n- tasks: could not be checked (${(err as Error).message})` };
+    }
   }
 
   private isStaleRunningState(state: UpdateState): boolean {

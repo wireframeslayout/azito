@@ -61,23 +61,18 @@ export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' |
   return null;
 }
 
-const WORK_STATE_KEYS = {
-  running: 'system.workRunning',
-  in_progress: 'system.workRunning',
-  phase_review: 'system.workWaitingStep',
-  waiting_input: 'system.workWaitingAnswer',
-} as const;
-
 /** Builds the update refusal from codes and values so thread details follow the selected UI language. */
 export function updateStartRefusal(result: UpdateStartResult, t: TFunction): string {
   if (result.code !== 'active_work' || !result.activeWork?.length) return result.error ?? t('system.couldNotStart');
   const lines = result.activeWork.map((work) => {
-    const state = t(WORK_STATE_KEYS[work.status]);
-    const key = work.kind === 'batch' ? 'system.workBatch' : work.kind === 'workflow' ? 'system.workWorkflow' : 'system.workThread';
+    // A plain task is stopped on its own screen, a workflow in its thread's tab or in Actions.
+    const waits = t(`system.${work.kind === 'thread' ? 'taskWaits' : 'workflowWaits'}.${work.status}`);
+    const key = work.parentThreadId !== undefined ? 'system.workBatchMember'
+      : work.kind === 'batch' ? 'system.workBatch' : work.kind === 'workflow' ? 'system.workWorkflow' : 'system.workThread';
     return t(key, {
       threadId: work.threadId,
       title: work.title,
-      state,
+      state: waits,
       parentThreadId: work.parentThreadId ?? '',
       subThreadIds: work.subThreadIds.map((id) => `#${id}`).join(', '),
     });

@@ -42,6 +42,8 @@ export interface RunningWorkDetail {
   status: TaskRow['status'];
   parentThreadId?: number;
   subThreadIds: number[];
+  /** The English sentence, for the refusal of a client that only prints it. Not part of the answer's `activeWork`. */
+  line: string;
 }
 
 /** What each status waits for, and where it is answered or stopped. */
@@ -127,7 +129,7 @@ export async function findRunningWork(db: SqliteDatabase): Promise<RunningWorkDe
     const parentThreadId = held.get(row.id);
     const subThreadIds = [...held].filter(([, parent]) => parent === row.id).map(([sub]) => sub);
     const kind = row.engine !== 'steps' ? 'thread' : parentThreadId !== undefined ? 'workflow' : subThreadIds.length > 0 ? 'batch' : 'workflow';
-    return { kind, threadId: row.id, title: row.title, status: row.status, ...(parentThreadId === undefined ? {} : { parentThreadId }), subThreadIds };
+    return { kind, threadId: row.id, title: row.title, status: row.status, ...(parentThreadId === undefined ? {} : { parentThreadId }), subThreadIds, line: describeTask(row, held) };
   });
 }
 

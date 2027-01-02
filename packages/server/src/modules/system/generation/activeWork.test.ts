@@ -83,7 +83,7 @@ describe('active work', () => {
     db.prepare("INSERT INTO runs (task_id, number, status, engine, pending_questions) VALUES (12, 1, ?, 'steps', ?)")
       .run(status, status === 'waiting_input' ? '[{"q":1}]' : null);
     expect(await findActiveWork(databaseSources(db))).toEqual([`workflow of thread 12 "Filter" ${said}`]);
-    expect(await findRunningWork(db)).toEqual([{ kind: 'workflow', threadId: 12, title: 'Filter', status, subThreadIds: [] }]);
+    expect(await findRunningWork(db)).toEqual([{ kind: 'workflow', threadId: 12, title: 'Filter', status, subThreadIds: [], line: `workflow of thread 12 "Filter" ${said}` }]);
   });
 
   it('sends a running task to where it can be stopped: its screen has no button for that status', async () => {

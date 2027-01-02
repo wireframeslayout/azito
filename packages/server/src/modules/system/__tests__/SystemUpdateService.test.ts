@@ -178,12 +178,21 @@ describe('SystemUpdateService', () => {
   });
 
   it('startUpdate refuses when non-terminal tasks are running', async () => {
-    const work = [{ kind: 'batch' as const, threadId: 12, title: 'Batch title', status: 'running' as const, subThreadIds: [13, 14] }];
+    const detail = { kind: 'batch' as const, threadId: 12, title: 'Batch title', status: 'running' as const, subThreadIds: [13, 14] };
+    const work = [{ ...detail, line: 'batch (sub-threads #13, #14) of thread 12 "Batch title" is running' }];
     const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(2), null, host, { githubApiBase: 'https://api.github.com', windowsUpdate: null, runningWork: async () => work });
     const result = await service.startUpdate();
     expect(result.started).toBe(false);
     expect(result.error).toMatch(/2/);
-    expect(result).toMatchObject({ code: 'active_work', activeWork: work });
+    // The screen words the codes; a client that only prints `error` still reads the list there.
+    expect(result).toMatchObject({ code: 'active_work', activeWork: [detail] });
+    expect(result.activeWork?.[0]).not.toHaveProperty('line');
+    expect(result.error).toContain(`\n- ${work[0]!.line}`);
+  });
+
+  it('startUpdate still refuses when the running work cannot be named, and says why', async () => {
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(1), null, host, { githubApiBase: 'https://api.github.com', windowsUpdate: null, runningWork: async () => { throw new Error('database is locked'); } });
+    await expect(service.startUpdate()).resolves.toMatchObject({ started: false, error: expect.stringContaining('could not be checked (database is locked)') });
   });
 
   it('startUpdate refuses a second concurrent call while the first is still resolving', async () => {
