@@ -121,7 +121,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   let reread: () => number = () => 0;
   const sentAt = new Map<string, number>();
   const listeners = new Set<() => void>();
-  /** Closes the item the list on screen shows over itself. */
   /** The browser did not take a write: what it has is behind what is here. */
   let unsaved = false;
   /** Items with a draft that left the list and were asked about. */

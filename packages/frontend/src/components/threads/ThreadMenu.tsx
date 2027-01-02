@@ -45,7 +45,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
   const isMobile = useIsMobile();
-  const closeAfterBack = useCloseAfterBack();
+  const closing = useCloseAfterBack();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const [creating, setCreating] = useState(false);
@@ -90,7 +90,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
           ...changes,
           ...(readOnly ? [] : [{ label: t('thread.actions'), onClick: () => openActions({ threadId: thread.id }) }]),
           copyLink,
-          ...(isMobile ? [{ label: t('frame.next.tabs.closeTab'), onClick: () => closeThrough(closeAfterBack) }] : []),
+          ...(isMobile ? [{ label: t('frame.next.tabs.closeTab'), onClick: () => closeThrough(closing.toList) }] : []),
           ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
           ...(archiving ? [{ label: '', separator: true, onClick: () => {} }, archiving] : []),
           ...(conversationItems?.length ? [{ label: '', separator: true, onClick: () => {} }, ...conversationItems] : []),

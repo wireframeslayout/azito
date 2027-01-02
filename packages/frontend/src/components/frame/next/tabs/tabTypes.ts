@@ -186,6 +186,8 @@ export interface TabKind<D> {
   icon(data: D, title: string): { name: IconName; color?: string };
   Body: ComponentType<TabBodyProps<D>>;
   closable: boolean;
+  /** Closed on a narrow screen, it leaves one on the list of threads (a place of its own), not one step back. */
+  closesToList?: true;
   level: KindLevel;
   /** What to ask before closing; null to close without asking. */
   closeConfirm(state: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null;

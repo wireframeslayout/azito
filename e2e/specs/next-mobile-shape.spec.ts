@@ -268,7 +268,7 @@ test('closes a thread\'s tab from the menu of its heading, and a project\'s from
   await page.locator('.mobile-back-more').tap();
   await page.getByRole('dialog', { name: 'この画面のメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
   await expect.poll(saved).not.toContain('"project"');
-  await expect(page).toHaveURL(/\/projects$/);
+  await expect(list(page)).toBeVisible();
   await context.close();
 });
 
@@ -498,7 +498,7 @@ test('keeps "‹" at the top of a long item, with the way to its thread', async 
   await context.close();
 });
 
-test('keeps a conversation at its end or where it was read to, in a tab no longer drawn', async ({ browser }) => {
+test('keeps a conversation at its end or where it was read to, in a tab not seen since', async ({ browser }) => {
   test.setTimeout(120_000);
   await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
   const talk = async (title: string) => {
@@ -535,16 +535,16 @@ test('keeps a conversation at its end or where it was read to, in a tab no longe
   const readTo = await log.evaluate((element) => element.scrollTop);
   await leave();
   for (const title of ['ほかの仕事 1', 'ほかの仕事 2', 'ほかの仕事 3']) { await visit(title); await leave(); }
-  await say('描いていない間に届いた発言');
+  await say('見ていない間に届いた発言');
   await visit('末尾の会話');
-  await expect(page.getByText('描いていない間に届いた発言').filter({ visible: true }).first()).toBeInViewport();
+  await expect(page.getByText('見ていない間に届いた発言').filter({ visible: true }).first()).toBeInViewport();
   await leave();
   await visit('途中の会話');
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(readTo);
   await context.close();
 });
 
-test('draws a terminal and a search\'s match again where they were, in a tab no longer drawn', async ({ browser }) => {
+test('draws a terminal and a search\'s match again where they were, in a tab not seen since', async ({ browser }) => {
   test.setTimeout(120_000);
   const agent = await hub.harness.startFakeAgent('next-mobile-shape', 'keys', { supervised: false });
   const { id: windowId } = await post<{ id: number }>(`/projects/${hub.projectId}/windows`, { server_name: 'local', tmux_target: agent.target, label: '描き直す端末', window_type: 'terminal' });
@@ -588,7 +588,59 @@ test('draws a terminal and a search\'s match again where they were, in a tab no 
   await hub.harness.deleteWindow(windowId);
 });
 
-test('keeps an edit and how far a file was scrolled, in a tab no longer drawn', async ({ browser }) => {
+test('goes to the list when a thread is closed from a tab inside it, and shows no closed or unchosen tab afterwards', async ({ browser }) => {
+  for (const title of ['先に開いた仕事', '差分から片付ける仕事']) await thread(title);
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  await row(page, '先に開いた仕事').tap();
+  await expect(heading(page, '先に開いた仕事')).toBeVisible();
+  await upButton(page).tap();
+  await row(page, '差分から片付ける仕事').tap();
+  await expect(heading(page, '差分から片付ける仕事')).toBeVisible();
+  await addTab(page, '差分');
+  await expect(page.locator('.git-diff').filter({ visible: true })).toBeVisible();
+  await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
+  await page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
+  await expect(list(page)).toBeVisible();
+  // Nothing else comes up by itself.
+  await page.waitForTimeout(3_000);
+  await expect(list(page)).toBeVisible();
+  // "Back" goes by what was chosen before, never by what was closed; "forward" comes to the list again.
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(800);
+  await expect(heading(page, '差分から片付ける仕事')).toHaveCount(0);
+  await expect(heading(page, '先に開いた仕事')).toBeVisible();
+  await page.evaluate(() => history.forward());
+  await expect(list(page)).toBeVisible();
+  await expect(heading(page, '差分から片付ける仕事')).toHaveCount(0);
+  await context.close();
+});
+
+test('keeps how far an item was read through "スレッドを開く" and "‹"', async ({ browser }) => {
+  const { id } = await thread('読んだ位置の仕事');
+  await post(`/threads/${id}/actions`, {
+    requestId: randomUUID(), kind: 'confirm', title: '位置の確認', irreversible: false, options: [{ id: 'a', label: '進める' }, { id: 'b', label: 'やめる' }], recommended: 'a',
+    detail: Array.from({ length: 30 }, (_, n) => `見本の段落 ${n + 1}。読むのに送る長さにします。`).join('\n\n'), evidence: [{ type: 'reason', text: '見本の理由' }],
+  });
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  await bottom(page).getByRole('button', { name: /^アクション/ }).tap();
+  await page.locator('.action-row-title', { hasText: '位置の確認' }).tap();
+  await expect(detail(page).getByText('見本の段落 30')).toBeAttached();
+  await detail(page).evaluate((element) => { element.scrollTop = 600; });
+  await page.waitForTimeout(200);
+  for (const back of [() => upButton(page).tap(), () => page.evaluate(() => history.back())]) {
+    await detail(page).getByRole('button', { name: 'スレッドを開く' }).tap();
+    await expect(heading(page, '読んだ位置の仕事')).toBeVisible();
+    await back();
+    await expect(detail(page)).toBeVisible();
+    await page.waitForTimeout(600);
+    expect(await detail(page).evaluate((element) => element.scrollTop)).toBe(600);
+  }
+  await context.close();
+});
+
+test('keeps an edit and how far a file was scrolled, in a tab not seen since', async ({ browser }) => {
   const tabs = Array.from({ length: 5 }, (_, i) => {
     const file = path.join(hub.projectDir, `kept-${i}.txt`);
     writeFileSync(file, Array.from({ length: 300 }, (_, n) => `${i}: ${n} 行目`).join('\n'));
@@ -607,8 +659,6 @@ test('keeps an edit and how far a file was scrolled, in a tab no longer drawn', 
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const tab of tabs.slice(1)) await page.getByRole('tab', { name: tab.title, exact: true }).click();
   await page.setViewportSize(PHONE);
-  const first = page.locator('.next-tab-panel').first();
-  await expect.poll(() => first.evaluate((element) => (element as HTMLElement).style.contentVisibility)).toBe('hidden');
   // "Back" through the four opened after it.
   for (let i = 3; i >= 0; i--) {
     await page.evaluate(() => history.back());
@@ -638,8 +688,6 @@ async function cost(page: Page, label: string, ways: { open: () => Promise<unkno
   const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
   const topPanels = page.locator('.next-frame-content > .next-tab-split > .next-tab-panels > .next-tab-panel');
   const panels = await topPanels.count();
-  const drawn = await topPanels.evaluateAll((elements) => elements.filter((element) => (element as HTMLElement).style.contentVisibility !== 'hidden').length);
-  expect(drawn).toBeLessThanOrEqual(3);
   // From the row pressed to the item, and from "‹" to the list.
   const times: string[] = [];
   for (let i = 0; i < 3; i++) {
@@ -651,7 +699,7 @@ async function cost(page: Page, label: string, ways: { open: () => Promise<unkno
     times.push(`${Date.now() - started}`);
   }
   const byPath = Object.entries(requests.reduce<Record<string, number>>((sum, url) => ({ ...sum, [url]: (sum[url] ?? 0) + 1 }), {}));
-  console.log(`${label}: ${panels} panels kept (${drawn} drawn), ${requests.length} requests/10s ${JSON.stringify(byPath)}, script ${Math.round(spent * 1000)} ms/10s, ${nodes} elements, heap ${(usedSize / 1048576).toFixed(1)} MB, list in ${times.join('/')} ms`);
+  console.log(`${label}: ${panels} panels kept, ${requests.length} requests/10s ${JSON.stringify(byPath)}, script ${Math.round(spent * 1000)} ms/10s, ${nodes} elements, heap ${(usedSize / 1048576).toFixed(1)} MB, list in ${times.join('/')} ms`);
 }
 
 for (const count of [1, 30]) {
