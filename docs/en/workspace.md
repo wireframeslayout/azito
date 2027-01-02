@@ -60,7 +60,7 @@ At 768px and below, a menu of five at the bottom takes the sidebar's place: Thre
 
 ### New thread (the new screen)
 
-"New" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
+"New" in the sidebar, or the "New thread" button when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
 
 - "Across projects (none chosen)" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
 - No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.

@@ -69,9 +69,9 @@ export default function ProjectThemeSettings() {
               }}
             >
               <option value="">{t('common:labels.default')}</option>
-              {allThemes.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}{t.isCustom ? ' (custom)' : ''}
+              {allThemes.map((theme) => (
+                <option key={theme.id} value={theme.id}>
+                  {theme.isCustom ? t('appearance.options.customTheme', { name: theme.name }) : theme.name}
                 </option>
               ))}
             </select>

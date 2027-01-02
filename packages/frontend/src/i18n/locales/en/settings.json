@@ -92,7 +92,8 @@
         "selection": "Selection"
       },
       "ansi": "ANSI {{name}}",
-      "projectTheme": "{{name}} theme"
+      "projectTheme": "{{name}} theme",
+      "customTheme": "{{name}} (custom)"
     }
   },
   "providers": {

@@ -279,6 +279,8 @@
       "screenDescription": "Choose the frame of the workspace. It is saved in this browser and applies at once. The new screen is still being built: the task screen cannot be opened in it yet (terminals can, inside a thread and from the active windows).",
       "scopeTerminal": "Terminal only",
       "scopeApp": "Workspace",
+      "backgroundDescription": "Customize the terminal backdrop. \"Workspace\" applies it across the workspace area (sidebar, tabs, content) with semi-transparent chrome.",
+      "uiBorder": "UI Border (Workspace)",
       "angle": "Angle",
       "intensity": "Intensity",
       "imageOpacity": "Image opacity",
@@ -316,7 +318,8 @@
           "selection": "Selection"
         },
         "ansi": "ANSI {{name}}",
-        "projectTheme": "{{name}} theme"
+        "projectTheme": "{{name}} theme",
+        "customTheme": "{{name}} (custom)"
       }
     },
     "executionProfiles": {

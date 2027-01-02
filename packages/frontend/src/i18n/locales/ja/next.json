@@ -278,7 +278,9 @@
       "scope": "適用範囲",
       "screenDescription": "作業画面の枠を選びます。このブラウザーに保存され、すぐに切り替わります。新しい画面は作成中で、タスクの画面はまだ開けません（ターミナルは、スレッドの中とアクティブウィンドウから開けます）。",
       "scopeTerminal": "ターミナルのみ",
-      "scopeApp": "ワークスペース",
+      "scopeApp": "画面全体",
+      "backgroundDescription": "ターミナルの背景をカスタマイズします。「画面全体」はサイドバーやタブを含む画面全体に、半透明のクロームで適用します。",
+      "uiBorder": "UI ボーダー（画面全体）",
       "angle": "角度",
       "intensity": "強さ",
       "imageOpacity": "画像の不透明度",
@@ -316,7 +318,8 @@
           "selection": "選択範囲"
         },
         "ansi": "ANSI {{name}}",
-        "projectTheme": "{{name}} のテーマ"
+        "projectTheme": "{{name}} のテーマ",
+        "customTheme": "{{name}}（カスタム）"
       }
     },
     "executionProfiles": {
