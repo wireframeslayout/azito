@@ -57,12 +57,12 @@ Each run makes a working folder (`<repository>/.worktrees/g2-<number>`) and a br
 It is cleared only when all of the following hold. Where one does not, or cannot be told, it stays and the row says why.
 
 - No uncommitted change, no untracked file and no ignored file of its own (`.env` and the like). **An ignored folder (`node_modules/` and the like) is taken to be what can be made again, and goes with its contents**
-- The branch holds no commit and no pull request is on record
-- The base branch has not moved from the commit the run started at
-- The folder is still on the run's branch, with no other worktree or repository inside it
+- The branch holds no commit beyond the one the run started at, and no pull request is on record. A commit made on no branch or reset away with `git reset --hard` (one in the reflog of the worktree's HEAD that no branch, tag or remote holds) keeps it, and so do more than 500 moves of HEAD
+- The base branch still holds the commit the run started at (it may have gone on; one that is gone or was made again keeps the folder)
+- The folder is still on the run's branch, with no other worktree or repository inside it (**inside an ignored folder, another repository is looked for in that folder and one level below only: a deeper one is not found and goes with it**)
 - Nobody is working there (a window, a conversation, a message to a step's conversation). On Windows, no process has it open
 
-The branch is deleted when the hub named it and it has not been sent to `origin`. The conversations stay (nothing more can be sent to them, as their folder is gone). A failed or stopped run keeps its folder so that it can be gone on with. A reason that may pass a moment later, such as a conversation at work, is looked at again for up to 10 minutes. If the hub goes away in the middle of a removal and the folder is still there, it is not touched and the row says it is only partly removed.
+The branch is deleted when the hub named it, made it for this run and it has not been sent to `origin` (one that was there before stays). The conversations stay (nothing more can be sent to them, as their folder is gone). A failed or stopped run keeps its folder so that it can be gone on with. A reason that may pass a moment later, such as a conversation at work, is looked at again for up to 10 minutes. If the hub goes away in the middle of a removal, or git fails half way, and what is left is not whole, it is not touched and the row says it is only partly removed. Once the folder is gone, the row says it was cleared.
 
 #### Clearing the folders that are left
 
@@ -70,6 +70,27 @@ Above the list of runs is the number of working folders of ended runs that are s
 
 1. Press the row of the run to open its thread and look at it. If it can go, **delete the thread**: "Delete Task" in the task details of the current screen (Settings → Screen; the new screen cannot delete a thread yet). With uncommitted changes and the like the app refuses and says why. The branch stays.
 2. With git, in the repository: look with `git -C <folder> status --ignored`, then `git worktree remove <folder>` (without `--force`) and `git branch -d <branch>`.
+
+##### With changes or commits you do not want
+
+`git worktree remove` refuses a folder with changes. Discard **only what you have looked at and do not want**, then remove it.
+
+```sh
+git -C <folder> status --ignored                # what is there
+git -C <folder> restore --staged --worktree .   # discard changes to tracked files
+git -C <folder> clean -n                        # what untracked would go
+git -C <folder> clean -f -d                     # delete untracked files
+rm <folder>/.env                                # ignored files one by one
+git worktree remove <folder>
+```
+
+`git branch -d` refuses a branch with commits (they are merged nowhere). Use `git branch -D <branch>` only once you are sure you do not want them.
+
+##### When it says it is only partly removed
+
+Look at what is left, move out what you need, **delete the folder by hand**, then run `git worktree prune` and `git branch -d <branch>` in the repository.
+
+**Do not run `git -C <folder> …` in a folder that has lost its `.git`.** git then works on the repository around it, and `restore` or `clean` would discard that repository's work. Check that `<folder>/.git` exists first.
 
 ## Approval of issues
 
