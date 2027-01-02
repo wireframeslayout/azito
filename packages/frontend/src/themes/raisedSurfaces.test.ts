@@ -34,6 +34,8 @@ const EXCEPTIONS: Record<string, string> = {
   'styles/global.css .transcript-bubble .md-content :not(pre) > code': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content pre': 'sets color: var(--text); markdown has no dim text',
   'styles/global.css .transcript-bubble .md-content th': 'sets color: var(--text); markdown has no dim text',
+  'styles/global.css .count-pill': 'written in --warning-text, no dim text',
+  'components/frame/next/mobile/mobileFrame.css .next-mobile-nav-count': 'the opaque ground of a count pill, written in --warning-text',
   'styles/global.css .azito-segmented button:hover': 'sets color: var(--text) on a single label',
   'styles/global.css .azito-segmented button[aria-pressed="true"]': 'sets color: var(--segment-selected-text) on a single label',
   'styles/global.css .context-menu': 'ContextMenu puts .floating-surface on it',

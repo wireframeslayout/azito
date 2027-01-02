@@ -440,7 +440,8 @@
         "newThread": "新しいスレッド",
         "projects": "プロジェクト",
         "environments": "環境",
-        "actions": "アクション"
+        "actions": "アクション",
+        "waiting": "{{count}} 件が待っています"
       },
       "threads": {
         "label": "スレッド",

@@ -399,7 +399,10 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
             {moreRow}
             {automationRows.length > 0 && (
               // Said on each row too, for those who do not see the heading.
-              <div role="presentation" aria-hidden="true" className="thread-group-heading">{t('frame.next.threads.automations')}</div>
+              <div role="presentation" aria-hidden="true" className="thread-group-heading">
+                {t('frame.next.threads.automations')}
+                <ThreadMark signals={waitingInAll(tree.filter((node) => node.thread.automation), sources)} />
+              </div>
             )}
             {automationRows.map(drawRow)}
           </>

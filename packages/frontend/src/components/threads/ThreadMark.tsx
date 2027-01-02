@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Badge } from '../ui/Badge';
+import { CountPill } from '../ui/CountPill';
 import { Icon } from '../ui/Icon';
 import { BrailleSpinner, FinishedIndicator } from '../ui/WindowActivityIndicator';
 import { pickMark, type ThreadSignals } from './threadSignals';
@@ -15,7 +15,7 @@ export default function ThreadMark({ signals }: { signals: ThreadSignals }) {
       <span className="thread-mark-visual" aria-hidden="true">
         {kind === 'stopped' && <Icon name="warning" size={14} />}
         {kind === 'halted' && <Icon name="circle-stop" size={14} />}
-        {kind === 'mine' && <Badge tone="orange">{signals.mine}</Badge>}
+        {kind === 'mine' && <CountPill count={signals.mine} />}
         {kind === 'working' && <BrailleSpinner />}
         {kind === 'fresh' && <FinishedIndicator />}
         {kind === 'nothingMerged' && <Icon name="info" size={14} />}

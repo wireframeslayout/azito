@@ -440,7 +440,8 @@
         "newThread": "New thread",
         "projects": "Projects",
         "environments": "Environments",
-        "actions": "Actions"
+        "actions": "Actions",
+        "waiting": "Waiting for you: {{count}}"
       },
       "threads": {
         "label": "Threads",
