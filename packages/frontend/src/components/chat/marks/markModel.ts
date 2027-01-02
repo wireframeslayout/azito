@@ -38,20 +38,23 @@ function actionButton(kind: ActionMark['kind'], marks: ActionMark[]): MarkButton
   };
 }
 
-/** The buttons of one row: one for each kind that is there. */
-export function markButtons(actions: readonly ActionMark[], subthreads: SubthreadMark[]): MarkButton[] {
-  const buttons = (['confirm', 'todo'] as const).flatMap((kind) => {
-    const marks = actions.filter((mark) => mark.kind === kind);
-    return marks.length > 0 ? [actionButton(kind, marks)] : [];
-  });
-  if (subthreads.length === 0) return buttons;
-  const over = subthreads.every((mark) => mark.archived);
-  return [...buttons, {
+function subthreadButton(threads: SubthreadMark[]): MarkButton {
+  const over = threads.every((mark) => mark.archived);
+  return {
     key: 'subthread',
     icon: over ? 'check' : 'tasks',
     labelKey: over ? 'marks.subthread.archived' : 'marks.subthread.made',
-    values: { count: subthreads.length },
+    values: { count: threads.length },
     over,
-    threads: subthreads,
-  }];
+    threads,
+  };
+}
+
+/** The buttons of one row, one for each kind that is there, in the order of the prototype. */
+export function markButtons(actions: readonly ActionMark[], subthreads: SubthreadMark[]): MarkButton[] {
+  const asked = (['confirm', 'todo'] as const).flatMap((kind) => {
+    const marks = actions.filter((mark) => mark.kind === kind);
+    return marks.length > 0 ? [actionButton(kind, marks)] : [];
+  });
+  return subthreads.length > 0 ? [subthreadButton(subthreads), ...asked] : asked;
 }

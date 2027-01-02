@@ -9,7 +9,7 @@ const said = (actions: ActionMark[], subthreads: SubthreadMark[] = []) =>
 
 describe('markButtons', () => {
   it('has one button for each kind', () => {
-    expect(markButtons([action(1), action(2, 'open', 'todo'), action(3)], [sub(4)]).map((button) => button.key)).toEqual(['confirm', 'todo', 'subthread']);
+    expect(markButtons([action(1), action(2, 'open', 'todo'), action(3)], [sub(4)]).map((button) => button.key)).toEqual(['subthread', 'confirm', 'todo']);
   });
 
   it.each([

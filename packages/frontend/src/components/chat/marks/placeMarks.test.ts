@@ -28,6 +28,20 @@ describe('placeMarks', () => {
     expect(shape(placeMarks(cut, [made(1, 11)], still))).toEqual(['u1', 'a1', 'i', 'marks 1/', 'u2']);
   });
 
+  it('keeps the name of a row when something of the same second joins it', () => {
+    const one = placeMarks(talk, [made(9, 11, 'subthreads')], still);
+    const two = placeMarks(talk, [made(1, 11), made(9, 11, 'subthreads')], still);
+    expect(two[4].uuid).toBe(one[4].uuid);
+  });
+
+  it('has one row where two things fall between the same two entries', () => {
+    expect(shape(placeMarks(talk, [made(1, 15), made(2, 50)], still))).toEqual(['u1', 'a1', 't1', 'a2', 'marks 1,2/', 'u2', 'a3']);
+  });
+
+  it('puts what was made in the second the conversation began after the reply, not before it', () => {
+    expect(shape(placeMarks(talk, [made(1, 0)], still))).toEqual(['u1', 'a1', 't1', 'a2', 'marks 1/', 'u2', 'a3']);
+  });
+
   it('keeps the lines of one reply together', () => {
     const lines = [entry('u1', 'user', 0), entry('a1', 'assistant', 10, { turnEnd: true, messageId: 'm' }), entry('a2', 'assistant', 10, { turnEnd: true, messageId: 'm' })];
     expect(shape(placeMarks(lines, [made(1, 5)], still))).toEqual(['u1', 'a1', 'a2', 'marks 1/']);

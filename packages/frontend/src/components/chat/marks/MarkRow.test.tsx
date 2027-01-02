@@ -47,14 +47,14 @@ describe('a row of marks', () => {
   });
 
   it('does not take a click that comes to another button than the one pressed, and adds at the end', () => {
-    const view = render(row([], [sub(9, 's')]));
-    const pressed = screen.getByRole('button', { name: 'サブスレッド 1 件' });
+    const view = render(row([todo]));
+    const pressed = screen.getByRole('button', { name: 'ToDo を出しました' });
     fireEvent.pointerDown(pressed, { pointerId: 1, pointerType: 'touch' });
     view.rerender(row([todo], [sub(9, 's')]));
-    // What is new stands after what was there, and the click lands where the finger was lifted.
-    expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual(['サブスレッド 1 件', 'ToDo を出しました']);
+    // A sub-thread stands first in a row; under a press it goes to the end, and the click lands where the finger was lifted.
+    expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual(['ToDo を出しました', 'サブスレッド 1 件']);
     fireEvent.pointerUp(pressed, { pointerId: 1, pointerType: 'touch' });
-    fireEvent.click(screen.getByRole('button', { name: 'ToDo を出しました' }));
+    fireEvent.click(screen.getByRole('button', { name: 'サブスレッド 1 件' }));
     expect(onAction).not.toHaveBeenCalled();
     expect(onThread).not.toHaveBeenCalled();
   });

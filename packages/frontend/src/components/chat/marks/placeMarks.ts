@@ -26,13 +26,14 @@ function secondsOf(timestamp: string): number {
   return Math.floor(Date.parse(timestamp) / 1000);
 }
 
-function markRow(positions: readonly MarkPosition[], timestamp: string | null): TranscriptEntry {
+/** Named by the entry it stands after: what joins the row later, also of the same second, keeps it the same row. */
+function markRow(positions: readonly MarkPosition[], above: TranscriptEntry): TranscriptEntry {
   const ids = (kind: keyof ThreadMarkIds) => positions.filter((position) => position.kind === kind).map((position) => position.id);
   return {
-    uuid: `thread-marks:${positions[0].kind}:${positions[0].id}`,
+    uuid: `thread-marks:${above.uuid}`,
     type: 'system',
     systemKind: 'inserted',
-    timestamp,
+    timestamp: above.timestamp,
     blocks: [],
     threadMarks: { actions: ids('actions'), subthreads: ids('subthreads') },
   };
@@ -63,20 +64,31 @@ export function placeMarks(
 
   const placed: TranscriptEntry[] = [];
   let next = 0;
-  let above: string | null = null;
-  const put = (reached: (seconds: number) => boolean) => {
-    const from = next;
+  /** What goes between the entry placed last and the one after it. */
+  let from = 0;
+  let above: TranscriptEntry | null = null;
+  const take = (reached: (seconds: number) => boolean) => {
     while (next < waiting.length && reached(secondsOf(waiting[next].at))) next += 1;
-    if (next > from) placed.push(markRow(waiting.slice(from, next), above));
   };
+  const flush = () => {
+    if (next === from || above === null) return;
+    placed.push(markRow(waiting.slice(from, next), above));
+    from = next;
+  };
+  let clock: number | null = null;
   entries.forEach((entry, index) => {
-    const at = entry.timestamp ?? above;
-    const seconds = at === null ? null : secondsOf(at);
-    if (seconds !== null && (entry.type === 'user' || entry.type === 'command')) put((made) => made < seconds);
+    if (entry.timestamp) clock = secondsOf(entry.timestamp);
+    if (entry.type === 'user' || entry.type === 'command') {
+      const said = clock;
+      if (said !== null) take((made) => made < said);
+    }
+    flush();
     placed.push(entry);
-    above = at;
-    if (seconds !== null && entry.turnEnd && !continues(entry, entries[index + 1])) put((made) => made <= seconds);
+    above = entry;
+    const ended = clock;
+    if (ended !== null && entry.turnEnd && !continues(entry, entries[index + 1])) take((made) => made <= ended);
   });
-  if (!running) put(() => true);
+  if (!running) take(() => true);
+  flush();
   return next > 0 ? placed : entries;
 }
