@@ -5,7 +5,7 @@ import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { usePaneRects } from '../../../../hooks/usePaneRects';
 import ContextMenu, { useContextMenu } from '../../../ContextMenu';
 import { Icon, type IconName } from '../../../ui/Icon';
-import { isMenuPlace } from '../mobile/destinations';
+import { hasBackBar } from '../mobile/destinations';
 import MobileBackBar from '../mobile/MobileBackBar';
 import { SplitLayout } from '../../../workspace/SplitLayout';
 import { panelDomId } from './domIds';
@@ -181,8 +181,7 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
 
   const backBar = (pane: PaneNode) => {
     const item = tabs.items.find((i) => i.key === pane.activeTabId);
-    // Content with a heading of its own has "back" in it.
-    if (!item || item.hidesRow || isMenuPlace(item.tab)) return null;
+    if (!item || !hasBackBar(item.tab, item.hidesRow)) return null;
     const { key, title, closable, endLabel } = item;
     return (
       <MobileBackBar

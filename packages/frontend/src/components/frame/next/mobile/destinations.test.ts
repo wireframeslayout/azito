@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { NextTab } from '../tabs/tabTypes';
-import { currentDestination, DESTINATIONS, hidesBottomMenu, isMenuPlace } from './destinations';
+import type { NextTab, TabKindName } from '../tabs/tabTypes';
+import { currentDestination, DESTINATIONS, hasBackBar, hidesBottomMenu, isMenuPlace } from './destinations';
 import { layerState, readLayers } from './mobileLayers';
 
 const none = { list: false, unprompted: false, sheet: null, detail: null };
@@ -53,15 +53,33 @@ describe('what a narrow screen gives up to what is on it', () => {
       .toEqual([false, false, false, false, false]);
   });
 
-  it('hides the bottom menu inside a thread or a conversation, and on an item to answer', () => {
-    const item = { list: 'actions', item: 'action:1', kind: 'confirm' };
-    expect(hidesBottomMenu(none, '/', 'thread')).toBe(true);
-    expect(hidesBottomMenu(none, '/', 'chat')).toBe(true);
-    expect(hidesBottomMenu(none, '/', 'actions')).toBe(false);
-    expect(hidesBottomMenu({ ...none, detail: item }, '/', 'actions')).toBe(true);
-    expect(hidesBottomMenu(none, '/', 'terminal')).toBe(false);
+  it('hides the bottom menu inside a thread or a conversation, and on an item that covers its list', () => {
+    expect(hidesBottomMenu(none, '/', 'thread', false)).toBe(true);
+    expect(hidesBottomMenu(none, '/', 'chat', false)).toBe(true);
+    expect(hidesBottomMenu(none, '/', 'actions', false)).toBe(false);
+    expect(hidesBottomMenu(none, '/', 'actions', true)).toBe(true);
+    expect(hidesBottomMenu(none, '/', 'terminal', false)).toBe(false);
+    // The history may still name an item that is not over the list (its list is being read, or could not be).
+    expect(hidesBottomMenu({ ...none, detail: { list: 'actions', item: 'action:1', kind: 'confirm' } }, '/', 'actions', false)).toBe(false);
     // The list of threads and a page over the tabs keep it.
-    expect(hidesBottomMenu({ ...none, list: true }, '/', 'thread')).toBe(false);
-    expect(hidesBottomMenu(none, '/settings/appearance', 'thread')).toBe(false);
+    expect(hidesBottomMenu({ ...none, list: true }, '/', 'thread', true)).toBe(false);
+    expect(hidesBottomMenu(none, '/settings/appearance', 'thread', true)).toBe(false);
+  });
+
+  it('leaves a "back" on every kind of screen, in every state, that has no bottom menu', () => {
+    // Every kind is named: a new one does not type-check until it is here.
+    const kinds: Record<TabKindName, object> = {
+      thread: { threadId: 1 }, chat: {}, actions: {}, 'automation-fires': {}, 'new-thread': {}, automation: {}, project: {},
+      'thread-archive': {}, file: {}, 'storage-file': {}, diff: {}, git: {}, conversations: {}, 'new-chat': {}, references: {},
+      activity: {}, workflow: {}, files: {}, terminal: {}, browser: {},
+    };
+    const tabs = [...Object.entries(kinds).map(([kind, data]) => ok(kind, data)), ok('actions', { threadId: 3 })];
+    // Loading, failed and empty have no "back" of their own; what has come may have one.
+    for (const tab of tabs) {
+      for (const ownBack of [false, true]) {
+        const kind = (tab as { kind: TabKindName }).kind;
+        if (hidesBottomMenu(none, '/', kind, ownBack)) expect({ kind, ownBack, back: ownBack || hasBackBar(tab, ownBack) }).toMatchObject({ back: true });
+      }
+    }
   });
 });

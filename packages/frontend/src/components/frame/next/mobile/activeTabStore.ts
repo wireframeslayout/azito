@@ -10,6 +10,8 @@ export interface ActiveTab {
   /** The thread and the conversation looked at in the selected tab, whether it is covered or not. */
   watchedId: string | null;
   threadId: number | null;
+  /** What the selected tab shows has a "back" of its own. */
+  ownBack: boolean;
 }
 
 let current: ActiveTab | null = null;

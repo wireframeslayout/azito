@@ -132,8 +132,11 @@ function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { 
   // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
   const places = useRef(new Map<Element, number>());
   useLayoutEffect(() => (selection.covering ? undefined : restoreScroll([...places.current])), [selection.covering]);
-  // The callback is made anew at every render.
-  useLayoutEffect(() => { onCover?.(selection.covering); }, [selection.covering]);
+  // The callback is made anew at every render. A list that goes away covers nothing.
+  useLayoutEffect(() => {
+    onCover?.(selection.covering);
+    return () => onCover?.(false);
+  }, [selection.covering]);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {
     const kind = mode === 'todo' ? 'pressAgain' : 'pressedChanged';
