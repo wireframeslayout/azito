@@ -39,6 +39,8 @@ const DEFAULT_READY_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
 /** The installer only serves Unix agents (assertSupported), whose paths are POSIX whatever OS the hub runs on; `path` stays for the hub's own files (the bundle). */
 const remotePath = path.posix;
+/** A unit file is a few lines; one larger than this is not read, and so not taken to be this install's. */
+const UNIT_MAX_BYTES = 64 * 1024;
 const EXEC_TIMEOUT_MS = 60_000;
 
 /** The unit file is written with these characters in paths and values; whatever else is in a path is refused instead of escaped. */
@@ -357,17 +359,18 @@ export class MisaoAgentInstaller {
    */
   private async assertOwnUnit(target: MisaoInstallTarget, host: AgentMisaoHost, root: string): Promise<void> {
     if (host.platform !== 'linux') return;
-    const unitPath = shellQuote(this.unitPathOf(host));
-    const unit = await target.exec(`[ ! -e ${unitPath} ] || cat ${unitPath}`, EXEC_TIMEOUT_MS);
-    if (unit.code === 0 && unit.stdout.trim() === '') return;
-    const named = unit.code === 0 ? placeOfDefinition('systemd', 'misao', unit.stdout, host.homeDir) : null;
+    const files = target.files();
+    const unitPath = this.unitPathOf(host);
+    if (await files.stat(unitPath, { followLinks: false }) === null) return;
+    const unit = await files.read(unitPath, { maxBytes: UNIT_MAX_BYTES }).then(({ data }) => data.toString('utf-8'), () => null);
+    if (unit?.trim() === '') return;
+    const named = unit === null ? null : placeOfDefinition('systemd', 'misao', unit, host.homeDir);
     const own = remotePath.dirname(root);
     if (named === own) return;
     if (named !== null) {
       // A folder reached through a link is spelled two ways: the host says whether they are one.
-      const real = await target.exec(`readlink -f -- ${shellQuote(named)}; readlink -f -- ${shellQuote(own)}`, EXEC_TIMEOUT_MS);
-      const [registered, mine] = real.stdout.trim().split('\n');
-      if (real.code === 0 && registered !== undefined && registered === mine) return;
+      const [registered, mine] = await Promise.all([named, own].map((folder) => files.realpath(folder).catch(() => folder)));
+      if (registered === mine) return;
     }
     throw new MisaoServiceError('other_install', `The misao service on this server (${this.unitPathOf(host)}) ${named === null ? 'does not say which install it belongs to' : `belongs to the install at ${named}`}, not to the one at ${own}. It was left unchanged.`);
   }
