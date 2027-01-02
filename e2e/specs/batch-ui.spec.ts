@@ -201,8 +201,12 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: '送る' }).tap();
     await until(parent, runId, (run) => run.status === 'review');
     await expect(page.getByText('済みました')).toBeVisible();
-    // Back to the thread's tab, as the person does.
-    await page.getByRole('tab', { name: /batch/ }).tap();
+    // Back to the thread as the person does: a phone has no row of the screen's tabs, "‹" goes back screen by screen.
+    const taken = page.getByText('取り込み 0 件 ・ とばした 2 件');
+    await expect(async () => {
+      if (await taken.isHidden()) await page.locator('[data-mobile-back]').filter({ visible: true }).tap({ timeout: 2_000 });
+      await expect(taken).toBeVisible({ timeout: 3_000 });
+    }).toPass();
     await expect(page.getByText('取り込み 0 件 ・ とばした 2 件')).toBeVisible({ timeout: 30_000 });
     await shot(page, '390-finished');
   });

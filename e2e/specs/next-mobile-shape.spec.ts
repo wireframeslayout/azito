@@ -250,7 +250,10 @@ test('has a title, search and two folding parts over the list, and no "⋯" on i
   // The menu of a row: a long press, and a button that is seen once the keyboard reaches it.
   await hold(page, row(page, '一覧の形の仕事'), () => page.waitForTimeout(700));
   await expect(page.getByRole('dialog', { name: '一覧の形の仕事' })).toBeVisible();
+  // "Back" closes the sheet: its entry is in the history once the sheet is up.
+  await expect.poll(() => page.evaluate(() => 'closesOnBack' in ((history.state as { usr?: object }).usr ?? {}))).toBe(true);
   await page.evaluate(() => history.back());
+  await expect(page.getByRole('dialog', { name: '一覧の形の仕事' })).toBeHidden();
   const more = row(page, '一覧の形の仕事').getByRole('button', { name: '一覧の形の仕事 のメニュー' });
   expect((await more.boundingBox())!.width).toBeLessThanOrEqual(1);
   await row(page, '一覧の形の仕事').focus();
@@ -259,7 +262,10 @@ test('has a title, search and two folding parts over the list, and no "⋯" on i
   expect((await more.boundingBox())!.width).toBeGreaterThanOrEqual(43.5);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: '一覧の形の仕事' })).toBeVisible();
+  // "Back" closes the sheet: its entry is in the history once the sheet is up.
+  await expect.poll(() => page.evaluate(() => 'closesOnBack' in ((history.state as { usr?: object }).usr ?? {}))).toBe(true);
   await page.evaluate(() => history.back());
+  await expect(page.getByRole('dialog', { name: '一覧の形の仕事' })).toBeHidden();
 
   await list(page).getByRole('button', { name: 'オートメーションを追加' }).tap();
   await expect(list(page)).toBeHidden();
