@@ -295,8 +295,9 @@ export class AutomationWorktreeCleanup {
   }
 
   /**
-   * The hub went away while the folder was being removed. A folder that is there may be part of one, and is not touched;
-   * one that is gone has its registration and branch tidied as the removal would have.
+   * The hub went away while the folder was being removed, or while that was still being decided. A whole worktree is
+   * judged anew; part of one is not touched; one that is gone has its registration and branch tidied as the removal would
+   * have.
    */
   private async afterCutOff(fire: AutomationFire, run: RunRef): Promise<void> {
     // A run started since has the folder: nothing is said of it.
@@ -307,6 +308,7 @@ export class AutomationWorktreeCleanup {
     const found = await lookForFolder(transport.files(), path);
     if (found.state === 'gone') await this.finishGone(fire.id, run, transport, path);
     else if (found.state === 'aside') this.deps.fires.setCleanupKept(fire.id, 'moved_aside', found.aside, path);
+    else if (await this.isWhole(transport, path)) this.deps.fires.setCleanupPending(fire.id);
     else this.deps.fires.setCleanupKept(fire.id, 'partly_removed', path, path);
     this.tell(fire.automationId);
   }

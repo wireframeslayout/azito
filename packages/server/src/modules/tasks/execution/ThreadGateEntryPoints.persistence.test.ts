@@ -1886,7 +1886,7 @@ describe('a start that is stopped before its worker is at work', () => {
       expect(world.closeCalls.length).toBeGreaterThan(0);
       expect(world.executeUseCase.getRunning()).toEqual({});
       expect(world.windowRepo.findByTask(id)).toEqual([]);
-      if (wait !== 'the window is being made') expect(world.worktrees.removeIfClean).toHaveBeenCalledWith('/repo', expect.stringContaining('.worktrees'));
+      if (wait !== 'the window is being made') expect(world.worktrees.removeIfClean).toHaveBeenCalledWith('/repo', expect.stringContaining('.worktrees'), false);
     });
   });
 });

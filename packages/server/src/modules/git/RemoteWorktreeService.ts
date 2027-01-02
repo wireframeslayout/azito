@@ -131,7 +131,7 @@ export class RemoteWorktreeService implements IWorktreeService {
   private async assertOnBranch(dir: string, worktreePath: string, branch: string): Promise<void> {
     const head = await runGit(this.transport, worktreePath, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode === 0 && head.stdout.trim() === `refs/heads/${branch}`) return;
-    const kept = await this.removeIfClean(dir, worktreePath);
+    const kept = await this.removeIfClean(dir, worktreePath, false);
     const left = kept === null ? '' : `. It was left at ${worktreePath}: ${kept.reason}`;
     throw new Error(`The new worktree is not on branch ${branch}${left}`);
   }
@@ -260,7 +260,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     return 'gone';
   }
 
-  async removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null> {
+  async removeIfClean(workingDir: string, worktreePath: string, branchStays: boolean): Promise<KeptReason | null> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertGitPathArg(platform, worktreePath, 'worktreePath');
@@ -270,7 +270,8 @@ export class RemoteWorktreeService implements IWorktreeService {
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode !== 0) return keptFor('not_on_branch', 'it is not on a branch');
-    const lost = await this.whatRemovalWouldLose(dir, target) ?? await commitsOnlyHeadHeld(this.transport, target);
+    const lost = await this.whatRemovalWouldLose(dir, target)
+      ?? await commitsOnlyHeadHeld(this.transport, target, branchStays ? head.stdout.trim() : null);
     if (lost !== null) return lost;
     if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return keptFor('in_use', 'a process still has it open');
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.

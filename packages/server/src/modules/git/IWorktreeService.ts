@@ -29,8 +29,9 @@ export interface IWorktreeService {
   /**
    * Removes a worktree that holds nothing not committed, and no commit a branch does not; its branch stays. Resolves
    * with why it was left where it is, or null when it is gone.
+   * `branchStays`: the caller never drops the branch, so commits its record holds are not lost with the worktree.
    */
-  removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null>;
+  removeIfClean(workingDir: string, worktreePath: string, branchStays: boolean): Promise<KeptReason | null>;
   /**
    * Takes a worktree whose folder is gone out of git's list. `present`: there is something at the path, and nothing was
    * done.

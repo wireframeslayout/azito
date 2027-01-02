@@ -451,7 +451,7 @@ describe('the removal of a worktree that may hold much', () => {
       },
     });
 
-    await expect(new WorktreeServiceFactory().create(watched).removeIfClean(made, path)).resolves.toBeNull();
+    await expect(new WorktreeServiceFactory().create(watched).removeIfClean(made, path, false)).resolves.toBeNull();
 
     expect(timeouts).toEqual([MAX_COMMAND_TIMEOUT_MS]);
   });

@@ -1636,7 +1636,8 @@
       "has_pull_request": "PR が記録されているため、残しました（{{detail}}）。",
       "conversation_at_work": "会話が動いているため、残しました。",
       "partly_removed": "途中まで消えています。中を確かめてから、フォルダーを手で消し、リポジトリで git worktree prune を実行してください（{{detail}}）。",
-      "moved_aside": "作業フォルダーの名前を元に戻せないため、残しました。開いているプロセスを閉じてから、名前を戻してください（{{detail}}）。"
+      "moved_aside": "作業フォルダーの名前を元に戻せないため、残しました。開いているプロセスを閉じてから、名前を戻してください（{{detail}}）。",
+      "loose_commits": "どの枝にも乗っていないコミット（{{detail}}）があるため、残しました。要るなら枝を付け、要らなければ git worktree remove で消してください。"
     },
     "problem": {
       "thread_archived": "スレッドがしまわれています。元に戻してから始めてください。",

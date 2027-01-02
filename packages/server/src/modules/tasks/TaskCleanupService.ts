@@ -378,10 +378,11 @@ export class TaskCleanupService {
           if (await service.takeUpPlanned(api.dirname(worktrees), worktreePath, plannedBranch) === 'absent') return null;
         }
         const repoDir = api.dirname(worktrees);
-        if (!due) return service.removeIfClean(repoDir, worktreePath);
+        // Asked for by a person, the branch stays; a removal by itself may drop it.
+        if (!due) return service.removeIfClean(repoDir, worktreePath, true);
         if (branch === null) return unconfirmed;
         const place = { path: worktreePath, branch, repoDir, transport };
-        const held = await due.keeps(place) ?? await service.removeIfClean(repoDir, worktreePath);
+        const held = await due.keeps(place) ?? await service.removeIfClean(repoDir, worktreePath, false);
         if (held === null) await due.removed(place);
         return held;
       });

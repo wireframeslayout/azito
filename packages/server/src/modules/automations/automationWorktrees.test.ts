@@ -140,13 +140,13 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     ['a base made again without the commit it started at', 'check_failed', () => {
       git(fixture.project, 'commit', '--amend', '--allow-empty', '-m', 'made again');
     }],
-    ['a commit made on no branch', 'has_commits', (worktree: string) => {
+    ['a commit made on no branch', 'loose_commits', (worktree: string) => {
       const branch = git(worktree, 'branch', '--show-current').trim();
       git(worktree, 'switch', '--detach');
       git(worktree, 'commit', '--allow-empty', '-m', 'on no branch');
       git(worktree, 'switch', branch);
     }],
-    ['a commit its branch was reset away from', 'has_commits', (worktree: string) => {
+    ['a commit its branch was reset away from', 'loose_commits', (worktree: string) => {
       git(worktree, 'commit', '--allow-empty', '-m', 'reset away');
       git(worktree, 'reset', '--hard', 'HEAD~1');
     }],
@@ -191,8 +191,8 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
 
   it('is not said to be removed when something is at its place again', async () => {
     const original = RemoteWorktreeService.prototype.removeIfClean;
-    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target) {
-      const kept = await original.call(this, dir, target);
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target, branchStays) {
+      const kept = await original.call(this, dir, target, branchStays);
       fs.mkdirSync(target);
       return kept;
     });
@@ -282,10 +282,10 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     let reached = false;
     let letGo!: () => void;
     const original = RemoteWorktreeService.prototype.removeIfClean;
-    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target) {
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target, branchStays) {
       reached = true;
       await new Promise<void>((resolve) => { letGo = resolve; });
-      return original.call(this, dir, target);
+      return original.call(this, dir, target, branchStays);
     });
     const { fire } = await atWork();
     await finish(fire);
@@ -341,8 +341,39 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     await execution.runner.stopAndLetGo(fire.childThreadId!);
 
     expect(await hub.parts.worktrees.removeStepsWorktreeOf({ taskId: fire.childThreadId! }))
-      .toMatchObject({ code: 'has_commits', path: worktree });
+      .toMatchObject({ code: 'loose_commits', path: worktree, detail: expect.stringMatching(/^[0-9a-f]{8}$/) });
     expect(fs.existsSync(worktree)).toBe(true);
+  });
+
+  it.each([
+    ['amend', (worktree: string) => { git(worktree, 'commit', '--amend', '--allow-empty', '-m', 'said better'); }],
+    ['pull --rebase', (worktree: string, branch: string) => {
+      git(fixture.project, 'commit', '--allow-empty', '-m', 'the base goes on');
+      git(worktree, 'pull', '--rebase', fixture.project, 'main');
+      git(worktree, 'push', '--force', 'origin', branch);
+    }],
+    ['reset --soft and one commit', (worktree: string) => {
+      git(worktree, 'reset', '--soft', 'HEAD~1');
+      git(worktree, 'commit', '--allow-empty', '-m', 'all in one');
+    }],
+  ])('is removed with its thread after %s of pushed work, and the commit before stays readable', async (_what, rewrite) => {
+    const origin = path.join(fixture.root, 'origin.git');
+    git(fixture.root, 'init', '--bare', origin);
+    git(fixture.project, 'remote', 'add', 'origin', origin);
+    const { fire, worktree, branch } = await atWork();
+    hub.parts.cleanup.close();
+    await finish(fire);
+    git(worktree, 'commit', '--allow-empty', '-m', 'work');
+    const before = git(worktree, 'rev-parse', 'HEAD').trim();
+    git(worktree, 'push', 'origin', branch);
+    rewrite(worktree, branch);
+    git(worktree, 'push', '--force', 'origin', branch);
+    await execution.runner.stopAndLetGo(fire.childThreadId!);
+
+    expect(await hub.parts.worktrees.removeStepsWorktreeOf({ taskId: fire.childThreadId! })).toBeNull();
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(git(fixture.project, 'cat-file', '-t', before).trim()).toBe('commit');
+    expect(git(fixture.project, 'log', '-g', '--format=%H', `refs/heads/${branch}`)).toContain(before);
   });
 
   it('is kept when a pull request is on record, though the branch holds no commit', async () => {
@@ -412,6 +443,12 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     await looked(made.fire.id, cutState);
     return made;
   }
+
+  it('is judged anew after a hub went away before anything of it was deleted', async () => {
+    const { fire, worktree, branch } = await cutOff('removed', () => {});
+    expect(fireOf(fire.id).cleanup!.state).toBe('removed');
+    expect([fs.existsSync(worktree), branchExists(branch)]).toEqual([false, false]);
+  });
 
   it('is not touched after a hub went away leaving part of it', async () => {
     const { fire, worktree, branch } = await cutOff('kept', (target) => { fs.rmSync(path.join(target, 'kept.txt')); });

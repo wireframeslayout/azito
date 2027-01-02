@@ -851,7 +851,8 @@
                                           "has_pull_request",
                                           "conversation_at_work",
                                           "partly_removed",
-                                          "moved_aside"
+                                          "moved_aside",
+                                          "loose_commits"
                                         ]
                                       },
                                       "detail": {
@@ -3529,7 +3530,8 @@
                                   "has_pull_request",
                                   "conversation_at_work",
                                   "partly_removed",
-                                  "moved_aside"
+                                  "moved_aside",
+                                  "loose_commits"
                                 ]
                               },
                               "detail": {
@@ -9363,7 +9365,8 @@
                             "has_pull_request",
                             "conversation_at_work",
                             "partly_removed",
-                            "moved_aside"
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9491,7 +9494,8 @@
                             "has_pull_request",
                             "conversation_at_work",
                             "partly_removed",
-                            "moved_aside"
+                            "moved_aside",
+                            "loose_commits"
                           ]
                         },
                         "detail": {
@@ -9749,7 +9753,8 @@
                                           "has_pull_request",
                                           "conversation_at_work",
                                           "partly_removed",
-                                          "moved_aside"
+                                          "moved_aside",
+                                          "loose_commits"
                                         ]
                                       },
                                       "detail": {
@@ -17088,7 +17093,8 @@
                                           "has_pull_request",
                                           "conversation_at_work",
                                           "partly_removed",
-                                          "moved_aside"
+                                          "moved_aside",
+                                          "loose_commits"
                                         ]
                                       },
                                       "detail": {
@@ -84716,7 +84722,8 @@
                                         "has_pull_request",
                                         "conversation_at_work",
                                         "partly_removed",
-                                        "moved_aside"
+                                        "moved_aside",
+                                        "loose_commits"
                                       ]
                                     },
                                     "detail": {
@@ -85194,7 +85201,8 @@
                                         "has_pull_request",
                                         "conversation_at_work",
                                         "partly_removed",
-                                        "moved_aside"
+                                        "moved_aside",
+                                        "loose_commits"
                                       ]
                                     },
                                     "detail": {
@@ -87643,7 +87651,8 @@
                                         "has_pull_request",
                                         "conversation_at_work",
                                         "partly_removed",
-                                        "moved_aside"
+                                        "moved_aside",
+                                        "loose_commits"
                                       ]
                                     },
                                     "detail": {
@@ -89166,7 +89175,8 @@
                                         "has_pull_request",
                                         "conversation_at_work",
                                         "partly_removed",
-                                        "moved_aside"
+                                        "moved_aside",
+                                        "loose_commits"
                                       ]
                                     },
                                     "detail": {
@@ -90772,7 +90782,8 @@
                                         "has_pull_request",
                                         "conversation_at_work",
                                         "partly_removed",
-                                        "moved_aside"
+                                        "moved_aside",
+                                        "loose_commits"
                                       ]
                                     },
                                     "detail": {
@@ -117146,7 +117157,8 @@
                               "has_pull_request",
                               "conversation_at_work",
                               "partly_removed",
-                              "moved_aside"
+                              "moved_aside",
+                              "loose_commits"
                             ]
                           },
                           "detail": {
