@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { WorkflowRunPreview } from '@azito/contract';
 import { VisibleText } from '../../../ui';
 import PrTarget from '../PrTarget';
+import { prOutlook } from '../prOutlook';
 import StepPreviewList from '../StepPreviewList';
 import BatchOrder from './BatchOrder';
 import type { DraftItem } from './batchModel';
@@ -13,13 +14,14 @@ interface BatchSummaryProps {
 }
 
 /**
- * Whether the batch ends with its one PR. With no step whose push the hub checks, a step of its own that writes may still
- * open one: nothing here can say that it does not.
+ * What is said of the one PR a batch ends with. With no step whose push the hub checks, a step of its own that writes may
+ * still open one: nothing here can say that it does not.
  */
-export const prOf = ({ batch, target, steps }: BatchSummaryProps['preview']): 'onePr' | 'noPr' | 'uncheckedPr' => {
-  if (target.skipPr) return 'noPr';
-  if (batch.pushes) return 'onePr';
-  return steps.some((step) => step.kind === 'agent' && step.writes) ? 'uncheckedPr' : 'noPr';
+export const prOf = (preview: BatchSummaryProps['preview']): 'onePr' | 'maybePr' | 'noPr' | 'uncheckedPr' => {
+  const { batch, target, steps } = preview;
+  if (!target.skipPr && !batch.pushes && steps.some((step) => step.kind === 'agent' && step.writes)) return 'uncheckedPr';
+  const outlook = prOutlook(preview, batch.pushes);
+  return outlook === 'made' ? 'onePr' : outlook === 'maybe' ? 'maybePr' : 'noPr';
 };
 
 /** What a start of the batch does, the points first and the steps folded away. */
@@ -51,7 +53,7 @@ export default function BatchSummary({ preview, items, titleOf }: BatchSummaryPr
         ))}
       </dl>
       <p className="workflow-meta">{t(`workflow.batchStart.summary.${prOf(preview)}`)}</p>
-      {prOf(preview) !== 'noPr' && <PrTarget target={target} />}
+      {prOutlook(preview, batch.pushes) !== 'no' && <PrTarget target={target} />}
       <p className="workflow-meta">{t('workflow.batchStart.summary.conflict')}</p>
       <BatchOrder items={items} maxParallel={batch.maxParallel} titleOf={titleOf} />
       {([['each', batch.workflow], ['fix', batch.fix]] as const).map(([name, workflow]) => workflow && (

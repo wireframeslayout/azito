@@ -43,14 +43,20 @@ export function stepViews(
   });
 }
 
+/** Whether the workflow has a step whose push the hub checks: only by one does a run make a PR that can be said of. */
+export const hasPushStep = ({ workflow }: LoadedWorkflow): boolean => (
+  workflow.steps.some((each) => 'verify' in each && each.verify === 'push')
+);
+
 /** What the `threads` step of the workflow would carry out; undefined for a workflow without one. */
 export function batchView(
-  { workflow }: LoadedWorkflow,
+  loaded: LoadedWorkflow,
   { items, maxParallel, defaultProfile, projectId }: {
     items: readonly SnapshotBatchItem[]; maxParallel: number | undefined; defaultProfile: string; projectId: number | null;
   },
   sources: Pick<RunSnapshotSources, 'profile' | 'workflow'>,
 ): WorkflowRunPreview['batch'] {
+  const { workflow } = loaded;
   const step = workflow.steps.find((candidate) => candidate.kind === 'threads');
   if (step === undefined) return undefined;
   const copy = (name: string) => {
@@ -61,7 +67,7 @@ export function batchView(
   };
   return {
     maxParallel: maxParallel ?? workflow.run.maxParallel,
-    pushes: workflow.steps.some((each) => 'verify' in each && each.verify === 'push'),
+    pushes: hasPushStep(loaded),
     // What is made of work from before is filled in once the sub-threads are read (`resumeBatch`).
     items: items.map(({ threadId, title, request, after, external }) => (
       { threadId, title, request, after, external: external ?? null, resume: null }

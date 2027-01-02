@@ -1,4 +1,5 @@
 import type { StepFiles, WorkflowRunProgress } from '@azito/contract';
+import { reasonPartsOf } from './reasonParts';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { laneName } from './laneName';
 import type { WaitingStepRow } from './SqliteRunStepRepository';
@@ -67,6 +68,7 @@ export function runProgressView(
         name: laneName({ stepId: step.id, lane: row.lane, lanes: lanesOf(step), profile: row.profile }),
         state: row.state,
         reason: row.reason,
+        reasonParts: reasonPartsOf(row.reason, row.reasonParts),
         summary: row.summary,
         choice: row.choice,
         pushCheck: row.pushCheck,

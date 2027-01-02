@@ -119,7 +119,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
     innerTabs: tabs.items.length,
     canAdd,
   });
-  useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown });
+  useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
   // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
   const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
   useEffect(() => {

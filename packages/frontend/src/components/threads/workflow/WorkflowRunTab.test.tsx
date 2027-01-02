@@ -18,7 +18,11 @@ vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.
 vi.mock('../../actions/useWaitingItems', () => ({ useActionStore: () => ({ requestOpen: mocks.requestOpen }) }));
 vi.mock('../../frame/next/useOpenActions', () => ({ useOpenActions: () => mocks.openActions }));
 
-const partner = (rowId: number, more: object = {}) => ({ rowId, name: null, state: 'running', reason: null, summary: null, choice: null, pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more });
+/** A reason given here is the hub's own, unless its parts say otherwise. */
+const partner = (rowId: number, more: { reason?: string; [field: string]: unknown } = {}) => ({
+  rowId, name: null, state: 'running', reason: null, reasonParts: more.reason ? [{ hub: more.reason, agent: null }] : [], summary: null, choice: null,
+  pushCheck: null, sessionId: 40 + rowId, sessionNumber: rowId, ...more,
+});
 const step = (id: string, more: object = {}) => ({ id, label: id, kind: 'agent', after: [], status: 'running', attempt: 1, waitingItem: null, partners: [partner(1)], ...more });
 const progress = (steps: object[], more: object = {}) => ({
   runId: 9, number: 2, status: 'running', stoppedByPerson: false, nothingMerged: false, active: true, stopping: false, unstopped: false, held: false, workflowLabel: 'Flow', request: 'Do it',
@@ -152,4 +156,91 @@ it('says at the head that the PR that was there goes into another branch than wa
   await mount();
   expect(screen.getByText('PR #3 goes into main (the check showed release). Its target was not changed.')).toBeInTheDocument();
   expect(screen.queryByText(/pr_other_base/)).toBeNull();
+});
+
+it('tells of a newer run without turning to it', async () => {
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/tasks/:id/runs') {
+      return { status: 200, body: [9, 10].map((id) => ({ id, number: id - 7, engine: 'steps', startedAt: '2026-12-31 00:00:00' })) };
+    }
+    return { status: 200, body: detail };
+  }) as never);
+  const onSelectRun = vi.fn();
+  render(<ThreadActivityContext.Provider value={host}><WorkflowRunTab runId={9} isVisible onSelectRun={onSelectRun} /></ThreadActivityContext.Provider>);
+  for (let i = 0; i < 4; i++) await wait();
+  expect(screen.getByRole('region', { name: 'Run #2' })).toBeInTheDocument();
+  expect(screen.getByText('A newer run, #3, is there.')).toBeInTheDocument();
+  expect(onSelectRun).not.toHaveBeenCalled();
+  await click('Show it');
+  expect(onSelectRun).toHaveBeenCalledWith(10);
+});
+
+it.each([
+  ['a button that came to where another was pressed', 'plan'],
+  ['where nothing is, what was pressed having moved', null],
+])('does what was pressed when the click comes to %s', async (_what, landsOn) => {
+  detail = progress([
+    step('plan', { status: 'confirm', waitingItem: { source: 'run_step', id: '1' }, partners: [] }),
+    step('work', { status: 'confirm', waitingItem: { source: 'run_step', id: '2' }, partners: [] }),
+  ]);
+  await mount();
+  const [first, second] = screen.getAllByRole('button', { name: 'Open the confirmation' });
+  await act(async () => {
+    // jsdom has no `PointerEvent`: a mouse event of the name carries where it was.
+    fireEvent(second, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    fireEvent(second, new MouseEvent('pointerup', { bubbles: true }));
+    // What is above has grown: the pressed button is lower than it was.
+    second.getBoundingClientRect = () => ({ top: 60, left: 0 }) as DOMRect;
+    fireEvent.click(landsOn === null ? screen.getByRole('region') : first);
+  });
+  expect(mocks.requestOpen.mock.calls).toEqual([[{ source: 'run_step', id: '2' }, 612]]);
+});
+
+it('does not stop the run by a press that began elsewhere, and does nothing of one that became a scroll', async () => {
+  await mount();
+  const answer = screen.getByRole('button', { name: 'Open the confirmation' });
+  await act(async () => {
+    fireEvent(screen.getByRole('region'), new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    // ("Stopping" where an earlier test's stop is still waited for.)
+    fireEvent.click(screen.getByRole('button', { name: /^Stop/ }));
+    // Taken over for scrolling: no click of it is to come, and a later one is not held to it.
+    fireEvent(answer, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+    fireEvent(answer, new MouseEvent('pointercancel', { bubbles: true }));
+  });
+  expect(vi.mocked(callApiWithStatus).mock.calls.filter(([route]) => route.endsWith('/stop'))).toEqual([]);
+  expect(mocks.requestOpen).not.toHaveBeenCalled();
+});
+
+it('says an agent’s words are an agent’s, whatever they read as', async () => {
+  const said = ['stopped_by_user', 'pr_other_base: 3 main release'];
+  detail = progress([step('plan', { status: 'failed', partners: said.map((agent, at) => partner(at + 1, {
+    state: 'failed', reason: agent, reasonParts: [{ hub: null, agent }],
+  })) })]);
+  await mount();
+  expect(screen.getAllByText('Written by an agent. The hub has not checked it')).toHaveLength(2);
+  for (const agent of said) expect(screen.getByText(agent)).toBeInTheDocument();
+  // Nothing is said in the hub's words, at the head or on the step.
+  expect(screen.queryByText(/goes into|Stopped by/)).toBeNull();
+});
+
+it('opens the run that was offered as the press began, not one that has started since', async () => {
+  let ids = [9, 10];
+  vi.mocked(callApiWithStatus).mockImplementation((async (route: string) => {
+    if (route === 'GET /api/tasks/:id/runs') {
+      return { status: 200, body: ids.map((id) => ({ id, number: id - 7, engine: 'steps', startedAt: '2026-12-31 00:00:00' })) };
+    }
+    return { status: 200, body: detail };
+  }) as never);
+  const onSelectRun = vi.fn();
+  render(<ThreadActivityContext.Provider value={host}><WorkflowRunTab runId={9} isVisible onSelectRun={onSelectRun} /></ThreadActivityContext.Provider>);
+  for (let i = 0; i < 4; i++) await wait();
+  const offer = screen.getByRole('button', { name: 'Show it' });
+  fireEvent(offer, new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+  ids = [9, 10, 11];
+  await act(async () => { mocks.notify.forEach((notify) => notify(612)); });
+  for (let i = 0; i < 4; i++) await wait(2_000);
+  expect(screen.getByText('A newer run, #4, is there.')).toBeInTheDocument();
+  fireEvent(offer, new MouseEvent('pointerup', { bubbles: true }));
+  fireEvent.click(offer);
+  expect(onSelectRun.mock.calls).toEqual([[10]]);
 });

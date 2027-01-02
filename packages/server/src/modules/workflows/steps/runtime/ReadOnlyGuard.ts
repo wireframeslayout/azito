@@ -18,8 +18,16 @@ export interface ReadOnlyGuardDeps {
   warn(message: string): void;
 }
 
+const written = (char: string): string => `<U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`;
+
+/**
+ * Between backquotes, which the screen draws as a name: what is quoted of an error, paths in it, cannot then pass for the
+ * sentence it stands in. A backquote of its own, or a `;` that would split the reason, is written out.
+ */
+const named = (text: string): string => `\`${visibleName(text).replace(/[`;]/g, written)}\``;
+
 const unreadable = (err: unknown): string => (
-  `書かないステップの前後を比べられなかった: ${visibleName(err instanceof Error ? err.message : String(err))}`
+  `書かないステップの前後を比べられなかった: ${named(err instanceof Error ? err.message : String(err))}`
 );
 
 const cannotTell = (err: unknown): TreeReport => ({ reason: unreadable(err), files: {}, untracked: null });

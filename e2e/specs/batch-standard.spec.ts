@@ -113,7 +113,9 @@ test('carries out two issues and a sub-thread and ends in one pull request', asy
   const outside = dialog.getByRole('checkbox', { name: /内容を確かめました/ });
   await expect(outside).toHaveCount(2);
   for (const box of await outside.all()) await box.check();
-  await expect(dialog.getByText('サブスレッドごとの PR は作らず、まとめて 1 つにします。')).toBeVisible();
+  // `origin` is a folder and the registered repository another place: the hub opens the PR only once the branch is there.
+  await expect(dialog.getByText('ハブが PR を作れるのは、作業の枝が登録したリポジトリにもある場合だけです。', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('サブスレッドごとの PR は作りません。まとめの PR は作れないことがあります。')).toBeVisible();
   await expect(dialog.getByText('PR の向き先: main', { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '始める', exact: true }).click();
   await expect(dialog).toBeHidden();

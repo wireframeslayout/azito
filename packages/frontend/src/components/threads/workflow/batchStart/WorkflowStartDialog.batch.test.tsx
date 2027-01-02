@@ -7,6 +7,8 @@ import { callApiAt, callApiWithStatus, callApiWithStatusAt } from '../../../../a
 import { HotkeyProvider } from '../../../../hooks/useHotkeys';
 import type { ThreadDetail } from '../../threadTypes';
 import { TYPING_PAUSE_MS } from '../useWorkflowPreview';
+import { saveDraft } from '../../../transcript/transcriptDrafts';
+import { workflowDraftKey } from '../workflowKey';
 import WorkflowStartDialog from '../WorkflowStartDialog';
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), notify: [] as Array<(id: number) => void> }));
@@ -68,6 +70,7 @@ const preview = (body: WorkflowRunRequest): WorkflowRunPreview => {
     fingerprint: found.length === 0 ? JSON.stringify(body).length.toString(16).padStart(8, '0') + [...JSON.stringify(body)].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7).toString(16) : null,
     workflow: { name: 'batch', label: 'Batch', layer: 'global' },
     steps: [step('items', { kind: 'threads', workflow: 'each', skill: null, profiles: [] })],
+    pushes,
     target: { serverName: 'here', workingDirectory: '/p', baseBranch: 'main', targetBranch: null, workBranch: null, taskSkipPr: false, skipPr: false, continues: null, repository: null },
     previousWorktree,
     externalText: ownText,
@@ -131,10 +134,11 @@ const settle = async () => {
     await wait();
   }
 };
-async function mount(thread: Partial<ThreadDetail> = {}) {
+async function mount(thread: Partial<ThreadDetail> = {}, initial?: Parameters<typeof WorkflowStartDialog>[0]['initial']) {
   render(
     <HotkeyProvider>
-      <WorkflowStartDialog thread={{ id: 612, projectId: 1, parentId: null, ...thread } as ThreadDetail} open={open} place="here" onClose={close} />
+      <WorkflowStartDialog thread={{ id: 612, projectId: 1, parentId: null, ...thread } as ThreadDetail} open={open} place="here" onClose={close}
+        initial={initial} />
     </HotkeyProvider>,
   );
   for (let i = 0; i < 5; i++) await wait();
@@ -659,4 +663,64 @@ it('says a PR is not checked, not that none is made, where a step after the batc
   await choose(1);
   expect(screen.getByText('The hub checks no PR. The agent may open one.')).toBeInTheDocument();
   expect(screen.queryByText('No PR is created.')).toBeNull();
+});
+
+describe('going on from a run', () => {
+  const initial = { workflow: 'batch', workspace: 'continue' as const, request: 'Carry them on', profile: 'std', items: [{ threadId: 1, after: [] }, { threadId: 2, after: [1] }] };
+  const request = () => screen.getByRole('textbox', { name: /^Request (for this batch|for after the batch)/ });
+  const profiles = (...names: string[]) => {
+    const answer = vi.mocked(callApiWithStatus).getMockImplementation()!;
+    vi.mocked(callApiWithStatus).mockImplementation((async (route: string, input: never) => (route === 'GET /api/execution-profiles'
+      ? { status: 200, body: names.map((name) => ({ name, label: name })) } : answer(route as never, input))) as never);
+  };
+  beforeEach(() => { localStorage.clear(); previousWorktree = { path: '/w', branch: 'b', serverName: 'here', skipPr: false }; });
+
+  it('puts in its request and its profile, and says which request that is', async () => {
+    profiles('other', 'std');
+    await mount({}, initial);
+    await settle();
+    expect(request()).toHaveValue('Carry them on');
+    expect(screen.getByText('This is the request of the run before.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Default execution profile' })).toHaveValue('std');
+    expect(asked.at(-1)!.items!.map((item) => item.threadId)).toEqual([1, 2]);
+  });
+
+  it('keeps what was being written, and says so', async () => {
+    saveDraft(workflowDraftKey(612), 'Half written');
+    await mount({}, initial);
+    expect(request()).toHaveValue('Half written');
+    expect(screen.getByText('This is the request you were writing, not that of the run before.')).toBeInTheDocument();
+  });
+
+  it('asks for a profile where that one is gone, with the sub-threads of the run still chosen', async () => {
+    profiles('other');
+    await mount({}, initial);
+    await settle();
+    expect(screen.getByRole('combobox', { name: 'Default execution profile' })).toHaveValue('');
+    expect(screen.getByText('The profile of the run before, “std”, is not there any more. Choose one.')).toBeInTheDocument();
+    expect([chooser(1).checked, chooser(2).checked, chooser(3).checked]).toEqual([true, true, false]);
+    expect(asked).toEqual([]);
+  });
+
+  it('leaves out a sub-thread that cannot be chosen now, with why', async () => {
+    await mount({}, { ...initial, items: [{ threadId: 1, after: [] }, { threadId: 3, after: [] }] });
+    await settle();
+    expect([chooser(1).checked, chooser(3).checked]).toEqual([true, false]);
+    expect(within(card(3)).getByText(/A run is at work/)).toBeInTheDocument();
+  });
+
+  it('says which sub-threads of the run are no longer there, and whose waiting went with them', async () => {
+    await mount({}, { ...initial, items: [{ threadId: 9, after: [] }, { threadId: 2, after: [9] }] });
+    await settle();
+    expect(screen.getByText('Removed, as they no longer exist: #9')).toBeInTheDocument();
+    expect(screen.getByText('No longer waiting for them: Sub 2')).toBeInTheDocument();
+    expect(chooser(2).checked).toBe(true);
+  });
+
+  it('still asks to read what someone outside wrote', async () => {
+    ownText = { title: 'Outside', description: 'Do this' };
+    await mount({}, initial);
+    await settle();
+    expect(submit()).toBeDisabled();
+  });
 });

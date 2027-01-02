@@ -40,19 +40,19 @@ describe('decideStepEnd', () => {
   it('does not use a report of a turn that did not end well', () => {
     for (const state of ['interrupted', 'broken', 'failed'] as const) {
       expect(decide({ turn: { state, reason: 'why' } }, { report: report() }))
-        .toEqual({ type: 'end', end: { outcome: 'error', reason: `${state}: why` } });
+        .toEqual({ type: 'end', end: { outcome: 'error', reason: state, agentText: 'why' } });
     }
     // A later turn of the agent's own.
     expect(decide({ lastResult: { end: 'failed', reason: 'boom', reply: '' } }, { report: report() }))
-      .toEqual({ type: 'end', end: { outcome: 'error', reason: 'failed: boom' } });
+      .toEqual({ type: 'end', end: { outcome: 'error', reason: 'failed', agentText: 'boom' } });
   });
 
   it('asks once more after a quiet while, then gives up with the last reply', () => {
     expect(decide({}, { quiet: false })).toEqual({ type: 'wait_quiet' });
     expect(decide()).toEqual({ type: 'ask_again' });
-    expect(decide({}, { askedAgain: true })).toEqual({ type: 'end', end: { outcome: 'no_report', reason: 'all good' } });
+    expect(decide({}, { askedAgain: true })).toEqual({ type: 'end', end: { outcome: 'no_report', reason: null, agentText: 'all good' } });
     expect(decide({ lastResult: null }, { askedAgain: true }))
-      .toEqual({ type: 'end', end: { outcome: 'no_report', reason: 'the agent ended its turn without a report' } });
+      .toEqual({ type: 'end', end: { outcome: 'no_report', reason: null } });
   });
 
   it('passes a failure and a question on', () => {

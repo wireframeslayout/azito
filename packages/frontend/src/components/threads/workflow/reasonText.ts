@@ -7,6 +7,8 @@ const WORDS: ReadonlySet<string> = new Set([
   'conversation_gone', 'conversation_archived', 'conversation_in_terminal', 'message_lost', 'branch_changed', 'worktree_missing',
   'worktree_moved', 'worktree_not_taken', 'no_base_branch', 'no_working_directory', 'server_unsupported', 'new_conversation',
   'stop_timeout', 'also_caused_by', 'in_terminal', 'no_question', 'waiting_for_place',
+  // How a turn of a step's conversation ended, or what came of the step after it was no longer waited for.
+  'failed', 'interrupted', 'broken', 'done', 'question',
   // The hub's check of a push step.
   'read_only_changed', 'push_uncommitted', 'push_only_new_files', 'push_not_pushed', 'push_no_pr', 'push_no_changes', 'push_unverifiable', 'push_tell_failed',
   'origin_unreadable', 'pr_unreachable', 'pr_lookup_refused', 'pr_create_refused', 'pr_base_missing', 'repository_changed', 'git_failed', 'check_failed', 'pushed_elsewhere', 'pr_create_invalid', 'pr_url_missing',
