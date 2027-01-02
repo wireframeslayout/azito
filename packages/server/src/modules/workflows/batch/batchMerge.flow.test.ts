@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  atWork, base, commit, head, parentDir, parentsOf, read, subDir, work, write,
+  atWork, base, commit, head, leftBy, parentDir, parentsOf, read, subDir, work, write,
 } from '../../../app/testing/batchGit';
 import {
   assembleWithGit, childRow, childRuns, finish, gitMerge, item, itemOf, items, itemsOf, parentIs, parentRow, setUpBatch,
@@ -170,6 +170,36 @@ describe('a batch whose merges are made by git', { timeout: 180_000 }, () => {
 
     await answer(run, b, 'remerge');
     await until(() => itemOf(run, b).reason === 'merge_conflict', 'the merge itself to say');
+  });
+
+  it('runs the fix again, not the work, once a person has moved the file that stood in its way', async () => {
+    const threads = threeOf();
+    const { parent, a, b } = threads;
+    const run = await startBatch(parent, [item(a), item(b), item(threads.c)]);
+    await atWork(a);
+    const dir = await atWork(b);
+    await atWork(threads.c);
+    await work(a, { 'shared.txt': 'a\n', 'cache.log': 'tracked\n' });
+    await stateIs(run, a, 'done');
+    write(dir, 'cache.log', 'left over\n');
+    leftBy(b, ['cache.log']);
+    await work(b, { 'shared.txt': 'b\n' });
+    await until(() => childRuns(b).length === 2, 'the fix of b');
+    await atWork(b, 2);
+    await finish(b);
+    await stateIs(run, b, 'confirm');
+    expect(itemOf(run, b).reason).toContain('fix_blocked_by_untracked: cache.log');
+
+    fs.rmSync(path.join(dir, 'cache.log'));
+    await answer(run, b, 'retry');
+    await until(() => childRuns(b).length === 3, 'the fix of b again');
+    expect(attemptsOf(run, b).map((attempt) => attempt.kind)).toEqual(['work', 'fix', 'fix']);
+    expect(requestOf(childRuns(b)[2].id)).toContain('Files that conflicted');
+    const again = await atWork(b, 3);
+    expect(() => git(again, 'merge', '--no-edit', attemptsOf(run, b)[0].mergeInto!)).toThrow();
+    commit(again, { 'shared.txt': 'both\n' }, 'resolved');
+    await finish(b);
+    await stateIs(run, b, 'done');
   });
 
   it('stops the fix at its plan, and leaves the parent alone when a person declines it', async () => {

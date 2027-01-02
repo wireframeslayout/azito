@@ -32,15 +32,13 @@ export function dependentsOf(items: readonly RunItem[], threadId: number): RunIt
   return items.filter((item) => item.threadId !== threadId && reached.has(item.threadId));
 }
 
-const LEFT_NAMED = 5;
-
 /**
  * What the step returns once every item is settled, for the steps after it: which sub-threads are in (`fixed`: a run
  * resolved a conflict of theirs) and which were skipped, and why. `reason` says when none is in.
  */
 export function batchResult(
   items: readonly RunItem[], titleOf: (threadId: number) => string, fixed: (item: RunItem) => boolean,
-  leftOf: (item: RunItem) => FileList | null,
+  leftOf: (item: RunItem) => { list: FileList; folder: string } | null,
 ): { summary: string; reason: BatchStepReason | null } {
   const merged = items.filter((item) => item.state === 'done').length;
   const notes: Record<string, string> = { no_changes: ' (no changes)', by_hand: ' (taken in by hand)', carried: ' (carried over)' };
@@ -48,13 +46,15 @@ export function batchResult(
     if (item.state !== 'done') return `skipped${item.reason === null ? '' : ` (${item.reason})`}`;
     return `merged${item.reason === null ? '' : notes[item.reason]}${fixed(item) ? ' (a conflict was fixed)' : ''}`;
   };
-  // What is in no commit is said where the person approves the whole.
+  // What is in no commit is said where the person approves the whole, with where all of it can be looked at.
   const leftLine = (item: RunItem): string => {
     const left = item.state === 'done' ? leftOf(item) : null;
     if (left === null) return '';
-    const names = left.names.slice(0, LEFT_NAMED).map(jsonName).join(', ');
-    const more = left.total > LEFT_NAMED ? ` and ${left.total - LEFT_NAMED} more` : '';
-    return `\n  ${left.total} file(s) not committed: ${names}${more}`;
+    const { total, names, folders = [] } = left.list;
+    const listed = [...names.map(jsonName), ...folders.map(({ path, count }) => `${jsonName(path)} (${count} files)`)];
+    const more = total - names.length - folders.reduce((sum, { count }) => sum + count, 0);
+    return `\n  ${total} file(s) were not committed when it pushed: ${listed.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      + `\n  (all of them: \`git status --untracked-files=all\` in ${jsonName(left.folder)})`;
   };
   // One line each, whatever a title holds.
   const lines = items.map((item) => `- #${item.threadId} ${titleOf(item.threadId).replace(/\s+/g, ' ')}: ${became(item)}${leftLine(item)}`);

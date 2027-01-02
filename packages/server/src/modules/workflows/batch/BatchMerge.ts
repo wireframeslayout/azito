@@ -8,6 +8,7 @@ import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
 import type { IServerRepository } from '../../servers/Server';
 import type { IServerTransport } from '../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
+import { conflictedBefore } from './applyMerge';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
 import { runPlace, type RunPlace } from './mergePlaces';
 import { acceptedFiles, namesInReason } from '../steps/stepFiles';
@@ -197,7 +198,7 @@ export class BatchMerge implements MergePort {
   }
 
   private async assertResolved(parent: Folder, fix: RunAttempt, childRunId: number, from: string): Promise<void> {
-    const conflicted = this.items.attempts(fix.itemId)[fix.number - 2];
+    const conflicted = conflictedBefore(this.items.attempts(fix.itemId), fix);
     const into = conflicted.mergeInto!;
     if (await parent.git.isAncestor(into, from)) return;
     const blocking = await this.blockingUntracked(childRunId, into);

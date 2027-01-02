@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BODY_MAX, batchPullRequestContent, isAsTheHubWroteIt, type BatchPullItem } from './batchPullRequest';
 
 const item = (threadId: number, title: string, more: Partial<BatchPullItem> = {}): BatchPullItem => ({
-  threadId, title, skipped: false, reason: null, issueNumber: null, leftFiles: 0, ...more,
+  threadId, title, skipped: false, reason: null, issueNumber: null, ...more,
 });
 const content = (items: BatchPullItem[], title = 'parent', outside = false) => batchPullRequestContent({ taskId: 5, title, outside, items });
 const lineOf = (title: string): string => content([item(1, title)]).body.split('\n')[2];

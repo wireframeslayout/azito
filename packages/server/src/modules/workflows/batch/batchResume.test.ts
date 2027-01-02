@@ -183,7 +183,7 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
     const left = { total: 1, names: ['new_source.py'] };
     const itemsShown = () => starter.progress(parent, run.runId).steps[0].items!;
     expect(itemsShown()[0].left).toEqual(left);
-    expect(starter.progress(parent, run.runId).steps[0].partners[0].summary).toContain('1 file(s) not committed: "new_source.py"');
+    expect(starter.progress(parent, run.runId).steps[0].partners[0].summary).toContain('1 file(s) were not committed when it pushed: "new_source.py"');
     const again = await begin(parent, [listed(a)]);
     await parentIs(again, 'done');
     expect(starter.progress(parent, again.runId).steps[0].items![0]).toMatchObject({ state: 'carried', left });

@@ -6,7 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
-import { trackedEver } from './trackedEver';
+import { headMark, trackedSince, type HeadMark } from './trackedEver';
 import { containsTaskWorktreeStatusPath, createTaskWorktreeStatusPathMatcher, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
@@ -366,16 +366,14 @@ export class GitDiffService {
     return this.readTree(srv, requestedDirPath, calledOff, (reader) => treeChangesSince(reader, before));
   }
 
-  /** Of `paths`, those git tracks or has had in a commit of that working tree. */
-  async getTrackedEver(srv: ServerConfig, requestedDirPath: string, paths: readonly string[]): Promise<Set<string>> {
-    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => {
-      const { git } = gitFor(root);
-      return trackedEver(async (...args) => {
-        const result = await git(...args);
-        assertGitSucceeded(result, `git ${args[1]}`);
-        return result.stdout;
-      }, paths);
-    });
+  /** Where the HEAD of that working tree stands, to be asked later what was tracked since. */
+  async getHeadMark(srv: ServerConfig, requestedDirPath: string): Promise<HeadMark | null> {
+    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => headMark(gitFor(root).git));
+  }
+
+  /** Of `paths`, those git tracks or has had in a commit since `mark`; all where that cannot be told. */
+  async getTrackedSince(srv: ServerConfig, requestedDirPath: string, mark: HeadMark | null, paths: readonly string[]): Promise<Set<string>> {
+    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => trackedSince(gitFor(root).git, mark, paths));
   }
 
   /**

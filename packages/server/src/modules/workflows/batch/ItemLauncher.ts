@@ -1,3 +1,4 @@
+import { conflictedBefore } from './applyMerge';
 import type { MergePort } from './MergePort';
 import { randomUUID } from 'crypto';
 import type { BatchSubChange } from '@azito/shared';
@@ -116,7 +117,9 @@ export class ItemLauncher {
       // What was carried over and is done again is done with what is asked now.
       const asked = parent.snapshot!.batch!.items.find((each) => each.threadId === item.threadId)!;
       state.items.setFingerprint(item.id, itemFingerprint(parent.snapshot!, asked));
-      return state.items.insertAttempt(item.id, { kind: 'work', startRequestId: randomUUID(), baseCommit });
+      // The fix a person asked for again; without its worktree there is nothing it could be made in.
+      const fixing = baseCommit === null && state.items.latestAttempt(item.id)?.fixAgain;
+      return state.items.insertAttempt(item.id, { kind: fixing ? 'fix' : 'work', startRequestId: randomUUID(), baseCommit });
     });
     if (attempt) await this.launch(rowId, item, attempt);
   }
@@ -213,7 +216,7 @@ export class ItemLauncher {
 
   /** The untracked files of the sub-thread's folder that taking the parent's commit in would write over. */
   async blocking(fix: RunAttempt): Promise<string[]> {
-    const conflicted = this.deps.state.items.attempts(fix.itemId)[fix.number - 2];
+    const conflicted = conflictedBefore(this.deps.state.items.attempts(fix.itemId), fix);
     return this.deps.merge.blockingUntracked(conflicted.childRunId!, conflicted.mergeInto!);
   }
 
@@ -222,7 +225,7 @@ export class ItemLauncher {
     batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt,
   ): Promise<{ copy: SnapshotWorkflowCopy; request: string }> {
     if (attempt.kind === 'work') return { copy: batch.child, request: asked.request };
-    const conflicted = this.deps.state.items.attempts(attempt.itemId)[attempt.number - 2];
+    const conflicted = conflictedBefore(this.deps.state.items.attempts(attempt.itemId), attempt);
     const blocking = await this.blocking(attempt);
     const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request, blocking });
     return { copy: batch.fix, request };

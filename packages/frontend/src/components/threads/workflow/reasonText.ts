@@ -67,6 +67,8 @@ export function readBatchReason(reason: string): BatchReasonText {
   const read = readReason(reason, BATCH_WORDS);
   const [first, second] = read.words;
   // After `merge_check` comes why the merge was not made, which is what there is something to do about.
-  const main = first === 'merge_check' && second !== undefined ? second : first ?? null;
+  const said = first === 'merge_check' && second !== undefined ? second : first ?? null;
+  // A file in the way of the fix is what there is something to do about, also where the fix's run failed over it.
+  const main = read.words.includes('fix_blocked_by_untracked') ? 'fix_blocked_by_untracked' : said;
   return { ...read, main };
 }

@@ -145,9 +145,16 @@ describe('what is pushed', { timeout: 60_000 }, () => {
     fs.mkdirSync(path.join(work, 'many'));
     for (let i = 0; i < 3000; i += 1) fs.writeFileSync(path.join(work, 'many', String(i).padStart(5, '0')), '');
     const verdict = await look(undefined, { told: true });
-    expect(verdict.found!.files.left!.total).toBe(3000);
-    expect(verdict.found!.files.left!.names).toHaveLength(10);
+    expect(verdict.found!.files.left).toEqual({ total: 3000, names: [], folders: [{ path: 'many/', count: 3000 }] });
     expect(verdict.found!.untracked).toBeNull();
+  });
+
+  it('counts a folder in one line where the names would be cut, so that a new source stays in sight', async () => {
+    fs.mkdirSync(path.join(work, '__pycache__'));
+    for (let i = 0; i < 12; i += 1) fs.writeFileSync(path.join(work, '__pycache__', `${i}.pyc`), '');
+    fs.writeFileSync(path.join(work, 'z_source.py'), 'x');
+    expect((await look(undefined, { told: true })).found!.files.left)
+      .toEqual({ total: 13, names: ['z_source.py'], folders: [{ path: '__pycache__/', count: 12 }] });
   });
 
   it('says what was committed since the step began', async () => {
@@ -547,9 +554,9 @@ describe('the pull request of a batch', { timeout: 60_000 }, () => {
     title: 'Filter the list',
     outside: false,
     items: [
-      { threadId: 11, title: 'Closes #99 @someone', skipped: false, reason: null, issueNumber: 1, leftFiles: 0 },
-      { threadId: 12, title: 'second', skipped: false, reason: 'carried', issueNumber: null, leftFiles: 0 },
-      { threadId: 13, title: 'third', skipped: true, reason: 'merge_check: parent_moved: /secret/path', issueNumber: 3, leftFiles: 0 },
+      { threadId: 11, title: 'Closes #99 @someone', skipped: false, reason: null, issueNumber: 1 },
+      { threadId: 12, title: 'second', skipped: false, reason: 'carried', issueNumber: null },
+      { threadId: 13, title: 'third', skipped: true, reason: 'merge_check: parent_moved: /secret/path', issueNumber: 3 },
     ],
   }).body;
 

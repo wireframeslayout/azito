@@ -177,7 +177,12 @@ export const workflowRunPreviewSchema = z.object({
   })),
 });
 
-const fileListSchema = z.object({ total: z.number(), names: z.array(z.string()) });
+const fileListSchema = z.object({
+  total: z.number(),
+  names: z.array(z.string()),
+  /** Where the names would be cut: the folders whose files are counted instead of named. */
+  folders: z.array(z.object({ path: z.string(), count: z.number() })).optional(),
+});
 const movedSchema = z.object({ from: z.string().nullable(), to: z.string().nullable() }).nullable();
 
 /** The names of files a person should know of, by what happened to them. What is not there is not known, or is none. */
@@ -188,7 +193,10 @@ export const stepFilesSchema = z.object({
   added: fileListSchema.optional(),
   /** What a step that was not to change files found changed, the `newFiles` of it first. `remembered`: false when not all
    * the new ones can be kept. */
-  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, newFiles: z.number(), remembered: z.boolean(), approved: z.boolean().optional() }).optional(),
+  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, newFiles: z.number(), remembered: z.boolean(), approved: z.boolean().optional(),
+    /** Where HEAD stood when the names were taken: an approval holds against what is committed after it. */
+    since: z.object({ head: z.string(), entries: z.number(), top: z.string() }).nullable().optional(),
+  }).optional(),
   /** Untracked files a person had approved, which changed again; nothing waits for this. */
   changedAgain: fileListSchema.optional(),
 });

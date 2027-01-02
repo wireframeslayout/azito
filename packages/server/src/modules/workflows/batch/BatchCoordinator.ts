@@ -508,9 +508,10 @@ export class BatchCoordinator {
       this.state.items.endAll(rowId);
       const titles = new Map(parent.snapshot!.batch!.items.map((item) => [item.threadId, item.title]));
       // What a carried item was done with, a fix included, is with the item it was carried over from.
-      const leftOf = (item: RunItem): FileList | null => {
+      const leftOf = (item: RunItem): { list: FileList; folder: string } | null => {
         const childRunId = this.state.items.latestAttempt(this.state.items.origin(item.id))?.childRunId;
-        return childRunId ? leftOfWorktree(this.state.db, childRunId) : null;
+        const list = childRunId ? leftOfWorktree(this.state.db, childRunId) : null;
+        return list && { list, folder: runPlace(this.state.db, childRunId!).path! };
       };
       return batchResult(items, (threadId) => titles.get(threadId)!, (item) => fixUsed(this.state.items, this.state.items.origin(item.id)), leftOf);
     });

@@ -86,10 +86,20 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
 
 it('names on the row what a sub-thread left out, carried over or not, with what to do about it', () => {
   render(tree([item(1, 'carried', { left: { total: 7, names: ['new_source.py'] } }), item(2, 'done')]));
-  expect(screen.getByText('Files left out (7)')).toBeInTheDocument();
+  expect(screen.getByText('Files not committed when the sub-thread pushed (7)')).toBeInTheDocument();
   expect(screen.getByText('new_source.py').closest('details')).toBeNull();
   expect(screen.getByText('and 6 more')).toBeInTheDocument();
   expect(screen.getByText(/copy it into the parent’s folder/)).toBeInTheDocument();
+});
+
+it('says nothing of copying a file into the parent where the file stands in the way of the fix', () => {
+  render(tree([item(1, 'confirm', {
+    reason: 'child_failed: fix_blocked_by_untracked: cache.log', left: { total: 14, names: ['src.py'], folders: [{ path: '__pycache__/', count: 13 }] },
+  })]));
+  expect(screen.getByText('__pycache__/ (13 files)')).toBeInTheDocument();
+  expect(screen.queryByText(/copy it into the parent/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/and \d+ more/)).not.toBeInTheDocument();
+  expect(screen.getByText(/The conflict fix is run again/)).toBeInTheDocument();
 });
 
 it('folds many finished ones away, and keeps them unfolded when read again', () => {

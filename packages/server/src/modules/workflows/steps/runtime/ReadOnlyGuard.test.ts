@@ -33,7 +33,8 @@ beforeEach(() => {
     git: {
       getTreeState: async () => ({ head: null, branch: 'main', files: { [`${++read}`]: 'x' } }),
       getTreeChanges: () => changes(),
-      getTrackedEver: async () => new Set<string>(),
+      getTrackedSince: async () => new Set<string>(),
+      getHeadMark: async () => null,
     },
     serverRepo: { findByName: () => ({ name: 'local' }) as never },
     warn: (message) => warnings.push(message),
@@ -63,19 +64,20 @@ describe('ReadOnlyGuard', () => {
     changes = async () => ({ files, untrackedFiles: ['f11.ts'], branch: { from: 'main', to: null }, head: { from: 'a'.repeat(40), to: 'b'.repeat(40) } });
     expect(await guard.compare(run, 1, new AbortController().signal)).toEqual({
       reason: 'read_only_changed',
-      files: { changed: { total: 12, names: ['f11.ts', ...files.slice(0, 11)], branch: { from: 'main', to: null }, head: { from: 'aaaaaaa', to: 'bbbbbbb' }, newFiles: 1, remembered: true } },
+      files: { changed: { total: 12, names: ['f11.ts', ...files.slice(0, 11)], branch: { from: 'main', to: null }, head: { from: 'aaaaaaa', to: 'bbbbbbb' }, newFiles: 1, remembered: true, since: null } },
       untracked: ['f11.ts'],
     });
     expect(warnings).toEqual([`[steps] run ${run.runId}: the worktree changed during a read-only step (12 files)`]);
   });
 
-  it('shows ten and remembers none where the new files are too many to be kept', async () => {
+  it('remembers only the new files the list holds where there are more than it holds', async () => {
     await guard.capture(run, 'local', '/w');
     const files = Array.from({ length: 2001 }, (_, i) => `f${i}.ts`);
     changes = async () => ({ files, untrackedFiles: files, branch: null, head: null });
     const report = await guard.compare(run, 1, new AbortController().signal);
-    expect(report).toMatchObject({ untracked: null, files: { changed: { total: 2001, remembered: false } } });
-    expect(report!.files.changed!.names).toHaveLength(10);
+    expect(report).toMatchObject({ files: { changed: { total: 2001, newFiles: 2001, remembered: false } } });
+    expect(report!.files.changed!.names).toHaveLength(2000);
+    expect(report!.untracked).toHaveLength(2000);
   });
 
   it('lists the new files first, so that none is approved without its name having been shown', async () => {
@@ -96,6 +98,16 @@ describe('ReadOnlyGuard', () => {
     expect(report).toMatchObject({ untracked: ['a.log'], files: { changed: { remembered: false } } });
   });
 
+  it('remembers no name that the list is cut before, however the ones before it are left out', async () => {
+    await guard.capture(run, 'local', '/w');
+    const long = Array.from({ length: 2000 }, (_, i) => `a${String(i).padStart(4, '0')}${'x'.repeat(300)}`);
+    const files = [...long, 'z_source.ts'];
+    changes = async () => ({ files, untrackedFiles: files, branch: null, head: null });
+    const report = await guard.compare(run, 1, new AbortController().signal);
+    expect(report!.files.changed!.names).not.toContain('z_source.ts');
+    expect(report!.untracked ?? []).not.toContain('z_source.ts');
+  });
+
   it('cuts a name of any length', async () => {
     await guard.capture(run, 'local', '/w');
     changes = async () => ({ files: ['x'.repeat(4096)], untrackedFiles: [], branch: null, head: null });
@@ -112,7 +124,7 @@ describe('ReadOnlyGuard', () => {
     const broken = new ReadOnlyGuard({
       db,
       rows: { get: () => null },
-      git: { getTreeState: async () => { throw new Error('no git'); }, getTreeChanges: async () => null, getTrackedEver: async () => new Set<string>() },
+      git: { getTreeState: async () => { throw new Error('no git'); }, getTreeChanges: async () => null, getTrackedSince: async () => new Set<string>(), getHeadMark: async () => null },
       serverRepo: { findByName: () => ({ name: 'local' }) as never },
       warn: () => undefined,
     });

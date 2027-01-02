@@ -167,4 +167,52 @@ describe('a file a person approved in a read-only step', { timeout: 60_000 }, ()
     const stored = db.prepare("SELECT untracked_files AS names FROM run_steps WHERE step_id = 'review'").get() as { names: string };
     expect(JSON.parse(stored.names)).toEqual(['cache/a.pyc']);
   });
+
+  it('is not approved for good inside a repository of its own, whose history is not read', async () => {
+    write('inner/tracked.txt', 'x');
+    git('-C', 'inner', 'init', '-q');
+    git('-C', 'inner', 'add', '-A');
+    git('-C', 'inner', 'commit', '-qm', 'inner');
+    write('inner/left.log', '1');
+    await approvedLeftovers();
+    const stored = db.prepare("SELECT untracked_files AS names FROM run_steps WHERE step_id = 'review'").get() as { names: string };
+    expect(JSON.parse(stored.names)).not.toContain('inner/left.log');
+    await writeStepEnds();
+    write('inner/left.log', '2');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'confirm', reason: 'read_only_changed' });
+  });
+
+  it('asks nothing of what was in a commit before it was approved', async () => {
+    write('.coverage', '0');
+    git('add', '--', '.coverage');
+    git('commit', '-qm', 'once tracked');
+    git('rm', '-q', '.coverage');
+    git('commit', '-qm', 'and removed');
+    await approvedLeftovers();
+    await writeStepEnds();
+    write('.coverage', '2');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'done', reason: null });
+  });
+
+  it('does not hold where it is not known where the approval was made', async () => {
+    await approvedLeftovers();
+    db.prepare("UPDATE run_steps SET files = json_remove(files, '$.changed.since') WHERE step_id = 'review'").run();
+    await writeStepEnds();
+    write('.coverage', '2');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'confirm', reason: 'read_only_changed' });
+  });
+
+  it('sees a commit that was taken back after the approval', async () => {
+    await approvedLeftovers();
+    git('add', '--', '.coverage');
+    git('commit', '-qm', 'track it');
+    git('reset', '-q', 'HEAD~1');
+    await writeStepEnds();
+    write('.coverage', '2');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'confirm', reason: 'read_only_changed' });
+  });
 });

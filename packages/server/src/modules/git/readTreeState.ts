@@ -27,6 +27,8 @@ export interface TreeState {
    * what is inside each submodule and nested repository, under its folder.
    */
   files: Record<string, string>;
+  /** The folders of the submodules and nested repositories among them, each ending in `/`; not there when there is none. */
+  nested?: string[];
 }
 
 export interface TreeChanges {
@@ -57,6 +59,7 @@ interface Walk {
   files: Map<string, string>;
   entries: number;
   repositories: number;
+  nested: string[];
 }
 
 interface Listed {
@@ -222,6 +225,7 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     reader.checkTime();
     const child = pathIn(reader.ops, dirPath, folder);
     if ((await reader.ops.stat(child, { followLinks: false }))?.kind !== 'directory' || !await isRepository(reader, child)) continue;
+    walk.nested.push(`${prefix}${folder}/`);
     if (++walk.repositories > MAX_REPOSITORIES) throw new Error(`More than ${MAX_REPOSITORIES} repositories are inside the working tree`);
     const inside = `${prefix}${folder}/`;
     const inner = await readRepository(reader, walk, child, inside);
@@ -233,9 +237,9 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
 }
 
 export async function readTreeState(reader: TreeReader): Promise<TreeState> {
-  const walk: Walk = { files: new Map(), entries: 0, repositories: 0 };
+  const walk: Walk = { files: new Map(), entries: 0, repositories: 0, nested: [] };
   const { head, branch } = await readRepository(reader, walk, reader.root, '');
-  return { head, branch, files: Object.fromEntries(walk.files) };
+  return { head, branch, files: Object.fromEntries(walk.files), ...(walk.nested.length > 0 && { nested: walk.nested }) };
 }
 
 /** The names of what a move of HEAD changed, so that what was edited and committed is named too. */
@@ -264,8 +268,11 @@ export async function treeChangesSince(reader: TreeReader, before: TreeState): P
   const head = before.head === after.head ? null : { from: before.head, to: after.head };
   if (files.size === 0 && branch === null && head === null) return null;
   const sorted = [...files].sort();
+  // A file of a repository inside is none of these: what became of it there is not followed.
+  const nested = [...before.nested ?? [], ...after.nested ?? []];
   const untrackedFiles = sorted.filter((path) => (
-    !committed.includes(path) && UNTRACKED_FILE.test(is.get(path) ?? was.get(path) ?? '')
+    !committed.includes(path) && !nested.some((folder) => path.startsWith(folder))
+    && UNTRACKED_FILE.test(is.get(path) ?? was.get(path) ?? '')
   ));
   return { files: sorted, untrackedFiles, branch, head };
 }

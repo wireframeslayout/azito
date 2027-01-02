@@ -19,7 +19,7 @@ import { readBatchPullRequest } from '../../batch/readBatchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { findOwnPullRequest, isRepositoryOfStart, pullRequestUrl } from '../recordPullRequest';
 import type { PushFound, PushLack, PushVerdict } from '../pushVerdict';
-import { fileList, remembered } from '../stepFiles';
+import { fileList, folderedList, remembered } from '../stepFiles';
 import type { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { StepWorkspace } from './StepWorkspace';
 
@@ -120,7 +120,7 @@ export class PushCheck {
     const transport = this.deps.transportFactory.getTransport(server);
     const { changed, untracked } = await this.uncommitted(transport, cwd!);
     if (untracked.length > 0) {
-      found.files.left = fileList(untracked);
+      found.files.left = folderedList(untracked);
       found.untracked = remembered(untracked);
     }
     await this.readAdded(transport, cwd!, since, found);

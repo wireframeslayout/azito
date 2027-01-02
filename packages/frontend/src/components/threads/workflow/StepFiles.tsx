@@ -18,12 +18,13 @@ function Names({ names }: { names: readonly string[] }) {
 function FileNames({ title, list, note, next }: { title: string; list: FileList; note?: string; next?: string }) {
   const { t } = useTranslation('workspace');
   const rest = list.names.slice(SHOWN);
-  const beyond = list.total - list.names.length;
+  const folders = list.folders ?? [];
+  const beyond = list.total - list.names.length - folders.reduce((sum, { count }) => sum + count, 0);
   return (
     <div className="workflow-files">
       <p className="workflow-files-title">{title}</p>
       {note && <p className="workflow-meta">{note}</p>}
-      <Names names={list.names.slice(0, SHOWN)} />
+      <Names names={[...list.names.slice(0, SHOWN), ...folders.map(({ path, count }) => t('workflow.files.folder', { path, n: count }))]} />
       {rest.length > 0 && (
         <details className="workflow-files-rest">
           <summary>{t('workflow.files.rest', { n: rest.length })}</summary>
@@ -36,10 +37,10 @@ function FileNames({ title, list, note, next }: { title: string; list: FileList;
   );
 }
 
-/** The untracked files a push left out, with what to do where one of them was needed. */
-export function LeftFiles({ list, how }: { list: FileList; how: string }) {
+/** What a sub-thread's push did not commit, as it was then: a person may have taken it in since. */
+export function LeftAtPush({ list, how }: { list: FileList; how: string | undefined }) {
   const { t } = useTranslation('workspace');
-  return <FileNames title={t('workflow.files.left', { n: list.total })} list={list} note={t('workflow.files.leftNote')} next={how} />;
+  return <FileNames title={t('workflow.files.leftAtPush', { n: list.total })} list={list} next={how} />;
 }
 
 /** What there is to do about changed files; nothing once a person has approved them. */
@@ -79,7 +80,7 @@ export default function StepFiles({ files }: { files: Files | null }) {
       )}
       {changedAgain && <FileNames title={t('workflow.files.changedAgain', { n: changedAgain.total })} list={changedAgain} />}
       {added && <FileNames title={t('workflow.files.added', { n: added.total })} list={added} note={t('workflow.files.addedNote')} />}
-      {left && <LeftFiles list={left} how={t('workflow.files.leftHow')} />}
+      {left && <FileNames title={t('workflow.files.left', { n: left.total })} list={left} note={t('workflow.files.leftNote')} next={t('workflow.files.leftHow')} />}
     </>
   );
 }

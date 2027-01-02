@@ -1770,7 +1770,7 @@
       "pr_url_missing": "The answer about the pull request had no URL.",
       "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”.",
       "read_only_changed": "A step that was not to write changed the worktree. A change made by a person in the same worktree shows up here too.",
-      "push_only_new_files": "There is no commit, only new files that are not committed: {{n}}. If they are part of the work, git add and commit them in the worktree, then check again."
+      "push_only_new_files": "There is no commit, only new files that are not committed: {{n}}. If they are part of the work, git add, commit and push them from the worktree, then check again."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1915,7 +1915,7 @@
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
         "start_refused_retrying": "It is tried again automatically.",
         "nothing_merged": "To try some of them again, use “Go on from here”.",
-        "fix_blocked_by_untracked": "In the sub-thread’s folder, delete or move those files, then choose “Have the AI do it again”."
+        "fix_blocked_by_untracked": "In the sub-thread’s folder, delete or move those files, then choose “Have the AI redo it”. The conflict fix is run again."
       },
       "openResumed": "Open the run that went on",
       "asksBatch": "The batch asks about it",
@@ -2040,7 +2040,7 @@
     "files": {
       "changed": "Changed files ({{n}})",
       "changedNext": "For an untracked file, add it to .gitignore or delete it. To keep it, commit it.",
-      "tooMany": "There are too many to remember, so approving does not keep them from stopping the run again.",
+      "tooMany": "Not all of them can be remembered, so approving does not keep them all from stopping the run again.",
       "changedAgain": "Files you approved before changed again ({{n}})",
       "added": "Changes added during this step (files: {{n}})",
       "addedNote": "Files changed by commits made after this step began.",
@@ -2053,7 +2053,9 @@
       "none": "none",
       "changedApprove": "If they are fine as they are, approve: these untracked files will not stop the run again.",
       "leftHow": "If one should have been in, run git add -- <file> in the worktree, commit and push (for a sub-thread of a batch, copy it into the parent’s folder and commit there).",
-      "leftHowParent": "If one should have been in, copy it into the parent’s folder (the batch’s branch) and commit it, or send the review of the batch back and have it added."
+      "leftHowParent": "If one should have been in, copy it into the parent’s folder (the batch’s branch) and commit it, or send the review of the batch back and have it added.",
+      "folder": "{{path}} ({{n}} files)",
+      "leftAtPush": "Files not committed when the sub-thread pushed ({{n}})"
     }
   }
 }

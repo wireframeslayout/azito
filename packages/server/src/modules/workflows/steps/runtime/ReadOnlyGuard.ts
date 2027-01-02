@@ -5,7 +5,7 @@ import type { GitDiffService } from '../../../git/GitDiffService';
 import type { TreeChanges, TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { IServerRepository, ServerConfig } from '../../../servers/Server';
-import { approvedFiles, fileList, forgetApproved, remembered, REMEMBERED_FILES, SHOWN_FILES, shortName, visibleName } from '../stepFiles';
+import { approvalsOf, fileList, keepApproved, remembered, REMEMBERED_FILES, shortName, visibleName } from '../stepFiles';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { TreeReport } from '../StepRuntime';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
@@ -13,7 +13,7 @@ import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository'
 export interface ReadOnlyGuardDeps {
   db: SqliteDatabase;
   rows: Pick<SqliteStepSessionRepository, 'get'>;
-  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges' | 'getTrackedEver'>;
+  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges' | 'getHeadMark' | 'getTrackedSince'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   warn(message: string): void;
 }
@@ -35,10 +35,11 @@ function reportOf({ files, untrackedFiles, branch, head }: TreeChanges, approved
   const changedAgain = again.length > 0 ? { changedAgain: fileList(again) } : {};
   if (rest.length === 0 && branch === null && head === null) return { reason: null, files: changedAgain, untracked: null };
   const newFiles = rest.filter((path) => untracked.has(path));
-  // Only what is read in full where it is approved is remembered: the new files stand first, and none is cut.
-  const kept = remembered(newFiles.filter((path) => shortName(path) === path));
+  // The list a person reads where they approve, the new files first. Only what stands in it in full is remembered.
+  const listed = [...newFiles, ...rest.filter((path) => !untracked.has(path))];
+  const kept = remembered(listed.slice(0, REMEMBERED_FILES).filter((path) => untracked.has(path) && shortName(path) === path));
   const changed = {
-    ...fileList([...newFiles, ...rest.filter((path) => !untracked.has(path))], kept === null ? SHOWN_FILES : REMEMBERED_FILES),
+    ...fileList(listed, REMEMBERED_FILES),
     branch,
     head: head && { from: head.from?.slice(0, 7) ?? null, to: head.to?.slice(0, 7) ?? null },
     newFiles: newFiles.length,
@@ -83,19 +84,27 @@ export class ReadOnlyGuard {
       if (changes === null) return null;
       // The names are for the person who decides; the log gets how many.
       this.deps.warn(`[steps] run ${run.runId}: the worktree changed during a read-only step (${changes.files.length} files)`);
-      return reportOf(changes, approved);
+      const report = reportOf(changes, approved);
+      if (report.files.changed && report.untracked?.length) {
+        report.files.changed.since = await this.deps.git.getHeadMark(this.server(baseline.serverName), baseline.cwd);
+      }
+      return report;
     } catch (err) {
       return cannotTell(err);
     }
   }
 
-  /** The approved new files that git has never had: one it had once needs a new approval. */
+  /** The approved new files git has not had since they were approved: one it had needs a new approval. */
   private async stillApproved(run: RunRef, server: ServerConfig, cwd: string): Promise<Set<string>> {
-    const approved = approvedFiles(this.deps.db, run.runId);
-    if (approved.size === 0) return approved;
-    const tracked = await this.deps.git.getTrackedEver(server, cwd, [...approved]);
-    if (tracked.size > 0) writeStepsRun(this.deps.db, run, () => forgetApproved(this.deps.db, run.runId, tracked));
-    return new Set([...approved].filter((path) => !tracked.has(path)));
+    const held = new Set<string>();
+    for (const { rowId, names, since } of approvalsOf(this.deps.db, run.runId)) {
+      if (names.length === 0) continue;
+      const tracked = await this.deps.git.getTrackedSince(server, cwd, since ?? null, names);
+      const left = names.filter((path) => !tracked.has(path));
+      if (left.length < names.length) writeStepsRun(this.deps.db, run, () => keepApproved(this.deps.db, rowId, left));
+      for (const path of left) held.add(path);
+    }
+    return held;
   }
 
   async treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {
