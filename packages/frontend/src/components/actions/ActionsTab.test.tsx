@@ -1507,23 +1507,24 @@ it('tells what a permission request is about after the name of the tool, as writ
   expect(title).toHaveTextContent('Bash git pushU+000Arm -r buildU+202E');
 });
 
-describe('the narrow screen’s own way to the list', () => {
-  function ToList() {
-    const store = useActionStore();
-    return <button type="button" onClick={() => store.closeCover()}>to the list</button>;
-  }
-
-  // With no tabs of the screen here, the history is never told of the item: as in the moment after it is drawn.
-  it('closes the item over the list before the history holds it', async () => {
+describe('what a narrow screen is told of an item over the list', () => {
+  // The bottom menu goes by this, at once, and comes back with it: not by what the history comes to hold.
+  it('says that the list is covered as soon as the item is drawn, and no more once the list is back or the tab is gone', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 768px)', addEventListener: () => {}, removeEventListener: () => {} }));
     hub.items = [confirmation(1)];
-    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><ToList /><ActionsTab isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    const onCover = vi.fn();
+    const view = render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><ActionsTab isVisible onCover={onCover} /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
     await settle();
+    expect(onCover).toHaveBeenLastCalledWith(false);
     fireEvent.click(screen.getByText('Question 1', { selector: '.action-row-title' }));
     await settle();
-    expect(screen.getByRole('region', { name: 'Detail' })).toBeInTheDocument();
+    expect(onCover).toHaveBeenLastCalledWith(true);
 
-    await press('to the list');
-    expect(screen.queryByRole('region', { name: 'Detail' })).toBeNull();
+    await press('Back');
+    expect(onCover).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByText('Question 1', { selector: '.action-row-title' }));
+    await settle();
+    view.unmount();
+    expect(onCover).toHaveBeenLastCalledWith(false);
   });
 });

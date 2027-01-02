@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page, type Route } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
@@ -366,8 +366,12 @@ test('keeps the active windows under the list, open, within half of it, and fold
   const { context, page } = await phone(browser, { storage: { 'active-windows-finished': ended(20) } });
   await page.goto(hub.harness.baseUrl);
   const pinned = list(page).locator('.aw-pinned');
-  const title = pinned.getByRole('button', { name: /アクティブウィンドウ/ });
-  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  // Nothing is at work: the band is one row, and what ended is behind it.
+  const ended20 = pinned.getByRole('button', { name: '終わったウィンドウ（20）' });
+  await expect(ended20).toHaveAttribute('aria-expanded', 'false');
+  await expect(pinned.locator('.aw-history-row')).toHaveCount(0);
+  expect((await pinned.boundingBox())!.height).toBeLessThan(80);
+  await ended20.tap();
   const [whole, own] = [(await list(page).boundingBox())!, (await pinned.boundingBox())!];
   expect(own.height).toBeLessThanOrEqual(whole.height / 2 + 1);
   expect(Math.abs(own.y + own.height - (whole.y + whole.height))).toBeLessThanOrEqual(1);
@@ -383,14 +387,205 @@ test('keeps the active windows under the list, open, within half of it, and fold
   await expect(toast).toBeVisible();
   await expect.poll(async () => { const box = (await toast.boundingBox())!; return box.y + box.height <= own.y; }).toBe(true);
 
-  await title.tap();
-  await expect(title).toHaveAttribute('aria-expanded', 'false');
-  await page.reload();
-  await expect(title).toHaveAttribute('aria-expanded', 'false');
   // Not in the menu's sheet any more.
   await bottom(page).getByRole('button', { name: 'メニュー' }).tap();
   await expect(page.getByRole('dialog', { name: 'メニュー' }).getByRole('button', { name: /アクティブウィンドウ/ })).toHaveCount(0);
   await context.close();
+});
+
+test('keeps what waits in sight under the list, folded once it was, and what ended behind its own row', async ({ browser }) => {
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  const session = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local' });
+  await post(`/sessions/${session.id}/turns`, { id: randomUUID(), text: 'permit:ls 帯に残る会話' });
+  const { context, page } = await phone(browser, { storage: { 'active-windows-finished': ended(3) } });
+  await page.goto(hub.harness.baseUrl);
+  const pinned = list(page).locator('.aw-pinned');
+  const title = pinned.getByRole('button', { name: /^アクティブウィンドウ/ });
+  await expect(title).toHaveAttribute('aria-expanded', 'true');
+  await expect(pinned.getByRole('button', { name: /帯に残る会話/ })).toBeVisible();
+  await expect(pinned.getByText('終わった窓 1')).toHaveCount(0);
+  await pinned.getByRole('button', { name: '終わったウィンドウ（3）' }).tap();
+  await expect(pinned.getByText('終わった窓 1')).toBeVisible();
+  await title.tap();
+  await page.reload();
+  await expect(title).toHaveAttribute('aria-expanded', 'false');
+  await context.close();
+  // Refused, so that it waits no longer and the process ends.
+  await post(`/sessions/${session.id}/interrupt`, {}).catch(() => {});
+});
+
+/** "No bottom menu" is never without a way back: one of the two is there to be pressed. */
+const expectWayOut = (page: Page, what: string) => expect.poll(async () => await bottom(page).isVisible() || await upButton(page).first().isVisible(), { message: what }).toBe(true);
+
+const STATES = ['loading', 'failed', 'empty', 'shown'] as const;
+
+test('has the bottom menu or a "‹" on every screen that hides the menu, loading, failed, empty and shown', async ({ browser }) => {
+  test.setTimeout(240_000);
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  const { id } = await thread('出口の仕事');
+  const session = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local', taskId: id });
+  const screens = [
+    { name: 'thread', tab: { id: `thread:${id}`, kind: 'thread', data: { threadId: id } }, read: new RegExp(`/api/threads/${id}$`), none: null },
+    { name: 'chat', tab: { id: `chat:${session.id}`, kind: 'chat', data: { projectId: hub.projectId, sessionId: session.id } }, read: new RegExp(`/api/sessions/${session.id}$`), none: null },
+    { name: 'actions', tab: { id: 'actions', kind: 'actions', data: {} }, read: /\/api\/waiting-items$/, none: { items: [], total: 0, unavailable: [] } },
+    { name: 'actions of a thread', tab: { id: `actions:${id}`, kind: 'actions', data: { threadId: id } }, read: /\/api\/waiting-items$/, none: { items: [], total: 0, unavailable: [] } },
+  ];
+  for (const screen of screens) {
+    for (const state of STATES) {
+      const { context, page } = await phone(browser, { storage: savedTabs([{ title: null, openerId: null, ...screen.tab }]) });
+      if (state === 'loading') await page.route(screen.read, () => new Promise(() => {}));
+      if (state === 'failed') await page.route(screen.read, (route) => route.fulfill({ status: 500, json: { error: '失敗の見本' } }));
+      if (state === 'empty' && screen.none) await page.route(screen.read, (route) => route.fulfill({ json: screen.none }));
+      await page.goto(hub.harness.baseUrl);
+      await expect(page.locator('.next-frame-content .next-tab-panel').first()).toBeVisible();
+      await page.waitForTimeout(500);
+      await expectWayOut(page, `${screen.name}, ${state}`);
+      await context.close();
+    }
+  }
+});
+
+test('has a way back after a reload over an item, whether the list is read, slow or not to be had', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { id } = await thread('読み直しの仕事');
+  await action(id, '読み直しの確認');
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  await bottom(page).getByRole('button', { name: /^アクション/ }).tap();
+  await page.locator('.action-row-title', { hasText: '読み直しの確認' }).tap();
+  await expect(detail(page)).toBeVisible();
+  await expect(bottom(page)).toBeHidden();
+  for (const [what, handle] of [
+    ['slow', () => new Promise<void>(() => {})],
+    ['not to be had', (route: Route) => route.fulfill({ status: 500, json: { error: '失敗の見本' } })],
+  ] as const) {
+    await page.route(/\/api\/waiting-items/, handle);
+    await page.reload();
+    await expect(page.locator('.actions-tab')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    await expectWayOut(page, what);
+    await page.unroute(/\/api\/waiting-items/);
+  }
+  await page.reload();
+  await expect(detail(page)).toBeVisible();
+  await expectWayOut(page, 'read again');
+  await context.close();
+});
+
+test('keeps "‹" at the top of a long item, with the way to its thread', async ({ browser }) => {
+  const title = '長い詳細の仕事';
+  const { id } = await thread(title);
+  await post(`/threads/${id}/actions`, {
+    requestId: randomUUID(), kind: 'confirm', title: '長い確認', irreversible: false, options: [{ id: 'a', label: '進める' }, { id: 'b', label: 'やめる' }], recommended: 'a',
+    detail: Array.from({ length: 30 }, (_, n) => `見本の段落 ${n + 1}。読むのに送る長さにします。`).join('\n\n'), evidence: [{ type: 'reason', text: '見本の理由' }],
+  });
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  await bottom(page).getByRole('button', { name: /^アクション/ }).tap();
+  await page.locator('.action-row-title', { hasText: '長い確認' }).tap();
+  const up = detail(page).getByRole('button', { name: '戻る', exact: true });
+  const at = (await up.boundingBox())!;
+  await detail(page).evaluate((element) => { element.scrollTop = 600; });
+  expect(await detail(page).evaluate((element) => element.scrollTop)).toBeGreaterThan(300);
+  expect((await up.boundingBox())!.y).toBe(at.y);
+  const open = detail(page).getByRole('button', { name: 'スレッドを開く' });
+  await expect(open).toBeInViewport();
+  expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  await open.tap();
+  await expect(heading(page, title)).toBeVisible();
+  await upButton(page).tap();
+  await expect(detail(page)).toBeVisible();
+  await context.close();
+});
+
+test('keeps a conversation at its end or where it was read to, in a tab no longer drawn', async ({ browser }) => {
+  test.setTimeout(120_000);
+  await post('/sessions/trust', { projectId: hub.projectId, serverName: 'local', path: hub.projectDir });
+  const talk = async (title: string) => {
+    const { id } = await thread(title);
+    const session = await post<{ id: number }>('/sessions', { projectId: hub.projectId, serverName: 'local', taskId: id });
+    const say = async (text: string) => {
+      await post(`/sessions/${session.id}/turns`, { id: randomUUID(), text });
+      await expect.poll(async () => (await hub.harness.api<{ session: { activity: string } }>(`/sessions/${session.id}`)).session.activity, { timeout: 30_000 }).toBe('idle');
+    };
+    for (let i = 1; i <= 8; i++) await say(`${title} の ${i} 回目\n\n二行目\n\n三行目`);
+    return say;
+  };
+  const say = await talk('末尾の会話');
+  await talk('途中の会話');
+  for (const title of ['ほかの仕事 1', 'ほかの仕事 2', 'ほかの仕事 3']) await thread(title);
+  const { context, page } = await phone(browser);
+  await page.goto(hub.harness.baseUrl);
+  const log = page.locator('.transcript-scroll').filter({ visible: true });
+  const visit = async (title: string) => {
+    await row(page, title).tap();
+    await expect(heading(page, title)).toBeVisible();
+  };
+  const leave = async () => {
+    await upButton(page).tap();
+    await expect(list(page)).toBeVisible();
+  };
+  await visit('末尾の会話');
+  await expect(page.getByText('末尾の会話 の 8 回目').filter({ visible: true })).toBeInViewport();
+  await leave();
+  await visit('途中の会話');
+  await expect(page.getByText('途中の会話 の 8 回目').filter({ visible: true })).toBeInViewport();
+  await log.evaluate((element) => { element.scrollTop = 200; });
+  await page.waitForTimeout(300);
+  const readTo = await log.evaluate((element) => element.scrollTop);
+  await leave();
+  for (const title of ['ほかの仕事 1', 'ほかの仕事 2', 'ほかの仕事 3']) { await visit(title); await leave(); }
+  await say('描いていない間に届いた発言');
+  await visit('末尾の会話');
+  await expect(page.getByText('描いていない間に届いた発言').filter({ visible: true }).first()).toBeInViewport();
+  await leave();
+  await visit('途中の会話');
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(readTo);
+  await context.close();
+});
+
+test('draws a terminal and a search\'s match again where they were, in a tab no longer drawn', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const agent = await hub.harness.startFakeAgent('next-mobile-shape', 'keys', { supervised: false });
+  const { id: windowId } = await post<{ id: number }>(`/projects/${hub.projectId}/windows`, { server_name: 'local', tmux_target: agent.target, label: '描き直す端末', window_type: 'terminal' });
+  const files = Array.from({ length: 5 }, (_, i) => {
+    const file = path.join(hub.projectDir, `search-${i}.txt`);
+    writeFileSync(file, Array.from({ length: 300 }, (_, n) => (n === 200 ? 'ここだけの目印' : `${i}: ${n} 行目`)).join('\n'));
+    return { id: `file:local:${file}`, kind: 'file', title: `search-${i}.txt`, openerId: null, data: { serverName: 'local', path: file, projectId: hub.projectId } };
+  });
+  const { context, page } = await phone(browser, { storage: savedTabs(files) });
+  await page.goto(`${hub.harness.baseUrl}/?server=local&windowId=${windowId}`);
+  const screen = page.locator('.xterm-screen').filter({ visible: true });
+  await expect(screen).toBeVisible();
+  const size = (await screen.boundingBox())!;
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole('tab', { name: 'search-0.txt', exact: true }).click();
+  await page.locator('.cm-content').filter({ visible: true }).click();
+  await page.keyboard.press('ControlOrMeta+f');
+  await page.keyboard.type('目印');
+  await page.getByRole('button', { name: 'next', exact: true }).click();
+  const match = page.locator('.cm-searchMatch-selected').filter({ visible: true });
+  await expect(match).toBeInViewport();
+  const scroller = page.locator('.cm-scroller').filter({ visible: true });
+  const readTo = await scroller.evaluate((element) => element.scrollTop);
+  expect(readTo).toBeGreaterThan(600);
+  for (const tab of files.slice(1)) await page.getByRole('tab', { name: tab.title, exact: true }).click();
+  await page.setViewportSize(PHONE);
+
+  for (let i = 3; i >= 0; i--) {
+    await page.evaluate(() => history.back());
+    await expect(page.locator('.mobile-back-bar')).toContainText(`search-${i}.txt`);
+  }
+  // The place and the match are what they were (the box is lower on a phone than where it was searched).
+  await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(readTo);
+  await expect(match).toHaveText('目印');
+  await page.evaluate(() => history.back());
+  await expect(screen).toBeVisible();
+  await expect.poll(async () => (await screen.boundingBox())!.height).toBeGreaterThan(size.height - 40);
+  await expect.poll(async () => (await screen.boundingBox())!.width).toBeGreaterThan(size.width - 20);
+  await context.close();
+  await hub.harness.deleteWindow(windowId);
 });
 
 test('keeps an edit and how far a file was scrolled, in a tab no longer drawn', async ({ browser }) => {

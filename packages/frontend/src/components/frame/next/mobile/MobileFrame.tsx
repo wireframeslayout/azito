@@ -4,7 +4,6 @@ import { paths } from '../../../../paths';
 import { useOpenActions } from '../useOpenActions';
 import { useOpenNewThread } from '../useOpenNewThread';
 import { useActiveTab } from './activeTabStore';
-import { useOptionalActionStore } from '../../../actions/useWaitingItems';
 import { currentDestination, hidesBottomMenu, type Destination } from './destinations';
 import MobileMenuSheet from './MobileMenuSheet';
 import MobileNav from './MobileNav';
@@ -29,7 +28,6 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
   const layers = useMobileLayers();
   const activeTab = useActiveTab();
   const openActions = useOpenActions();
-  const actionStore = useOptionalActionStore();
   const openNewThread = useOpenNewThread();
   useUnpromptedList(activeTab?.tabCount ?? null);
   useListUnderneath(activeTab?.tabCount ?? null);
@@ -40,12 +38,7 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
 
   const choose: Record<Destination, () => void> = {
     threads: layers.showList,
-    // Pressed again on the screen it names, with an item over its list: back to the list. The list is asked, and not the
-    // history, which is told of the item only a moment after it is drawn.
-    actions: () => {
-      if (currentDestination(layers, pathname, activeTab?.kind ?? null) === 'actions' && actionStore?.closeCover()) return;
-      openActions({});
-    },
+    actions: () => openActions({}),
     newThread: () => openNewThread({}),
     projects: () => navigate(paths.projects()),
     menu: () => layers.openSheet(MENU_SHEET),
@@ -57,7 +50,7 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
       <MobileMenuSheet open={menuOpen} onClose={layers.closeSheet} onCloseThen={layers.closeSheetThen} onAddEnvironment={onAddEnvironment} />
       <MobileNav
         current={currentDestination(layers, pathname, activeTab?.kind ?? null)}
-        hidden={hidesBottomMenu(layers, pathname, activeTab?.kind ?? null)}
+        hidden={hidesBottomMenu(layers, pathname, activeTab?.kind ?? null, activeTab?.ownBack ?? false)}
         onChoose={(id) => choose[id]()} />
     </>
   );

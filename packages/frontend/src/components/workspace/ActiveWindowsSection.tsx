@@ -46,7 +46,8 @@ export interface ActiveWindowsSectionProps {
   holdSeen?: (markSeen: () => void) => void;
   /**
    * Under a list that keeps the whole of a phone: nothing at all without a row, no height of its own (what holds it gives
-   * it), and what was folded stays folded when a window starts.
+   * it), and what was folded stays folded when a window starts. It lists what is at work or waits for an answer; what has
+   * ended is behind a row of its own, folded to begin with.
    */
   pinnedUnderList?: boolean;
 }
@@ -70,7 +71,15 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
     prevCountRef.current = count;
   }, [count, userCollapsed, collapseStorageKey, pinnedUnderList]);
 
-  const collapsed = rows.length === 0 ? true : userCollapsed;
+  /** Running rows come first. */
+  const runningCount = rows.filter((row) => row.status === 'running').length;
+  const endedCount = pinnedUnderList ? rows.length - runningCount : 0;
+  const [endedShown, setEndedShown] = useState(false);
+  const listed = endedCount > 0 && !endedShown ? rows.slice(0, runningCount) : rows;
+  const headed = !pinnedUnderList || runningCount > 0;
+  const headCount = pinnedUnderList ? runningCount : count;
+
+  const collapsed = rows.length === 0 ? true : userCollapsed && headed;
 
   const handleToggle = () => {
     if (rows.length === 0) return;
@@ -82,6 +91,14 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
   };
 
   if (pinnedUnderList && rows.length === 0) return null;
+
+  const endedToggle = (
+    <button type="button" className="aw-ended-toggle row-hover" aria-expanded={endedShown} onClick={() => setEndedShown(!endedShown)}>
+      <Icon name={endedShown ? 'chevron-down' : 'chevron-right'} size={14} />
+      <span>{t('activeWindows.ended', { count: endedCount })}</span>
+      {rows.some((row) => row.status === 'finished' && row.seenAt == null) && <FinishedIndicator />}
+    </button>
+  );
 
   return (
     <div
@@ -97,48 +114,50 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
         overflow: 'hidden',
       }}
     >
-      <button
-        type="button"
-        onClick={handleToggle}
-        aria-expanded={!collapsed}
-        disabled={rows.length === 0}
-        title={rows.length === 0 ? undefined : (collapsed ? t('activeWindows.expand') : t('activeWindows.minimize'))}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '0 12px',
-          background: 'none',
-          border: 'none',
-          cursor: count === 0 ? 'default' : 'pointer',
-          color: 'var(--text-dim)',
-          fontSize: 'var(--font-xs)',
-          fontWeight: 600,
-          textTransform: 'uppercase',
-          letterSpacing: 0.5,
-          height: HEADER_HEIGHT,
-          flexShrink: 0,
-          width: '100%',
-          textAlign: 'left',
-        }}
-      >
-        <span aria-hidden="true" style={{ opacity: count === 0 ? 0.3 : 1, display: 'inline-flex' }}>
-          <Icon name="chevron-right" size={14} rotate={collapsed ? 0 : 90} />
-        </span>
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)', flexShrink: 0 }}
-          />
-        )}
-        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {t('activeWindows.titleWithCount', { count })}
-        </span>
-      </button>
+      {headed && (
+        <button
+          type="button"
+          onClick={handleToggle}
+          aria-expanded={!collapsed}
+          disabled={rows.length === 0}
+          title={rows.length === 0 ? undefined : (collapsed ? t('activeWindows.expand') : t('activeWindows.minimize'))}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '0 12px',
+            background: 'none',
+            border: 'none',
+            cursor: headCount === 0 ? 'default' : 'pointer',
+            color: 'var(--text-dim)',
+            fontSize: 'var(--font-xs)',
+            fontWeight: 600,
+            textTransform: 'uppercase',
+            letterSpacing: 0.5,
+            height: HEADER_HEIGHT,
+            flexShrink: 0,
+            width: '100%',
+            textAlign: 'left',
+          }}
+        >
+          <span aria-hidden="true" style={{ opacity: headCount === 0 ? 0.3 : 1, display: 'inline-flex' }}>
+            <Icon name="chevron-right" size={14} rotate={collapsed ? 0 : 90} />
+          </span>
+          {headCount > 0 && (
+            <span
+              aria-hidden="true"
+              style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--success)', flexShrink: 0 }}
+            />
+          )}
+          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {t('activeWindows.titleWithCount', { count: headCount })}
+          </span>
+        </button>
+      )}
 
       {!collapsed && (
         <div style={{ minHeight: 0, overflowY: 'auto', padding: '0 var(--space-1) var(--space-2)' }}>
-          {rows.map((row, index) => {
+          {listed.map((row, index) => {
             const taskId = row.taskId ?? lookupWindowTask(windowTaskMap, row.serverName, row.target);
             const displayName = row.title;
             const isFinished = row.status === 'finished';
@@ -166,6 +185,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
             const historyStart = row.seenAt != null && (index === 0 || rows[index - 1].seenAt == null);
             return (
               <div key={row.key}>
+              {endedCount > 0 && index === runningCount && endedToggle}
               {historyStart && <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', padding: 'var(--space-1) var(--space-2)', color: 'var(--text-dim)', fontSize: 'var(--font-xs)' }}><Icon name="history" size={14} /><span style={{ flex: 1 }}>{t('activeWindows.history', { count: historyCount, max: retention.maxCount })}</span><IconButton size="sm" type="button" title={t('activeWindows.clearHistory')} aria-label={t('activeWindows.clearHistory')} onClick={clearSeenFinished}><Icon name="trash" size={14} /></IconButton></div>}
               <div
                 className={[`row-hover aw-history-row${!isFinished && !isBlocked ? ' aw-row-working' : ''}`, isBlocked ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
@@ -233,6 +253,7 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
               </div>
             );
           })}
+          {endedCount > 0 && !endedShown && endedToggle}
         </div>
       )}
     </div>

@@ -55,8 +55,18 @@ export function currentDestination(layers: MobileLayers, pathname: string, kind:
 export const isMenuPlace = (tab: NextTab): boolean => tab.status === 'ok'
   && (tab.kind === 'new-thread' || (tab.kind === 'actions' && tab.data.threadId === undefined));
 
-/** Inside a conversation, and on one item to answer, the bottom menu gives its place to what is answered with. */
-export function hidesBottomMenu(layers: MobileLayers, pathname: string, kind: TabKindName | null): boolean {
+/**
+ * Whether a narrow screen draws the bar with "back" over a tab. `ownBack`: what the tab shows has a "back" of its own (a
+ * thread's heading, an item over its list).
+ */
+export const hasBackBar = (tab: NextTab, ownBack: boolean): boolean => !ownBack && !isMenuPlace(tab);
+
+/**
+ * Inside a conversation, and on one item to answer, the bottom menu gives its place to what is answered with. Without the
+ * menu there is always a "‹" (`hasBackBar`, or the one of the content): an item counts only while it really covers its
+ * list, and not by what the history still says of it.
+ */
+export function hidesBottomMenu(layers: MobileLayers, pathname: string, kind: TabKindName | null, ownBack: boolean): boolean {
   if (layers.list || isGlobalPagePath(pathname)) return false;
-  return kind === 'thread' || kind === 'chat' || (kind === 'actions' && layers.detail !== null);
+  return kind === 'thread' || kind === 'chat' || (kind === 'actions' && ownBack);
 }

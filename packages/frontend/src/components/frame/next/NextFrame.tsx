@@ -55,9 +55,9 @@ export default function NextFrame() {
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
-  const activeKind = useActiveTab()?.kind ?? null;
+  const activeTab = useActiveTab();
   // The menu keeps clear of the phone's own bar at the bottom; without it, the screen does.
-  const bare = isMobile && hidesBottomMenu(readLayers(state), pathname, activeKind);
+  const bare = isMobile && hidesBottomMenu(readLayers(state), pathname, activeTab?.kind ?? null, activeTab?.ownBack ?? false);
 
   return (
     <div className={bare ? 'next-frame is-bare' : 'next-frame'} inert={listed}>

@@ -189,6 +189,9 @@ test('has rows of the active windows a finger can press', async ({ browser }) =>
   const ended = [{ serverName: 'local', target: 'past:1', label: '履歴の窓', finishedAt: Date.now(), seenAt: Date.now() }];
   const { context, page } = await phone(browser, { storage: { 'active-windows-finished': JSON.stringify(ended) } });
   await page.goto(hub.harness.baseUrl);
+  const folded = list(page).getByRole('button', { name: /^終わったウィンドウ/ });
+  expect((await folded.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await folded.tap();
   const open = list(page).getByRole('button', { name: /履歴の窓/ });
   await expect(open).toBeVisible();
   expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);

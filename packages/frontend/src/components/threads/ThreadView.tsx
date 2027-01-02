@@ -57,6 +57,7 @@ interface ThreadViewProps extends ThreadTabHost {
   onClose: () => void;
   /** Told when the thread's heading is drawn, which has the "back" of a narrow screen. */
   setHidesRow: (hides: boolean) => void;
+  /** As `onClose`, the removing being done by `through` (see `TabBodyProps`). */
   closeThrough: (through: RemoveThrough) => void;
 }
 

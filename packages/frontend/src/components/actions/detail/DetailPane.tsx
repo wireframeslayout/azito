@@ -176,7 +176,7 @@ export default function DetailPane({ itemKey: key, store, answers, selection, ne
     return (
       <section ref={section} className="action-detail" onKeyDown={onKeyDown} aria-label={t('actions.detail.label')}>
         {item ? <DetailHeader item={item} headingRef={heading} conversation={conversation} onBack={onBack} />
-          : onBack && <div className="action-detail-head"><DetailBack onBack={onBack} /></div>}
+          : onBack && <DetailBack onBack={onBack} />}
         <div className="action-detail-scroll">
           {gone ? null : error !== undefined
             ? <Notice tone="danger" role="alert" action={<Button size="sm" onClick={retry}>{t('actions.retry')}</Button>}>{t('actions.detail.failed', { reason: error })}</Notice>

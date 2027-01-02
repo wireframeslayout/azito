@@ -375,7 +375,8 @@ export function useNextTabs(covered: boolean): NextTabs {
   const shownThreadId = covered ? null : threadId;
   const shownKind = shown?.status === 'ok' ? shown.kind : null;
   const tabCount = tabs.items.length;
-  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId }); }, [tabCount, shownKind, watchedId, threadId]);
+  const ownBack = tabs.items.find((item) => item.key === tabs.activeId)?.hidesRow ?? false;
+  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId, ownBack }); }, [tabCount, shownKind, watchedId, threadId, ownBack]);
   useEffect(() => () => publishActiveTab(null), []);
   useEffect(() => { setActiveTabId(covered ? null : watchedId); }, [covered, watchedId, setActiveTabId]);
   useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);
