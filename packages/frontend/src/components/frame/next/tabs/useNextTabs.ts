@@ -384,8 +384,11 @@ export function useNextTabs(covered: boolean): NextTabs {
   const shownKind = shown?.status === 'ok' ? shown.kind : null;
   const tabCount = tabs.items.length;
   const ownBack = tabs.items.find((item) => item.key === tabs.activeId)?.hidesRow ?? false;
-  const title = covered ? null : tabs.items.find((item) => item.key === tabs.activeId)?.title ?? null;
-  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId, ownBack, title }); }, [tabCount, shownKind, watchedId, threadId, ownBack, title]);
+  const front = covered ? undefined : tabs.items.find((item) => item.key === tabs.activeId);
+  const viewing = front ? { title: front.title, icon: front.icon } : null;
+  // The picture is a new object at every render: what it is made of is what changes.
+  useEffect(() => { publishActiveTab({ tabCount, kind: shownKind, watchedId, threadId, ownBack, viewing }); },
+    [tabCount, shownKind, watchedId, threadId, ownBack, viewing?.title, viewing?.icon.name, viewing?.icon.color]);
   useEffect(() => () => publishActiveTab(null), []);
   useEffect(() => { setActiveTabId(covered ? null : watchedId); }, [covered, watchedId, setActiveTabId]);
   useEffect(() => { setWatchedThreadId(shownThreadId); }, [shownThreadId, setWatchedThreadId]);

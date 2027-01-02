@@ -13,7 +13,7 @@ vi.mock('../hooks/useSystemUpdate', () => ({ useSystemUpdate: () => ({ status: n
 vi.mock('../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../hooks/useActivityDiagnostics', () => ({ useActivityDiagnostics: () => ({ rows: [], error: null }), DIAGNOSTICS_POLL_INTERVAL_MS: 1000 }));
 
-const tab = (title: string | null) => ({ tabCount: 1, kind: null, watchedId: null, threadId: null, ownBack: false, title });
+const tab = (title: string) => ({ tabCount: 1, kind: null, watchedId: null, threadId: null, ownBack: false, viewing: { title, icon: { name: 'transcript' as const } } });
 
 beforeEach(() => { terminal.display = { serverName: 'local', label: 'main:0' }; });
 afterEach(() => { cleanup(); publishActiveTab(null); });
@@ -27,7 +27,9 @@ describe('the left of the bar under the screen', () => {
   it('names what is looked at in the new screen, whole on hover', () => {
     render(<StatusBar servers={[]} />);
     act(() => publishActiveTab(tab('A very long thread')));
-    expect(screen.getByText('A very long thread')).toHaveAttribute('title', 'A very long thread');
+    const named = screen.getByTitle('A very long thread');
+    expect(named).toHaveTextContent('A very long thread');
+    expect(named.querySelector('svg')).not.toBeNull();
     expect(screen.queryByText('❯_ main:0')).toBeNull();
   });
 });
