@@ -483,6 +483,7 @@
       "expand": "Open the sidebar",
       "resize": "Sidebar width",
       "emptyTitle": "No tabs are open",
+      "emptyDescription": "Choose one from the list on the left, or start a new one",
       "newThreadButton": "New thread",
       "tabs": {
         "label": "Open tabs",

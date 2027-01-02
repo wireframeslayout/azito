@@ -483,6 +483,7 @@
       "expand": "サイドバーを開く",
       "resize": "サイドバーの幅",
       "emptyTitle": "開いているタブはありません",
+      "emptyDescription": "左の一覧から選ぶか、新しく始めてください",
       "newThreadButton": "新規スレッド",
       "tabs": {
         "label": "開いているタブ",
