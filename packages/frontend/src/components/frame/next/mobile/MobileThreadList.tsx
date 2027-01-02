@@ -2,6 +2,7 @@ import { useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { usePressedTarget } from '../../../../hooks/usePressedTarget';
+import { useToastClearance } from '../../../../hooks/useToastClearance';
 import { useOpenGlobalSearch } from '../../../search/GlobalSearch';
 import ReadScopeGate from '../../../ReadScopeGate';
 import ThreadTree from '../../../threads/ThreadTree';
@@ -36,6 +37,8 @@ export default function MobileThreadList({ shown, activeTab, scrollTop }: Mobile
   const readOnly = useIsReadOnly();
   const sections = useClosedSections();
   const search = useRef<HTMLButtonElement>(null);
+  const pinned = useRef<HTMLDivElement>(null);
+  useToastClearance(pinned, shown);
 
   return (
     <section
@@ -74,7 +77,9 @@ export default function MobileThreadList({ shown, activeTab, scrollTop }: Mobile
           />
         </ReadScopeGate>
       </div>
-      <NextActiveWindows pinnedUnderList />
+      <div ref={pinned} className="next-mobile-list-pinned">
+        <NextActiveWindows pinnedUnderList />
+      </div>
     </section>
   );
 }

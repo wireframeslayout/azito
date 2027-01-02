@@ -7,6 +7,8 @@
 .next-mobile-list-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .next-mobile-list-head .icon-btn { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--touch-target); height: var(--touch-target); }
 .next-mobile-list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-2); }
+/* Never more than half: the threads stay in sight. */
+.next-mobile-list-pinned { display: flex; flex-shrink: 0; flex-direction: column; max-height: 50%; min-height: 0; }
 
 .next-mobile-nav {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);

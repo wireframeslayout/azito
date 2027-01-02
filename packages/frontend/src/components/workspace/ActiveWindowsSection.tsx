@@ -87,8 +87,9 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
     <div
       className={pinnedUnderList ? 'aw-pinned' : undefined}
       style={{
-        maxHeight: collapsed ? undefined : '50%',
-        flexShrink: 0,
+        // Under the phone's list what holds it gives it its half.
+        maxHeight: collapsed || pinnedUnderList ? undefined : '50%',
+        flexShrink: pinnedUnderList ? 1 : 0,
         minHeight: 0,
         boxShadow: '0 -1px 0 var(--hairline)',
         display: 'flex',

@@ -1,9 +1,14 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { historyIndex } from '../history/historyIndex';
+import { markerOf } from './BackCloses';
 import { Icon } from '../../../ui/Icon';
 import { MenuButton } from '../../../ui/MenuButton';
 import MobileBackButton from './MobileBackButton';
 import { useMobileLayers } from './useMobileLayers';
+
+/** Once the history has moved, and what follows from that has been drawn. */
+const afterPop = (action: () => void): void => window.addEventListener('popstate', () => setTimeout(action), { once: true });
 
 interface MobileBackBarProps {
   title: string;
@@ -17,13 +22,20 @@ interface MobileBackBarProps {
 export default function MobileBackBar({ title, onClose, end }: MobileBackBarProps) {
   const { t } = useTranslation('workspace');
   const { back } = useMobileLayers();
+  const latestLeave = useRef<(close: () => void) => void>(undefined!);
   // Closed only once "back" has left it: closed first, its neighbour in a row nobody sees would come up. A tab with an
   // edit asks before it goes, and stays where it is when told to.
-  const closeAfterBack = (close: () => void) => {
+  const leaveAndClose = (close: () => void) => {
     // With nothing behind, "back" is the list, which is gone to without a step in the history.
     if (historyIndex() === 0) close();
-    else window.addEventListener('popstate', () => setTimeout(close), { once: true });
+    else afterPop(close);
     back();
+  };
+  latestLeave.current = leaveAndClose;
+  // The sheet of the menu has an entry of its own, which is left first: "back" from it would close the sheet alone.
+  const closeAfterBack = (close: () => void) => {
+    if (markerOf((window.history.state as { usr?: unknown } | null)?.usr) === null) leaveAndClose(close);
+    else afterPop(() => latestLeave.current(close));
   };
   const items = [
     ...(onClose ? [{ label: t('frame.next.tabs.closeTab'), onClick: () => closeAfterBack(onClose) }] : []),

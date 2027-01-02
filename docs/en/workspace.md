@@ -45,14 +45,17 @@ Settings → Appearance → "Screen" chooses the outermost frame of the workspac
 
 At 768px and below, a menu of five at the bottom takes the sidebar's place: Threads, Actions, New, Projects and Menu. A device that only reads has no "New".
 
-- **Threads**: the thread list over the whole screen. Choosing a thread opens it; pressing "Threads" again returns to the list where it was. It shows the newest 30 at first (the sidebar shows 7). With nothing open, the list is what is shown. It is marked with new replies and the number of things waiting for you. While the list is shown the tabs under it count as unseen; a terminal is disconnected and connects again on the way back.
-- **Actions** (with the number waiting), **New** (what was written is kept) and **Projects** (the list).
-- **Menu**: search, environments ("+" adds one), settings, the archive, active windows, usage, server health, and back to the current screen.
-- The browser's "back" closes what is open (a sheet, a dialog, a menu) first, then goes to the tab looked at before inside the thread, then to the screen's tab or the list before it. On a confirmation it is "Cancel". Where something is shown when the app is entered, the list is put once under it, and "back" on that list leaves the app.
-- The menu is hidden while the on-screen keyboard or a terminal's row of keys is shown.
-- There are two rows at most above a thread's conversation. With one conversation and nothing else open there is the heading alone, and "+" is in it. What the conversation's heading holds goes into the thread's heading: the subagents and the number of messages as buttons, and settings, archive, "Open in CLI" and earlier conversations under a divider of "⋯". With two conversations or more there is the row of conversations, and with a tab inside, the row of those tabs (three rows only with both). The row of the screen's tabs is shown only where there are two or more and neither of those rows; otherwise "List of tabs" in the heading opens the same list. The "…" of a row in that list moves the tab earlier or later. The first of the conversation's items in "⋯" is the number of the conversation on screen (W-…).
+- **Threads**: the thread list over the whole screen, with a title and search at the top and the "Threads" and "Automations" parts under them. A heading folds its part (remembered on the device) and is marked with what waits for you; "+" on "Automations" adds one (not on a device that only reads). "⋯" on the "Threads" heading is the archive. It shows the newest 30 at first (the sidebar shows 7). A row's menu opens on a long press; for a keyboard or a screen reader each row also has a button "Menu of (title)", seen once it has the keyboard.
+- Under the list the active windows stand fixed, open at first (folding them is remembered). Those waiting for an answer come first. They take half of the list at most and scroll inside, and are not shown with none.
+- **Actions** (the number waiting in an orange dot), **New** (what was written is kept) and **Projects** (the list).
+- **Menu**: search, environments ("+" adds one), settings, the archive, usage, server health, and back to the current screen.
+- **The bottom menu is not shown inside a thread or a conversation, nor on the detail of a confirmation or a to-do.** It is also hidden while the on-screen keyboard or a terminal's row of keys is shown.
+- **Back**: every screen that is not a place of the bottom menu has "‹" at the top left. It does what the device's "back" and swipe do: back to where you came from, or to the list where you entered from a notification or a URL. An open sheet, dialog or button menu is closed first; on a confirmation it is "Cancel". "Back" on the list leaves the app.
+- **There is no row of the screen's tabs.** What was opened is kept, and is in a row again on a wide screen. A file, a diff, a terminal and the like have a band with "‹" and the title; "Close tab" in its "⋯" closes it ("Close the browser too" for a browser).
+- **A thread's heading** is "‹", the title over its number and project, activity and "⋯". "⋯" is a sheet from the bottom, with the conversation's settings, archive, "Open in CLI" and earlier conversations under a divider. The activity sheet has "×".
+- Under the heading the row of the tabs inside is always there, with "+" at its end. The buttons of the conversation's heading (subagents, number of messages) are left of "+". With two tabs or more there is also "List of tabs", where "…" of a row moves a tab earlier or later. With two conversations or more there is the row of conversations too.
 - A conversation is written at 15px. A long line of code, of a table or of a diff scrolls inside its own block. In the line under the input, the server and the branch are behind "…". The buttons of permission and question cards and of notices are as tall as a finger (44px).
-- A row of tabs scrolls sideways. With two tabs or more it ends with a button for the list of tabs; the tab switcher of a terminal's keys opens the same list, which also leads to the thread list.
+- The tab switcher of a terminal's keys opens the list of the screen's tabs, which also leads to the thread list.
 - Going to a wide screen and back (turning the phone, say) keeps what was open, what was written and the list's place.
 
 ### New thread (the new screen)
@@ -94,7 +97,7 @@ The sidebar lists the threads of every project, the one that moved last first (a
 
 #### The menu of a row
 
-- A thread row opens a menu by right click, long press, Shift+F10 (or the menu key) and the "⋯" that appears over the row: Open, Rename, Copy link, Archive. They do what the thread's header menu does. Where a finger is the pointer the "⋯" is always shown, and on a narrow screen the menu is a bottom sheet.
+- A thread row opens a menu by right click, long press, Shift+F10 (or the menu key) and the "⋯" that appears over the row: Open, Rename, Copy link, Archive. They do what the thread's header menu does. Where a finger is the pointer the "⋯" is always shown (not in the thread list of a phone, where a long press opens it), and on a narrow screen the menu is a bottom sheet.
 - A conversation row offers only Open; the conversation's own operations are in its header.
 - Rows do not move while the menu is open, and it acts on the thread it was opened for. If that thread is gone, the reason is shown above the list.
 - If the focus was on a row that has been archived, it moves to a near row.
@@ -268,7 +271,7 @@ Reads one item and answers it there. From 900px of panel width it stands beside 
 
 Up to 768px wide ([On a phone](#on-a-phone-new-screen)) the list and the detail take turns.
 
-- The browser's "back" and "Back to the list" both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
+- The browser's "back" and "‹" at the top left both go from the detail to the list, and once more to the screen looked at before. The list is where it was, with the same view. Pressing "Actions" in the bottom menu again goes back to the list too.
 - The detail of an item that was answered (here or elsewhere) has "Next item" at its foot, or "Back to the list" where nothing else waits. After going on, "back" still goes to the list.
 - A reload opens the same detail while the item is still listed, and the list otherwise. The history holds only the list's thread number and the item's kind and number.
 
