@@ -383,7 +383,10 @@ describe('LaunchdServiceManager', () => {
 
   it('serviceManagerOfKind builds the launchd manager with the given uid', async () => {
     const { run, calls } = recorder({ 'launchctl print gui/777/com.azito.hub': { code: 113 } });
-    await serviceManagerOfKind('launchd', HUB_SERVICE, run, { homeDir: home, uid: 777 }).restart();
+    const plist = path.join(home, 'Library', 'LaunchAgents', 'com.azito.hub.plist');
+    fs.mkdirSync(path.dirname(plist), { recursive: true });
+    fs.writeFileSync(plist, '<key>ProgramArguments</key><array><string>/opt/azito/hub/current/run.sh</string></array>');
+    await serviceManagerOfKind('launchd', HUB_SERVICE, run, { homeDir: home, uid: 777 }, '/opt/azito').restart();
     expect(calls).toEqual(['launchctl print gui/777/com.azito.hub', 'launchctl print user/777/com.azito.hub', 'launchctl kickstart -k user/777/com.azito.hub']);
   });
 });

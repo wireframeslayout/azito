@@ -375,6 +375,8 @@
     "unknownTask": "タスクの所有先が不明",
     "otherTaskDetail": "AzitoMisao は別のフォルダーに属しています。引き継ぐと、そのフォルダーの misao はこのタスクから起動されなくなり、その導入のペインは使えなくなります。",
     "otherTaskRunning": "別の導入の AzitoMisao は稼働中です。引き継ぐ前に停止してください。停止後、再確認してください。",
+    "otherInstallDetail": "登録されている misao のサービスは {{registered}} の導入のものです（この導入は {{own}}）。触らずに残します。",
+    "unconfirmedInstallDetail": "登録されている misao のサービスがどの導入のものか読み取れません（この導入は {{own}}）。触らずに残します。",
     "unknownTaskDetail": "タスクの所有先を判定できません。操作する前に AzitoMisao のタスク定義を確認してください。",
     "takeoverTitle": "AzitoMisao を引き継ぎますか？",
     "takeoverMessage": "引き継ぐと、別の導入のフォルダーの misao はこのタスクから起動されなくなり、その導入のペインは使えなくなります。続けますか？",

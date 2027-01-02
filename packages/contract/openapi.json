@@ -49081,6 +49081,20 @@
                     "windowsTaskRunning": {
                       "type": "boolean"
                     },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
+                    },
                     "serviceState": {
                       "type": "string",
                       "enum": [
@@ -112682,6 +112696,20 @@
                     "windowsTaskRunning": {
                       "type": "boolean"
                     },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
+                    },
                     "serviceState": {
                       "type": "string",
                       "enum": [
@@ -112929,6 +112957,20 @@
                     },
                     "windowsTaskRunning": {
                       "type": "boolean"
+                    },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
                     },
                     "serviceState": {
                       "type": "string",
@@ -113196,6 +113238,20 @@
                     },
                     "windowsTaskRunning": {
                       "type": "boolean"
+                    },
+                    "otherInstall": {
+                      "type": "object",
+                      "properties": {
+                        "registered": {
+                          "type": "string"
+                        },
+                        "own": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "own"
+                      ]
                     },
                     "serviceState": {
                       "type": "string",

@@ -45,15 +45,13 @@ describe('misaoPaths', () => {
 });
 
 describe('hasMisaoToRelyOn', () => {
-  const none = (): boolean => false;
-  it('is false with neither a service definition nor MISAO_SOCKET, so a fresh install without misao starts on tmux', () => {
-    expect(hasMisaoToRelyOn({}, '/home/u', none, false)).toBe(false);
+  it('is false with neither a managed service of this install nor MISAO_SOCKET, so such an install starts on tmux', () => {
+    expect(hasMisaoToRelyOn({}, false)).toBe(false);
   });
-  // Windows では動かない: POSIX のパス連結前提（/home/u）
-  it.skipIf(process.platform === 'win32')('is true once MISAO_SOCKET is set or either service definition exists', () => {
-    expect(hasMisaoToRelyOn({ MISAO_SOCKET: '/s' }, '/home/u', none, false)).toBe(true);
-    expect(hasMisaoToRelyOn({}, '/home/u', (f) => f === '/home/u/.config/systemd/user/azito-misao.service', false)).toBe(true);
-    expect(hasMisaoToRelyOn({}, '/home/u', (f) => f === '/home/u/Library/LaunchAgents/com.azito.misao.plist', false)).toBe(true);
+
+  it('is true once MISAO_SOCKET is set or this install has its service', () => {
+    expect(hasMisaoToRelyOn({ MISAO_SOCKET: '/s' }, false)).toBe(true);
+    expect(hasMisaoToRelyOn({}, true)).toBe(true);
   });
 });
 
@@ -105,13 +103,6 @@ describe('resolveMisaoPaths on Windows', () => {
 
   it('does not apply the unix socket length limit to a pipe', () => {
     expect(() => resolveMisaoPaths(`C:\\${'a'.repeat(150)}`, user)).not.toThrow();
-  });
-});
-
-describe('hasMisaoToRelyOn on Windows', () => {
-  it('counts a registered misao task as a misao to rely on', () => {
-    expect(hasMisaoToRelyOn({}, 'C:\\Users\\u', () => false, true)).toBe(true);
-    expect(hasMisaoToRelyOn({}, 'C:\\Users\\u', () => false, false)).toBe(false);
   });
 });
 

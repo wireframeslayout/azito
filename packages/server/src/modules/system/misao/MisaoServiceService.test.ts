@@ -8,8 +8,8 @@ import { misaoTargetFor, readMisaoBundle, type MisaoBundle } from './MisaoBundle
 import { fakeBinaryFor, writeHubBundle as writeBundle } from './misaoBundleFixture';
 import { MisaoServiceService } from './MisaoServiceService';
 import { MisaoServiceError } from './MisaoServiceError';
-import { DuplicateLoadError, type LaunchdDomain, type ServiceInspection, type ServiceManager } from '../serviceManager';
-import { resolveMisaoPaths, type MisaoPaths } from './misaoPaths';
+import { DuplicateLoadError, serviceManagerOfKind, type LaunchdDomain, type ServiceInspection, type ServiceManager } from '../serviceManager';
+import { MISAO_SERVICE, resolveMisaoPaths, type MisaoPaths } from './misaoPaths';
 import { readEnvValue } from '../../../shared/envFile';
 import { createSecretFileGuard } from '../../../shared/os/secretFileGuard';
 
@@ -90,6 +90,28 @@ describe('MisaoServiceService', () => {
   afterEach(async () => {
     await controller.close();
     fs.rmSync(prefix, { recursive: true, force: true });
+  });
+
+  // The registered unit is one per user: a second install must not take the usual one's over.
+  it.each(['install', 'update', 'start'] as const)('%s leaves a misao service registered by another install alone, and says whose it is', async (operation) => {
+    const unit = '[Service]\nExecStart=/home/u/.azito/misao/current/misao serve\n';
+    const file = path.join(prefix, '.config', 'systemd', 'user', 'azito-misao.service');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, unit);
+    const commands: string[] = [];
+    const real = serviceManagerOfKind('systemd', MISAO_SERVICE, async (program, args) => {
+      commands.push(`${program} ${args.join(' ')}`);
+      return { code: 0, stdout: 'active', stderr: '' };
+    }, { homeDir: prefix, uid: 501 }, prefix);
+    const service = newService({ controller: real });
+
+    await expect(service[operation]()).rejects.toMatchObject({ code: 'other_install', message: expect.stringContaining('/home/u/.azito') });
+
+    expect(fs.readFileSync(file, 'utf-8')).toBe(unit);
+    expect(fs.existsSync(paths.root)).toBe(false);
+    expect(fs.existsSync(paths.hubEnvFile)).toBe(false);
+    expect(commands).toEqual([]);
+    expect(await service.status()).toMatchObject({ serviceInstalled: false, otherInstall: { registered: '/home/u/.azito' }, updateAvailable: false });
   });
 
   describe('install', () => {

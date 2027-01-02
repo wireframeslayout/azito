@@ -126,6 +126,20 @@ describe('MisaoAgentInstaller (against a sandboxed agent host)', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('leaves a unit of another install on the host alone', async () => {
+    installFakeSystemctl('ok');
+    const unit = path.join(home, '.config', 'systemd', 'user', 'azito-misao.service');
+    fs.mkdirSync(path.dirname(unit), { recursive: true });
+    const theirs = '[Service]\nExecStart=/srv/other/misao/current/misao serve\n';
+    fs.writeFileSync(unit, theirs);
+
+    await expect(installer().install(target())).rejects.toMatchObject({ code: 'other_install', message: expect.stringContaining('/srv/other') });
+
+    expect(fs.readFileSync(unit, 'utf-8')).toBe(theirs);
+    expect(fs.existsSync(path.join(home, '.azito', 'misao', VERSION))).toBe(false);
+    expect(fs.existsSync(systemctlLog)).toBe(false);
+  });
+
   it('writes the systemd unit (the binary runs directly, no node) and starts it through systemctl --user', async () => {
     installFakeSystemctl('ok');
     const result = await installer().install(target());

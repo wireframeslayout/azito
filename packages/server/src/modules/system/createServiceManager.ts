@@ -17,9 +17,9 @@ export type ServiceHost = Pick<HostEnv, 'platform' | 'homeDir' | 'uid' | 'tmpDir
  * Unix command runner; the Task Scheduler is driven through `runCommandSpec` (schtasks prints in the OEM code page, which
  * `CommandRunner`'s text output cannot give back).
  */
-export function createServiceManager(host: ServiceHost, spec: ServiceSpec, run: CommandRunner): ServiceManagerResult {
-  if (host.platform === 'linux') return { manager: serviceManagerOfKind('systemd', spec, run, host) };
-  if (host.platform === 'darwin') return { manager: serviceManagerOfKind('launchd', spec, run, host) };
+export function createServiceManager(host: ServiceHost, spec: ServiceSpec, run: CommandRunner, prefix: string | null): ServiceManagerResult {
+  if (host.platform === 'linux') return { manager: serviceManagerOfKind('systemd', spec, run, host, prefix) };
+  if (host.platform === 'darwin') return { manager: serviceManagerOfKind('launchd', spec, run, host, prefix) };
   if (host.platform === 'win32') {
     const rawRun = rawRunnerOf((command) => runCommandSpec(command, { ...runHostOf(host), rawOutput: true }));
     return { manager: createWindowsServiceManager(host, spec, rawRun, DEFAULT_TASK_SCHEDULER_TIMING) };
@@ -32,6 +32,6 @@ export function createServiceManager(host: ServiceHost, spec: ServiceSpec, run: 
  * misao service. On Windows the task is registered by `MisaoWindowsInstaller` (see `misaoLocalWindows.ts`), which this manager only
  * reads and starts; no unit template is ever rendered for it.
  */
-export function createMisaoServiceManager(host: ServiceHost, run: CommandRunner): ServiceManagerResult {
-  return createServiceManager(host, MISAO_SERVICE, run);
+export function createMisaoServiceManager(host: ServiceHost, run: CommandRunner, prefix: string | null): ServiceManagerResult {
+  return createServiceManager(host, MISAO_SERVICE, run, prefix);
 }

@@ -11,7 +11,8 @@ import { SchtasksClient, rawRunnerOf } from '../../shared/os/taskScheduler/schta
 import { getBundleRoot } from '../../shared/releaseInfo';
 import { UPDATE_RUN_DEADLINE_MS, UpdateStateManager, updateSucceededLine, type UpdateState, type UpdateStep } from './UpdateStateManager';
 import { computeLocalSha256, readSha256FromSumsFile } from '../servers/agent-deploy/integrityVerifier';
-import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind } from './serviceManager';
+import { HUB_SERVICE, runCommand, serviceManagerOfKind, type AnyServiceManagerKind, type ServiceManager } from './serviceManager';
+import { ownershipMessage } from './serviceOwnership';
 import { createServiceManager } from './createServiceManager';
 import type { UpdateBackend } from './updateBackend';
 import { createUnixUpdateBackend } from './unixUpdateBackend';
@@ -99,12 +100,19 @@ function takeToken(tokenFile: string | undefined): string | undefined {
   }
 }
 
+/** Before anything is downloaded or switched: a restart of another install's service is not how this update ends. */
+function ownService(service: ServiceManager): ServiceManager {
+  const ownership = service.ownership!();
+  if (ownership.kind !== 'same') throw new Error(ownershipMessage(ownership, 'hub'));
+  return service;
+}
+
 /** The backend of this OS. Windows also needs what `azito service restart` needs: the task, the hub's layout and the bundle's location. */
 function createBackend(args: UpdateArgs, host: HostEnv, secretFileGuard: SecretFileGuard, healthUrl: string): UpdateBackend {
   if (args.serviceManager !== 'taskscheduler') {
-    return createUnixUpdateBackend(args.hubDir, serviceManagerOfKind(args.serviceManager, HUB_SERVICE, runCommand, host), host.platform);
+    return createUnixUpdateBackend(args.hubDir, ownService(serviceManagerOfKind(args.serviceManager, HUB_SERVICE, runCommand, host, path.dirname(args.hubDir))), host.platform);
   }
-  const created = createServiceManager(host, HUB_SERVICE, runCommand);
+  const created = createServiceManager(host, HUB_SERVICE, runCommand, path.dirname(args.hubDir));
   if ('error' in created) throw created.error;
   const context = { bundleRoot: getBundleRoot(), pid: process.pid, secretFileGuard };
   return createWindowsUpdateBackend({

@@ -38,7 +38,8 @@ import { processesOf } from '../modules/sessions/harness/conversationHarnesses';
 import { runRollback, unfinishedRollback, type RollbackHost } from '../modules/system/generation/rollback';
 import { clearRollbackState, readRollbackState, writeRollbackState } from '../modules/system/generation/rollbackState';
 import { rollbackDatabaseNote, undeliveredAnswerCount } from './rollbackExplanation';
-import { inspectHubServiceOwnership, serviceOwnershipMessage } from '../modules/system/hubServiceOwnership';
+import { ownershipMessage } from '../modules/system/serviceOwnership';
+import { resolveInstallPrefix } from '../modules/system/misao/misaoPaths';
 
 const USAGE = `Usage: azito rollback [--to <version>] [--accept-unreachable <server>]... [--yes]
 
@@ -126,7 +127,7 @@ interface ServiceControl {
 }
 
 function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceControl {
-  const created = createServiceManager(host, HUB_SERVICE, runCommand);
+  const created = createServiceManager(host, HUB_SERVICE, runCommand, resolveInstallPrefix(context.bundleRoot));
   if ('error' in created) throw created.error;
   const manager: ServiceManager = created.manager;
   if (!manager.isInstalled()) {
@@ -139,8 +140,9 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
     };
   }
   if (manager.kind !== 'taskscheduler') {
-    const ownership = inspectHubServiceOwnership(manager, context.bundleRoot);
-    if (ownership.kind !== 'same') throw new Error(serviceOwnershipMessage(ownership));
+    // Refused before anything is switched, not when the service is to be stopped.
+    const ownership = manager.ownership!();
+    if (ownership.kind !== 'same') throw new Error(ownershipMessage(ownership, 'hub'));
     return { stop: () => manager.stop(), start: () => manager.start().then(() => true) };
   }
   const hub = resolveWindowsHub(host, context);

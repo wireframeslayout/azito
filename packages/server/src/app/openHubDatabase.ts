@@ -4,10 +4,12 @@ import type { DataPaths, LegacyPaths } from '../shared/dataDir';
 import { openHubData, type HubData } from '../shared/db/generation/openHubData';
 import type { HostEnv } from '../shared/os/hostEnv';
 import type { SecretFileGuard } from '../shared/os/secretFileGuard';
-import { getReleaseInfo, resolveRoot } from '../shared/releaseInfo';
+import { getBundleRoot, getReleaseInfo, resolveRoot } from '../shared/releaseInfo';
 import { resolveUiToken } from '../shared/uiToken';
 import { misaoWindowsTaskExists } from '../modules/system/misao/misaoLocalWindows';
-import { hasMisaoToRelyOn } from '../modules/system/misao/misaoPaths';
+import { hasMisaoToRelyOn, resolveInstallPrefix } from '../modules/system/misao/misaoPaths';
+import { createMisaoServiceManager } from '../modules/system/createServiceManager';
+import { runCommand } from '../modules/system/serviceManager';
 import { UpdateStateManager } from '../modules/system/UpdateStateManager';
 import { serveGenerationChoice } from './choiceServer';
 import { startHubExitWithParent } from './hubExitWithParent';
@@ -42,7 +44,10 @@ async function freshLocalMux(hostEnv: HostEnv): Promise<'misao' | 'tmux'> {
       console.warn(`[azito] Could not ask the Task Scheduler whether the misao task exists, so a new database starts on tmux: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return hasMisaoToRelyOn(process.env, hostEnv.homeDir, fs.existsSync, windowsTaskDefined) ? 'misao' : 'tmux';
+  // systemd / launchd: a misao service registered by another install is not one to rely on.
+  const service = createMisaoServiceManager(hostEnv, runCommand, resolveInstallPrefix(getBundleRoot()));
+  const ownUnit = 'manager' in service && service.manager.ownership?.().kind === 'same';
+  return hasMisaoToRelyOn(process.env, windowsTaskDefined || ownUnit) ? 'misao' : 'tmux';
 }
 
 /** The updater removes the new version's folder and only says "timed out": the reason has to be in the update log. */

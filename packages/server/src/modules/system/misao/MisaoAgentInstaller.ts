@@ -9,6 +9,7 @@ import { MisaoServiceError } from './MisaoServiceError';
 import { MISAO_SYSTEMD_UNIT } from './misaoPaths';
 import { assertPosixHost, HostProfileError, pathDelimiterFor, type HostProfile } from '../../../shared/os/hostProfile';
 import { renderMisaoUnit } from './misaoUnit';
+import { placeOfDefinition } from '../serviceOwnership';
 import { MisaoWindowsInstaller } from './MisaoWindowsInstaller';
 import { underMisaoRootLock } from './misaoRootLock';
 import { FOREIGN_LOCK_PREFIX } from '../../../shared/recoveryBackoff';
@@ -171,6 +172,7 @@ export class MisaoAgentInstaller {
       return { version: bundle.version, runningVersion: bundle.version, startMethod: 'running', updateAvailable: false };
     }
 
+    await this.assertOwnUnit(target, host, root);
     await this.ensureVersion(target, root, bundle.version, files, onProgress);
 
     if (live) {
@@ -217,6 +219,7 @@ export class MisaoAgentInstaller {
       return { version: bundle.version, runningVersion: bundle.version, startMethod: 'running', updateAvailable: false };
     }
 
+    await this.assertOwnUnit(target, host, root);
     // The new release is complete on disk before anything is stopped: a damaged transfer leaves the daemon running.
     await this.ensureVersion(target, root, bundle.version, files, onProgress);
 
@@ -346,6 +349,27 @@ export class MisaoAgentInstaller {
 
   private unitPathOf(host: AgentMisaoHost): string {
     return remotePath.join(host.homeDir, '.config', 'systemd', 'user', SERVICE_UNIT_FILE);
+  }
+
+  /**
+   * The rule of `serviceOwnership.ts` on the agent's host: a user systemd unit that starts the misao of another folder (a hub of
+   * that host installed elsewhere) is not rewritten, and one that cannot be read or placed neither.
+   */
+  private async assertOwnUnit(target: MisaoInstallTarget, host: AgentMisaoHost, root: string): Promise<void> {
+    if (host.platform !== 'linux') return;
+    const unitPath = shellQuote(this.unitPathOf(host));
+    const unit = await target.exec(`[ ! -e ${unitPath} ] || cat ${unitPath}`, EXEC_TIMEOUT_MS);
+    if (unit.code === 0 && unit.stdout.trim() === '') return;
+    const named = unit.code === 0 ? placeOfDefinition('systemd', 'misao', unit.stdout) : null;
+    const own = remotePath.dirname(root);
+    if (named === own) return;
+    if (named !== null) {
+      // A folder reached through a link is spelled two ways: the host says whether they are one.
+      const real = await target.exec(`readlink -f -- ${shellQuote(named)}; readlink -f -- ${shellQuote(own)}`, EXEC_TIMEOUT_MS);
+      const [registered, mine] = real.stdout.trim().split('\n');
+      if (real.code === 0 && registered !== undefined && registered === mine) return;
+    }
+    throw new MisaoServiceError('other_install', `The misao service on this server (${this.unitPathOf(host)}) ${named === null ? 'does not say which install it belongs to' : `belongs to the install at ${named}`}, not to the one at ${own}. It was left unchanged.`);
   }
 
   /** Where `current` points and the unit file as they are now, to put back if what follows fails. */

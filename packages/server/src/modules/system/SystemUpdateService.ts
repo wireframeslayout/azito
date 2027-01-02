@@ -12,6 +12,7 @@ import { DeployModeDetector, type DeployMode } from './DeployModeDetector';
 import { compareVersions, isNewer } from '@azito/shared';
 import { isDiagnosticsEnabled } from './diagnosticsEligibility';
 import { DuplicateLoadError, type ServiceManager } from './serviceManager';
+import { ownershipMessage } from './serviceOwnership';
 import { assertSupportedHubHost, hubAssetNames, resolveHubInstallPaths, type HubInstallHost } from './hubInstall';
 import { isReleaseTag } from './hubVersion';
 import { healthUrlOf } from './updateHealth';
@@ -310,6 +311,10 @@ export class SystemUpdateService {
     if (!version && !isNewer(target.version, currentVersion)) {
       return { started: false, error: '既に最新バージョンです' };
     }
+
+    // Asked again here: the deploy mode was read once, and the registration may have changed since.
+    const ownership = this.deployModeDetector.serviceManager() ? this.hubService?.ownership?.() : undefined;
+    if (ownership && ownership.kind !== 'same') return { started: false, error: ownershipMessage(ownership, 'hub') };
 
     // A job loaded into both launchd domains would only be found at the restart step, after the new version is already switched in.
     if (this.hubService && this.deployModeDetector.serviceManager()) {

@@ -375,6 +375,8 @@
     "unknownTask": "Task owner unknown",
     "otherTaskDetail": "AzitoMisao belongs to another folder. Taking it over prevents that task from starting the other installation's misao, and its panes will no longer be available.",
     "otherTaskRunning": "The other installation's AzitoMisao task is running. Stop it before taking it over, then check again.",
+    "otherInstallDetail": "The registered misao service belongs to the install at {{registered}}; this one is at {{own}}. It is left alone.",
+    "unconfirmedInstallDetail": "Which install the registered misao service belongs to cannot be read (this one is at {{own}}). It is left alone.",
     "unknownTaskDetail": "The task owner could not be determined. Check the AzitoMisao task definition before proceeding.",
     "takeoverTitle": "Take over AzitoMisao?",
     "takeoverMessage": "Taking over prevents this task from starting the other installation's misao, and its panes will no longer be available. Continue?",

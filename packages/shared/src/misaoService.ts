@@ -39,6 +39,11 @@ export interface MisaoServiceStatus {
   windowsTaskOwner?: 'none' | 'hub' | 'other' | 'unknown';
   /** Whether another installation's Windows task is currently running. */
   windowsTaskRunning?: boolean;
+  /**
+   * systemd / launchd: the registered unit / plist is not this install's, so it is left alone. `registered`: the folder it
+   * points at; absent when that cannot be read from it.
+   */
+  otherInstall?: { registered?: string; own: string };
   serviceState?: MisaoServiceState;
   /**
    * launchd only: the domain the job is loaded into. `gui` = the logged-in screen session, `user` = the background

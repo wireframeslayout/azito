@@ -1,5 +1,7 @@
 #!/bin/bash
 # The `azito` commands of this version. The installed `azito` script hands everything to the version in use.
+# The next line tells that script that the commands here need no check of its own (the bundled CLI makes it).
+# azito: asks whose service it operates
 set -euo pipefail
 
 # The logical path (hub/current), so that run.sh finds the hub's .env beside it.
@@ -7,13 +9,14 @@ CURRENT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "${1:-}" in
   start)
-    if [ "$(uname -s)" = "Darwin" ]; then
-      # Through the service (the bundled CLI picks the launchd domain), not a second hub in the foreground beside it.
+    # Through the service only when it is this install's (the bundled CLI says so; it also picks the launchd domain).
+    if [ "$(uname -s)" = "Darwin" ] && "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service own >/dev/null 2>&1; then
       exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service start
     fi
+    echo "Running the hub in the foreground (Ctrl-C stops it)."
     exec "${CURRENT}/run.sh"
     ;;
-  stop|status)
+  stop|restart|status)
     # Through the bundled CLI on Linux too: it refuses to operate a service that is registered for another install
     # (and picks the launchd domain on macOS).
     exec "${CURRENT}/node" "${CURRENT}/azito-hub.cjs" service "$1"
@@ -45,7 +48,11 @@ case "${1:-}" in
       echo "dev"
     fi
     ;;
+  ""|help|--help)
+    echo "Usage: azito {start|stop|restart|status|token show|token rotate|client add|client list|client revoke|pair|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|db choose|rollback|version}"
+    ;;
   *)
-    echo "Usage: azito {start|stop|status|token show|token rotate|client add|client list|client revoke|pair|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|db choose|rollback|version}"
+    echo "Usage: azito {start|stop|restart|status|token show|token rotate|client add|client list|client revoke|pair|misao status|misao install|misao update|misao start|service status|service reload|db status|db prepare|db confirm|db choose|rollback|version}" >&2
+    exit 1
     ;;
 esac

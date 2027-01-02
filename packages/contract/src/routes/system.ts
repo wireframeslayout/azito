@@ -66,6 +66,7 @@ const misaoStatusSchema = z.object({
   serviceInstalled: z.boolean(),
   windowsTaskOwner: z.enum(['none', 'hub', 'other', 'unknown']).optional(),
   windowsTaskRunning: z.boolean().optional(),
+  otherInstall: z.object({ registered: z.string().optional(), own: z.string() }).optional(),
   serviceState: z.enum(['active', 'inactive', 'failed', 'unknown']).optional(),
   serviceDomain: z.enum(['gui', 'user']).optional(),
   serviceDuplicateLoad: z.boolean().optional(),

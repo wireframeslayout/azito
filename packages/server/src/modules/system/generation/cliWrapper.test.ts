@@ -10,14 +10,9 @@ const SCRIPTS = path.join(REPO, 'packages/server/scripts');
 const read = (file: string): string => fs.readFileSync(file, 'utf-8').replace(/\r\n/g, '\n');
 const sha = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
 const current = read(path.join(SCRIPTS, 'cli-wrapper.sh'));
-/** What install.sh of v0.14 wrote: today's script without the check of whose service it operates. */
-const handOver = current
-  .replace(/# The service has one name[\s\S]*?\n}\n\n/, '')
-  .replace(/^ +require_own_service\n/gm, '')
-  .replace(/^ +case "\$\{1:-}" in start\|.*require_own_service ;; esac\n/m, '');
-/** What install.sh of v0.12 / v0.13 wrote: the same without the hand-over. */
-const released = handOver.replace(/# v0\.14 and later carry[\s\S]*?\nfi\n\n/, '');
-
+/** What install.sh of v0.14 wrote, and of v0.12 / v0.13 (without the hand-over), byte for byte. */
+const handOver = read(path.join(__dirname, 'testing', 'wrapper-v0.14.sh'));
+const released = read(path.join(__dirname, 'testing', 'wrapper-v0.12.sh'));
 let dir: string;
 let host: CliWrapperHost;
 let installed: string;
@@ -33,13 +28,12 @@ afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 describe('the installed azito script', () => {
   it('is the text the installers write', () => {
     const install = read(path.join(REPO, 'install.sh'));
-    const wrapper = /<<(?:'WRAPPER'|WRAPPER)\n([\s\S]*?)\nWRAPPER\n/.exec(install)?.[1];
-    expect(wrapper).toBeDefined();
-  const normalized = wrapper!
-      .replaceAll('\\$', '$')
-      .replace(/^# AZITO install prefix(?: real)?: .*\n/gm, '')
-      .replace('AZITO_PREFIX="${AZITO_PREFIX:-}"\nif [ -z "$AZITO_PREFIX" ]; then\n  AZITO_PREFIX=${DEFAULT_PREFIX}\nfi', 'AZITO_PREFIX="${AZITO_PREFIX:-$HOME/.azito}"');
-    expect(normalized.trimEnd()).toBe(current.trimEnd());
+    expect(install).toContain(`  cat <<'WRAPPER'\n${current}WRAPPER\n`);
+    // Both copies of the rule that says whose service it is, and of the released forms, are one text.
+    const owner = /^# service_owner [\s\S]*?^}\n/m.exec(current)?.[0];
+    expect(owner).toBeDefined();
+    expect(install.split(owner!)).toHaveLength(3);
+    for (const hash of RELEASED_WRAPPERS) expect(install).toContain(hash);
     expect(read(path.join(REPO, 'install.ps1'))).toContain(`$CliWrapper = @'\n${read(path.join(SCRIPTS, 'cli-wrapper.cmd'))}'@\n`);
   });
 
@@ -81,7 +75,9 @@ describe('the installed azito script', () => {
     fs.writeFileSync(installed, current, { mode: 0o755 });
     const run = (...args: string[]) => spawnSync('bash', [installed, ...args], { encoding: 'utf-8', env: { PATH: process.env.PATH, AZITO_PREFIX: path.join(dir, 'prefix') } });
     // Without cli.sh (a version before v0.14): `db` is not known and nothing is started.
-    expect(run('db', 'status').stdout).toContain('Usage: azito');
+    const unknown = run('db', 'status');
+    expect(unknown.stderr).toContain('Usage: azito');
+    expect(unknown.status).toBe(1);
     fs.writeFileSync(path.join(version, 'cli.sh'), 'echo "handed over: $*"\n');
     expect(run('db', 'status').stdout).toContain('handed over: db status');
   });
