@@ -231,8 +231,8 @@ const batchItemProgressSchema = z.object({
   waitingItem: z.object({ source: z.enum(['run_item', 'run_step', 'session_request']), id: z.string() }).nullable(),
 });
 
-/** A piece of why a step failed or waits: the hub's words, and what an agent wrote after them. */
-export const reasonPartSchema = z.object({ hub: z.string().nullable(), agent: z.string().nullable() });
+/** A piece of why a step failed or waits: the hub's words, and what an agent wrote after them; `unknown`: kept without its writer. */
+export const reasonPartSchema = z.object({ hub: z.string().nullable(), agent: z.string().nullable(), unknown: z.string().optional() });
 
 const stepProgressSchema = z.object({
   id: z.string(),

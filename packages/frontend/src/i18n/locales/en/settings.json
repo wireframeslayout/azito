@@ -60,7 +60,8 @@
     "themeSaved": "\"{{name}}\" saved",
     "deleteTheme": "Delete theme",
     "projectThemes": "Project Themes",
-    "projectThemesDescription": "Assign a theme per project. Switching tabs auto-applies the project's theme."
+    "projectThemesDescription": "Assign a theme per project. Switching tabs auto-applies the project's theme.",
+    "projectThemesDescriptionNext": "Assign a theme per project. It applies inside that project's terminals only; the colors of the screen do not change."
   },
   "providers": {
     "title": "LLM Providers",

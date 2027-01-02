@@ -883,6 +883,7 @@
       "reason": "Why it is recommended (written by an agent)",
       "quote": "Quote: copied by an agent. The hub has not compared it with the source",
       "agentText": "Written by an agent. The hub has not checked it",
+      "unknownWriterText": "From an earlier version: whether AZITO or an agent wrote it is not known.",
       "capturedAt": "As of {{at}}",
       "capturedUnknown": "No record of when it is from",
       "showAll": "Show all",

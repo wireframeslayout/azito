@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
 import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { useTerminalTheme } from '../../../hooks/useTerminalTheme';
 import { Button, EmptyState } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
@@ -12,7 +11,7 @@ import { useTabHistory } from './history/useTabHistory';
 import { hidesBottomMenu } from './mobile/destinations';
 import { useActiveTab } from './mobile/activeTabStore';
 import { readLayers } from './mobile/mobileLayers';
-import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
+import { saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
 import TabPanes from './tabs/TabPanes';
 import { useNextTabs } from './tabs/useNextTabs';
@@ -20,18 +19,11 @@ import { useOpenNewThread } from './useOpenNewThread';
 import { useTabRequests } from './useTabRequests';
 import { useThreadTabsRetention } from './useThreadTabsRetention';
 
-/** Remembers the project of the URL, and gives the terminal theme that one or the remembered one. */
-function useNextProject(urlId: string | undefined): void {
-  const { setActiveProjectId } = useTerminalTheme();
-  const [remembered, setRemembered] = useState(readNextProjectId);
-  const projectId = urlId ?? remembered;
-
+/** Remembers the project of the URL: "back" from a global page goes to it. */
+function useRememberProject(urlId: string | undefined): void {
   useEffect(() => {
-    if (!urlId) return;
-    setRemembered(urlId);
-    saveNextProjectId(urlId);
+    if (urlId) saveNextProjectId(urlId);
   }, [urlId]);
-  useEffect(() => { setActiveProjectId(projectId); }, [projectId, setActiveProjectId]);
 }
 
 /** Where the focus goes when the last tab has been closed: the control it was on is gone. */
@@ -52,7 +44,7 @@ export default function NextFrame() {
   const { pathname, state } = useLocation();
   const isMobile = useIsMobile();
   const readOnly = useIsReadOnly();
-  useNextProject(projectIdOfPath(pathname));
+  useRememberProject(projectIdOfPath(pathname));
   // Under the narrow screen's list of threads the tabs are as unseen as under a global page.
   const listed = isMobile && readLayers(state).list;
   const covered = isGlobalPagePath(pathname) || listed;

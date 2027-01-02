@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAgentActivity } from '../../../../hooks/useAgentActivity';
+import { ProjectTerminalLook } from '../../../../hooks/useTerminalLook';
 import { useSplitPane } from '../../../../hooks/useSplitPane';
 import { useWorkspaceTargets } from '../../../../hooks/useWorkspaceTargets';
 import { retargetedTerminalRef, terminalTabId, type TerminalRef } from '../../../../lib/terminalRef';
@@ -48,29 +49,32 @@ function Shown({ terminalRef, terminalWindow: { sessions, row, project, allTasks
 
   return (
     <div ref={elementRef} style={{ height: '100%' }}>
-      <TerminalContainer
-        isVisible
-        serverName={terminalRef.serverName}
-        target=""
-        terminalRef={terminalRef}
-        sessions={sessions}
-        project={project}
-        allTasks={allTasks}
-        projectId={project?.id}
-        registeredWindow={windowId === undefined ? undefined : { id: windowId, taskId: row?.taskId }}
-        isAgent={isAgentWindow(windowId ?? null, row?.windowType, entries.values())}
-        takesFocus={isAtTab}
-        onOpenTabSwitcher={openTabList}
-        onSplitPane={(direction) => void splitPane(terminalRef.serverName, '', direction,
-          terminalRef.kind === 'windowId' ? terminalRef.windowId : undefined,
-          terminalRef.kind === 'ref' ? terminalRef.ref : undefined, terminalRef.pane)}
-        onOpenTask={(taskId) => onOpenTask?.(taskId)}
-        onWindowChanged={refresh}
-        onDisconnect={refresh}
-        onCloseTab={close}
-        onRetargetPane={(pane) => retarget({ ...terminalRef, pane })}
-        onRetargetTab={(serverName, newWindowId, listed) => retarget(retargetedTerminalRef(terminalTabId(terminalRef), serverName, newWindowId, listed))}
-      />
+      {/* An unregistered window belongs to no project, whichever one was shown when its tab was opened. */}
+      <ProjectTerminalLook projectId={row ? project?.id : undefined}>
+        <TerminalContainer
+          isVisible
+          serverName={terminalRef.serverName}
+          target=""
+          terminalRef={terminalRef}
+          sessions={sessions}
+          project={project}
+          allTasks={allTasks}
+          projectId={project?.id}
+          registeredWindow={windowId === undefined ? undefined : { id: windowId, taskId: row?.taskId }}
+          isAgent={isAgentWindow(windowId ?? null, row?.windowType, entries.values())}
+          takesFocus={isAtTab}
+          onOpenTabSwitcher={openTabList}
+          onSplitPane={(direction) => void splitPane(terminalRef.serverName, '', direction,
+            terminalRef.kind === 'windowId' ? terminalRef.windowId : undefined,
+            terminalRef.kind === 'ref' ? terminalRef.ref : undefined, terminalRef.pane)}
+          onOpenTask={(taskId) => onOpenTask?.(taskId)}
+          onWindowChanged={refresh}
+          onDisconnect={refresh}
+          onCloseTab={close}
+          onRetargetPane={(pane) => retarget({ ...terminalRef, pane })}
+          onRetargetTab={(serverName, newWindowId, listed) => retarget(retargetedTerminalRef(terminalTabId(terminalRef), serverName, newWindowId, listed))}
+        />
+      </ProjectTerminalLook>
     </div>
   );
 }

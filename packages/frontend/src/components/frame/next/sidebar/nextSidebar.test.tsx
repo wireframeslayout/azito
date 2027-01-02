@@ -49,10 +49,10 @@ vi.mock('../../../../hooks/useIsMobile', async () => {
 });
 vi.mock('../../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: () => {} }) }));
-vi.mock('../../../../hooks/useTerminalTheme', () => ({
-  useTerminalTheme: () => {
+// Only the content of the new screen calls this: throwing there breaks it and not the sidebar.
+vi.mock('../browser/useNextBrowserKeepalive', () => ({
+  useNextBrowserKeepalive: () => {
     if (mocks.contentBroken) throw new Error('broken content');
-    return { setActiveProjectId: () => {} };
   },
 }));
 vi.mock('../../../search/GlobalSearch', () => ({

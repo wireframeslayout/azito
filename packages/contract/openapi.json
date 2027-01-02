@@ -64137,6 +64137,9 @@
                                           "string",
                                           "null"
                                         ]
+                                      },
+                                      "unknown": {
+                                        "type": "string"
                                       }
                                     },
                                     "required": [
@@ -72275,6 +72278,9 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "unknown": {
+                                      "type": "string"
                                     }
                                   },
                                   "required": [

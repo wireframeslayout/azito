@@ -52,13 +52,13 @@ vi.mock('../../threads/ThreadView', () => ({ default: () => null }));
 vi.mock('../../chat/ChatTab', () => ({ default: () => null }));
 vi.mock('../../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../../hooks/useToast', () => ({ useToast: () => ({ showToast: mocks.toast }) }));
-// Only the new screen's own drawing uses the theme: throwing there breaks it and nothing around it.
-vi.mock('../../../hooks/useTerminalTheme', () => ({
-  useTerminalTheme: () => {
+// Only the new screen's own drawing calls this: throwing there breaks it and nothing around it.
+vi.mock('./browser/useNextBrowserKeepalive', () => ({
+  useNextBrowserKeepalive: () => {
     if (mocks.broken) throw new Error('broken');
-    return { setActiveProjectId: mocks.theme };
   },
 }));
+vi.mock('../../../hooks/useTerminalTheme', () => ({ useTerminalTheme: () => ({ setActiveProjectId: mocks.theme }) }));
 vi.mock('../../../hooks/useWorkspaceCatalog', () => ({
   useWorkspaceCatalog: () => ({ allProjects: [], allTasks: [{ id: 12, projectId: 5 }], projectsLoaded: true, error: null }),
 }));
@@ -105,21 +105,21 @@ beforeEach(async () => {
 });
 
 describe('the new screen', () => {
-  it('remembers the project of the URL, themes for it and stops counting the old tab as watched', async () => {
+  it('remembers the project of the URL, leaves the screen theme alone and stops counting the old tab as watched', async () => {
     await mount('/workspace/3');
     await drawn();
     expect(localStorage.getItem('azito.frame.next.activeProject')).toBe('3');
     expect(localStorage.getItem('workspace-active-project')).toBeNull();
-    expect(mocks.theme).toHaveBeenLastCalledWith('3');
+    expect(mocks.theme).not.toHaveBeenCalled();
     expect(targets.activeTabId).toBeNull();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('themes for the remembered project when the URL names none', async () => {
+  it('gives the screen no project theme where a project is only remembered', async () => {
     localStorage.setItem('azito.frame.next.activeProject', '3');
     await mount('/settings/appearance');
     await act(async () => {});
-    expect(mocks.theme).toHaveBeenLastCalledWith('3');
+    expect(mocks.theme).not.toHaveBeenCalled();
   });
 
   it('reads the project of a /projects URL too, and opens its tab', async () => {

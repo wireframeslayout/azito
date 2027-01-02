@@ -19,6 +19,8 @@ import { useToast } from '../../../hooks/useToast';
 import WindowTreePopover from '../WindowTreePopover';
 import CreateSessionModal from '../CreateSessionModal';
 import { TerminalContainer } from '../../TerminalContainer';
+import { useFrame } from '../../frame/FrameProvider';
+import { ProjectTerminalLook } from '../../../hooks/useTerminalLook';
 import { EmptyState, LoadingState, Notice, Button } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { windowsEmptyView } from './windowsSectionState';
@@ -29,7 +31,7 @@ interface WindowsSectionProps {
   sessionsState?: 'loading' | 'error' | 'partial' | 'ready';
   refresh: () => void;
   windowById: Map<number, WindowIndexEntry>;
-  taskById: Map<number, { title?: string }>;
+  taskById: Map<number, { title?: string; projectId?: number }>;
   windowMetaError?: boolean;
 }
 
@@ -55,6 +57,13 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
   }, [sessions, server.name]);
 
   const activeRef = selectedRef ?? firstRef;
+
+  // The new screen gives a terminal the colors of its window's project; the current one colors the whole screen instead.
+  const { frame } = useFrame();
+  const shownWindow = activeRef?.kind === 'windowId' ? windowById.get(activeRef.windowId) : undefined;
+  const lookProjectId = frame === 'next'
+    ? shownWindow?.projectId ?? (shownWindow?.taskId != null ? taskById.get(shownWindow.taskId)?.projectId : undefined)
+    : undefined;
 
   const activeLabel = useMemo(() => {
     if (!activeRef) return null;
@@ -274,17 +283,19 @@ export default function WindowsSection({ server, sessions, sessionsState = 'read
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {activeRef ? (
-          <TerminalContainer
-            key={terminalTabId(activeRef)}
-            serverName={server.name}
-            target={activeLabel ?? ''}
-            terminalRef={activeRef}
-            registeredWindow={activeRef.kind === 'windowId' ? windowById.get(activeRef.windowId) : undefined}
-            sessions={sessions}
-            onWindowChanged={refresh}
-            onTargetRemoved={() => setSelectedRef(null)}
-            onRetargetPane={(pane) => setSelectedRef({ ...activeRef, pane })}
-          />
+          <ProjectTerminalLook projectId={lookProjectId}>
+            <TerminalContainer
+              key={terminalTabId(activeRef)}
+              serverName={server.name}
+              target={activeLabel ?? ''}
+              terminalRef={activeRef}
+              registeredWindow={activeRef.kind === 'windowId' ? windowById.get(activeRef.windowId) : undefined}
+              sessions={sessions}
+              onWindowChanged={refresh}
+              onTargetRemoved={() => setSelectedRef(null)}
+              onRetargetPane={(pane) => setSelectedRef({ ...activeRef, pane })}
+            />
+          </ProjectTerminalLook>
         ) : (
           <div style={{ color: 'var(--text-dim)', padding: '14px 16px', fontSize: 'var(--font-xs)' }}>{t('windows.noWindowSelected')}</div>
         )}

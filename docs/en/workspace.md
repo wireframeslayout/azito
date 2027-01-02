@@ -486,7 +486,7 @@ Settings > Appearance lets you customize the look of terminals and the whole wor
 - **Background customization** -- Choose from 4 gradient patterns (aurora / linear / glow / mesh), an image (URL or IndexedDB-stored), or a solid color. Images support 6 overlay effects (darken / color / blur / gradient / vignette / none)
 - **Scope** -- Switch between "terminal only" and "entire screen". In entire-screen mode, workspace surfaces (sidebar, tab bar, forms) become translucent with blur so the background shows through (floating UI stays opaque)
 - **UI border color** -- Configurable per theme
-- **Per-project themes** -- Assign a theme per project; it applies automatically when switching tabs
+- **Per-project themes** -- Assign a theme per project. On the current screen it applies to the whole screen when switching tabs. On the new screen it applies inside that project's terminals only (text, selection and background), and the screen keeps the theme you chose. A project without a theme, and a terminal without a project, use the screen's colors
 - Settings persist to localStorage (`azito-terminal-theme`; background images to IndexedDB) and apply to xterm.js dynamically without reconnecting the WebSocket
 
 ## Page Navigation

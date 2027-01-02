@@ -813,7 +813,11 @@ chmod +x "$destination/node"
     expect(fs.readFileSync(globalCli, 'utf-8')).toContain('/other/prefix');
     const localCli = path.join(prefix, 'bin', 'azito');
     expect(fs.readFileSync(localCli, 'utf-8')).toContain('# AZITO install prefix:');
-    expect(special.stdout).toContain(`Use this installation with: ${localCli}`);
+    // The command is printed so that it can be pasted as it is.
+    const printed = /^Use this installation with: (.*)$/m.exec(String(special.stdout))![1]!;
+    const pasted = spawnSync('bash', ['-c', `${printed} version`], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home }, encoding: 'utf-8' });
+    expect(pasted.stdout.trim(), pasted.stderr).toBe('v9.9.9');
+    expect(printed).not.toBe(localCli);
     const repairedSpecial = runFullInstaller(home, prefix);
     expect(repairedSpecial.status).toBe(0);
     expect(repairedSpecial.stdout).toContain('AZITO is already installed');

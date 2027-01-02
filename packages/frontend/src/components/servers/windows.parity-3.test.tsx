@@ -15,6 +15,7 @@ vi.mock('../../hooks/useToast', () => ({ useToast: () => ({ showToast: vi.fn() }
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => async () => true }));
 vi.mock('../../hooks/useMisaoInstallOffer', () => ({ useMisaoInstallOffer: () => (_server: string, run: () => unknown) => run() }));
 vi.mock('../../hooks/useServerPath', () => ({ useServerPath: () => null }));
+vi.mock('../../hooks/useTerminalLook', () => ({ ProjectTerminalLook: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../TerminalContainer', () => ({ TerminalContainer: (props: { terminalRef: unknown }) => { mocks.terminal(props.terminalRef); return <div>terminal</div>; } }));
 vi.mock('./CreateSessionModal', () => ({ default: (props: { onCreate: (name: string, kind: string) => void }) => <button type="button" onClick={() => props.onCreate('dev', 'tmux')}>modal-create</button> }));
 vi.mock('../files/RootSwitcher', () => ({ RootSwitcher: () => null }));

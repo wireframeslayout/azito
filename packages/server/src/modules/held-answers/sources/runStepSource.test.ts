@@ -296,12 +296,12 @@ describe('a confirmation in the list', () => {
 
   // A hub of an earlier version writes `reason` alone, over a row that had none or over the parts kept with it.
   it.each([['a row that had no reason', null], ['a row that had one', { outcome: 'no_report' as const, reason: null }]])(
-    'takes all of a reason an earlier version wrote for an agent’s: %s', async (_what, first) => {
+    'says of a reason an earlier version wrote that its writer is not known: %s', async (_what, first) => {
       await begin([step('a', [], { confirm: true })]);
       await runner.onEnd(rowId('a'), first ?? done);
       expect(db.prepare('SELECT reason_parts AS kept FROM run_steps WHERE reason IS NULL').all()).toEqual(first ? [] : [{ kept: null }]);
       db.prepare("UPDATE run_steps SET reason = 'stopped_by_user' WHERE id = ?").run(rowId('a'));
-      expect(await parts()).toEqual([[{ hub: null, agent: 'stopped_by_user' }]]);
+      expect(await parts()).toEqual([[{ hub: null, agent: null, unknown: 'stopped_by_user' }]]);
     });
 
   it('takes the choice of an evaluation, and needs none where the row has one', async () => {
