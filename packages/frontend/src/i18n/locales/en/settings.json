@@ -213,6 +213,8 @@
     "stepHealthCheck": "Health check",
     "completed": "Update completed",
     "failed": "Update failed",
+    "newVersionRunning": "{{version}} is running",
+    "newVersionRunningDetail": "The record of the update is gone, so how it ended could not be read.",
     "verificationTimedOut": "Could not verify the update result",
     "verificationTimedOutDetail": "The update from {{from}} to {{to}} has not progressed.",
     "logLocation": "Log: {{path}}",

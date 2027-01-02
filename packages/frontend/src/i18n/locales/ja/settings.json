@@ -213,6 +213,8 @@
     "stepHealthCheck": "起動確認",
     "completed": "更新が完了しました",
     "failed": "更新に失敗しました",
+    "newVersionRunning": "新しい版（{{version}}）で動いています",
+    "newVersionRunningDetail": "更新の記録が残っていないため、どう終わったかは読めませんでした。",
     "verificationTimedOut": "更新の結果を確かめられません",
     "verificationTimedOutDetail": "{{from}} から {{to}} への更新が進んでいません。",
     "logLocation": "ログ: {{path}}",

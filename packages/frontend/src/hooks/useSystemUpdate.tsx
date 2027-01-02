@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { callApi, callApiWithStatus } from '../api/contractClient';
 import { setHubUpdating } from '../api/hubVersion';
+import { decideUpdateView, resultKey, trackRun, type TrackedRun, type UpdateView } from '../lib/updateView';
 
 export type SystemUpdateStatus = 'up-to-date' | 'checking' | 'update-available' | 'check-failed'
   | 'confirming' | 'running' | 'restarting' | 'success' | 'failed'
@@ -80,23 +81,19 @@ export interface UpdateStartResult { started: boolean; error?: string; code?: st
 
 const STATUS_POLL_INTERVAL_MS = 3600000;
 const PROGRESS_POLL_INTERVAL_MS = 2000;
-const UPDATE_DISCONNECT_MS = 5 * 60 * 1000;
-const UPDATE_STALL_MS = 11 * 60 * 1000;
 const RELOAD_DELAY_MS = 1500;
 /** The result this browser has shown: it is not brought up again. */
 const SEEN_RESULT_KEY = 'azito-update-dismissed';
 /** Only a browser that followed this run may announce its persisted terminal state after a reload. */
 const WATCHED_RESULT_KEY = 'azito-update-watched';
 
-const resultKey = (state: UpdateState) => `${state.toVersion}:${state.startedAt}`;
-
 interface SystemUpdateContextValue {
   status: UpdateStatusResponse | null;
   progress: UpdateProgressResponse | null;
   loading: boolean;
   checking: boolean;
-  showOverlay: boolean;
-  verificationTimedOut: boolean;
+  /** What the update overlay shows; null: nothing. */
+  view: UpdateView | null;
   /** The page is about to be loaded again by itself. */
   reloading: boolean;
   /**
@@ -125,8 +122,7 @@ export const SystemUpdateContext = createContext<SystemUpdateContextValue>({
   progress: null,
   loading: false,
   checking: false,
-  showOverlay: false,
-  verificationTimedOut: false,
+  view: null,
   reloading: false,
   canStart: false,
   channel: null,
@@ -145,27 +141,22 @@ export function useSystemUpdate(): SystemUpdateContextValue {
   return useContext(SystemUpdateContext);
 }
 
-function shouldShowOverlayForStatus(status: SystemUpdateStatus | undefined): boolean {
-  return status === 'running' || status === 'restarting' || status === 'success' || status === 'failed' || status === 'check-failed';
-}
-
 export function SystemUpdateProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<UpdateStatusResponse | null>(null);
   const [progress, setProgress] = useState<UpdateProgressResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
-  const [dismissedOverlayKey, setDismissedOverlayKey] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [versionsError, setVersionsError] = useState<UpdateStatusResponse['checkError'] | null>(null);
-  const [restarting, setRestarting] = useState(false);
-  const [reloadScheduled, setReloadScheduled] = useState(false);
+  const [tracked, setTracked] = useState<TrackedRun | null>(null);
+  const [recordGone, setRecordGone] = useState(false);
   const [runningVersion, setRunningVersion] = useState<string | null>(null);
-  const [watchedResult, setWatchedResult] = useState<string | null>(null);
-  const [verificationTimedOut, setVerificationTimedOut] = useState(false);
-  const lastProgressRef = useRef<{ key: string; step: UpdateStep; at: number; fromVersion: string; toVersion: string; startedAt: string } | null>(null);
-  const lastProgressReadAtRef = useRef<number | null>(null);
-  const followedRunRef = useRef(false);
+  const [followed, setFollowed] = useState<string | null>(null);
+  const [watched, setWatched] = useState<string | null>(null);
+  const [reloadScheduled, setReloadScheduled] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = useCallback(async () => {
@@ -194,99 +185,65 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
+  /** Takes what a read of the progress answered into the run that is followed. */
+  const observe = useCallback((state: UpdateState | null) => {
+    const at = Date.now();
+    setNow(at);
+    setTracked((previous) => trackRun(previous, state, at));
+  }, []);
+
   const pollProgress = useCallback(() => {
     clearProgressPoll();
-    setVerificationTimedOut(false);
-    lastProgressReadAtRef.current = Date.now();
     progressPollRef.current = setInterval(async () => {
       try {
         const result = await fetchProgress();
-        lastProgressReadAtRef.current = Date.now();
-        if (!result.state) {
-          clearProgressPoll();
-          setRestarting(false);
-          const last = lastProgressRef.current;
-          if (last?.step === 'restart') {
-            try {
-              const health = await callApi('GET /api/health');
-              setRunningVersion(health.version);
-              if (health.version === last.toVersion) {
-                const completed: UpdateState = {
-                  status: 'success', step: 'health-check', fromVersion: last.fromVersion,
-                  toVersion: last.toVersion, startedAt: last.startedAt, completedAt: new Date().toISOString(), steps: [],
-                };
-                setProgress({ ...result, state: completed });
-                setVerificationTimedOut(false);
-                setDismissedOverlayKey(null);
-                if (followedRunRef.current) setReloadScheduled(true);
-              } else {
-                setProgress(result);
-                setVerificationTimedOut(true);
-              }
-            } catch {
-              setProgress(result);
-              setVerificationTimedOut(true);
-            }
-          } else {
-            setProgress(result);
-            setVerificationTimedOut(false);
-          }
-          return;
-        }
-        const key = resultKey(result.state);
-        const last = lastProgressRef.current;
-        if (!last || last.key !== key || last.step !== result.state.step) {
-          lastProgressRef.current = {
-            key, step: result.state.step, at: Date.now(), fromVersion: result.state.fromVersion,
-            toVersion: result.state.toVersion, startedAt: result.state.startedAt,
-          };
-          setVerificationTimedOut(false);
-          setDismissedOverlayKey((dismissed) => dismissed?.startsWith('check-failed:') ? null : dismissed);
-        }
-        setRestarting(result.state.step === 'restart' && result.state.status === 'running');
-        if (result.state.status === 'success' || result.state.status === 'failed') {
-          clearProgressPoll();
-          setRestarting(false);
-          setVerificationTimedOut(false);
-          setDismissedOverlayKey(null);
-        } else if (Date.now() - (lastProgressRef.current?.at ?? Date.now()) >= UPDATE_STALL_MS) {
-          setVerificationTimedOut(true);
-        } else {
-          setVerificationTimedOut(false);
-        }
+        observe(result.state);
+        if (result.state?.status === 'running') return;
+        clearProgressPoll();
+        if (result.state) return;
+        // The record is gone (kept for ten minutes after the end: this page slept). The version that answers is all there is to go by.
+        const health = await callApi('GET /api/health').catch(() => null);
+        setRunningVersion(health?.version ?? null);
+        setRecordGone(true);
       } catch {
-        // サーバー再起動の直前は一時的に到達不能になるため、エラーは無視して次回ポーリングに委ねる
-        if (Date.now() - (lastProgressReadAtRef.current ?? Date.now()) >= UPDATE_DISCONNECT_MS
-          || Date.now() - (lastProgressRef.current?.at ?? Date.now()) >= UPDATE_STALL_MS) {
-          setVerificationTimedOut(true);
-        }
+        // The hub does not answer while it restarts: the time goes on, and the next poll asks again.
+        setNow(Date.now());
       }
     }, PROGRESS_POLL_INTERVAL_MS);
-  }, [clearProgressPoll, fetchProgress]);
+  }, [clearProgressPoll, fetchProgress, observe]);
+
+  /** Follows a run that has not ended, and remembers that this browser did. */
+  const follow = useCallback((state: UpdateState) => {
+    const key = resultKey(state);
+    setRecordGone(false);
+    setFollowed(key);
+    setWatched(key);
+    observe(state);
+    try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
+    pollProgress();
+  }, [observe, pollProgress]);
 
   const checkNow = useCallback(() => {
     void fetchStatus();
   }, [fetchStatus]);
 
+  /** After a 202: follows the new run. A record that already says how it ended is shown as it is. */
+  const followStarted = useCallback(async () => {
+    const result = await fetchProgress();
+    if (!result.state) return;
+    follow(result.state);
+  }, [fetchProgress, follow]);
+
   const startUpdate = useCallback(async (): Promise<UpdateStartResult> => {
     const res = await callApiWithStatus('POST /api/system/update');
     if (res.status === 202) {
-      setDismissedOverlayKey(null);
-      followedRunRef.current = true;
-      const result = await fetchProgress();
-      if (result.state) {
-        const key = resultKey(result.state);
-        setWatchedResult(key);
-        lastProgressRef.current = { key, step: result.state.step, at: Date.now(), fromVersion: result.state.fromVersion, toVersion: result.state.toVersion, startedAt: result.state.startedAt };
-        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
-      }
-      pollProgress();
+      await followStarted();
       return { started: true };
     }
     return res.status === 409
       ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
       : { started: false, error: res.body.error };
-  }, [fetchProgress, pollProgress]);
+  }, [followStarted]);
 
   const fetchVersions = useCallback(async () => {
     setLoadingVersions(true);
@@ -316,26 +273,13 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const startUpdateToVersion = useCallback(async (version: string): Promise<UpdateStartResult> => {
     const res = await callApiWithStatus('POST /api/system/update', { body: { version } });
     if (res.status === 202) {
-      setDismissedOverlayKey(null);
-      followedRunRef.current = true;
-      const result = await fetchProgress();
-      if (result.state) {
-        const key = resultKey(result.state);
-        setWatchedResult(key);
-        lastProgressRef.current = { key, step: result.state.step, at: Date.now(), fromVersion: result.state.fromVersion, toVersion: result.state.toVersion, startedAt: result.state.startedAt };
-        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
-      }
-      pollProgress();
+      await followStarted();
       return { started: true };
     }
     return res.status === 409
       ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
       : { started: false, error: res.body.error };
-  }, [fetchProgress, pollProgress]);
-
-  const dismissOverlay = useCallback((key: string | null) => {
-    if (key !== null) setDismissedOverlayKey(key);
-  }, []);
+  }, [followStarted]);
 
   // Initial mount: fetch status, and check progress in case the page was reloaded mid-update
   // (overlay recovery — the update was already running before this session started).
@@ -346,23 +290,12 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       const result = await fetchProgress().catch(() => null);
       if (!result) return;
       if (result.state?.status === 'running') {
-        setDismissedOverlayKey(null);
-        followedRunRef.current = true;
-        const key = resultKey(result.state);
-        setWatchedResult(key);
-        lastProgressRef.current = { key, step: result.state.step, at: Date.now(), fromVersion: result.state.fromVersion, toVersion: result.state.toVersion, startedAt: result.state.startedAt };
-        lastProgressReadAtRef.current = Date.now();
-        try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
-        setRestarting(result.state.step === 'restart');
-        pollProgress();
-      } else if (result.state && (result.state.status === 'success' || result.state.status === 'failed')) {
+        follow(result.state);
+      } else if (result.state) {
         try {
           const key = resultKey(result.state);
-          if (localStorage.getItem(WATCHED_RESULT_KEY) === key) setWatchedResult(key);
-          if (localStorage.getItem(SEEN_RESULT_KEY) === `${result.state.status}:${key}`
-            || (result.state.status === 'success' && localStorage.getItem(WATCHED_RESULT_KEY) !== key)) {
-            setDismissedOverlayKey(`${result.state.status}:${key}`);
-          }
+          if (localStorage.getItem(WATCHED_RESULT_KEY) === key) setWatched(key);
+          if (localStorage.getItem(SEEN_RESULT_KEY) === `${result.state.status}:${key}`) setDismissed(`${result.state.status}:${key}`);
         } catch { /* localStorage unavailable */ }
       }
     })();
@@ -386,6 +319,17 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     };
   }, [clearProgressPoll]);
 
+  const ended = progress?.state && progress.state.status !== 'running' ? progress.state : null;
+  const succeeded = ended?.status === 'success' ? resultKey(ended) : null;
+  useEffect(() => {
+    if (succeeded === null) return;
+    // A hub that cannot be asked leaves the version unknown: nothing is shown, and the next load asks again.
+    void callApi('GET /api/health').then((health) => setRunningVersion(health.version), () => {});
+  }, [succeeded]);
+
+  const { view, reload } = decideUpdateView({ state: progress?.state ?? null, tracked, recordGone, runningVersion, followed, watched, dismissed, now });
+
+  useEffect(() => { if (reload) setReloadScheduled(true); }, [reload]);
   useEffect(() => {
     if (!reloadScheduled) return;
     const timer = setTimeout(() => window.location.reload(), RELOAD_DELAY_MS);
@@ -393,41 +337,21 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   }, [reloadScheduled]);
 
   // While an update is followed, the page is loaded again by itself: no notice about the version in between.
-  const updating = restarting || reloadScheduled || progress?.state?.status === 'running';
+  const updating = reloadScheduled || progress?.state?.status === 'running';
   useEffect(() => { setHubUpdating(updating); }, [updating]);
 
-  const effectiveState: SystemUpdateStatus | undefined = verificationTimedOut ? 'check-failed' : restarting ? 'restarting' : progress?.state?.status;
-  const finished = effectiveState === 'success' || effectiveState === 'failed' ? progress!.state! : null;
-
-  const succeeded = effectiveState === 'success' ? resultKey(finished!) : null;
-  useEffect(() => {
-    if (succeeded === null) return;
-    // A hub that cannot be asked leaves the version unknown: nothing is shown, and the next load asks again.
-    void callApi('GET /api/health').then((health) => {
-      setRunningVersion(health.version);
-      if (health.version === finished!.toVersion && watchedResult === succeeded && followedRunRef.current) setReloadScheduled(true);
-    }, () => {});
-  }, [succeeded, finished, watchedResult]);
-
-  // A success is told only while the hub runs the version it went to (it may have been put back since).
-  const overlayKey = finished
-    ? `${effectiveState}:${resultKey(finished)}`
-    : verificationTimedOut ? `check-failed:${lastProgressRef.current?.key ?? 'unknown'}`
-      : effectiveState ? `${effectiveState}:${lastProgressRef.current?.key ?? 'unknown'}` : null;
-  const showOverlay = overlayKey !== null && dismissedOverlayKey !== overlayKey && shouldShowOverlayForStatus(effectiveState)
-    && (effectiveState !== 'success' || (runningVersion === finished!.toVersion && watchedResult === resultKey(finished!)));
-
-  const shownResult = showOverlay && finished ? resultKey(finished) : null;
+  // A result that was seen is not brought up again by a later page.
+  const shownResult = view?.kind === 'success' || view?.kind === 'failed' ? view.key : null;
   useEffect(() => {
     if (shownResult === null) return;
     const remember = () => {
       if (document.visibilityState !== 'visible') return;
-      try { localStorage.setItem(SEEN_RESULT_KEY, `${finished!.status}:${shownResult}`); } catch { /* localStorage unavailable */ }
+      try { localStorage.setItem(SEEN_RESULT_KEY, shownResult); } catch { /* localStorage unavailable */ }
     };
     remember();
     document.addEventListener('visibilitychange', remember);
     return () => document.removeEventListener('visibilitychange', remember);
-  }, [shownResult, finished]);
+  }, [shownResult]);
 
   const canStart = status?.status === 'update-available' && status.runningTasks === 0;
   const channel = status?.channel ?? null;
@@ -437,8 +361,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     progress,
     loading,
     checking,
-    showOverlay,
-    verificationTimedOut,
+    view,
     reloading: reloadScheduled,
     canStart,
     channel,
@@ -450,7 +373,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     startUpdateToVersion,
     setChannel,
     fetchVersions,
-    dismissOverlay: () => dismissOverlay(overlayKey),
+    dismissOverlay: () => { if (view) setDismissed(view.key); },
   };
 
   return (
