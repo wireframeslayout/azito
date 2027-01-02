@@ -47,6 +47,8 @@ export interface RunAttempt {
   conflictFiles: string[];
   /** A person asked for the merge again. */
   remergeAsked: boolean;
+  /** A person asked for the fix to be made again, once they had moved what stood in its way. */
+  fixAgain: boolean;
   endedAt: string | null;
 }
 
@@ -61,15 +63,17 @@ const ITEM_COLUMNS = `id, run_step_id AS runStepId, seq, thread_id AS threadId, 
 const ATTEMPT_COLUMNS = `id, item_id AS itemId, number, kind, start_request_id AS startRequestId, child_run_id AS childRunId,
   base_commit AS baseCommit, merge_into AS mergeInto, merge_from AS mergeFrom, merged_commit AS mergedCommit,
   conflict_files AS conflictFiles,
-  remerge_asked AS remergeAsked, ended_at AS endedAt`;
+  remerge_asked AS remergeAsked, fix_again AS fixAgain, ended_at AS endedAt`;
 
 type ItemRow = Omit<RunItem, 'after'> & { afterJson: string };
-type AttemptRow = Omit<RunAttempt, 'conflictFiles' | 'remergeAsked'> & { conflictFiles: string | null; remergeAsked: number };
+type AttemptRow = Omit<RunAttempt, 'conflictFiles' | 'remergeAsked' | 'fixAgain'> & {
+  conflictFiles: string | null; remergeAsked: number; fixAgain: number;
+};
 
 const toItem = ({ afterJson, ...item }: ItemRow): RunItem => ({ ...item, after: JSON.parse(afterJson) as number[] });
 
-const toAttempt = ({ conflictFiles, remergeAsked, ...attempt }: AttemptRow): RunAttempt => ({
-  ...attempt, conflictFiles: conflictFiles === null ? [] : JSON.parse(conflictFiles) as string[], remergeAsked: remergeAsked === 1,
+const toAttempt = ({ conflictFiles, remergeAsked, fixAgain, ...attempt }: AttemptRow): RunAttempt => ({
+  ...attempt, conflictFiles: conflictFiles === null ? [] : JSON.parse(conflictFiles) as string[], remergeAsked: remergeAsked === 1, fixAgain: fixAgain === 1,
 });
 
 /** The id of the newest item a thread has been in, as a subquery; `threadId` is an SQL expression. */
@@ -233,6 +237,10 @@ export class SqliteRunItemRepository {
 
   setRemergeAsked(id: number): void {
     this.db.prepare('UPDATE run_item_attempts SET remerge_asked = 1 WHERE id = ?').run(id);
+  }
+
+  setFixAgain(id: number): void {
+    this.db.prepare('UPDATE run_item_attempts SET fix_again = 1 WHERE id = ?').run(id);
   }
 
   setMerged(id: number, commit: string): void {

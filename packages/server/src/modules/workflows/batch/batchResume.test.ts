@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowRunPreview, WorkflowRunRequest } from '@azito/contract';
-import { atWork, base, commit, head, parentDir, work, write } from '../../../app/testing/batchGit';
+import { atWork, base, commit, head, leftBy, parentDir, subDir, work, write } from '../../../app/testing/batchGit';
 import {
   assembleWithGit, childRuns, finish, item, itemOf, itemsOf, items, parentIs, parentRow, setUpBatch, startBatch, stateIs, sub,
   childRow, started, stubborn, tearDownBatch,
@@ -153,6 +153,40 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
     expect(childRuns(a)).toHaveLength(1);
     expect(fs.existsSync(path.join(dir, 'a.txt'))).toBe(true);
     expect(itemOf(run, a)).toMatchObject({ state: 'done', reason: null });
+  });
+
+  it('only merges again, without running it, what has nothing uncommitted but the accepted leftovers', async () => {
+    const { parent, a } = await takenIn();
+    const dir = parentDir({ taskId: parent, runId: childRuns(parent)[0].id });
+    git(dir, 'reset', '-q', '--hard', 'HEAD~1');
+    write(subDir(a), 'a.pyc', 'x');
+    expect(resumeOf(await previewOf(parent, [listed(a)]), a).verdict).toBe('continue');
+    leftBy(a, ['a.pyc']);
+
+    expect(resumeOf(await previewOf(parent, [listed(a)]), a)).toMatchObject({ verdict: 'merge' });
+    const run = await begin(parent, [listed(a)]);
+    await parentIs(run, 'done');
+    expect(childRuns(a)).toHaveLength(1);
+    expect(itemOf(run, a)).toMatchObject({ state: 'done', reason: null });
+  });
+
+  it('says on the parent what a sub-thread left out, on its item, in the step\'s summary, and once carried over', async () => {
+    const parent = newThread();
+    const a = sub(parent, 'a');
+    const run = await begin(parent, [listed(a)], 'new');
+    const dir = await atWork(a);
+    write(dir, 'new_source.py', 'x');
+    commit(dir, { 'a.txt': 'a\n' });
+    leftBy(a, ['new_source.py']);
+    await finish(a);
+    await parentIs(run, 'done');
+    const left = { total: 1, names: ['new_source.py'] };
+    const itemsShown = () => starter.progress(parent, run.runId).steps[0].items!;
+    expect(itemsShown()[0].left).toEqual(left);
+    expect(starter.progress(parent, run.runId).steps[0].partners[0].summary).toContain('1 file(s) were not committed when it pushed: "new_source.py"');
+    const again = await begin(parent, [listed(a)]);
+    await parentIs(again, 'done');
+    expect(starter.progress(parent, again.runId).steps[0].items![0]).toMatchObject({ state: 'carried', left });
   });
 
   it('has the person choose for a sub-thread that has been run by itself since', async () => {

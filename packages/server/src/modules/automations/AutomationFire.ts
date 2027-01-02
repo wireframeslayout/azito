@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { AutomationFireView } from '@azito/contract';
+import type { AutomationFireView, KeptWorktreeCode } from '@azito/contract';
 import { canonicalJson } from '../workflows/snapshot/fingerprint';
 
 /** The service and host an issue was read from. */
@@ -35,11 +35,26 @@ export interface FireInput {
   issue?: FireIssue;
 }
 
+/** Where the clearing of a finished fire's worktree stands. */
+export interface FireCleanup {
+  state: 'pending' | 'removing' | 'removed' | 'kept';
+  /** Why it was kept, and what that is about. */
+  code: KeptWorktreeCode | null;
+  detail: string | null;
+  /** The folder and the branch to be dropped with it, written before the removal begins. */
+  path: string | null;
+  branch: string | null;
+  /** When it became due. */
+  since: string;
+}
+
 /**
  * One time an automation runs. The state of its run is not copied here: a fire holds the way to the start, and what the
  * run came to once it has ended.
  */
-export interface AutomationFire extends Omit<AutomationFireView, 'issue' | 'unattendedAuthor' | 'trigger'> {
+export interface AutomationFire extends Omit<AutomationFireView, 'issue' | 'unattendedAuthor' | 'trigger' | 'worktree'> {
+  /** The clearing of its run's worktree; null for a fire whose worktree is not to be cleared by itself. */
+  cleanup: FireCleanup | null;
   automationId: number;
   /** Counts what a person has been asked to approve: the same fire asked again has a higher one. */
   rev: number;
@@ -70,9 +85,14 @@ function triggerOf({ kind, rerunOf, dueAt }: AutomationFire): AutomationFireView
   return dueAt === null ? 'issue' : 'schedule';
 }
 
+function worktreeView(cleanup: FireCleanup | null): AutomationFireView['worktree'] {
+  if (cleanup?.state === 'removed') return { state: 'removed' };
+  return cleanup?.state === 'kept' ? { state: 'kept', code: cleanup.code!, detail: cleanup.detail } : null;
+}
+
 export function fireView(fire: AutomationFire): AutomationFireView {
   const { id, number, kind, state, outcome, reason, reasonDetail, childThreadId, childThread, runId, cancelRequested, createdAt, endedAt, rerunOf, input } = fire;
   const issue = input.issue ? { number: input.issue.number, title: input.issue.title, author: input.author } : null;
   const unattendedAuthor = fire.unattendedAuthorId === null ? null : input.author;
-  return { id, number, kind, trigger: triggerOf(fire), state, outcome, reason, reasonDetail, childThreadId, childThread, runId, cancelRequested, createdAt, endedAt, issue, unattendedAuthor, rerunOf };
+  return { id, number, kind, trigger: triggerOf(fire), state, outcome, reason, reasonDetail, childThreadId, childThread, runId, cancelRequested, createdAt, endedAt, issue, unattendedAuthor, rerunOf, worktree: worktreeView(fire.cleanup) };
 }

@@ -4,13 +4,15 @@ import type { IServerTransport } from '../servers/transport/ServerTransport';
 
 import { hostPathFor } from '@azito/shared';
 import { FileOpsError } from '../../shared/fs/fileOps';
+import { MAX_COMMAND_TIMEOUT_MS } from '../../shared/exec/commandSpec';
 import { assertSafeBranch, assertNotOptionLike, assertGitPathArg, normalizeBranchRef } from './assertSafeGitArgs';
 import { resolveGitPath } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { bringToBase, leftoverBranch } from './leftoverBranch';
 import { keptFor, type KeptReason } from './keptReason';
 import { nestedWork } from './nestedWork';
-import { waitUntilFree } from './waitUntilFree';
+import { seeFolder, waitUntilFree } from './waitUntilFree';
+import { commitsOnlyHeadHeld } from './headOnlyCommits';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 import { baseBranchRef, namedBranchRef } from './namedBranchRef';
@@ -68,6 +70,7 @@ export class RemoteWorktreeService implements IWorktreeService {
       }
     }
 
+    let madeBranch = false;
     if (branchName) {
       const named = await namedBranchRef(this.transport, dir, branch);
       if (named?.where === 'local') {
@@ -91,6 +94,7 @@ export class RemoteWorktreeService implements IWorktreeService {
         this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', '--track', '-b', branch, worktreePath, named.ref]));
       } else {
         await this.addNewBranch(dir, branch, worktreePath, await this.startPoint(dir, baseBranch));
+        madeBranch = true;
       }
     } else {
       const start = await this.startPoint(dir, baseBranch);
@@ -98,6 +102,7 @@ export class RemoteWorktreeService implements IWorktreeService {
         this.assertWorktreeSuccess(await runGit(this.transport, dir, ['worktree', 'add', worktreePath, branch]));
       } else {
         await this.addNewBranch(dir, branch, worktreePath, start);
+        madeBranch = true;
       }
     }
 
@@ -107,7 +112,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     }
     await this.assertOnBranch(dir, worktreePath, branch);
 
-    return { path: worktreePath, branch, ...(keptAside !== undefined ? { keptAside } : {}) };
+    return { path: worktreePath, branch, madeBranch, ...(keptAside !== undefined ? { keptAside } : {}) };
   }
 
   /** Where a new branch starts: refused when the base is not a branch here or on `origin`. */
@@ -126,7 +131,7 @@ export class RemoteWorktreeService implements IWorktreeService {
   private async assertOnBranch(dir: string, worktreePath: string, branch: string): Promise<void> {
     const head = await runGit(this.transport, worktreePath, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode === 0 && head.stdout.trim() === `refs/heads/${branch}`) return;
-    const kept = await this.removeIfClean(dir, worktreePath);
+    const kept = await this.removeIfClean(dir, worktreePath, false);
     const left = kept === null ? '' : `. It was left at ${worktreePath}: ${kept.reason}`;
     throw new Error(`The new worktree is not on branch ${branch}${left}`);
   }
@@ -241,7 +246,21 @@ export class RemoteWorktreeService implements IWorktreeService {
     await runGit(this.transport, dir, ['worktree', 'prune']);
   }
 
-  async removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null> {
+  async forgetMissing(workingDir: string, worktreePath: string): Promise<'gone' | 'present'> {
+    const platform = this.transport.files().platform;
+    assertGitPathArg(platform, workingDir, 'workingDir');
+    assertGitPathArg(platform, worktreePath, 'worktreePath');
+    const dir = await this.realDirectory(workingDir);
+    if ((await seeFolder(this.transport.files(), worktreePath)).state !== 'gone') return 'present';
+    const api = hostPathFor(platform);
+    if ((await this.list(dir)).some((entry) => api.samePath(entry.path, worktreePath))) {
+      const removed = await runGit(this.transport, dir, ['worktree', 'remove', worktreePath]);
+      if (removed.exitCode !== 0) throw new Error(`git worktree remove failed: ${combinedOutput(removed).trim()}`);
+    }
+    return 'gone';
+  }
+
+  async removeIfClean(workingDir: string, worktreePath: string, branchStays: boolean): Promise<KeptReason | null> {
     const platform = this.transport.files().platform;
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertGitPathArg(platform, worktreePath, 'worktreePath');
@@ -251,11 +270,13 @@ export class RemoteWorktreeService implements IWorktreeService {
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode !== 0) return keptFor('not_on_branch', 'it is not on a branch');
-    const lost = await this.whatRemovalWouldLose(dir, target);
+    const lost = await this.whatRemovalWouldLose(dir, target)
+      ?? await commitsOnlyHeadHeld(this.transport, target, branchStays ? head.stdout.trim() : null);
     if (lost !== null) return lost;
     if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return keptFor('in_use', 'a process still has it open');
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
-    const removed = await runGit(this.transport, dir, ['worktree', 'remove', target]);
+    // Deleting a large ignored folder on a slow disk takes long, and one cut off half way leaves half a folder.
+    const removed = await runGit(this.transport, dir, ['worktree', 'remove', target], { timeoutMs: MAX_COMMAND_TIMEOUT_MS });
     if (removed.exitCode === 0) return null;
     const said = combinedOutput(removed).trim();
     return keptFor('git_refused', `git would not remove it: ${said}`, said);

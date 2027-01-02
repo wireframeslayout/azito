@@ -32,7 +32,8 @@
     "deleted": "削除しました",
     "waitingForStart": "始めている実行が止まるのを待っています",
     "openTerminal": "端末を開く",
-    "startNotStopped": "スレッド #{{thread}} の止めた実行は、{{server}} の窓「{{window}}」が閉じたと確かめられないため、削除していません。窓を閉じてから、もう一度試してください。"
+    "startNotStopped": "スレッド #{{thread}} の止めた実行は、{{server}} の窓「{{window}}」が閉じたと確かめられないため、削除していません。窓を閉じてから、もう一度試してください。",
+    "cleanupRunning": "作業フォルダーを片付けている途中です。少し待ってから、もう一度消してください。"
   },
   "planReview": {
     "required": "計画レビューが必要です",

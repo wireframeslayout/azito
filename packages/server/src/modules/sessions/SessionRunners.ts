@@ -19,7 +19,7 @@ import { RunnerSlots, type ScheduledConversation } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { startModeOf, type StartMode } from './startMode';
 import { SessionError, type Session, type SessionProblem } from './Session';
-import { ISOLATION_MASKED_ENV } from '../../shared/auth/isolationMaskedEnv';
+import { STEP_ENV } from './stepEnv';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { assertTrusted, type StartLocation, type StartLocationPolicy } from './StartLocationPolicy';
@@ -489,10 +489,20 @@ export class SessionRunners {
 
   /** The machine and folder of a conversation, as far as they are accepted now. */
   async locate(session: Session, locations: Pick<StartLocationPolicy, 'resolve'> = this.deps.locations): Promise<StartLocation> {
-    const location = await locations.resolve(session.projectId, session.serverName, session.cwd);
+    const location = await locations.resolve(session.projectId, session.serverName, session.cwd).catch(async (err: unknown) => {
+      // A conversation's folder that is gone (a run's worktree that was cleared away) is said as that.
+      if (err instanceof SessionError && err.code === 'outside_project' && await this.isFolderGone(session)) {
+        throw new SessionError(409, 'folder_removed', 'The working folder of this conversation has been removed: start a new conversation');
+      }
+      throw err;
+    });
     assertTrusted(this.deps.sessions, session.projectId, location.server.name, location.root);
     if (location.cwd !== session.cwd) throw new SessionError(409, 'folder_moved', 'The folder of this conversation now resolves to another place');
     return location;
+  }
+
+  private async isFolderGone({ projectId, serverName, cwd }: Session): Promise<boolean> {
+    return await this.deps.locations.registered(projectId, serverName).transport.files().stat(cwd) === null;
   }
 
   /** What is checked before a runner is started. Asked before a message is accepted, so that a refusal is an answer. */
@@ -674,7 +684,7 @@ export class SessionRunners {
         args: harness.launchArgs(current, mode, grant?.allowedTools ?? []),
         configDir: current.configDir,
         // A step must not have the key with which what it waits for is answered.
-        env: { ...this.deps.claudeEnv(server), ...(current.forStep && ISOLATION_MASKED_ENV) },
+        env: { ...this.deps.claudeEnv(server), ...(current.forStep && STEP_ENV) },
         launchSignature: harness.settings.signature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         schedulesUnknown: current.schedulesUnknown,

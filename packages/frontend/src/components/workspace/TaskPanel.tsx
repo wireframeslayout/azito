@@ -717,6 +717,7 @@ export default function TaskPanel({
     if (failure.kind === 'mux_driver_unavailable') showToast(t('tasks:actions.muxUnavailable'));
     else if (failure.kind === 'conversations_left') showToast(t('tasks:actions.conversationsLeft', { error: failure.message }));
     else if (failure.kind === 'start_not_stopped') showStartNotStopped(failure.window, t, showToast, onOpenInTerminal);
+    else if (failure.kind === 'cleanup_running') showToast(t('tasks:actions.cleanupRunning'), { error: true });
     else if (failure.kind === 'error') showToast(t('tasks:actions.mutationFailed', { error: failure.message }));
   }, [showToast, t, onOpenInTerminal]);
 

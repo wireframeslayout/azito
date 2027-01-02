@@ -1,5 +1,6 @@
 // Around a surface whose parts move (a sidebar, a sheet): a click lands on whatever is under the finger by then. A click
 // that comes to another control than the one pressed is stopped, and what was pressed is done instead, if it is still there.
+// Only what is within the surface in the document is its own: a dialog that is a child to React and drawn elsewhere is not.
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { CLICK_WAIT_MS } from './useHeldStill';
@@ -59,6 +60,7 @@ export function usePressedTarget() {
     onPointerDownCapture: (event: PointerEvent) => {
       if (event.isPrimary === false) return;
       forget();
+      if (!event.currentTarget.contains(event.target as Node)) return;
       const control = controlOf(event.target);
       press.current = { control, ...placeOf(control), x: event.clientX, y: event.clientY, by: event.pointerId };
     },
@@ -68,6 +70,7 @@ export function usePressedTarget() {
     onClickCapture: (event: MouseEvent) => {
       const before = press.current;
       forget();
+      if (!event.currentTarget.contains(event.target as Node)) return;
       const landed = controlOf(event.target);
       // No press was seen (assistive technology, a script, what is done below), or the click is on what was pressed.
       if (!before || landed === before.control) return;

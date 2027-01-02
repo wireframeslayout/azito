@@ -1028,7 +1028,7 @@ export class ExecuteTaskUseCase {
     }
     if (!worktree) return;
     try {
-      const kept = await this.getWorktreeService(worktree.server).removeIfClean(worktree.workingDir, worktree.path);
+      const kept = await this.getWorktreeService(worktree.server).removeIfClean(worktree.workingDir, worktree.path, false);
       if (kept) this.appendLog(started, unitId, 'command', { type: 'worktree_kept', path: worktree.path, message: kept.reason });
       else this.taskRepo.updateRun(started, { worktreePath: null, worktreeBranch: null });
     } catch (err) {

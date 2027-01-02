@@ -4,7 +4,7 @@ An automation is a workflow, what it works on and what starts it. One time it ru
 
 ## On the screen
 
-- **Make one**: press "New thread" ("New" on a phone) and choose "Automation", or press "Create an automation" in a project's Workflows tab or in a workflow's detail. Its thread opens, and it is off to begin with. What is half written is kept on the device.
+- **Make one**: press "New thread" ("New" on a phone) and choose "Automation", or press "Create an automation" in a project's Workflows tab or in a workflow's detail. Its thread opens, and it is off to begin with. What is half written is kept on the device. Where none of the project’s servers can be used, each is listed with why (another machine than the hub, isolated, no folder).
 - **Turn it on**: "Turn on" in the thread's header opens the check. When it runs, on what, which workflow, with which permissions and whether it pushes or opens a PR come first. Skill and module texts open in full. It cannot be turned on while there is a problem. The steps that wait for a person are listed there too. What differs from what you last turned on is listed under "Changed since you last turned it on"; where a difference cannot be shown, you are asked to read all of it again.
 - **Turn it off**: one press. You are asked whether to stop runs at work only when there are some.
 - **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
@@ -49,6 +49,52 @@ The subthreads of finished runs are not in the thread list (the list of runs lea
 - a terminal window is tied to it
 
 **Being unread does not keep one.** A failure or stop shows as "last run" on the automation's row. One that is not kept still stands under its automation while it is open.
+
+### Clearing working folders
+
+Each run makes a working folder (`<repository>/.worktrees/g2-<number>`) and a branch. **When the run ends done and nothing would be lost**, the hub clears both away and the row of the run says "The working folder was cleared away (no changes)". This covers every run of an automation: of a time, of an issue, tried and run again (also one that ended done because a person approved a failure). Workflows a person started, and the subthreads of a batch, are not cleared.
+
+It is cleared only when all of the following hold. Where one does not, or cannot be told, it stays and the row says why.
+
+- No uncommitted change, no untracked file and no ignored file of its own (`.env` and the like). **An ignored folder (`node_modules/` and the like) is taken to be what can be made again, and goes with its contents**
+- The branch holds no commit beyond the one the run started at (what the tip of the base branch holds is not counted: taking the base in by fast-forward adds none), and no pull request is on record. A commit made on no branch or reset away with `git reset --hard` (one in the reflog of the worktree's HEAD that no branch, tag or remote holds) keeps it, and so do more than 500 moves of HEAD and a reflog of HEAD that is missing or empty. **The same is looked at when the deletion of a thread or a project removes the folder**, except that the branch stays there, so a commit in the branch's reflog (what was there before an `amend`, a rebase or a `reset`) is not counted as lost; a commit made on no branch (detached) still keeps the folder
+- The base branch still holds the commit the run started at (it may have gone on; one that is gone or was made again keeps the folder)
+- The folder is still on the run's branch, with no other worktree or repository inside it (**inside an ignored folder, another repository is looked for in that folder and one level below only: a deeper one is not found and goes with it**)
+- Nobody is working there (a window, a conversation, a message to a step's conversation). On Windows, no process has it open
+
+The branch is deleted when the hub named it, made it for this run and it has not been sent to `origin` (one that was there before stays). The conversations stay (nothing more can be sent to them, as their folder is gone). A failed or stopped run keeps its folder so that it can be gone on with. A reason that may pass a moment later, such as a conversation at work, is looked at again for up to 10 minutes. If the hub goes away in the middle of a removal, or git fails half way, and what is left is not whole, it is not touched and the row says it is only partly removed. Once the folder is gone, the row says it was cleared.
+
+Where a folder renamed to see whether it is in use on Windows (`<folder>.in-use-check`) cannot be renamed back, it is kept and that path is shown. Close what has it open and give it its name again (the hub also tries every minute).
+
+An automation one of whose folders is being cleared away is not deleted: wait a moment and delete it again.
+
+#### Clearing the folders that are left
+
+Above the list of runs is the number of working folders of ended runs that are still there (nothing is shown for 0). Runs from before this version are not cleared by themselves, but are counted.
+
+1. Press the row of the run to open its thread and look at it. If it can go, **delete the thread**: "Delete Task" in the task details of the current screen (Settings → Screen; the new screen cannot delete a thread yet). With uncommitted changes and the like the app refuses and says why. The branch stays.
+2. With git, in the repository: look with `git -C <folder> status --ignored`, then `git worktree remove <folder>` (without `--force`) and `git branch -d <branch>`.
+
+##### With changes or commits you do not want
+
+`git worktree remove` refuses a folder with changes. Discard **only what you have looked at and do not want**, then remove it.
+
+```sh
+git -C <folder> status --ignored                # what is there
+git -C <folder> restore --staged --worktree .   # discard changes to tracked files
+git -C <folder> clean -n -d                     # what untracked would go, folders too
+git -C <folder> clean -f -d                     # delete untracked files
+rm <folder>/.env                                # ignored files one by one
+git worktree remove <folder>
+```
+
+`git branch -d` refuses a branch with commits (they are merged nowhere). Use `git branch -D <branch>` only once you are sure you do not want them.
+
+##### When it says it is only partly removed
+
+Look at what is left, move out what you need, **delete the folder by hand**, then run `git worktree prune` and `git branch -d <branch>` in the repository.
+
+**Do not run `git -C <folder> …` in a folder that has lost its `.git`.** git then works on the repository around it, and `restore` or `clean` would discard that repository's work. Check that `<folder>/.git` exists first.
 
 ## Approval of issues
 

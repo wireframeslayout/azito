@@ -7,7 +7,7 @@ import { readBatchReason, readReason } from './reasonText';
 it('takes the words of the hub off and leaves what somebody wrote', () => {
   expect(readReason('stopped_by_user')).toEqual({ words: ['stopped_by_user'], quoted: '' });
   expect(readReason('stopped_by_user; no_report: I could not finish; sorry')).toEqual({ words: ['stopped_by_user', 'no_report'], quoted: 'I could not finish; sorry' });
-  expect(readReason('max_retries: error: broken: runner_lost')).toEqual({ words: ['max_retries', 'error'], quoted: 'broken: runner_lost' });
+  expect(readReason('max_retries: error: broken: runner_lost')).toEqual({ words: ['max_retries', 'error', 'broken'], quoted: 'runner_lost' });
   expect(readReason('The tests fail: see the log')).toEqual({ words: [], quoted: 'The tests fail: see the log' });
 });
 
@@ -32,4 +32,10 @@ it('puts the branch a pull request could not be opened into into the sentence', 
     words: ['push_unverifiable', 'pr_base_missing'], quoted: '', numbers: { pr_base_missing: 'release/1.0' },
   });
   for (const locale of [ja, en]) expect(locale.workflow.reason.pr_base_missing).toContain('{{n}}');
+});
+
+it('reads none of the names of files as words of the hub', () => {
+  expect(readBatchReason('merge_check: sub_uncommitted: by_hand, carried: x<U+003B> merge_failed')).toEqual({
+    words: ['merge_check', 'sub_uncommitted'], quoted: 'by_hand, carried: x<U+003B> merge_failed', main: 'sub_uncommitted',
+  });
 });

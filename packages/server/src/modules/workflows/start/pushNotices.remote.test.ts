@@ -119,6 +119,10 @@ describe('who opens the pull request', () => {
 
   it('says nothing of it for a run without a PR, or where none can be opened', async () => {
     originAt('/srv/repo.git');
+    // With a key the hub asks the registered repository itself, which the folder may be pushed on to.
+    expect(await pushNotices(snapshotOf(registered), deps())).toEqual([{ code: 'pr_uncertain', stepId: 'push', registeredOnly: true }]);
+    expect(await said()).toEqual(['pr_not_possible']);
+    hasKey = false;
     expect(await said(registered)).toEqual(['pr_not_possible']);
     expect(await said({ ...registered, task: { workingDirectory: null, skipPr: true } } as unknown as Partial<RunTarget>)).toEqual([]);
   });

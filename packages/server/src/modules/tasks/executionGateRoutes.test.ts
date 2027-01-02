@@ -11,7 +11,6 @@ import { ExecutionGateDeniedError } from './execution/ExecutionGate';
 import { TaskOriginationService } from './origination/TaskOriginationService';
 import { TaskTempFiles } from '../../shared/os/taskTempFiles';
 import { noAutomation } from '../../app/testing/noAutomation';
-import { UNGUARDED_FOLDERS } from './testing/unguardedFolders';
 
 // Covers Issue #328's client-facing surface on the tasks routes: input_trust
 // must never be settable from a request body (only server-side code paths —
@@ -204,8 +203,8 @@ function makeOpts(existingTask: Task): { opts: WithTaskKeyedRepo<TasksRouteOptio
     }),
     scopedAuthEnabled: true,
     taskTempFiles: new TaskTempFiles('/tmp', 'linux'),
-    folders: UNGUARDED_FOLDERS,
     threadArchiveService: {} as TasksRouteOptions['threadArchiveService'],
+    taskCleanupService: {} as TasksRouteOptions['taskCleanupService'],
     stopStepRuns: async () => [],
     threadGate: {} as TasksRouteOptions['threadGate'],
     threadConversations: { adoptLoose: () => 0 },

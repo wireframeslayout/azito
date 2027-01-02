@@ -93,9 +93,9 @@ beforeEach(async () => {
     reader: new FakeIssues(), projectRepo, issues: new SqliteAutomationIssueRepository(db), warn: () => undefined,
   });
   const preview = new AutomationPreview({ ...sources, baseline });
-  const { fires, runner, issues } = fireParts(newWorld(), preview);
+  const { fires, runner, cleanup, issues } = fireParts(newWorld(), preview);
   const service = new AutomationService({
-    repo, fires, runner, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
+    repo, fires, runner, cleanup, threads, gate, projectRepo, workflowLoader, gitProvider, auditLog, notificationBus: { emit: () => undefined },
     preview, issues, baseline, now: () => Date.now(),
   });
   app = Fastify();

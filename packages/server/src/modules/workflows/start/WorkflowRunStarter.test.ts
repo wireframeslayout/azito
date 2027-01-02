@@ -21,7 +21,7 @@ import { recoverRuns } from '../steps/recovery/recoverRuns';
 import { SqliteStepsRunStore } from '../steps/SqliteStepsRunStore';
 import {
   announced, asked, attach, begin, codes, execution, executing, failAnnouncing, fixture, flag, git, handedOver, harness, newThread, profiles, release, report, rowOf,
-  rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill, removeWorktree,
+  rows, runCount, runs, setUp, starter, statusOf, tearDown, threads, WORKFLOW, worktreeOf, writeSkill, removeWorktree, whileTrustIsAsked,
 } from '../../../app/testing/workflowStartHarness';
 import workflowRunRoutes from './workflowRunRoutes';
 
@@ -219,6 +219,25 @@ describe('WorkflowRunStarter', { timeout: 120_000 }, () => {
     expect(codes(await starter.preview(threadId, asked({ workspace: 'continue' })))).toEqual(['worktree_missing']);
     expect(codes(await starter.preview(threadId, asked()))).toEqual(['branch_exists']);
     expect(codes(await starter.preview(threadId, asked({ workBranch: branch })))).toEqual([]);
+  });
+
+  it('starts nothing to go on in a folder that was cleared away while the start was being checked', async () => {
+    const threadId = newThread();
+    const first = await begin(threadId);
+    await handedOver(first.id, 'plan');
+    const worktree = worktreeOf(first.id);
+    await execution.runner.stop({ taskId: threadId, runId: first.id });
+    const preview = await starter.preview(threadId, asked({ workspace: 'continue' }));
+    // The trust of the folder is asked twice while the run is made up, and once more right before it is written down.
+    let asks = 0;
+    whileTrustIsAsked(() => {
+      asks += 1;
+      if (asks === 3) runs.forgetWorktree(threadId, worktree);
+    });
+
+    await expect(starter.start(threadId, { ...asked({ workspace: 'continue' }), fingerprint: preview.fingerprint!, requestId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'worktree_missing' });
+    expect(runCount(threadId)).toBe(1);
   });
 
   it('stops the run of a thread that is archived, and starts no next step', async () => {

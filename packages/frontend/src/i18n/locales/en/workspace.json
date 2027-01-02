@@ -1495,7 +1495,10 @@
       "pr_not_possible": "origin is a folder on this machine. The step “{{step}}” can push, but no PR can be opened.",
       "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR.",
       "pr_by_hub": "The hub opens the pull request after the step “{{step}}” (an existing one is used).",
-      "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository."
+      "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository.",
+      "pr_registered_only": "origin is a folder on this machine. The step “{{step}}” pushes there. The hub can open a PR only if the work branch is in the registered repository too.",
+      "pr_by_hub_if_possible": "If one can be opened, the hub opens it after the step “{{step}}” (or uses the one already there).",
+      "pr_by_agent_if_possible": "If one can be opened, the AI opens it in the step “{{step}}”. The hub has no key to this repository."
     },
     "outcome": {
       "running": "Running",
@@ -1585,7 +1588,12 @@
         "defaultBranch": "Pull request into: the default branch of the repository",
         "previous": "The earlier PR is used, and keeps its target.",
         "ifOpen": "A PR that is already open is used, and keeps its target."
-      }
+      },
+      "filled": {
+        "previous": "This is the request of the run before.",
+        "draft": "This is the request you were writing, not that of the run before."
+      },
+      "profileGone": "The profile of the run before, “{{name}}”, is not there any more. Choose one."
     },
     "run": {
       "tab": "Workflow",
@@ -1611,7 +1619,9 @@
       "reason": "Reason",
       "openItem": "Open the confirmation",
       "pressedChanged": "It changed. Press again.",
-      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed."
+      "prOtherBase": "PR #{{number}} goes into {{base}} (the check showed {{shown}}). Its target was not changed.",
+      "newer": "A newer run, #{{number}}, is there.",
+      "openNewer": "Show it"
     },
     "kept": {
       "title": "Worktrees were kept",
@@ -1631,7 +1641,13 @@
       "unconfirmed": "Kept: it was never confirmed as this task's worktree.",
       "check_failed": "Kept: the check failed: {{detail}}",
       "in_use_elsewhere": "Kept because it is used elsewhere ({{detail}}).",
-      "own_window_open": "The window “{{detail}}” of this task is open. Close it, then delete."
+      "own_window_open": "The window “{{detail}}” of this task is open. Close it, then delete.",
+      "has_commits": "Kept because its branch holds commits ({{detail}}).",
+      "has_pull_request": "Kept because a pull request is on record ({{detail}}).",
+      "conversation_at_work": "Kept because a conversation is at work.",
+      "partly_removed": "It is only partly removed. Look at what is left, delete the folder by hand, then run git worktree prune in the repository ({{detail}}).",
+      "moved_aside": "Kept because the folder could not be renamed back. Close what has it open, then give it its name again ({{detail}}).",
+      "loose_commits": "Kept because it holds commits that are on no branch ({{detail}}). Give them a branch if you want them, otherwise delete it with git worktree remove."
     },
     "problem": {
       "thread_archived": "The thread is archived. Restore it first.",
@@ -1707,7 +1723,8 @@
       "item_choice_required": "Choose what to do with the earlier work.",
       "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
       "item_choice_invalid": "That choice is not possible now.",
-      "repository_not_registered": "Not an issue of this project's repositories."
+      "repository_not_registered": "Not an issue of this project's repositories.",
+      "folder_being_removed": "The working folder is being removed. Wait a moment and start again."
     },
     "level": {
       "beside": "Side by side",
@@ -1768,7 +1785,14 @@
       "pushed_elsewhere": "What was pushed to is not the registered repository: this branch there does not have the commit checked out.",
       "pr_create_invalid": "The pull request was not accepted ({{n}}). Check the target branch and the registered repository.",
       "pr_url_missing": "The answer about the pull request had no URL.",
-      "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”."
+      "pr_base_missing": "The branch {{n}} the pull request was to go into is not in the registered repository. Bring the branch back, or open the pull request by hand, then choose “I did it — check again”.",
+      "read_only_changed": "A step that was not to write changed the worktree. A change made by a person in the same worktree shows up here too.",
+      "push_only_new_files": "There is no commit, only new files that are not committed: {{n}}. If they are part of the work, git add, commit and push them from the worktree, then check again.",
+      "failed": "It failed.",
+      "interrupted": "It was interrupted.",
+      "broken": "The conversation broke, so the result is not known.",
+      "done": "A report of being done came.",
+      "question": "A question came."
     },
     "threads": "Sub-threads",
     "runsEach": "Runs “{{workflow}}” for each sub-thread",
@@ -1858,7 +1882,8 @@
         "item_run_active": "A sub-thread has a run of its own at work.",
         "batch_interrupted": "The batch was interrupted.",
         "waiting_to_stop": "Waiting for sub-threads to stop:",
-        "nothing_merged": "Nothing was taken in."
+        "nothing_merged": "Nothing was taken in.",
+        "fix_blocked_by_untracked": "Untracked files lie where the merge writes:"
       },
       "next": {
         "insufficient_resources": "It starts by itself once there is room. Stop other work to hurry it.",
@@ -1876,11 +1901,11 @@
         "no_changes": "Nothing to do.",
         "by_hand": "Nothing to do.",
         "carried": "Nothing to do.",
-        "would_overwrite": "Move or commit those files in the parent folder, then choose “Merge again”.",
+        "would_overwrite": "In the parent’s folder, move, delete or commit those files, then choose “Merge again”.",
         "identity_missing": "Set git config user.name and user.email in the parent folder, then choose “Merge again”.",
         "unsupported_branch_name": "Merge and commit in the parent folder, then choose “Merge again”.",
         "parent_moved": "Check the history in the parent folder; if it is right, choose “Merge again”.",
-        "merge_leftovers": "Clear them from the parent folder, then choose “Merge again”.",
+        "merge_leftovers": "In the parent’s folder, delete or commit the files that were left, then choose “Merge again”.",
         "server_unsupported": "Choose “Skip and go on”, then merge it by hand later.",
         "worktree_missing": "Restore the parent folder, then choose “Merge again”.",
         "sub_worktree_missing": "Restore the folder, or choose “Have the AI redo it”. The registration of a removed folder is tidied up for you.",
@@ -1888,9 +1913,9 @@
         "sub_branch_changed": "Put it back on its branch, then choose “Merge again”.",
         "operation_in_progress": "Finish or abort it in the parent folder, then choose “Merge again”.",
         "sub_operation_in_progress": "Finish or abort it there, then choose “Merge again”.",
-        "parent_uncommitted": "Commit them in the parent folder, then choose “Merge again”.",
+        "parent_uncommitted": "In the parent’s folder, commit those files or restore them, then choose “Merge again”.",
         "sub_not_done": "Check the run, then choose “Have the AI redo it”.",
-        "sub_uncommitted": "Commit them in the sub-thread’s folder, then choose “Merge again”.",
+        "sub_uncommitted": "In the sub-thread’s folder, add those files to .gitignore, delete them or commit them, then choose “Merge again”.",
         "sub_changed": "Look at the sub-thread’s folder; if it is right, choose “Merge again”.",
         "fix_without_merge": "Merge the parent branch and commit in the sub-thread’s folder, then choose “Merge again”.",
         "merge_unexpected": "Check the history in the parent folder, then choose “Merge again”.",
@@ -1911,7 +1936,8 @@
         "batch_interrupted": "Go on from where it stopped.",
         "waiting_to_stop": "Wait until they stop. Open the sub-thread to check.",
         "start_refused_retrying": "It is tried again automatically.",
-        "nothing_merged": "To try some of them again, use “Go on from here”."
+        "nothing_merged": "To try some of them again, use “Go on from here”.",
+        "fix_blocked_by_untracked": "In the sub-thread’s folder, delete or move those files, then choose “Have the AI redo it”. The conflict fix is run again."
       },
       "openResumed": "Open the run that went on",
       "asksBatch": "The batch asks about it",
@@ -1987,6 +2013,7 @@
         "each_other": "Each: {{workflow}} ({{count}} steps)",
         "fix_one": "On conflict: {{workflow}} ({{count}} step)",
         "fix_other": "On conflict: {{workflow}} ({{count}} steps)",
+        "maybePr": "No PR for each sub-thread. The one for the whole may not be possible.",
         "uncheckedPr": "The hub checks no PR. The agent may open one."
       },
       "issues": {
@@ -2017,6 +2044,7 @@
       "foot": {
         "onePr": "one PR at the end",
         "noPr": "no PR",
+        "maybePr": "the PR may not be possible",
         "uncheckedPr": "PR not checked by the hub"
       },
       "footSeparator": " · ",
@@ -2026,12 +2054,33 @@
       "reused": "Using the sub-thread that is already there.",
       "notRun": "Your rewritten request will not run as it is. Choose “Do again” to run it.",
       "toLook_one": "{{count}} thing has to be looked at.",
-      "toLook_other": "{{count}} things have to be looked at."
+      "toLook_other": "{{count}} things have to be looked at.",
+      "goneUnlinked": "No longer waiting for them: {{names}}"
     },
     "push": {
       "checking": "Checking the push",
       "pr_not_checked": "The pull request was not checked",
       "accepted_unchecked": "Counted as done without a check"
+    },
+    "files": {
+      "changed": "Changed files ({{n}})",
+      "changedNext": "For an untracked file, add it to .gitignore or delete it. To keep it, commit it.",
+      "tooMany": "Not all of them can be remembered, so approving does not keep them all from stopping the run again.",
+      "changedAgain": "Files you approved before changed again ({{n}})",
+      "added": "Changes added during this step (files: {{n}})",
+      "addedNote": "Files changed by commits made after this step began.",
+      "left": "Files left out ({{n}})",
+      "leftNote": "They are untracked and in no commit. The files are still there.",
+      "rest": "Show {{n}} more",
+      "more": "and {{n}} more",
+      "branch": "Branch: {{from}} → {{to}}",
+      "commit": "Commit: {{from}} → {{to}}",
+      "none": "none",
+      "changedApprove": "If they are fine as they are, approve: these untracked files will not stop the run again.",
+      "leftHow": "If one should have been in, run git add -- <file> in the worktree, commit and push (for a sub-thread of a batch, copy it into the parent’s folder and commit there).",
+      "leftHowParent": "If one should have been in, copy it into the parent’s folder (the batch’s branch) and commit it, or send the review of the batch back and have it added.",
+      "folder": "{{path}} ({{n}} files)",
+      "leftAtPush": "Files not committed when the sub-thread pushed ({{n}})"
     }
   }
 }

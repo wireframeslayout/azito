@@ -1,3 +1,4 @@
+import type { SqliteDatabase } from '../../../shared/db/Database';
 import { createHash } from 'crypto';
 import type { BatchCandidate, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import { batchProgress, type BatchProgressDeps } from '../batch/batchProgress';
@@ -37,6 +38,7 @@ import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'> & BatchCandidateDeps['threads'];
+  db: SqliteDatabase;
   /** Folders being removed. */
   folders: { assertStays(serverName: string, folder: string): void };
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
@@ -124,7 +126,7 @@ export class WorkflowRunStarter {
       if (now.preview.fingerprint !== fingerprint) {
         throw new WorkflowRunError(409, 'workflow_changed', 'What would run is not what was shown', now.preview);
       }
-      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId }, hash, basis);
+      return this.launch(threadId, { snapshot, fingerprint, serverName, requestId, defaultProfile: request.defaultProfile }, hash, basis);
     });
   }
 
@@ -151,7 +153,7 @@ export class WorkflowRunStarter {
       if (found) refuse(found);
       const [changed] = await preparedProblems(task, { ...prepared, snapshot }, this.deps);
       if (changed) refuse(changed);
-      return this.launch(threadId, { ...prepared, snapshot }, hash, basis, beforeCreate);
+      return this.launch(threadId, { ...prepared, snapshot, defaultProfile: null }, hash, basis, beforeCreate);
     });
   }
 
@@ -182,7 +184,9 @@ export class WorkflowRunStarter {
    * rested on (`startBasis`).
    */
   private async launch(
-    threadId: number, { snapshot, fingerprint, serverName, requestId }: Omit<PreparedRun, 'projectId'>, hash: string, basis: string,
+    threadId: number,
+    { snapshot, fingerprint, serverName, requestId, defaultProfile }: Omit<PreparedRun, 'projectId'> & { defaultProfile: string | null },
+    hash: string, basis: string,
     beforeCreate?: () => StartProblem | null,
   ): Promise<RunSummary> {
     // The last thing waited for: the trust of the folder is the one thing `startBasis` cannot read again.
@@ -196,6 +200,10 @@ export class WorkflowRunStarter {
     // A batch takes a sub-thread without its lock: looked at again here, where nothing is awaited before the write.
     assertNotOwnedByBatch(threadId, this.deps.runs.batchOwner(threadId, requestId));
     const { continues, branches, server, task } = snapshot.target;
+    // A folder of a finished run may be cleared away while the start is being checked, which holds no lock of the thread.
+    if (continues && this.deps.runs.lastWorktree(threadId)?.path !== continues.path) {
+      refuse(problem('worktree_missing', `${continues.path} is not a worktree of this repository any more`, continues.path));
+    }
     // A run is not begun in a folder that is being removed.
     for (const folder of [task.workingDirectory || server.workingDirectory, continues?.path]) {
       if (folder) this.deps.folders.assertStays(serverName, folder);
@@ -206,6 +214,7 @@ export class WorkflowRunStarter {
       serverName,
       baseBranch: branches.base!,
       worktree: continues ?? null,
+      defaultProfile,
       request: { id: requestId, hash },
       snapshot: { content: JSON.stringify(snapshot), fingerprint },
     });
@@ -255,6 +264,7 @@ export class WorkflowRunStarter {
       workflowName: snapshot?.workflow.name ?? null,
       workflowLabel: snapshot?.workflow.label ?? null,
       request: snapshot?.target.task.description ?? null,
+      defaultProfile: this.deps.runs.startProfile(run),
       worktreePath: summary.worktreePath,
       branch: summary.worktreeBranch,
       prUrl: summary.prUrl,
@@ -342,6 +352,7 @@ export class WorkflowRunStarter {
         fingerprint: startable ? hashRunSnapshot(startable.snapshot) : null,
         workflow: described.workflow,
         steps: described.steps,
+        pushes: described.pushes,
         ...(described.batch && { batch: resumedView(described.batch, resumed!) }),
         target: targetView(
           target, described.uncommittedFiles, task.skipPr,

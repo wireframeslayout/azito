@@ -13,6 +13,8 @@ import { hostPathFor } from '@azito/shared';
 import { assertDirectoryContained } from '../../../git/PathContainment';
 import { normalizeBranchRef } from '../../../git/assertSafeGitArgs';
 import { baseCommitProblem } from '../../../git/baseCommit';
+import { runGit } from '../../../git/runGit';
+import type { WorktreeInfo } from '../../../git/IWorktreeService';
 import { taskResourceName } from '../../../../shared/resourceNames';
 import type { StepStart } from '../StepRuntime';
 import type { StepPlace } from './stepPrompt';
@@ -150,7 +152,22 @@ export class StepWorkspace {
       // Nothing left there: the place is let go of. What a cut-off creation left stays written down, to be looked at.
       if (planned !== null && await files.stat(planned.path) === null) this.writeClaim(request.run, null);
     });
+    await this.writeStart(request, made);
     return { path: made.path, branch: made.branch };
+  }
+
+  /**
+   * What the worktree just made started from, before anything has worked in it: the commit it is at, which tells later
+   * whether the run committed, and whether its branch was made for it. Without them nothing is cleared away by itself.
+   */
+  private async writeStart({ run, server }: TaskWorktreeRequest, { path, madeBranch }: WorktreeInfo): Promise<void> {
+    const head = await runGit(this.deps.transportFactory.getTransport(server), path, ['rev-parse', '--verify', 'HEAD']);
+    if (head.exitCode !== 0) {
+      this.deps.warn(`[steps] run ${run.runId}: the commit its worktree was made from could not be read`);
+      return;
+    }
+    writeStepsRun(this.deps.db, run, () => this.deps.db.prepare('UPDATE runs SET worktree_base_commit = ?, worktree_made_branch = ? WHERE id = ?')
+      .run(head.stdout.trim(), madeBranch ? 1 : 0, run.runId));
   }
 
   /**

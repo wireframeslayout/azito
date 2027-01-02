@@ -1,3 +1,5 @@
+import type { SqliteDatabase } from '../../../shared/db/Database';
+import { leftOfWorktree } from '../steps/stepFiles';
 import type { WorkflowRunProgress } from '@azito/contract';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
 import type { ITaskRepository } from '../../tasks/Task';
@@ -14,6 +16,7 @@ import type { RunAttempt, RunItem, SqliteRunItemRepository } from './SqliteRunIt
 type ItemProgress = NonNullable<WorkflowRunProgress['steps'][number]['items']>[number];
 
 export interface BatchProgressDeps {
+  db: SqliteDatabase;
   items: Pick<SqliteRunItemRepository, 'list' | 'get' | 'origin' | 'latestAttempt' | 'attempts'>;
   runs: Pick<SqliteRunRepository, 'list' | 'findByStartRequest'>;
   tasks: Pick<ITaskRepository, 'findThreadTask'>;
@@ -74,6 +77,7 @@ function progressOf(item: RunItem, at: ChildAt, standing: BatchStanding, deps: B
     attempt: attempt && !carried ? { number: attempt.number, kind: attempt.kind } : null,
     run: run ? { id: run.id, number: run.number } : null,
     mergedCommit: broughtNothing ? null : attempt?.mergedCommit ?? null,
+    left: attempt?.childRunId ? leftOfWorktree(deps.db, attempt.childRunId) : null,
     current: at.current,
     unstopped: item.endedAt === null && overdue && !isItemStopped(item, deps),
     waitingItem: asked ? { source: 'run_item', id: String(item.id) } : at.waitingItem,
@@ -84,7 +88,7 @@ function progressOf(item: RunItem, at: ChildAt, standing: BatchStanding, deps: B
 function deletedItem({ threadId, title, after }: SnapshotBatchItem): ItemProgress {
   return {
     threadId, title, state: 'deleted', archived: false, reason: null, after, attempt: null, run: null, mergedCommit: null,
-    current: null, unstopped: false, waitingItem: null,
+    left: null, current: null, unstopped: false, waitingItem: null,
   };
 }
 

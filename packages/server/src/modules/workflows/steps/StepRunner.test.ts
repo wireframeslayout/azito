@@ -337,6 +337,22 @@ describe('StepRunner', () => {
     expect(runRow(run).status).toBe('phase_review');
   });
 
+  it('stops the partners at work without waiting for the process behind a confirmation to end', async () => {
+    const run = makeRun([step('a', [], { confirm: true }), step('b')]);
+    await runner.begin(run);
+    const [a, b] = (db.prepare('SELECT id FROM run_steps ORDER BY id').all() as Array<{ id: number }>).map((row) => row.id);
+    await runner.onEnd(a, done);
+    expect(states()).toEqual(['a#1.0:confirm', 'b#1.0:running']);
+    const ending = gate();
+    runtime.onRelease = async (rowId) => { if (rowId === a) await ending.wait; };
+
+    const stopped = runner.stop(run);
+
+    await vi.waitFor(() => expect(runtime.cancels).toEqual([b]));
+    ending.open();
+    await expect(stopped).resolves.toEqual([]);
+  });
+
   it('stops: what waits is cancelled, a later end is only kept, and nothing follows', async () => {
     const run = makeRun([step('a'), step('b', ['a']), step('c', [], { confirm: true })]);
     await runner.begin(run);
@@ -939,7 +955,7 @@ describe('StepRunner: evaluate', () => {
 
 describe('StepRunner: a read-only step that changed files', () => {
   const CHANGED = '書かないステップがファイルを変えた: a.ts';
-  const changed = (): void => { runtime.changes = async () => CHANGED; };
+  const changed = (): void => { runtime.changes = async () => ({ reason: CHANGED, files: {}, untracked: null }); };
   const baseline = (run: RunRef) => (db.prepare('SELECT read_only_baseline AS b FROM runs WHERE id = ?').get(run.runId) as { b: string | null }).b;
   const TAKEN = { serverName: 'local', cwd: '/w', state: { head: null, branch: 'main', files: {} }, flagged: [] };
   const take = (run: RunRef) => db.prepare('UPDATE runs SET read_only_baseline = ? WHERE id = ?').run(JSON.stringify(TAKEN), run.runId);

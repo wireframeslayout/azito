@@ -211,7 +211,12 @@ test.describe('on a phone', () => {
     const { automations } = await get<{ automations: { id: number; name: string }[] }>('/automations');
     const made = automations.find((automation) => automation.name === '朝の見回り')!;
 
-    // A run is added while a finger is down on a row: the row pressed is the one opened.
+    // A finished run that changed nothing has had its folder cleared away, and says so.
+    await backToThread(page, made.threadId);
+    for (const number of [1, 2, 3]) await expect(row(page, number)).toContainText('作業フォルダーは片付けました（変更なし）', { timeout: 120_000 });
+    await expect(list(page)).not.toContainText('残っている作業フォルダー');
+
+    // A run is added, ends and has its folder cleared while a finger is down on a row: the row pressed is the one opened.
     const pressed = row(page, 3).locator('button.fire-row-main');
     await pressed.scrollIntoViewIfNeeded();
     const box = (await pressed.boundingBox())!;
@@ -222,6 +227,10 @@ test.describe('on a phone', () => {
     await post(`/automations/${made.id}/trial`, { issue: 5, fingerprint: preview.fingerprint, requestId: randomUUID() });
     await expect(page.getByRole('button', { name: '新しい回があります' })).toBeVisible();
     await expect(row(page, 5)).toHaveCount(0);
+    await expect.poll(async () => (await get<{ fires: { number: number; worktree: { state: string } | null }[] }>(`/automations/${made.id}/fires`))
+      .fires.find((fire) => fire.number === 5)?.worktree?.state, { timeout: 120_000 }).toBe('removed');
+    // Longer than the screen waits between two reads.
+    await page.waitForTimeout(2_000);
     expect((await pressed.boundingBox())!.y).toBe(box.y);
     await shot(page, 'phone-arrived');
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

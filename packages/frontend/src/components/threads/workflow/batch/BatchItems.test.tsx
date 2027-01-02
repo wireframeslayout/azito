@@ -12,7 +12,7 @@ vi.mock('../../../../hooks/useToast', () => ({ useToast: () => ({ showToast: moc
 
 const item = (threadId: number, state: BatchItem['state'], more: Partial<BatchItem> = {}): BatchItem => ({
   threadId, title: `sub ${threadId}`, state, archived: false, reason: null, after: [], attempt: null, run: null, mergedCommit: null,
-  current: null, unstopped: false, waitingItem: null, ...more,
+  current: null, unstopped: false, waitingItem: null, left: null, ...more,
 });
 
 const steps = (items: BatchItem[]) => [{
@@ -67,7 +67,9 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   expect(screen.getByText('Waiting for a free place')).toBeInTheDocument();
   expect(screen.getByText('Done before')).toBeInTheDocument();
   expect(screen.getByText('The sub-thread has uncommitted changes.', { exact: false })).toBeInTheDocument();
-  expect(screen.getByText('Commit them in the sub-thread’s folder, then choose “Merge again”.')).toBeInTheDocument();
+  expect(screen.getByText('In the sub-thread’s folder, add those files to .gitignore, delete them or commit them, then choose “Merge again”.')).toBeInTheDocument();
+  // The names of the files in the way are read without opening anything.
+  expect(screen.getByText('a.txt').closest('details')).toBeNull();
   expect(screen.getByText('something_new: as written')).toBeInTheDocument();
   // Which of the two asks is said in words; the button is the same.
   expect(screen.getByText('The sub-thread’s run asks something')).toBeInTheDocument();
@@ -80,6 +82,24 @@ it('says what each waits for and why, and asks for answers of the two kinds in t
   fireEvent.click(screen.getByRole('button', { name: /#3/ }));
   // With the run the row is about in front.
   expect(mocks.openThread).toHaveBeenCalledWith({ threadId: 3, title: 'sub 3', showRun: 31, focus: true });
+});
+
+it('names on the row what a sub-thread left out, carried over or not, with what to do about it', () => {
+  render(tree([item(1, 'carried', { left: { total: 7, names: ['new_source.py'] } }), item(2, 'done')]));
+  expect(screen.getByText('Files not committed when the sub-thread pushed (7)')).toBeInTheDocument();
+  expect(screen.getByText('new_source.py').closest('details')).toBeNull();
+  expect(screen.getByText('and 6 more')).toBeInTheDocument();
+  expect(screen.getByText(/copy it into the parent’s folder/)).toBeInTheDocument();
+});
+
+it('says nothing of copying a file into the parent where the file stands in the way of the fix', () => {
+  render(tree([item(1, 'confirm', {
+    reason: 'child_failed: fix_blocked_by_untracked: cache.log', left: { total: 14, names: ['src.py'], folders: [{ path: '__pycache__/', count: 13 }] },
+  })]));
+  expect(screen.getByText('__pycache__/ (13 files)')).toBeInTheDocument();
+  expect(screen.queryByText(/copy it into the parent/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/and \d+ more/)).not.toBeInTheDocument();
+  expect(screen.getByText(/The conflict fix is run again/)).toBeInTheDocument();
 });
 
 it('folds many finished ones away, and keeps them unfolded when read again', () => {

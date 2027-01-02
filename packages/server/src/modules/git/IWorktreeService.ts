@@ -6,6 +6,8 @@ import type { WorktreeEntry } from './parseWorktreePorcelain';
 export interface WorktreeInfo {
   path: string;
   branch: string;
+  /** The branch did not exist before: this creation made it. */
+  madeBranch: boolean;
   /** Where the previous folder of this task was moved, because it held uncommitted changes. */
   keptAside?: string;
 }
@@ -27,8 +29,14 @@ export interface IWorktreeService {
   /**
    * Removes a worktree that holds nothing not committed, and no commit a branch does not; its branch stays. Resolves
    * with why it was left where it is, or null when it is gone.
+   * `branchStays`: the caller never drops the branch, so commits its record holds are not lost with the worktree.
    */
-  removeIfClean(workingDir: string, worktreePath: string): Promise<KeptReason | null>;
+  removeIfClean(workingDir: string, worktreePath: string, branchStays: boolean): Promise<KeptReason | null>;
+  /**
+   * Takes a worktree whose folder is gone out of git's list. `present`: there is something at the path, and nothing was
+   * done.
+   */
+  forgetMissing(workingDir: string, worktreePath: string): Promise<'gone' | 'present'>;
   /** `recorded` is what the task's record says it already has: the only folder and branch that may be replaced. */
   create(workingDir: string, taskId: number, taskSlug: string, baseBranch: string, branchName: string | undefined, recorded: RecordedWorktree, rules?: WorktreeRules): Promise<WorktreeInfo>;
   list(workingDir: string): Promise<WorktreeEntry[]>;

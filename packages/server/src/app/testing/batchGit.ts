@@ -47,5 +47,13 @@ export const takeHeadAsKnown = (run: RunRef): void => {
   harness.db.prepare('UPDATE run_steps SET batch_head = ? WHERE run_id = ?').run(head(parentDir(run)), run.runId);
 };
 
+/** As a step that is done leaves it: untracked files it left out, or that a person approved. */
+export const leftBy = (threadId: number, names: string[], files: object = { left: { total: names.length, names } }): void => {
+  const { id } = childRuns(threadId).at(-1)!;
+  const updated = harness.db.prepare('UPDATE run_steps SET files = ?, untracked_files = ? WHERE run_id = ?')
+    .run(JSON.stringify(files), JSON.stringify(names), id);
+  if (updated.changes === 0) throw new Error(`Run ${id} has no step`);
+};
+
 /** The base the parent's branch starts from, committed before a batch is started. */
 export const base = (files: Record<string, string>): string => commit(fixture.project, files, 'base');

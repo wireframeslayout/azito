@@ -178,7 +178,7 @@ describe('StepWorkspace.ensureWorktree', { timeout: 120_000 }, () => {
     const target = { ...snapshot.target, branches: { ...snapshot.target.branches, baseCommit } };
     const threadId = threads.create({ title: 'Another', projectId: 1 }).id;
     const run = runs.startSteps(threadId, {
-      serverName: 'local', baseBranch: 'main', worktree: null, request: { id: randomUUID(), hash: 'h' },
+      serverName: 'local', baseBranch: 'main', worktree: null, defaultProfile: null, request: { id: randomUUID(), hash: 'h' },
       snapshot: { content: JSON.stringify({ ...snapshot, target }), fingerprint },
     });
     return { run, target };
