@@ -110,4 +110,10 @@ test('puts a conversation and a file side by side, and brings both back after a 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(titles(page, '左のタブ')).toHaveCount(1);
   await expect(titles(page, '右のタブ')).toHaveCount(1);
+
+  // Narrowed again, to the conversation by way of the list: what was written on the left is there.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name: /^スレッド/ }).click();
+  await page.getByRole('region', { name: 'スレッドの一覧' }).getByRole('treeitem').first().click();
+  await expect(composer(page)).toHaveValue('左の書きかけ');
 });
