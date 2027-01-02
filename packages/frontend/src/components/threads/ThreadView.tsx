@@ -9,7 +9,6 @@ import type { ContextMenuItem } from '../ContextMenu';
 import { useCloseAfterBack } from '../frame/next/mobile/useCloseAfterBack';
 import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 import ReadScopeGate from '../ReadScopeGate';
-import { ShownCardsContext } from '../chat/requests/shownCards';
 import AutomationBar from '../automations/AutomationBar';
 import FireList from '../automations/fires/FireList';
 import { useThreadAutomation } from '../automations/useThreadAutomation';
@@ -33,7 +32,6 @@ import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
 import { useOfferedActions } from './useOfferedActions';
 import { useShownActions } from './useShownActions';
-import { useShownCards } from './useShownCards';
 import { useShownRun } from './useShownRun';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
@@ -130,8 +128,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
   });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
   useShownActions({ threadId, isRead: !!data, tabs, showActions, onActionsShown });
-  const cards = useShownCards();
-  useOfferedActions({ threadId, tabs, conversation: compose.front ? null : shown, cards, isReady: !!data && isVisible && !gone, root });
+  useOfferedActions({ threadId, tabs, conversation: compose.front ? null : shown, isReady: !!data && isVisible && !gone, root });
   // The header has "back". Before it is drawn, and where the thread cannot be shown, a narrow screen draws a bar with it.
   const hidesRow = !!data && !(gone && tabs.items.length <= 1);
   useEffect(() => {
@@ -269,9 +266,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
-        <ShownCardsContext.Provider value={cards.report}>
-          <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
-        </ShownCardsContext.Provider>
+        <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
       </ThreadActivityContext.Provider>
     </div>
   );

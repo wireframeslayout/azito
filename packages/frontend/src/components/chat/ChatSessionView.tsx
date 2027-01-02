@@ -7,6 +7,7 @@ import { useMessagingView } from '../messages/panel/useMessagingView';
 import { Button, Notice } from '../ui';
 import ChatComposer from '../transcript/ChatComposer';
 import ChatSurface from '../transcript/ChatSurface';
+import WaitingBand from '../transcript/WaitingBand';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
 import { deriveContextHistory } from '../transcript/inputHistory';
 import { NO_OLDER_ENTRIES } from '../transcript/TranscriptLog';
@@ -207,8 +208,6 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
       <SessionActivity
         detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh}
         capabilities={capabilities} stopSchedules={stopSchedules}
-        // Not while a subagent's conversation covers it.
-        onScreen={isVisible && subagents.selected === null}
       />
     )
     : undefined;
@@ -267,6 +266,19 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
           notice={(
             <>
               <HandoffRefusal handoff={handoff} />
+              {/* The card that answers is under the current conversation: an earlier record only says so. */}
+              {earlier !== null && (
+                <WaitingBand
+                  waiting={!inCli && session.activity === 'waiting'}
+                  label={t('conversations.waiting')}
+                  action={t('conversations.goToCurrent')}
+                  onGo={() => {
+                    setEarlier(null);
+                    // The button goes with the band: the keyboard goes to the conversation's heading.
+                    bodyRef.current!.closest('.chat-session')?.querySelector<HTMLElement>('[data-chat-focus-fallback]')?.focus();
+                  }}
+                />
+              )}
               {!inCli && !session.archivedAt && <SessionSchedules session={session} stop={stopSchedules} />}
               {/* What is on screen stays; only what follows it cannot be read. */}
               {failureText && !feed.loading && !feed.error && !feed.notFound && (
