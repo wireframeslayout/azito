@@ -10,6 +10,7 @@ import {
   draftOfAnswer, isBlankNote, noteLeft, onceLeft, outdatedDraft, reboundTo, saysNothing, withAnswer, withChoice, withComment,
   withoutConfirmations, writtenHere, type Binding,
 } from './draftAnswer';
+import type { ListKind } from './listModel';
 
 /** Why an answer of a row was not sent, or could not be taken back. */
 export type RowNote =
@@ -70,7 +71,9 @@ export interface ActionState {
    * An item another screen asked the list of a thread to open, kept until it is listed or a read made for it (`read`) has
    * not found it. Not saved.
    */
-  openRequest: { key: string; threadId: number; read: number } | null;
+  openRequest: { key: string; threadId: number; read: number; /** Of the list of one kind inside a thread. */ list?: ListKind } | null;
+  /** The one of the lists on screen that says what happened, so that it is said once. */
+  announcer: number | null;
   /** The number of the read `list` came from. */
   listSeq: number;
 }
@@ -113,7 +116,7 @@ function withoutUndoneFailures(notes: Record<string, RowNote>, list: WaitingRead
 export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setItem'>) {
   let state: ActionState = {
     list: null, error: null, drafts: loadDraftsOnOpen(storage, saysNothing), held: {}, notes: {}, sending: {}, acting: {}, outcomes: {},
-    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null, listSeq: 0,
+    elsewhere: 0, details: {}, detailErrors: {}, opened: {}, left: {}, saveFailed: false, announcement: null, openRequest: null, listSeq: 0, announcer: null,
   };
   /** The reads of each detail are numbered, so that an older answer does not take the place of a newer one. */
   const detailReads: Record<string, { asked: number; taken: number }> = {};
@@ -121,6 +124,8 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   let reread: () => number = () => 0;
   const sentAt = new Map<string, number>();
   const listeners = new Set<() => void>();
+  const announcers: number[] = [];
+  let announcersMade = 0;
   /** Closes the item the list on screen shows over itself. */
   let closeShown: (() => void) | null = null;
   /** The browser did not take a write: what it has is behind what is here. */
@@ -312,11 +317,24 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     },
     setDraft,
     announce,
-    requestOpen: (item: { source: string; id: string }, threadId: number) => {
+    requestOpen: (item: { source: string; id: string }, threadId: number, list?: ListKind) => {
       // The list may not know of it yet.
-      update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, read: reread() } });
+      update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, list, read: reread() } });
     },
     takeOpenRequest: () => update({ openRequest: null }),
+    /** A list on screen: the one that has been there longest says what happened. */
+    joinAnnouncers: (): { id: number; leave: () => void } => {
+      const id = ++announcersMade;
+      announcers.push(id);
+      update({ announcer: announcers[0] });
+      return {
+        id,
+        leave: () => {
+          announcers.splice(announcers.indexOf(id), 1);
+          update({ announcer: announcers[0] ?? null });
+        },
+      };
+    },
     /** Says how the item a list shows over itself is closed, for what is outside the list; returns what takes that back. */
     setCover: (close: () => void) => {
       closeShown = close;

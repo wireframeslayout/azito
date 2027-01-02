@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { useContext } from 'react';
 import ActionsTab from '../../../actions/ActionsTab';
+import { countWaiting } from '../../../actions/waitingCount';
 import { browserTabKey } from '../../../../lib/browserGroup';
 import { isValidTerminalRef, terminalRefDisplayLabel } from '../../../../lib/terminalRef';
 import ChatTab from '../../../chat/ChatTab';
@@ -40,6 +41,7 @@ const text: Guard = (value) => typeof value === 'string' && value !== '';
 const count: Guard = (value) => Number.isInteger(value) && (value as number) > 0;
 const optional = (guard: Guard): Guard => (value) => value === undefined || guard(value);
 const flag: Guard = (value) => typeof value === 'boolean';
+const oneOf = (values: readonly string[]): Guard => (value) => values.includes(value as string);
 const source: Guard = (value) => value === 'folder' || value === 'storage';
 const place: Guard = (value) => {
   const saved = asRecord(value);
@@ -89,6 +91,8 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
       sessionId={data.sessionId}
       showRun={data.showRun}
       onRunShown={() => setData({ threadId: data.threadId, showRun: undefined })}
+      showActions={data.showActions}
+      onActionsShown={() => setData({ threadId: data.threadId, showActions: undefined })}
       isVisible={isVisible}
       onSelectSession={(sessionId) => setData({ threadId: data.threadId, sessionId })}
       onTitle={setTitle}
@@ -251,6 +255,19 @@ function ActionsBody({ data, isVisible, setHidesRow }: TabBodyProps<TabData['act
   return <ActionsTab threadId={data.threadId} isVisible={isVisible} onCover={setHidesRow} />;
 }
 
+const threadActionsId = (data: TabData['thread-actions']): string => `thread-actions:${data.threadId}:${data.list}`;
+
+function ThreadActionsBody({ data, isVisible }: TabBodyProps<TabData['thread-actions']>) {
+  return <ActionsTab threadId={data.threadId} only={data.list} isVisible={isVisible} />;
+}
+
+/** "Confirmations 6": the number the list of the tab has. One that could not be counted is not said to be none. */
+function threadActionsTitle({ threadId, list }: TabData['thread-actions'], _saved: string | null, { t, waiting }: TabTitleContext): string {
+  const count = waiting ? countWaiting(waiting.items, list, threadId) : 0;
+  const unknown = !waiting || (count === 0 && (waiting.unavailable.length > 0 || waiting.total > waiting.items.length));
+  return unknown ? t(`workspace:actions.kind.${list}Unknown`) : t(`workspace:actions.kind.${list}`, { count });
+}
+
 function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']>) {
   return (
     <ReadScopeGate>
@@ -353,7 +370,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
-    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count) }),
+    parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count), showActions: optional(oneOf(['confirm', 'todo'])) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
     threadOf: (data) => data.threadId,
@@ -446,6 +463,20 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     closeConfirm: () => null,
     closable: true,
     level: 'screen',
+  },
+  'thread-actions': {
+    parse: shape<TabData['thread-actions']>({ threadId: count, list: oneOf(['confirm', 'todo']) }),
+    idOf: threadActionsId,
+    watchedId: threadActionsId,
+    threadOf: () => null,
+    renameServer: (data) => data,
+    title: threadActionsTitle,
+    icon: ({ list }) => ({ name: list === 'confirm' ? 'question' : 'tasks' }),
+    Body: ThreadActionsBody,
+    // What was chosen is kept: nothing is lost by closing.
+    closeConfirm: () => null,
+    closable: true,
+    level: 'thread',
   },
   conversations: {
     parse: shape<TabData['conversations']>({ threadId: count }),

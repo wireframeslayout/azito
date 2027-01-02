@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import type { TFunction } from 'i18next';
 import type { LayoutNode } from '../../../../hooks/paneLayoutTree';
+import type { WaitingRead } from '../../../actions/actionTypes';
+import type { ListKind } from '../../../actions/listModel';
 import type { ThreadSummary } from '../../../../hooks/useThreads';
 import type { ChatSession } from '../../../chat/sessionTypes';
 import type { ScopeFilter, WikiView } from '../../../settings/wiki/wikiTypes';
@@ -37,7 +39,7 @@ export interface TabData {
   /** A conversation, or (without `sessionId`) the project's list of them. */
   chat: { projectId: number; sessionId?: number };
   /** A thread, with the conversation last looked at in it. */
-  thread: { threadId: number; sessionId?: number; /** Asked for with the tab, and taken off once done. */ showRun?: number };
+  thread: { threadId: number; sessionId?: number; /** Asked for with the tab, and taken off once done. */ showRun?: number; /** Likewise. */ showActions?: ListKind };
   file: { serverName: string; path: string; projectId?: number; line?: number };
   'storage-file': { projectId: number; filename: string; originalName: string };
   /**
@@ -64,6 +66,8 @@ export interface TabData {
   git: { threadId: number; projectId?: number; serverName?: string; path?: string; outside?: boolean };
   /** What waits to be decided: all of it, or what is of one thread and its sub-threads. */
   actions: { threadId?: number };
+  /** What waits to be decided of one kind, of a thread and its sub-threads, inside its own tabs only. */
+  'thread-actions': { threadId: number; list: ListKind };
   /** The fires of a thread's automation, inside its own tabs only. */
   'automation-fires': { threadId: number };
   /** The conversations of a thread, inside its own tabs only. */
@@ -164,6 +168,8 @@ export interface TabTitleContext {
   /** The listed threads, likewise. */
   threads: readonly ThreadSummary[];
   projects: readonly { id: number; name: string }[];
+  /** Everything that waits for the user; null before it is read, and where it may not be. */
+  waiting: WaitingRead | null;
 }
 
 /** Where a kind of tab may be: among the screen's own tabs only, inside a thread only, or both. */

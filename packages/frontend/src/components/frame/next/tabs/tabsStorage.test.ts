@@ -17,6 +17,7 @@ const SAMPLES: { [K in TabKindName]: TabData[K] } = {
   diff: { serverName: 'local', path: '/work', baseBranch: 'main', projectId: 1 },
   git: { threadId: 612, projectId: 1, serverName: 'local', path: '/work' },
   actions: { threadId: 612 },
+  'thread-actions': { threadId: 612, list: 'confirm' },
   conversations: { threadId: 612 },
   'thread-archive': {},
   activity: { threadId: 612 },
@@ -132,7 +133,7 @@ describe('what this version cannot read', () => {
 describe('the tab of a browser', () => {
   it('is named by its page, or "Browser" when the page has no title', () => {
     const { title } = kindFor({ kind: 'browser' });
-    const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [] };
+    const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [], waiting: null };
     expect(title(SAMPLES.browser as never, 'Docs', context)).toBe('Docs');
     expect(title(SAMPLES.browser as never, '', context)).toBe('workspace:frame.next.browser.title');
   });
@@ -251,7 +252,7 @@ describe('the tab of a project', () => {
     });
   });
   const { parse, idOf, renameServer, title, listed } = kindFor({ kind: 'project' });
-  const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }] };
+  const context = { t: ((key: string) => key) as never, chats: [], threads: [], projects: [{ id: 1, name: 'alpha' }], waiting: null };
 
   it('is one for each project and one for all of them', () => {
     expect(idOf({ projectId: 1 } as never)).toBe('project:1');

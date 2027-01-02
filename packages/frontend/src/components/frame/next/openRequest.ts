@@ -1,3 +1,4 @@
+import type { ListKind } from '../../actions/listModel';
 import type { IssueTarget } from '../../threads/newThreadDraft';
 import { matchPath } from 'react-router-dom';
 import { paths, projectIdOfPath } from '../../../paths';
@@ -27,6 +28,8 @@ export interface ThreadRequest {
   sessionId?: number;
   /** A run of the thread to be brought to the front of it. */
   showRun?: number;
+  /** What waits in the thread, of one kind, to be brought to the front of it. */
+  showActions?: ListKind;
   title?: string | null;
   /** The keyboard goes to the tab: what asked for it is gone. */
   focus?: boolean;

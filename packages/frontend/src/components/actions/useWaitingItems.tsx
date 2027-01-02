@@ -78,6 +78,14 @@ export function useOptionalActionStore(): ActionStore | null {
   return useContext(ActionStoreContext);
 }
 
+const noSubscription = () => () => {};
+
+/** What waits, as last read; null before the first read and outside the provider. */
+export function useWaitingList(): WaitingRead | null {
+  const store = useOptionalActionStore();
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, () => store?.getState().list ?? null);
+}
+
 export function useActionStore(): ActionStore {
   const store = useContext(ActionStoreContext);
   if (!store) throw new Error('useActionStore is used outside WaitingItemsProvider');

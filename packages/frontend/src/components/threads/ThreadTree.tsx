@@ -12,6 +12,7 @@ import { useChatSessions } from '../../hooks/useChatSessions';
 import { useThreads } from '../../hooks/useThreads';
 import { useWorkspaceCatalog } from '../../hooks/useWorkspaceCatalog';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
+import { useWaitingList } from '../actions/useWaitingItems';
 import AutomationRowDetail from './AutomationRowDetail';
 import { isGlobalPagePath } from '../../paths';
 import { useOpenThread } from '../frame/next/useOpenThread';
@@ -23,9 +24,10 @@ import ThreadListLoading from './ThreadListLoading';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
 import ThreadSectionHeading from './ThreadSectionHeading';
-import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
+import { actionCounts, buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
 import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting, waitingInAll } from './threadSignals';
 import { useThreadRowMenu, type RowTarget } from './useThreadRowMenu';
+import { useViewedOpen } from './useViewedOpen';
 import { useViewedRun } from './useViewedRun';
 import { useTreeKeys } from './useTreeKeys';
 import './threadTree.css';
@@ -95,6 +97,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const { allProjects } = useWorkspaceCatalog();
   const openThread = useOpenThread();
   const { open, setOpen } = useOpenThreads();
+  const waiting = useWaitingList();
   const [limit, setLimit] = useState(first);
   const { still, pressed, handlers: stillHandlers } = useHeldStill();
   const [usingKeys, setUsingKeys] = useState(false);
@@ -107,6 +110,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   /** The row whose archiving was chosen, and its place: the focus goes near it once it has left. */
   const leaving = useRef<{ key: string; index: number } | null>(null);
   const rowsRef = useRef<ThreadRowModel[]>([]);
+  const openActions = (row: Extract<ThreadRowModel, { kind: 'actions' }>) => {
+    setUsingKeys(false);
+    openThread({ threadId: row.node.thread.id, title: row.node.thread.title || null, showActions: row.list });
+    onOpen?.();
+  };
   const openRow = ({ kind, threadId, sessionId, title }: RowTarget) => {
     // What was asked for is on its way: the arrows hold the order no longer.
     setUsingKeys(false);
@@ -125,9 +133,10 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     return projectId === undefined ? all : all.filter((node) => node.thread.projectId === projectId);
   }, [threads, viewedRun, chats, projectId]);
   const sources = useMemo(() => markSources(entries, finishedEntries), [entries, finishedEntries]);
+  const counts = useMemo(() => actionCounts(tree, waiting?.items ?? []), [tree, waiting]);
   const totals = useMemo(() => new Map(tree.map((node) => [node.thread.id, totalSignals(node, sources)])), [tree, sources]);
   /** Another one whenever there is something new to show. */
-  const changed = useMemo(() => ({ tree, sources }), [tree, sources]);
+  const changed = useMemo(() => ({ tree, sources, counts }), [tree, sources, counts]);
   // An open menu holds the list too, and is not a list left alone.
   const stir = useRestingHold((still || usingKeys) && !menu.isOpen, changed, pressed, useCallback(() => setRests((n) => n + 1), []));
   const projectNames = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
@@ -144,10 +153,12 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     || isViewed(node)
     || placed?.has(threadKey(node.thread.id)) === true);
   const shown = [...threadsShown, ...tree.filter((node) => node.thread.automation)];
-  const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
+  const groups = useKeptPlaces(rowGroups(shown, placed, counts), placed !== null, view);
   const more = placed ? drawn.current.more : threadsListed.length - threadsShown.length;
   const apart = sections !== undefined;
-  const rows = threadRows(groups, open, more > 0 ? 1 : 0, apart);
+  const viewedTop = tree.find((node) => node.thread.id === viewed.threadId || node.children.some((child) => child.thread.id === viewed.threadId))?.thread.id ?? null;
+  const viewedOpen = useViewedOpen(viewedTop, viewedTop !== null && (counts.get(viewedTop)?.length ?? 0) > 0, placed !== null);
+  const rows = threadRows(groups, viewedOpen.opened === null ? open : new Set([...open, viewedOpen.opened]), more > 0 ? 1 : 0, apart);
   rowsRef.current = rows;
   const staleShown = placed ? drawn.current.stale : stale;
   // The same for the same input, so it can be noted while drawing.
@@ -170,7 +181,8 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     (projectId === null ? t('frame.next.threads.crossProject') : projectNames.get(projectId) ?? '');
 
   const rowAt = (key: string) => rows.find((row) => row.key === key && !row.gone);
-  const targetOf = (row: ThreadRowModel): RowTarget => (row.kind === 'chat'
+  /** A row of what waits stands for no thread or conversation of its own: it has no menu. */
+  const targetOf = (row: Exclude<ThreadRowModel, { kind: 'actions' }>): RowTarget => (row.kind === 'chat'
     ? {
       key: row.key, kind: 'chat', threadId: row.node.thread.id, sessionId: row.chat.id,
       title: row.chat.title ?? t('chat:untitled', { number: row.chat.number }), batch: null,
@@ -180,6 +192,7 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const toggle = (key: string) => {
     const row = rowAt(key);
     if (row?.kind !== 'thread' || !row.expandable) return;
+    viewedOpen.toggled(row.node.thread.id, !row.expanded);
     setOpen(row.node.thread.id, !row.expanded, complete ? new Set(threads.map((thread) => thread.id)) : null);
   };
   const activate = (key: string) => {
@@ -192,14 +205,15 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
       sayGone();
       return;
     }
-    openRow(targetOf(row));
+    if (row.kind === 'actions') openActions(row);
+    else openRow(targetOf(row));
   };
   const showMenu = (key: string, anchor: HTMLElement) => {
     // "More" is no thread.
     if (key === MORE_KEY) return;
     const row = rowAt(key);
-    if (row) menu.openUnder(targetOf(row), anchor);
-    else sayGone();
+    if (!row) sayGone();
+    else if (row.kind !== 'actions') menu.openUnder(targetOf(row), anchor);
   };
   // A click that landed on something else than what was pressed: what was pressed is done, if it is still there.
   const guard = usePressGuard((_clicked, pressed) => {
@@ -239,9 +253,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     const common = {
       ...keysOf(row.key).itemProps(row.key),
       quietMenu: apart,
-      ...(row.gone ? {} : menu.rowProps(targetOf(row))),
-      onMenu: row.gone ? undefined : (anchor: HTMLElement) => showMenu(row.key, anchor),
-      menuPress: row.gone ? undefined : pressValue('menu', `menu/${row.key}`),
+      ...(row.gone || row.kind === 'actions' ? {} : {
+        ...menu.rowProps(targetOf(row)),
+        onMenu: (anchor: HTMLElement) => showMenu(row.key, anchor),
+        menuPress: pressValue('menu', `menu/${row.key}`),
+      }),
       level: row.level,
       posinset: row.posinset,
       setsize: row.setsize,
@@ -250,6 +266,17 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
       onClick: () => activate(row.key),
       'data-press': pressValue(row.gone ? 'gone' : 'row', `open/${row.key}`),
     };
+    if (row.kind === 'actions') {
+      return (
+        <ThreadRow
+          key={row.key}
+          {...common}
+          title={t(`actions.kind.${row.list}Unknown`)}
+          icon={<span className="thread-row-waiting" aria-hidden="true"><Icon name={row.list === 'confirm' ? 'question' : 'tasks'} size={14} /></span>}
+          mark={!row.gone && <span className="thread-row-count">{row.count}</span>}
+        />
+      );
+    }
     if (row.kind === 'chat') {
       const signals = chatSignals(row.chat, sources);
       return (

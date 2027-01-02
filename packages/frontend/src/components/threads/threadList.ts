@@ -1,3 +1,6 @@
+import type { WaitingItem } from '../actions/actionTypes';
+import type { ListKind } from '../actions/listModel';
+import { countWaiting } from '../actions/waitingCount';
 import type { ChatSession } from '../chat/sessionTypes';
 import type { ThreadSummary } from '../../hooks/useThreads';
 
@@ -17,21 +20,29 @@ interface RowPosition {
   setsize: number;
 }
 
+/** What of one kind waits in a thread and its sub-threads: a row of its own under the thread. */
+export interface ActionCount {
+  list: ListKind;
+  count: number;
+}
+
 export type ThreadRowModel = RowPosition & (
   | { kind: 'thread'; key: string; gone: boolean; node: ThreadNode; parent: ThreadNode | null; expandable: boolean; expanded: boolean }
   | { kind: 'chat'; key: string; gone: boolean; node: ThreadNode; chat: ChatSession }
+  | ({ kind: 'actions'; key: string; gone: boolean; node: ThreadNode } & ActionCount)
 );
 
-/** A row in the form `useKeptPlaces` keeps: a thread (`chat` null) or a conversation of it. */
+/** A row in the form `useKeptPlaces` keeps: a thread (`chat` and `actions` null), a conversation of it, or what waits in it. */
 interface PlacedRow {
   key: string;
   /** It left the list while the rows were held, and stands where it was. */
   gone: boolean;
   node: ThreadNode;
   chat: ChatSession | null;
+  actions: ActionCount | null;
 }
 
-/** The rows that stand side by side: the threads, one thread's subthreads, or its conversations. */
+/** The rows that stand side by side: the threads, one thread's subthreads, its conversations, or what waits in it. */
 interface RowGroup {
   id: string;
   rows: PlacedRow[];
@@ -44,6 +55,14 @@ export const MORE_THREADS = 50;
 
 export const threadKey = (id: number): string => `t:${id}`;
 export const chatKey = (id: number): string => `c:${id}`;
+const actionsKey = (id: number, list: ListKind): string => `a:${id}:${list}`;
+
+/** What waits in each of the threads, the kinds with nothing left out. */
+export function actionCounts(nodes: readonly ThreadNode[], items: readonly WaitingItem[]): Map<number, ActionCount[]> {
+  return new Map(nodes.map(({ thread }) => [thread.id, (['confirm', 'todo'] as const)
+    .map((list) => ({ list, count: countWaiting(items, list, thread.id) }))
+    .filter(({ count }) => count > 0)]));
+}
 
 const byMoved = (a: ThreadNode, b: ThreadNode): number => b.movedAt.localeCompare(a.movedAt) || b.thread.id - a.thread.id;
 
@@ -88,17 +107,22 @@ export const AUTOMATIONS = 'automations';
  * Every row there could be, open or not. `placed`: the rows already on screen while they are held; no other comes in, so
  * that none moves. A thread keeps the rows of its conversations once it has them.
  */
-export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | null): RowGroup[] {
+export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | null, actions: ReadonlyMap<number, ActionCount[]>): RowGroup[] {
   const groups: RowGroup[] = [];
   const group = (id: string, rows: PlacedRow[]) => groups.push({ id, rows: placed ? rows.filter((row) => placed.has(row.key)) : rows });
-  const threadRow = (node: ThreadNode): PlacedRow => ({ key: threadKey(node.thread.id), gone: false, node, chat: null });
+  const threadRow = (node: ThreadNode): PlacedRow => ({ key: threadKey(node.thread.id), gone: false, node, chat: null, actions: null });
   const add = (node: ThreadNode) => {
     const { id } = node.thread;
     const listed = node.chats.length >= CHAT_ROWS_FROM || node.chats.some((chat) => placed?.has(chatKey(chat.id)));
-    group(`chats:${id}`, (listed ? node.chats : []).map((chat) => ({ key: chatKey(chat.id), gone: false, node, chat })));
+    group(`chats:${id}`, (listed ? node.chats : []).map((chat) => ({ key: chatKey(chat.id), gone: false, node, chat, actions: null })));
     group(`subthreads:${id}`, node.children.map(threadRow));
     node.children.forEach(add);
   };
+  // Only under the threads at the top: theirs count what their subthreads ask.
+  for (const node of nodes) {
+    const { id } = node.thread;
+    group(`actions:${id}`, (actions.get(id) ?? []).map((waiting) => ({ key: actionsKey(id, waiting.list), gone: false, node, chat: null, actions: waiting })));
+  }
   group('top', nodes.filter((node) => !node.thread.automation).map(threadRow));
   group(AUTOMATIONS, nodes.filter((node) => node.thread.automation).map(threadRow));
   nodes.forEach(add);
@@ -115,13 +139,16 @@ export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, betwee
   const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, { level, posinset, setsize }: RowPosition) => {
     const chats = rowsOf.get(`chats:${node.thread.id}`) ?? [];
     const subthreads = rowsOf.get(`subthreads:${node.thread.id}`) ?? [];
-    const expandable = chats.length + subthreads.length > 0;
+    const actions = parent ? [] : rowsOf.get(`actions:${node.thread.id}`) ?? [];
+    const setsizeBelow = actions.length + chats.length + subthreads.length;
+    const expandable = setsizeBelow > 0;
     const expanded = expandable && open.has(node.thread.id);
     rows.push({ kind: 'thread', key, level, posinset, setsize, gone, node, parent, expandable, expanded });
     if (!expanded) return;
-    const below = (index: number): RowPosition => ({ level: level + 1, posinset: index + 1, setsize: chats.length + subthreads.length });
-    chats.forEach((row, index) => rows.push({ kind: 'chat', key: row.key, ...below(index), gone: row.gone, node, chat: row.chat! }));
-    subthreads.forEach((row, index) => add(row, node, below(chats.length + index)));
+    const below = (index: number): RowPosition => ({ level: level + 1, posinset: index + 1, setsize: setsizeBelow });
+    actions.forEach((row, index) => rows.push({ kind: 'actions', key: row.key, ...below(index), gone: row.gone, node, ...row.actions! }));
+    chats.forEach((row, index) => rows.push({ kind: 'chat', key: row.key, ...below(actions.length + index), gone: row.gone, node, chat: row.chat! }));
+    subthreads.forEach((row, index) => add(row, node, below(actions.length + chats.length + index)));
   };
   const top = rowsOf.get('top') ?? [];
   const automations = rowsOf.get(AUTOMATIONS) ?? [];

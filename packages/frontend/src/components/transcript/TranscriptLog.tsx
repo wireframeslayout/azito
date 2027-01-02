@@ -288,6 +288,7 @@ export default function TranscriptLog({
       <div
         ref={containerRef}
         className="transcript-bubble transcript-thread transcript-scroll"
+        data-loading={loading || undefined}
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}

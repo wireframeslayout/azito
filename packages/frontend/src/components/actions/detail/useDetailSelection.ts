@@ -83,7 +83,7 @@ export function useDetailSelection(store: ActionStore, root: RefObject<HTMLEleme
   const focusRow = useCallback((key: string) => {
     const rows = root.current!.querySelectorAll<HTMLElement>('ul:not([hidden]) > li[data-row]');
     const row = [...rows].find((candidate) => candidate.dataset.row === key) ?? rows[0];
-    const target = row ?? root.current!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    const target = row ?? root.current!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? root.current;
     // The list is where it was left: it moves only as far as the row needs to be seen.
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'nearest' });
