@@ -1,4 +1,4 @@
-import { probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
+import { findChromiumBinaryCommand, probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
 import { describe, it, expect } from 'vitest';
 import { parseNodeVersion, parseTmuxVersion, parseHarnessCheck, parseTailscaleCheck, parseChromiumInstall } from './installStatusParsers';
 
@@ -70,6 +70,12 @@ describe('install-status parsing', () => {
       };
       expect(parseChromiumInstall(await probeChromium(exec, 'Linux', '1234'), '1234')).toMatchObject({ code: 'installed' });
       expect(asked).toHaveLength(1);
+    });
+
+    it('looks in both folder names on Windows, in PowerShell', () => {
+      const script = findChromiumBinaryCommand('Windows_NT', '1234');
+      expect(script).toContain("'chrome-win64', 'chrome-win'");
+      expect(script).toContain("-like 'chromium-1234'");
     });
 
     it('returns not installed for empty output', () => {

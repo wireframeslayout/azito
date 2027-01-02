@@ -33,6 +33,7 @@ import { readHarnessCheck } from './harnessCheck';
 import { buildBaseUrlCandidates } from './baseUrlCandidates';
 import { getPlaywrightChromiumRevision, probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
 import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
+import { powershellEncodedArgs } from '../../shared/os/shellDialect';
 import type { TmuxInstaller } from './agent-deploy/TmuxInstaller';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../shared/audit/recordAuditBestEffort';
@@ -785,7 +786,11 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       const checkChromium = async (osName: string, sameRelease: boolean) => {
         try {
           const revision = sameRelease ? getPlaywrightChromiumRevision() : null;
-          const stdout = await probeChromium((command) => transport.exec(command), osName, revision);
+          // A Windows host has no sh: the probe is PowerShell, started as a program.
+          const probe = osName === 'Windows_NT'
+            ? (script: string) => transport.run({ file: 'powershell.exe', args: powershellEncodedArgs(script) })
+            : (command: string) => transport.exec(command);
+          const stdout = await probeChromium(probe, osName, revision);
           return parseChromiumInstall(stripTerminalArtifacts(stdout), revision);
         } catch (err: unknown) {
           return { installed: false, detail: (err as Error).message, code: 'check_failed' as const };

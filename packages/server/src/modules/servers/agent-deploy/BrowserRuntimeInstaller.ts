@@ -37,7 +37,11 @@ export function getPlaywrightChromiumRevision(): string {
 export function findChromiumBinaryCommand(osName: string, revision?: string): string {
   const chromiumPath = revision ? `chromium-${revision}` : 'chromium-*';
   if (osName === 'Windows_NT') {
-    return `$p = Join-Path $env:LOCALAPPDATA 'ms-playwright/${chromiumPath}/chrome-win/chrome.exe'; if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p }`;
+    // PowerShell. Playwright's folder is `chrome-win64` (`chrome-win` before its Chrome for Testing builds).
+    return [
+      `$found = Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'ms-playwright') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '${chromiumPath}' }`,
+      "foreach ($folder in $found) { foreach ($sub in 'chrome-win64', 'chrome-win') { $p = Join-Path $folder.FullName (Join-Path $sub 'chrome.exe'); if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p; exit 0 } } }",
+    ].join('\n');
   }
   // Trailing `:` forces exit 0. With no match the loop ends on a failed `[ -x ]`,
   // and local/agent transports turn a non-zero exit into a thrown error — "no
