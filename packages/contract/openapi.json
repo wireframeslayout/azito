@@ -63624,6 +63624,31 @@
                                     "null"
                                   ]
                                 },
+                                "left": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "total": {
+                                          "type": "number"
+                                        },
+                                        "names": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "total",
+                                        "names"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "current": {
                                   "anyOf": [
                                     {
@@ -63691,6 +63716,7 @@
                                 "attempt",
                                 "run",
                                 "mergedCommit",
+                                "left",
                                 "current",
                                 "unstopped",
                                 "waitingItem"
@@ -63864,6 +63890,9 @@
                                                 }
                                               ]
                                             },
+                                            "newFiles": {
+                                              "type": "number"
+                                            },
                                             "remembered": {
                                               "type": "boolean"
                                             },
@@ -63876,6 +63905,7 @@
                                             "names",
                                             "branch",
                                             "head",
+                                            "newFiles",
                                             "remembered"
                                           ]
                                         },
@@ -71922,6 +71952,9 @@
                                                   }
                                                 ]
                                               },
+                                              "newFiles": {
+                                                "type": "number"
+                                              },
                                               "remembered": {
                                                 "type": "boolean"
                                               },
@@ -71934,6 +71967,7 @@
                                               "names",
                                               "branch",
                                               "head",
+                                              "newFiles",
                                               "remembered"
                                             ]
                                           },
