@@ -237,7 +237,14 @@ export default function TranscriptLog({
       anchorCompensationTopRef.current = null;
       const visible = findVisibleTranscriptAnchor(el);
       if (visible) {
-        pendingAnchorRef.current = { ...anchor, ...visible, immediate: false };
+        pendingAnchorRef.current = {
+          ...anchor,
+          ...visible,
+          immediate: anchor.immediate,
+          ...(anchor.immediate ? { previousScrollHeight: el.scrollHeight, previousScrollTop: el.scrollTop } : {}),
+        };
+      } else if (anchor.immediate) {
+        pendingAnchorRef.current = { ...anchor, previousScrollHeight: el.scrollHeight, previousScrollTop: el.scrollTop };
       } else {
         stopAnchorTracking();
       }

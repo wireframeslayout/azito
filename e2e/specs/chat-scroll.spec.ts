@@ -2,7 +2,8 @@
 // 以前は rAF の1回きりスクロール + content-visibility の仮高さ（200px）のせいで、実高さ確定前に
 // スクロールが空振りして途中で止まっていた。
 
-import { test, expect, type Page, type Harness } from '../fixtures/test';
+import { test, expect, type Harness } from '../fixtures/test';
+import type { Locator, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createTranscriptFixture } from '../fixtures/transcript';
 
@@ -11,6 +12,28 @@ test.use({ serviceWorkers: 'block' });
 const TMUX_SESSION = 'e2e-scroll';
 const NEAR_BOTTOM_PX = 80;
 const SETTLE_BUDGET_MS = 10_000;
+
+async function visibleAnchor(log: Locator): Promise<{ uuid: string; blockIndex: number; top: number }> {
+  return log.evaluate((element): { uuid: string; blockIndex: number; top: number } => {
+    const bounds = element.getBoundingClientRect();
+    const xs = [0.25, 0.5, 0.75].map((part) => bounds.left + bounds.width * part);
+    let row: HTMLElement | null = null;
+    for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
+      for (const x of xs) {
+        const hit = document.elementsFromPoint(x, y).find((candidate) => element.contains(candidate));
+        const found = hit?.closest<HTMLElement>('[data-transcript-entry][data-transcript-block-index]') ?? null;
+        if (!found) continue;
+        const rect = found.getBoundingClientRect();
+        if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+        if (!row || rect.top < row.getBoundingClientRect().top) row = found;
+      }
+      if (row && row.getBoundingClientRect().top <= y) break;
+    }
+    if (!row) throw new Error('No visible transcript row can be used as an anchor');
+    if (!row.dataset.transcriptEntry) throw new Error('Visible row has no stable marker');
+    return { uuid: row.dataset.transcriptEntry, blockIndex: Number(row.dataset.transcriptBlockIndex), top: row.getBoundingClientRect().top };
+  });
+}
 
 test('長い会話のチャットは最新メッセージの位置から表示される', async ({ app, harness }) => {
   const label = 'e2e-scroll';
@@ -59,13 +82,11 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
     const turn = from + index;
     return [entry(turn, 'user'), entry(turn, 'assistant')];
   }).flat();
-  let initialRead = true;
   const releasePages: Array<() => void> = [];
   let olderPages = 0;
   await app.route(/\/api\/sessions\/\d+\/transcript/, async (route) => {
     const url = new URL(route.request().url());
-    if (initialRead && !url.searchParams.has('before')) {
-      initialRead = false;
+    if (!url.searchParams.has('before')) {
       await route.fulfill({ json: { entries: [entry(968, 'assistant'), ...pageEntries(969, 1_000)], nextOffset: 2_000, truncated: false, startOffset: 1_936, hasOlder: true } });
       return;
     }
@@ -96,38 +117,30 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
   await log.hover();
   await app.mouse.wheel(0, -20_000);
   await expect.poll(() => olderPages).toBe(1);
-  if (!touch) {
-    await app.mouse.wheel(0, 180);
-  }
+  await app.mouse.wheel(0, 180);
 
-  const anchor = await log.evaluate((element) => {
-    const bounds = element.getBoundingClientRect();
-    const xs = [0.25, 0.5, 0.75].map((part) => bounds.left + bounds.width * part);
-    let row: HTMLElement | null = null;
-    for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
-      for (const x of xs) {
-        const hit = document.elementsFromPoint(x, y).find((candidate) => element.contains(candidate));
-        const found = hit?.closest<HTMLElement>('[data-transcript-entry][data-transcript-block-index]') ?? null;
-        if (!found) continue;
-        const rect = found.getBoundingClientRect();
-        if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
-        if (!row || rect.top < row.getBoundingClientRect().top) row = found;
-      }
-      if (row && row.getBoundingClientRect().top <= y) break;
+  let anchor = await visibleAnchor(log);
+  for (let page = 0; page < 3; page += 1) {
+    const response = app.waitForResponse((candidate) => candidate.url().includes('/transcript?') && new URL(candidate.url()).searchParams.has('before'));
+    const delayedImage = page === 1
+      ? app.waitForResponse((candidate) => candidate.url().endsWith('/e2e-anchor-image'))
+      : null;
+    releasePages.shift()?.();
+    await response;
+    if (delayedImage) await delayedImage;
+    const row = log.locator(`[data-transcript-entry="${anchor.uuid}"][data-transcript-block-index="${anchor.blockIndex}"]`).first();
+    await expect(row).toBeVisible();
+    await expect.poll(async () => row.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), anchor.top), { timeout: 10_000 })
+      .toBeLessThanOrEqual(2);
+    if (page < 2) {
+      await log.evaluate((element) => {
+        element.scrollTop = 0;
+        element.dispatchEvent(new Event('scroll', { bubbles: true }));
+      });
+      await expect.poll(() => olderPages).toBe(page + 2);
+      anchor = await visibleAnchor(log);
     }
-    if (!row) throw new Error('No visible transcript row can be used as an anchor');
-    if (!row.dataset.transcriptEntry || !row.textContent?.includes('e2e-anchor-')) throw new Error('Visible row has no stable marker');
-    return { uuid: row.dataset.transcriptEntry, blockIndex: Number(row.dataset.transcriptBlockIndex), top: row.getBoundingClientRect().top };
-  });
-  const response = app.waitForResponse((candidate) => candidate.url().includes('/transcript?') && new URL(candidate.url()).searchParams.has('before'));
-  const imageLoaded = app.waitForResponse((candidate) => candidate.url().endsWith('/e2e-anchor-image'));
-  releasePages.shift()?.();
-  await response;
-  await imageLoaded;
-  const row = log.locator(`[data-transcript-entry="${anchor.uuid}"][data-transcript-block-index="${anchor.blockIndex}"]`).first();
-  await expect(row).toBeVisible();
-  await expect.poll(async () => row.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), anchor.top), { timeout: 10_000 })
-    .toBeLessThanOrEqual(2);
+  }
 
 }
 
