@@ -44,9 +44,14 @@ export interface ActiveWindowsSectionProps {
    * what marks a finished row as seen, to be called once the person says yes. Without it the row is marked at once.
    */
   holdSeen?: (markSeen: () => void) => void;
+  /**
+   * Under a list that keeps the whole of a phone: nothing at all without a row, those that wait for an answer first, and
+   * what was folded stays folded when a window starts.
+   */
+  pinnedUnderList?: boolean;
 }
 
-export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows, collapseStorageKey = COLLAPSE_STORAGE_KEY, holdSeen }: ActiveWindowsSectionProps) {
+export default function ActiveWindowsSection({ titleData, connectPane, openTask, taskWindows, collapseStorageKey = COLLAPSE_STORAGE_KEY, holdSeen, pinnedUnderList = false }: ActiveWindowsSectionProps) {
   const openTerminal = useOpenTerminalTarget(connectPane);
   const { openChat } = useCrossProjectNavigation();
   const { t } = useTranslation(['workspace', 'tasks']);
@@ -58,12 +63,12 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
   const prevCountRef = useRef(count);
 
   useEffect(() => {
-    if (prevCountRef.current === 0 && count > 0 && userCollapsed) {
+    if (!pinnedUnderList && prevCountRef.current === 0 && count > 0 && userCollapsed) {
       setUserCollapsed(false);
       saveUserCollapsed(collapseStorageKey, false);
     }
     prevCountRef.current = count;
-  }, [count, userCollapsed, collapseStorageKey]);
+  }, [count, userCollapsed, collapseStorageKey, pinnedUnderList]);
 
   const collapsed = rows.length === 0 ? true : userCollapsed;
 
@@ -76,8 +81,11 @@ export default function ActiveWindowsSection({ titleData, connectPane, openTask,
     });
   };
 
+  if (pinnedUnderList && rows.length === 0) return null;
+
   return (
     <div
+      className={pinnedUnderList ? 'aw-pinned' : undefined}
       style={{
         maxHeight: collapsed ? undefined : '50%',
         flexShrink: 0,
