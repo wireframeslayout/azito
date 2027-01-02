@@ -10,7 +10,7 @@ import { refusedKey } from '../api/readScope';
 import { useToast } from '../hooks/useToast';
 import { Spinner } from './ui/Spinner';
 import { Chip } from './ui/Chip';
-import { useTerminalTheme } from '../hooks/useTerminalTheme';
+import { useTerminalLook } from '../hooks/useTerminalLook';
 import { createOsc52Extractor } from '../utils/osc52';
 import { openSocket } from '../api/wsUrl';
 import { terminalWsParams, legacyTargetWsParams, terminalRefFromTabTarget, terminalConnectionKey, type TerminalRef } from '../lib/terminalRef';
@@ -122,7 +122,7 @@ const XTermView = forwardRef<XTermViewHandle, XTermViewProps>(function XTermView
   const connectDataTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const loadingOverlay = useSupervisedLoadingOverlay(serverName, target, undefined, supervised);
   const isMobile = useIsMobile();
-  const { xtermTheme } = useTerminalTheme();
+  const { xtermTheme } = useTerminalLook();
   const { showToast } = useToast();
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;

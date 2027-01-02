@@ -119,6 +119,8 @@ function WorkspaceInner() {
 
   useEffect(() => {
     setThemeProjectId(activeProjectId || null);
+    // The project's theme over the screen is this screen's: it goes with it.
+    return () => setThemeProjectId(null);
   }, [activeProjectId, setThemeProjectId]);
 
   const confirm = useConfirm();

@@ -6,8 +6,11 @@ import '../../../../i18n';
 import type { TabData } from '../tabs/tabTypes';
 import TerminalTab from './TerminalTab';
 
-const state = vi.hoisted(() => ({ props: null as any, windows: [] as unknown[], status: 200 }));
+const state = vi.hoisted(() => ({ props: null as any, windows: [] as unknown[], status: 200, lookProjectId: undefined as number | null | undefined }));
 
+vi.mock('../../../../hooks/useTerminalLook', () => ({
+  ProjectTerminalLook: ({ projectId, children }: { projectId?: number; children: React.ReactNode }) => { state.lookProjectId = projectId; return children; },
+}));
 vi.mock('../../../TerminalContainer', () => ({ TerminalContainer: (props: unknown) => { state.props = props; return null; } }));
 vi.mock('../../../../lib/fetchServerSessions', async (original) => ({
   ...await original<typeof import('../../../../lib/fetchServerSessions')>(),
@@ -40,12 +43,23 @@ async function mount(data: TabData['terminal']) {
 
 beforeEach(() => {
   state.props = null;
+  state.lookProjectId = undefined;
   state.status = 200;
   state.windows = [row(8), row(7)];
   replace.mockClear();
 });
 
 describe('a terminal tab', () => {
+  it('wears the look of the project of its window', async () => {
+    await mount({ serverName: 'local', pane: 1, windowId: 7 });
+    expect(state.lookProjectId).toBe(1);
+  });
+
+  it('keeps the screen colors for a window with no row, though its tab names a project', async () => {
+    await mount({ serverName: 'local', pane: 1, windowId: 99, projectId: 1 });
+    expect(state.lookProjectId).toBeUndefined();
+  });
+
   it('hands on no window but its own, also with another of the same name', async () => {
     const props = await mount({ serverName: 'local', pane: 1, windowId: 7 });
     expect(props.project.windows.map((w: { id: number }) => w.id)).toEqual([7]);
