@@ -47,14 +47,20 @@ export function namesInReason(files: readonly string[]): string {
   return files.length > SHOWN_FILES ? `${names} (+${files.length - SHOWN_FILES})` : names;
 }
 
-/** What the last push step in the worktree of the run left out; null when it left nothing, or nothing is known. */
+/**
+ * What the last push step left out in the worktree of the run, by that run or one before it there: what a later run does is
+ * not of this one. Null when it left nothing, or nothing is known.
+ */
 export function leftOfWorktree(db: SqliteDatabase, runId: number): FileList | null {
+  const runs = db.prepare(`
+    SELECT r.id FROM runs r JOIN runs own ON own.id = ? AND own.task_id = r.task_id AND own.worktree_path = r.worktree_path
+    WHERE r.id <= own.id
+  `).all(runId) as Array<{ id: number }>;
   const row = db.prepare(`
-    SELECT s.files -> '$.left' AS names FROM run_steps s JOIN runs r ON r.id = s.run_id
-    JOIN runs own ON own.id = ? AND own.task_id = r.task_id AND own.worktree_path = r.worktree_path
-    WHERE s.push_check IS NOT NULL OR s.files -> '$.left' IS NOT NULL
-    ORDER BY s.id DESC LIMIT 1
-  `).get(runId) as { names: string | null } | undefined;
+    SELECT files -> '$.left' AS names FROM run_steps
+    WHERE run_id IN (SELECT value FROM json_each(?)) AND (push_check IS NOT NULL OR files -> '$.left' IS NOT NULL)
+    ORDER BY id DESC LIMIT 1
+  `).get(JSON.stringify(runs.map(({ id }) => id))) as { names: string | null } | undefined;
   return row?.names ? JSON.parse(row.names) as FileList : null;
 }
 
