@@ -84,7 +84,7 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     worktreeServiceFactory: new WorktreeServiceFactory(),
     folders: new FolderGuard(db, async () => false),
   } as unknown as TaskCleanupDeps);
-  const cleanup = new AutomationWorktreeCleanup({
+  const cleanup: AutomationWorktreeCleanup = new AutomationWorktreeCleanup({
     fires,
     automations,
     worktrees,
@@ -93,6 +93,7 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     rows: new SqliteRunStepRepository(db),
     steps: execution.runner,
     gate,
+    isHeld: (automationId) => runner.isHeld(automationId),
     serverRepo: harness.serverRepo,
     transportFactory: harness.transportFactory,
     worktreeServiceFactory: new WorktreeServiceFactory(),
@@ -100,7 +101,7 @@ export function fireParts(world: FireWorld, preview: Pick<AutomationPreview, 'lo
     now: () => world.now,
     warn,
   });
-  const runner = new AutomationFireRunner({
+  const runner: AutomationFireRunner = new AutomationFireRunner({
     cleanup,
     fires,
     automations,

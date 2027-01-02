@@ -32,7 +32,8 @@
     "deleted": "Deleted",
     "waitingForStart": "Waiting for the run that is starting to stop",
     "openTerminal": "Open terminal",
-    "startNotStopped": "Nothing was deleted: window “{{window}}” on {{server}} of the stopped run of thread #{{thread}} is not known to have closed. Close it, then try again."
+    "startNotStopped": "Nothing was deleted: window “{{window}}” on {{server}} of the stopped run of thread #{{thread}} is not known to have closed. Close it, then try again.",
+    "cleanupRunning": "A working folder is being cleared away. Wait a moment and delete again."
   },
   "planReview": {
     "required": "Plan review required",

@@ -215,6 +215,10 @@ export class AutomationService {
     for (;;) {
       const toStop = await this.deps.runner.locked(id, async () => {
         const automation = this.require(id);
+        // Before anything is called off: the record of a removal under way must not go with the automation.
+        if (!await this.deps.cleanup.settled(id)) {
+          throw new AutomationError(409, 'worktree_cleanup_running', 'A working folder is being cleared away: wait a moment and delete again');
+        }
         const atWork = this.deps.runner.atWork(id);
         if (atWork.length > 0 && running === undefined) {
           throw new AutomationError(409, 'automation_has_running', 'Runs of the automation are at work: stop them or keep them going', { fires: atWork.map(fireView) });
@@ -223,11 +227,7 @@ export class AutomationService {
           if (running === 'stop' || this.deps.runner.runOf(fire) === null) await this.deps.runner.callOff(fire.id);
         }
         const left = running === 'stop' ? this.deps.runner.atWork(id) : [];
-        if (left.length === 0) {
-          // The record of a removal under way goes with the automation: it is let finish first.
-          await this.deps.cleanup.settled(id);
-          await remove(automation);
-        }
+        if (left.length === 0) await remove(automation);
         return left;
       });
       if (toStop.length === 0) return;

@@ -247,7 +247,102 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     await finish(fire);
     const stat = vi.spyOn(LocalFileOps.prototype, 'stat').mockImplementation(() => new Promise<never>(() => {}));
     expect((await listed()).worktreesLeft).toBe(1);
-    expect(stat).toHaveBeenCalledWith(worktree);
+    expect(stat).toHaveBeenCalledWith(`${worktree}.in-use-check`);
+  });
+
+  it('is kept, and not said to be removed, while it is under the name of a check it could not be renamed back from', async () => {
+    const rename = LocalFileOps.prototype.rename;
+    const stuck = vi.spyOn(LocalFileOps.prototype, 'rename').mockImplementation(async function (this: LocalFileOps, from, to) {
+      if (from.endsWith('.in-use-check')) throw new Error('a process has it open');
+      return rename.call(this, from, to);
+    });
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async (_dir, target) => {
+      fs.renameSync(target, `${target}.in-use-check`);
+      throw new Error(`${target} could not be renamed back`);
+    });
+    const { fire, worktree, branch } = await atWork();
+    await finish(fire);
+    await looked(fire.id, 'kept');
+    const aside = `${worktree}.in-use-check`;
+    expect(fireOf(fire.id).cleanup).toMatchObject({ code: 'moved_aside', detail: aside });
+    // A hub started again, and the look of a person's removal, say the same.
+    hub = await restartAutomationHub(world, hub);
+    await hub.parts.cleanup.recover();
+    expect(fireOf(fire.id).cleanup).toMatchObject({ state: 'kept', code: 'moved_aside' });
+    expect(branchExists(branch)).toBe(true);
+    expect((await listed()).worktreesLeft).toBe(1);
+
+    // Once it can be renamed back it is judged anew.
+    stuck.mockRestore();
+    await looked(fire.id, 'removed');
+    expect([fs.existsSync(worktree), fs.existsSync(aside), branchExists(branch)]).toEqual([false, false, false]);
+  });
+
+  it('refuses to delete the automation while a removal of one of its folders goes on', async () => {
+    let reached = false;
+    let letGo!: () => void;
+    const original = RemoteWorktreeService.prototype.removeIfClean;
+    vi.spyOn(RemoteWorktreeService.prototype, 'removeIfClean').mockImplementationOnce(async function (this: RemoteWorktreeService, dir, target) {
+      reached = true;
+      await new Promise<void>((resolve) => { letGo = resolve; });
+      return original.call(this, dir, target);
+    });
+    const { fire } = await atWork();
+    await finish(fire);
+    await until(() => {
+      void hub.parts.cleanup.recover();
+      return reached;
+    }, 'the removal to be under way', 60_000);
+
+    const refused = await hub.app.inject({ method: 'DELETE', url: `/api/automations/${automationId}` });
+
+    expect([refused.statusCode, refused.json().code]).toEqual([409, 'worktree_cleanup_running']);
+    expect(fireOf(fire.id).cleanup!.state).toBe('removing');
+    letGo();
+    await looked(fire.id, 'removed');
+    expect((await hub.app.inject({ method: 'DELETE', url: `/api/automations/${automationId}` })).statusCode).toBe(200);
+  });
+
+  it.each([
+    ['gone', (record: string) => fs.rmSync(record)],
+    ['empty', (record: string) => fs.writeFileSync(record, '')],
+  ])('is kept when the record of its HEAD is %s, which git would answer for from the branch', async (_what, spoil) => {
+    const { fire, worktree } = await atWork();
+    beforeTheLook(() => spoil(path.resolve(worktree, git(worktree, 'rev-parse', '--git-path', 'logs/HEAD').trim())));
+    await finish(fire);
+    await until(() => fireOf(fire.id).cleanup?.state !== 'removing', 'a look', 60_000);
+    await hub.parts.cleanup.recover();
+    world.now += 11 * 60_000;
+    await looked(fire.id, 'kept');
+    expect(fireOf(fire.id).cleanup).toMatchObject({ code: 'check_failed', detail: 'HEAD reflog' });
+    expect(fs.existsSync(worktree)).toBe(true);
+  });
+
+  it('is removed with its branch when the run only took the base in', async () => {
+    const { fire, worktree, branch } = await atWork();
+    beforeTheLook(() => {
+      git(fixture.project, 'commit', '--allow-empty', '-m', 'the base goes on');
+      git(worktree, 'merge', '--ff-only', 'main');
+    });
+    await finish(fire);
+    await looked(fire.id, 'removed');
+    expect(fs.existsSync(worktree)).toBe(false);
+    expect(branchExists(branch)).toBe(false);
+  });
+
+  it('is not removed with its thread while a commit in it is on no branch', async () => {
+    const { fire, worktree } = await atWork();
+    hub.parts.cleanup.close();
+    await finish(fire);
+    const branch = git(worktree, 'branch', '--show-current').trim();
+    git(worktree, 'switch', '--detach');
+    git(worktree, 'commit', '--allow-empty', '-m', 'on no branch');
+    git(worktree, 'switch', branch);
+    await execution.runner.stopAndLetGo(fire.childThreadId!);
+
+    expect(await hub.parts.worktrees.removeStepsWorktreeOf({ taskId: fire.childThreadId! }))
+      .toMatchObject({ code: 'has_commits', path: worktree });
+    expect(fs.existsSync(worktree)).toBe(true);
   });
 
   it('is kept when a pull request is on record, though the branch holds no commit', async () => {
@@ -333,6 +428,18 @@ describe('the worktree of a finished fire', { timeout: 180_000 }, () => {
     await looked(fire.id, 'removed');
     expect(branchExists(branch)).toBe(false);
     expect(git(fixture.project, 'worktree', 'list')).not.toContain(path.basename(worktree));
+  });
+
+  it('says nothing more of a partly removed folder once a run started since has its place', async () => {
+    const { fire, worktree } = await cutOff('kept', (target) => { fs.rmSync(path.join(target, 'kept.txt')); });
+    // No look is left over from before the folder goes.
+    await hub.parts.cleanup.recover();
+    fs.rmSync(worktree, { recursive: true, force: true });
+    git(fixture.project, 'worktree', 'prune');
+    await handedOver((await begin(fire.childThreadId!, { workflow: 'auto', request: 'Again' })).id, 'plan');
+    await hub.parts.cleanup.recover();
+    expect(fireOf(fire.id).cleanup).toBeNull();
+    expect(fs.existsSync(worktree)).toBe(true);
   });
 
   it('says nothing of a folder a run started since has, after a hub went away', async () => {

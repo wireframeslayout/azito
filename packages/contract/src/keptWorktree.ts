@@ -4,7 +4,7 @@ import { z } from 'zod';
 const KEPT_WORKTREE_CODES = [
   'not_on_branch', 'uncommitted_changes', 'ignored_files', 'unseen_changes', 'nested_worktree', 'nested_repository',
   'in_use', 'git_refused', 'changes_unreadable', 'index_unreadable', 'server_missing', 'unconfirmed', 'check_failed', 'in_use_elsewhere',
-  'own_window_open', 'has_commits', 'has_pull_request', 'conversation_at_work', 'partly_removed',
+  'own_window_open', 'has_commits', 'has_pull_request', 'conversation_at_work', 'partly_removed', 'moved_aside',
 ] as const;
 
 export type KeptWorktreeCode = (typeof KEPT_WORKTREE_CODES)[number];

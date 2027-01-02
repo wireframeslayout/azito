@@ -6,7 +6,7 @@ import { keptFor, type KeptReason } from '../git/keptReason';
 import { dropIfEmpty, leftoverBranch } from '../git/leftoverBranch';
 import { baseBranchRef } from '../git/namedBranchRef';
 import { runGit } from '../git/runGit';
-import { putBackAside } from '../git/waitUntilFree';
+import { lookForFolder, seeFolder } from '../git/waitUntilFree';
 import type { WorktreeServiceFactory } from '../git/WorktreeServiceFactory';
 import type { NotificationBus } from '../notifications/NotificationBus';
 import type { RunRef } from '../runs/Run';
@@ -31,10 +31,10 @@ const PASSING: ReadonlySet<KeptReason['code']> = new Set(['in_use', 'conversatio
 const FOLDERS_AT_ONCE = 8;
 /** How long what was seen of an automation's folders stands before they are looked for again. */
 const LOOK_AGAIN_MS = 30_000;
-/** How many moves of a worktree's HEAD are looked through for a commit nothing else holds. */
-const MAX_HEAD_MOVES = 500;
 /** How long the deletion of an automation waits for a removal of one of its folders. */
 const SETTLE_WAIT_MS = 5_000;
+/** The reasons a folder is kept for that may since have stopped being so. */
+const LOOKED_AT_AGAIN: ReadonlySet<KeptReason['code']> = new Set(['partly_removed', 'moved_aside']);
 
 type Folder = { serverName: string | null; path: string };
 const keyOf = ({ serverName, path }: Folder): string => `${serverName}\0${path}`;
@@ -48,6 +48,8 @@ export interface AutomationWorktreeCleanupDeps {
   rows: Pick<SqliteRunStepRepository, 'stopPending'>;
   steps: Pick<StepRunner, 'letGoFinished'>;
   gate: Pick<ThreadGate, 'assertProjectOpen'>;
+  /** Whether the automation is being changed or removed: none of its folders is begun on meanwhile. */
+  isHeld(automationId: number): boolean;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   transportFactory: Pick<TransportFactory, 'getTransport'>;
   worktreeServiceFactory: Pick<WorktreeServiceFactory, 'create'>;
@@ -87,12 +89,19 @@ export class AutomationWorktreeCleanup {
     return this.tail;
   }
 
-  /** Resolves once no worktree of the automation is being looked at, or after a short while: a removal may take long. */
-  async settled(automationId: number): Promise<void> {
-    if (this.current?.automationId !== automationId) return;
+  /**
+   * Waits a short while for a worktree of the automation being looked at. False when it still is: a removal may take long,
+   * and its record must not go while it does.
+   */
+  async settled(automationId: number): Promise<boolean> {
+    if (this.current?.automationId !== automationId) return true;
     let timer: NodeJS.Timeout | undefined;
-    await Promise.race([this.current.done, new Promise<void>((resolve) => { timer = setTimeout(resolve, SETTLE_WAIT_MS); })]);
+    const done = await Promise.race([
+      this.current.done.then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), SETTLE_WAIT_MS); }),
+    ]);
     clearTimeout(timer);
+    return done;
   }
 
   close(): void {
@@ -129,7 +138,7 @@ export class AutomationWorktreeCleanup {
     const server = serverName === null ? null : this.deps.serverRepo.findByName(serverName);
     if (!server) return false;
     try {
-      return await this.deps.transportFactory.getTransport(server).files().stat(path) === null;
+      return (await seeFolder(this.deps.transportFactory.getTransport(server).files(), path)).state === 'gone';
     } catch {
       // Not seen to be gone.
       return false;
@@ -140,7 +149,8 @@ export class AutomationWorktreeCleanup {
     if (this.closed) return;
     const fire = this.deps.fires.find(fireId);
     const cleanup = fire?.cleanup;
-    if (!fire || !cleanup || cleanup.state === 'removed' || (cleanup.state === 'kept' && cleanup.code !== 'partly_removed')) return;
+    if (!fire || !cleanup || cleanup.state === 'removed' || (cleanup.state === 'kept' && !LOOKED_AT_AGAIN.has(cleanup.code!))) return;
+    if (this.deps.isHeld(fire.automationId)) return;
     let done!: () => void;
     this.current = { automationId: fire.automationId, done: new Promise((resolve) => { done = resolve; }) };
     try {
@@ -157,7 +167,7 @@ export class AutomationWorktreeCleanup {
     // A project being deleted clears its folders itself; one that is not deleted after all is looked at again.
     this.deps.gate.assertProjectOpen(automation.projectId);
     const run = { taskId: fire.childThreadId, runId: fire.runId };
-    if (fire.cleanup!.state === 'kept') return this.finishedByGit(fire, run);
+    if (fire.cleanup!.state === 'kept') return this.lookAgain(fire, run);
     if (fire.cleanup!.state === 'removing') return this.afterCutOff(fire, run);
     if (!this.isLatest(run)) return this.deps.fires.dropCleanup(fire.id);
     if (this.isUnderWay(run)) return;
@@ -196,9 +206,8 @@ export class AutomationWorktreeCleanup {
     if (tip === null || (await runGit(transport, repoDir, ['merge-base', '--is-ancestor', start, tip])).exitCode !== 0) {
       return keptFor('check_failed', `the commit the run started at is not in ${base} any more`, base);
     }
-    const loose = await this.commitsOnlyHeadHeld(transport, path);
-    if (loose !== null) return loose;
-    if (await leftoverBranch(transport, repoDir, branch, start) !== 'empty') return keptFor('has_commits', 'its branch holds commits', branch);
+    // What the base holds now is not the run's own: a step that took the base in made no commit.
+    if (await leftoverBranch(transport, repoDir, branch, tip) !== 'empty') return keptFor('has_commits', 'its branch holds commits', branch);
     if (this.deps.runs.hasPullRequest(run.taskId, branch)) return keptFor('has_pull_request', 'a pull request of its branch is on record', branch);
     // Looked at last, with nothing awaited before the write: a run a person started meanwhile has the folder.
     if (!this.isLatest(run) || this.isUnderWay(run)) return keptFor('unconfirmed', 'another run has taken the place of this one');
@@ -206,21 +215,6 @@ export class AutomationWorktreeCleanup {
     const own = target.branches.work === '' && madeBranch && !this.deps.runs.branchOfAnotherTask(run.taskId, branch);
     this.deps.fires.setCleanupRemoving(fire.id, path, own ? branch : null);
     return null;
-  }
-
-  /**
-   * A commit made on no branch, or reset away from one, is found by the worktree's own record of its HEAD alone, which goes
-   * with it. Null when that record shows none.
-   */
-  private async commitsOnlyHeadHeld(transport: IServerTransport, path: string): Promise<KeptReason | null> {
-    const log = await runGit(transport, path, ['log', '-g', '--no-show-signature', '--format=%H', `--max-count=${MAX_HEAD_MOVES + 1}`, 'HEAD']);
-    const moves = log.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '');
-    if (log.exitCode !== 0 || moves.length === 0) return keptFor('check_failed', 'the record of its HEAD could not be read', 'HEAD reflog');
-    if (moves.length > MAX_HEAD_MOVES) return keptFor('has_commits', 'its HEAD moved too often to be looked through', 'HEAD');
-    const held = await runGit(transport, path, ['rev-list', '--max-count=1', ...new Set(moves), '--not', '--branches', '--tags', '--remotes']);
-    if (held.exitCode !== 0) return keptFor('check_failed', 'the commits of its HEAD could not be compared', 'HEAD reflog');
-    const commit = held.stdout.trim();
-    return commit === '' ? null : keptFor('has_commits', `commit ${commit} was made in it and is on no branch`, commit);
   }
 
   private async commitOfBase(transport: IServerTransport, dir: string, base: string): Promise<string | null> {
@@ -236,16 +230,24 @@ export class AutomationWorktreeCleanup {
    */
   private async removed(fireId: number, run: RunRef, transport: IServerTransport, repoDir: string, path: string): Promise<void> {
     const branch = this.deps.fires.find(fireId)?.cleanup?.branch ?? null;
-    const start = this.deps.runs.worktreeStart(run.runId).commit;
-    if (branch !== null && start !== null) {
-      await dropIfEmpty(transport, repoDir, branch, start)
+    if (branch !== null) {
+      await this.dropBranch(run, transport, repoDir, branch)
         .catch((err: unknown) => this.deps.warn(`[automations] branch ${branch} of fire ${fireId} was left: ${messageOf(err)}`));
     }
-    if (await transport.files().stat(path) !== null) return this.deps.fires.setCleanupKept(fireId, 'unconfirmed', path);
+    const found = await lookForFolder(transport.files(), path);
+    if (found.state === 'aside') return this.deps.fires.setCleanupKept(fireId, 'moved_aside', found.aside, path);
+    if (found.state === 'there') return this.deps.fires.setCleanupKept(fireId, 'unconfirmed', path, path);
     this.deps.automations.transaction(() => {
       this.deps.runs.forgetWorktree(run.taskId, path);
       this.deps.fires.setCleanupRemoved(fireId);
     });
+  }
+
+  /** Dropped when the base holds all of it; a base that cannot be read leaves it. */
+  private async dropBranch(run: RunRef, transport: IServerTransport, repoDir: string, branch: string): Promise<void> {
+    const base = this.deps.store.snapshot(run)?.target.branches.base;
+    const tip = base ? await this.commitOfBase(transport, repoDir, base) : null;
+    if (tip !== null) await dropIfEmpty(transport, repoDir, branch, tip);
   }
 
   private async kept(fire: AutomationFire, run: RunRef, result: KeptWorktree): Promise<void> {
@@ -254,13 +256,17 @@ export class AutomationWorktreeCleanup {
     const begun = this.deps.fires.find(fire.id)?.cleanup?.state === 'removing';
     if (begun && (result.code === 'git_refused' || result.code === 'check_failed')) {
       const transport = this.transportOf(run);
-      if (transport && await transport.files().stat(result.path) === null) return this.finishGone(fire.id, run, transport, result.path);
-      if (!transport || !await this.isWhole(transport, result.path)) return this.deps.fires.setCleanupKept(fire.id, 'partly_removed', result.path);
+      const found = transport && await lookForFolder(transport.files(), result.path);
+      if (transport && found?.state === 'gone') return this.finishGone(fire.id, run, transport, result.path);
+      if (found?.state === 'aside') return this.deps.fires.setCleanupKept(fire.id, 'moved_aside', found.aside, result.path);
+      if (!transport || !await this.isWhole(transport, result.path)) {
+        return this.deps.fires.setCleanupKept(fire.id, 'partly_removed', result.path, result.path);
+      }
     }
     if (PASSING.has(result.code) && this.deps.now() - Date.parse(fire.cleanup!.since) < TRY_FOR_MS) {
       return this.deps.fires.setCleanupPending(fire.id);
     }
-    this.deps.fires.setCleanupKept(fire.id, result.code, result.detail);
+    this.deps.fires.setCleanupKept(fire.id, result.code, result.detail, result.path);
   }
 
   /** The transport of the server the run was started on; null when it is not registered any more. */
@@ -283,7 +289,7 @@ export class AutomationWorktreeCleanup {
     const api = hostPathFor(transport.files().platform);
     const repoDir = api.dirname(api.dirname(path));
     if (await this.deps.worktreeServiceFactory.create(transport).forgetMissing(repoDir, path) === 'present') {
-      return this.deps.fires.setCleanupKept(fireId, 'unconfirmed', path);
+      return this.deps.fires.setCleanupKept(fireId, 'unconfirmed', path, path);
     }
     await this.removed(fireId, run, transport, repoDir, path);
   }
@@ -298,18 +304,31 @@ export class AutomationWorktreeCleanup {
     const path = fire.cleanup!.path!;
     const transport = this.transportOf(run);
     if (!transport) return;
-    await putBackAside(transport.files(), path);
-    if (await transport.files().stat(path) !== null) this.deps.fires.setCleanupKept(fire.id, 'partly_removed', path);
-    else await this.finishGone(fire.id, run, transport, path);
+    const found = await lookForFolder(transport.files(), path);
+    if (found.state === 'gone') await this.finishGone(fire.id, run, transport, path);
+    else if (found.state === 'aside') this.deps.fires.setCleanupKept(fire.id, 'moved_aside', found.aside, path);
+    else this.deps.fires.setCleanupKept(fire.id, 'partly_removed', path, path);
     this.tell(fire.automationId);
   }
 
-  /** A git that outlived the hub, or a person, may since have removed what was left. */
-  private async finishedByGit(fire: AutomationFire, run: RunRef): Promise<void> {
-    const path = fire.cleanup!.path!;
+  /**
+   * One kept as partly removed or moved aside: a git that outlived the hub, or a person, may since have removed what was
+   * left or put it back.
+   */
+  private async lookAgain(fire: AutomationFire, run: RunRef): Promise<void> {
+    // A run started since has the folder: nothing is said of it any more.
+    if (!this.isLatest(run)) {
+      this.deps.fires.dropCleanup(fire.id);
+      return this.tell(fire.automationId);
+    }
+    const { path, code } = fire.cleanup!;
     const transport = this.transportOf(run);
-    if (!transport || !this.isLatest(run) || await transport.files().stat(path) !== null) return;
-    await this.finishGone(fire.id, run, transport, path);
+    if (!transport) return;
+    const found = await lookForFolder(transport.files(), path!);
+    if (found.state === 'gone') await this.finishGone(fire.id, run, transport, path!);
+    // Put back whole: it is judged as one that is yet to be looked at.
+    else if (found.state === 'there' && code === 'moved_aside') this.deps.fires.setCleanupPending(fire.id);
+    else return;
     this.tell(fire.automationId);
   }
 

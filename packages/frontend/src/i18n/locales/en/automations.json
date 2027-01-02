@@ -317,7 +317,8 @@
     "fire_not_found": "That run is gone",
     "fire_not_ended": "That run has not ended",
     "fire_has_no_issue": "That run is not of an issue",
-    "target_not_issues": "This automation no longer works on issues"
+    "target_not_issues": "This automation no longer works on issues",
+    "worktree_cleanup_running": "A working folder is being cleared away. Wait a moment and delete again."
   },
   "field": {
     "id": "ID",

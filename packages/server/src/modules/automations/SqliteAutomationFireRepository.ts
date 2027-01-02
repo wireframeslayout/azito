@@ -391,9 +391,10 @@ export class SqliteAutomationFireRepository {
     this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'removed', worktree_code = NULL, worktree_detail = NULL WHERE id = ?").run(id);
   }
 
-  setCleanupKept(id: number, code: NonNullable<FireCleanup['code']>, detail: string | null): void {
-    this.db.prepare("UPDATE automation_fires SET worktree_cleanup = 'kept', worktree_code = ?, worktree_detail = ? WHERE id = ?")
-      .run(code, detail, id);
+  /** `path`: the folder, by which one that is kept as partly removed or moved aside is looked at again. */
+  setCleanupKept(id: number, code: NonNullable<FireCleanup['code']>, detail: string | null, path: string): void {
+    this.db.prepare(`UPDATE automation_fires SET worktree_cleanup = 'kept', worktree_code = ?, worktree_detail = ?, worktree_path = ?
+      WHERE id = ?`).run(code, detail, path, id);
   }
 
   /** Nothing is said of the worktree: it was gone already, or another run has taken this one's place. */
@@ -402,12 +403,12 @@ export class SqliteAutomationFireRepository {
   }
 
   /**
-   * The fires whose worktree is still to be looked at, or was being removed; and those left partly removed, which git may
-   * yet have finished.
+   * The fires whose worktree is still to be looked at, or was being removed; and those left partly removed or moved aside,
+   * which may since have been finished or put back.
    */
   cleanupUnfinished(): number[] {
     return this.db.prepare(`SELECT id FROM automation_fires WHERE worktree_cleanup IN ('pending', 'removing')
-      OR (worktree_cleanup = 'kept' AND worktree_code = 'partly_removed' AND worktree_path IS NOT NULL) ORDER BY id`).pluck().all() as number[];
+      OR (worktree_cleanup = 'kept' AND worktree_code IN ('partly_removed', 'moved_aside')) ORDER BY id`).pluck().all() as number[];
   }
 
   /** The worktrees written on the runs of the automation's fires that are over, by server and path. */

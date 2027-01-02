@@ -1484,7 +1484,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     gitProvider: infra.gitProvider,
     auditLog: repos.auditLogService,
   });
-  const worktreeCleanup = new AutomationWorktreeCleanup({
+  const worktreeCleanup: AutomationWorktreeCleanup = new AutomationWorktreeCleanup({
     fires: automationFireRepo,
     automations: automationRepo,
     worktrees: taskCleanupService,
@@ -1493,6 +1493,8 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     rows: new SqliteRunStepRepository(db),
     steps: stepExecution.runner,
     gate: appServices.threadGate,
+    // The runner is made below, from this.
+    isHeld: (automationId) => fireRunner.isHeld(automationId),
     serverRepo: repos.serverRepo,
     transportFactory: infra.transportFactory,
     worktreeServiceFactory: infra.worktreeServiceFactory,
@@ -1500,7 +1502,7 @@ export async function buildWiring(db: SqliteDatabase, publicUrl: string, localUr
     now: Date.now,
     warn: (message) => console.warn(message),
   });
-  const fireRunner = new AutomationFireRunner({
+  const fireRunner: AutomationFireRunner = new AutomationFireRunner({
     fires: automationFireRepo,
     automations: automationRepo,
     threads: repos.threadRepo,

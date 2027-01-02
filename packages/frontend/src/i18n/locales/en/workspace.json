@@ -1635,7 +1635,8 @@
       "has_commits": "Kept because its branch holds commits ({{detail}}).",
       "has_pull_request": "Kept because a pull request is on record ({{detail}}).",
       "conversation_at_work": "Kept because a conversation is at work.",
-      "partly_removed": "It is only partly removed. Look at what is left, delete the folder by hand, then run git worktree prune in the repository ({{detail}})."
+      "partly_removed": "It is only partly removed. Look at what is left, delete the folder by hand, then run git worktree prune in the repository ({{detail}}).",
+      "moved_aside": "Kept because the folder could not be renamed back. Close what has it open, then give it its name again ({{detail}})."
     },
     "problem": {
       "thread_archived": "The thread is archived. Restore it first.",

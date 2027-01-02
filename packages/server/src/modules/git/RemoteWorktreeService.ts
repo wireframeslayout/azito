@@ -11,7 +11,8 @@ import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { bringToBase, leftoverBranch } from './leftoverBranch';
 import { keptFor, type KeptReason } from './keptReason';
 import { nestedWork } from './nestedWork';
-import { waitUntilFree } from './waitUntilFree';
+import { seeFolder, waitUntilFree } from './waitUntilFree';
+import { commitsOnlyHeadHeld } from './headOnlyCommits';
 import { combinedOutput, runGit } from './runGit';
 import { takeUpPlannedPlace, type PlannedPlace } from './plannedWorktree';
 import { baseBranchRef, namedBranchRef } from './namedBranchRef';
@@ -250,7 +251,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     assertGitPathArg(platform, workingDir, 'workingDir');
     assertGitPathArg(platform, worktreePath, 'worktreePath');
     const dir = await this.realDirectory(workingDir);
-    if (await this.transport.files().stat(worktreePath) !== null) return 'present';
+    if ((await seeFolder(this.transport.files(), worktreePath)).state !== 'gone') return 'present';
     const api = hostPathFor(platform);
     if ((await this.list(dir)).some((entry) => api.samePath(entry.path, worktreePath))) {
       const removed = await runGit(this.transport, dir, ['worktree', 'remove', worktreePath]);
@@ -269,7 +270,7 @@ export class RemoteWorktreeService implements IWorktreeService {
     // A commit made on no branch is kept by the worktree alone.
     const head = await runGit(this.transport, target, ['symbolic-ref', '--quiet', 'HEAD']);
     if (head.exitCode !== 0) return keptFor('not_on_branch', 'it is not on a branch');
-    const lost = await this.whatRemovalWouldLose(dir, target);
+    const lost = await this.whatRemovalWouldLose(dir, target) ?? await commitsOnlyHeadHeld(this.transport, target);
     if (lost !== null) return lost;
     if (platform === 'win32' && !await waitUntilFree(this.transport.files(), target)) return keptFor('in_use', 'a process still has it open');
     // Without `--force`: git refuses what changed since, a locked worktree and one with submodules.
