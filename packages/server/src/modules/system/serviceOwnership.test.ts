@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -62,6 +63,30 @@ describe.skipIf(process.platform === 'win32')('a service of this machine and the
     register(kind, spec, words(path.join(home, 'linked')));
     expect(manager.ownership!()).toMatchObject({ kind: 'same' });
     await manager.install(fs.readFileSync(definitionFile(kind, spec), 'utf-8'));
+  });
+
+  // Units a person edited by hand: the hub and the shell copy of the rule have to read each of them the same way.
+  it.each([
+    ['ExecStart=%h/.azito/hub/current/run.sh', 'same'],
+    ['ExecStart=-@:+!{home}/.azito/hub/current/run.sh argv0', 'same'],
+    ["ExecStart=/bin/bash -lc '{home}/.azito/hub/current/run.sh'", 'same'],
+    ['ExecStart=/bin/bash -c "{home}/.azito/hub/current/run.sh"', 'same'],
+    ['ExecStart=!!%h/other/hub/current/run.sh', 'different'],
+    ['ExecStart=.azito/hub/current/run.sh', 'unknown'],
+    ['ExecStart=/bin/sh -c "exec {home}/.azito/hub/current/run.sh"', 'unknown'],
+    ['ExecStart=${AZITO_HOME}/hub/current/run.sh', 'unknown'],
+    ['ExecStart=/home/%u/.azito/hub/current/run.sh', 'unknown'],
+  ])('reads `%s` as %s, in the hub and in the shell', (line, expected) => {
+    const prefix = path.join(home, '.azito');
+    fs.mkdirSync(prefix);
+    register('systemd', HUB_SERVICE, [line.replace('ExecStart=', '').replaceAll('{home}', home)]);
+    expect(managerFor('systemd', HUB_SERVICE, prefix).ownership!().kind).toBe(expected);
+
+    const script = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'scripts', 'cli-wrapper.sh'), 'utf-8');
+    const owner = /^service_owner\(\) \{\n[\s\S]*?\n\}\n/m.exec(script)![0];
+    fs.writeFileSync(path.join(home, 'uname'), '#!/bin/bash\necho Linux\n', { mode: 0o755 });
+    const shell = spawnSync('bash', ['-c', `set -euo pipefail\n${owner}service_owner hub "$1"`, '_', prefix], { env: { PATH: `${home}:/usr/bin:/bin`, HOME: home }, encoding: 'utf-8' });
+    expect(shell.stdout.trim().split(' ')[0], shell.stderr).toBe(expected);
   });
 
   it('a program that runs from no release install owns nothing', () => {

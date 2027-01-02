@@ -22,18 +22,22 @@ service_owner() {
   fi
   if [ ! -e "$definition" ]; then echo absent; return 0; fi
   if [ "$(uname -s)" = "Linux" ]; then
-    # The words of the last ExecStart=, bare or in double quotes.
-    words=$(LC_ALL=C sed -n 's/^ExecStart=-\{0,1\}//p' "$definition" 2>/dev/null | LC_ALL=C grep -v '^[[:space:]]*$' | tail -n 1 \
-      | LC_ALL=C grep -oE '"[^"]*"|[^[:space:]"]+' | LC_ALL=C sed 's/^"//; s/"$//') || words=""
+    # The words of the last ExecStart=, without systemd's marks before the program, bare or in quotes.
+    words=$(LC_ALL=C sed -n 's/^ExecStart=[[:space:]]*[-@:+!]*//p' "$definition" 2>/dev/null | LC_ALL=C grep -v '^[[:space:]]*$' | tail -n 1 \
+      | LC_ALL=C grep -oE "\"[^\"]*\"|'[^']*'|[^[:space:]\"']+" | LC_ALL=C sed "s/^[\"']//; s/[\"']$//") || words=""
   else
     words=$(LC_ALL=C sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/s#.*<string>\(.*\)</string>.*#\1#p' "$definition" 2>/dev/null \
       | LC_ALL=C sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g') || words=""
   fi
   while IFS= read -r word; do
+    # %h is the home folder to systemd.
+    if [ "$(uname -s)" = "Linux" ]; then word=${word//\%h/$HOME}; fi
     case "$word" in
       /*/"$kind"/current/*|/*/"$kind"/v[0-9]*/*|/*/"$kind"/[0-9]*/*) named="${word%/"$kind"/*}"; break ;;
     esac
   done <<< "$words"
+  # A specifier or a variable left in it names no folder that can be compared.
+  if [ "$(uname -s)" = "Linux" ]; then case "$named" in *%*|*'$'*) named="" ;; esac; fi
   if [ -z "$named" ]; then echo unknown; return 0; fi
   named=$(cd "$named" 2>/dev/null && pwd -P || printf '%s' "$named")
   own=$(cd "$own" 2>/dev/null && pwd -P || printf '%s' "$own")

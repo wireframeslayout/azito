@@ -133,10 +133,13 @@ function serviceControl(host: HostEnv, context: ServiceCommandContext): ServiceC
   // systemd / launchd. A service registered for another install is none of this one's: rolled back like an install without one.
   const ownership = manager.ownership?.();
   if (!manager.isInstalled() || ownership?.kind === 'different') {
+    const none = ownership?.kind === 'different'
+      ? `This install has no hub service (the registered one belongs to ${ownership.registered})`
+      : 'No hub service is installed';
     return {
-      stop: async () => console.log('No hub service is installed: the hub has to be stopped by hand.'),
+      stop: async () => console.log(`${none}: the hub has to be stopped by hand.`),
       start: async () => {
-        console.log('No hub service is installed: start the hub with `azito start`.');
+        console.log(`${none}: start the hub with \`azito start\`.`);
         return false;
       },
     };

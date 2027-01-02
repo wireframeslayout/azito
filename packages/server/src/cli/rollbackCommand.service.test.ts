@@ -56,7 +56,7 @@ describe.skipIf(process.platform === 'win32')('azito rollback and the hub servic
   it('rolls an install back as one without a service, when the registered one is another install\'s, and calls nothing of it', async () => {
     await rollBack('/home/u/.azito/hub/current/run.sh');
     expect(errors).toEqual([]);
-    expect(output.join('\n')).toContain('stopped by hand');
+    expect(output.join('\n')).toContain('This install has no hub service (the registered one belongs to /home/u/.azito): the hub has to be stopped by hand.');
     expect(started).toEqual([false]);
     expect(commands).toEqual([]);
   });

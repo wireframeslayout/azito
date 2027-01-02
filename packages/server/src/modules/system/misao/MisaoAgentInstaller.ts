@@ -360,7 +360,7 @@ export class MisaoAgentInstaller {
     const unitPath = shellQuote(this.unitPathOf(host));
     const unit = await target.exec(`[ ! -e ${unitPath} ] || cat ${unitPath}`, EXEC_TIMEOUT_MS);
     if (unit.code === 0 && unit.stdout.trim() === '') return;
-    const named = unit.code === 0 ? placeOfDefinition('systemd', 'misao', unit.stdout) : null;
+    const named = unit.code === 0 ? placeOfDefinition('systemd', 'misao', unit.stdout, host.homeDir) : null;
     const own = remotePath.dirname(root);
     if (named === own) return;
     if (named !== null) {

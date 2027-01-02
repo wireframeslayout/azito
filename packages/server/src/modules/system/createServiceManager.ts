@@ -13,7 +13,7 @@ import { ownedServiceManager } from './serviceOwnership';
  */
 export function serviceManagerOfKind(kind: ServiceManagerKind, spec: ServiceSpec, run: CommandRunner, host: Pick<HostEnv, 'homeDir' | 'uid'>, prefix: string | null): ServiceManager {
   const manager = kind === 'systemd' ? new SystemdServiceManager(run, spec, host.homeDir) : new LaunchdServiceManager(run, spec, host.homeDir, host.uid, DEFAULT_LAUNCHD_TIMING);
-  return ownedServiceManager(manager, spec, prefix);
+  return ownedServiceManager(manager, spec, prefix, host.homeDir);
 }
 
 export type ServiceManagerResult = { manager: ServiceManager } | { error: HostProfileError };

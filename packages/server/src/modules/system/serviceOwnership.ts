@@ -32,28 +32,31 @@ function realPlace(folder: string): string {
 const unescapeXml = (text: string): string => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
 /** The words of the command the definition runs: systemd's last `ExecStart=`, or launchd's `ProgramArguments`. */
-function commandWords(kind: ServiceManager['kind'], definition: string): string[] {
+function commandWords(kind: ServiceManager['kind'], definition: string, homeDir: string): string[] {
   if (kind === 'systemd') {
-    const lines = [...definition.matchAll(/^ExecStart=-?(.*)$/gm)].map((match) => match[1]!.trim()).filter((line) => line !== '');
-    return [...(lines.at(-1) ?? '').matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]!);
+    // `@ - : + !` before the program are systemd's marks, not part of its path; `%h` is the home folder.
+    const lines = [...definition.matchAll(/^ExecStart=[ \t]*[-@:+!]*(.*)$/gm)].map((match) => match[1]!.trim()).filter((line) => line !== '');
+    return [...(lines.at(-1) ?? '').matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g)].map((match) => (match[1] ?? match[2] ?? match[3]!).replaceAll('%h', () => homeDir));
   }
   const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(definition)?.[1] ?? '';
   return [...array.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((match) => unescapeXml(match[1]!));
 }
 
 /** `<place>` of a word naming a program under `<place>/<hub|misao>/<current|version>/`. */
-export function placeOfDefinition(kind: ServiceManager['kind'], folder: ServiceSpec['folder'], definition: string): string | null {
+export function placeOfDefinition(kind: ServiceManager['kind'], folder: ServiceSpec['folder'], definition: string, homeDir: string): string | null {
   // Either separator: the same code is exercised on a Windows runner with its paths.
   const program = new RegExp(`^(.+)[\\\\/]${folder}[\\\\/](?:current|v?\\d+\\.\\d+\\.\\d+[^\\\\/]*)[\\\\/][^\\\\/]+$`);
-  for (const word of commandWords(kind, definition)) {
+  for (const word of commandWords(kind, definition, homeDir)) {
     const place = program.exec(word)?.[1];
-    if (place !== undefined) return place;
+    if (place === undefined) continue;
+    // Only an absolute folder says whose it is; with a specifier or a variable left in it, it cannot be compared.
+    return path.isAbsolute(place) && !(kind === 'systemd' && /[%$]/.test(place)) ? place : null;
   }
   return null;
 }
 
 /** `prefix`: the folder of the install that asks; null for a hub that runs from no release install. */
-export function inspectServiceOwnership(manager: Pick<ServiceManager, 'kind' | 'readDefinition'>, folder: ServiceSpec['folder'], prefix: string | null): ServiceOwnership {
+export function inspectServiceOwnership(manager: Pick<ServiceManager, 'kind' | 'readDefinition'>, folder: ServiceSpec['folder'], prefix: string | null, homeDir: string): ServiceOwnership {
   const own = prefix === null ? null : realPlace(prefix);
   let definition: string | undefined;
   try {
@@ -63,7 +66,7 @@ export function inspectServiceOwnership(manager: Pick<ServiceManager, 'kind' | '
   }
   if (definition === undefined) return { kind: 'absent' };
   if (own === null) return { kind: 'unknown', reason: 'the running program is not inside a release install', own };
-  const named = placeOfDefinition(manager.kind, folder, definition);
+  const named = placeOfDefinition(manager.kind, folder, definition, homeDir);
   if (named === null) return { kind: 'unknown', reason: 'the registered service definition does not identify a managed install', own };
   const registered = realPlace(named);
   return registered === own ? { kind: 'same', place: own } : { kind: 'different', registered, own };
@@ -80,8 +83,8 @@ export function ownershipMessage(ownership: ServiceOwnership, service: string): 
 }
 
 /** A manager that refuses to change anything of a service that is not this install's. Reading stays open: callers ask `ownership()`. */
-export function ownedServiceManager(inner: ServiceManager, spec: ServiceSpec, prefix: string | null): ServiceManager {
-  const ownership = (): ServiceOwnership => inspectServiceOwnership(inner, spec.folder, prefix);
+export function ownedServiceManager(inner: ServiceManager, spec: ServiceSpec, prefix: string | null, homeDir: string): ServiceManager {
+  const ownership = (): ServiceOwnership => inspectServiceOwnership(inner, spec.folder, prefix, homeDir);
   const assert = (allowAbsent: boolean): void => {
     const found = ownership();
     if (found.kind === 'same' || (allowAbsent && found.kind === 'absent')) return;

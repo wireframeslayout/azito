@@ -957,6 +957,21 @@ chmod +x "$destination/node"
     }
   });
 
+  it('refuses, before installing anything, a link to a folder with a line break in its name', () => {
+    prepareInstaller('empty');
+    const real = path.join(dir, 'real\ntouch INJECTED\nx');
+    fs.mkdirSync(real);
+    const link = path.join(dir, 'linked-prefix');
+    fs.symlinkSync(real, link);
+    const home = path.join(dir, 'newline-home');
+    const result = runFullInstaller(home, link);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('control character');
+    expect(fs.readdirSync(real)).toEqual([]);
+    expect(fs.existsSync(path.join(home, '.local', 'bin', 'azito'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'INJECTED'))).toBe(false);
+  });
+
   it('refuses, before installing anything, a service under a folder systemd would read apart', () => {
     prepareInstaller('empty');
     const prefix = path.join(dir, 'with blank');
