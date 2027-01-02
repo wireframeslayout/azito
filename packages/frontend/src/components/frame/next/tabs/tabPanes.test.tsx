@@ -189,6 +189,28 @@ describe('the menu of a tab closes tabs', () => {
   });
 });
 
+describe('what follows the tabs', () => {
+  it('takes a press meant for it although a tab came before the click, and the tab does not', async () => {
+    const added = vi.fn();
+    function WithAdd() {
+      tabs = useNextTabs(false);
+      return <TabPanes tabs={tabs} afterTabs={() => <button type="button" onClick={added}>add</button>} />;
+    }
+    localStorage.setItem(TABS_KEY, JSON.stringify({ v: 1, tabs: [entry('a.md')], activeId: id('a.md') }));
+    render(<HotkeyProvider><ConfirmProvider><WithAdd /></ConfirmProvider></HotkeyProvider>);
+
+    const at = { bubbles: true, clientX: 300, clientY: 10 };
+    fireEvent(button('add'), new MouseEvent('pointerdown', at));
+    act(() => tabs.open('storage-file', { projectId: 1, filename: 'b.md', originalName: 'b.md' }, 'b.md'));
+    act(() => tabs.select(id('a.md')));
+    // The new tab has come under the pointer.
+    await act(async () => { fireEvent(tab('b.md'), new MouseEvent('click', at)); });
+
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(tab('b.md')).toHaveAttribute('aria-selected', 'false');
+  });
+});
+
 describe('dragging between panes', () => {
   const body = (name: string) => tab(name).closest('.next-tabbar')!.parentElement!.parentElement!;
 

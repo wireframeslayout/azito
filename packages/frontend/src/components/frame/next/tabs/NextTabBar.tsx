@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { longPressStyle, useLongPress } from '../../../../hooks/useLongPress';
 import { pressValue, usePressGuard } from '../../../../hooks/usePressGuard';
+import { OWN_GUARD, usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { useTabStripScrolling } from '../../../../hooks/useTabStripScrolling';
 import { Icon } from '../../../ui/Icon';
 import { panelDomId, tabDomId } from './domIds';
@@ -42,6 +43,8 @@ export default function NextTabBar({
   const longPress = useLongPress();
   // A row moves as a page gets its title, or a tab goes: a "×" is taken only if the press began on it.
   const guard = usePressGuard(() => {});
+  // What follows the tabs ("+" first of all) moves as one comes: a press on it is held to it.
+  const pressed = usePressedTarget();
   const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(scope, key)}"]`)?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -71,8 +74,8 @@ export default function NextTabBar({
   };
 
   return (
-    <div className="next-tabbar" onFocus={onFocus}>
-      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers}>
+    <div className="next-tabbar" onFocus={onFocus} {...pressed}>
+      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers} {...{ [OWN_GUARD]: true }}>
         {items.map((item, index) => {
           const active = item.key === activeId;
           return (
