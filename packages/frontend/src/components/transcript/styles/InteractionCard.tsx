@@ -52,7 +52,7 @@ export function InteractionCard({ entry }: { entry: TranscriptEntry }) {
   if (!interaction) return null;
 
   return (
-    <div className="chat-request">
+    <div className="chat-request" data-transcript-entry={entry.uuid} data-transcript-block-index={0}>
       <span
         className="raised-surface"
         style={{

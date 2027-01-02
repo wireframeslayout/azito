@@ -5,10 +5,12 @@ import { useTranslation } from 'react-i18next';
  * 同様の位置付け）。中断はエラーでも警告でもないため、ステータスカラーの左ボーダー等は使わず、
  * `--text-dim` の控えめな1行テキストのみで表現する。
  */
-export function InterruptedRow() {
+export function InterruptedRow({ entryUuid }: { entryUuid?: string } = {}) {
   const { t } = useTranslation('transcript');
   return (
     <div
+      data-transcript-entry={entryUuid}
+      data-transcript-block-index={entryUuid === undefined ? undefined : 0}
       style={{
         display: 'flex',
         justifyContent: 'center',

@@ -27,7 +27,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }));
 
 function item(block: TranscriptBlock, key: string): ContextBlock {
-  return { block, key, entryKey: 'a', entryType: 'assistant', markdownText: true, thinkingSeconds: null };
+  return { block, key, entryKey: 'a', blockIndex: 0, entryType: 'assistant', markdownText: true, thinkingSeconds: null };
 }
 const use = (name: string, key = name): ContextBlock => item({ kind: 'tool_use', name, input: '{}', truncated: false }, key);
 const result = (isError: boolean, key = `r-${isError}`): ContextBlock => item({ kind: 'tool_result', text: 'out', truncated: false, isError }, key);

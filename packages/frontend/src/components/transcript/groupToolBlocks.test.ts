@@ -3,7 +3,7 @@ import { buildBlockSegments, groupToolBlocks, type ContextBlock } from './groupT
 import type { TranscriptEntry } from './transcriptTypes';
 
 function item(block: ContextBlock['block'], key: string, entryKey = 'a'): ContextBlock {
-  return { block, key, entryKey, entryType: 'assistant', markdownText: true, thinkingSeconds: null };
+  return { block, key, entryKey, blockIndex: 0, entryType: 'assistant', markdownText: true, thinkingSeconds: null };
 }
 const use = { kind: 'tool_use', name: 'Bash', input: '', truncated: false } as const;
 const result = { kind: 'tool_result', text: '', truncated: false, isError: true } as const;

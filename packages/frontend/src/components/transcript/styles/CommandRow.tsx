@@ -16,7 +16,7 @@ export function CommandRow({ entry }: { entry: TranscriptEntry }) {
   const outputText = entry.blocks.filter(isTextBlock).map((block) => block.text).join('\n');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, margin: '10px 0' }}>
+    <div data-transcript-entry={entry.uuid} data-transcript-block-index={0} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, margin: '10px 0' }}>
       {entry.commandName && (
         <span
           className="raised-surface"

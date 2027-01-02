@@ -40,18 +40,23 @@ function GroupEntries({ entries, prevTimestamp, isUser, mediaMatches }: {
         const pendingId = pendingForEntry.get(entryKey);
         return [pendingId === undefined ? undefined : `${pendingId}:${imagePosition(entryKey, block)}`];
       });
-      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} imageAliases={imageAliases} role="recorded" />;
+      const first = segment.blocks[0];
+      return <MediaBlocks blocks={blocks} imageKeys={imageKeys} imageAliases={imageAliases} role="recorded" dataTranscriptEntry={first?.entryKey} dataTranscriptBlockIndex={first?.blockIndex} />;
     }
-    const content = segment.blocks.map((item) => <BlockList key={item.key} blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />);
+    const content = segment.blocks.map((item) => <div key={item.key} data-transcript-entry={item.entryKey} data-transcript-block-index={item.blockIndex}>
+      <BlockList blocks={[item.block]} markdownText={item.markdownText} thinkingSeconds={item.thinkingSeconds} references={isUser} />
+    </div>);
     if (segment.isToolRun) return <ToolRunGroup blocks={segment.blocks}>{content}</ToolRunGroup>;
     if (segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;
     return content;
   };
-  return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => (
-    <div key={segment.key} className="thread-segment" style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
-      {renderSegment(segment)}
-    </div>
-  ))}</>;
+  return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => {
+    return (
+      <div key={segment.key} className="thread-segment" style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
+        {renderSegment(segment)}
+      </div>
+    );
+  })}</>;
 }
 
 /**
@@ -79,7 +84,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
   if (group.type === 'interrupted') {
     return (
       <>
-        {group.entries.map((entry) => <InterruptedRow key={entry.uuid} />)}
+        {group.entries.map((entry) => <InterruptedRow key={entry.uuid} entryUuid={entry.uuid} />)}
       </>
     );
   }
@@ -108,8 +113,8 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
           const thinkingSeconds = computeThinkingGapSeconds(prevTs, entry.timestamp);
           prevTs = entry.timestamp;
           const notification = taskNotificationSummary(entry);
-          if (notification !== null) return <SystemEntryText key={entry.uuid} entry={entry} />;
-          return <BlockList key={entry.uuid} blocks={entry.blocks} markdownText={false} thinkingSeconds={thinkingSeconds} />;
+          if (notification !== null) return <div key={entry.uuid} data-transcript-entry={entry.uuid} data-transcript-block-index={0}><SystemEntryText entry={entry} /></div>;
+          return <div key={entry.uuid} data-transcript-entry={entry.uuid} data-transcript-block-index={0}><BlockList blocks={entry.blocks} markdownText={false} thinkingSeconds={thinkingSeconds} /></div>;
         })}
       </SystemOtherChip>
     );
