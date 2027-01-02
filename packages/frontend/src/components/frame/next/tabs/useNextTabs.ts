@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from 're
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../../../hooks/useAuthSelf';
 import { useChatSessions } from '../../../../hooks/useChatSessions';
+import { useWaitingList } from '../../../actions/useWaitingItems';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useServerStatuses } from '../../../../hooks/useServerStatuses';
 import { useThreads } from '../../../../hooks/useThreads';
@@ -16,7 +17,7 @@ import { kindFor, TAB_KINDS, projectTabKey } from './tabKinds';
 import { TAB_TITLE_IS_PRIVATE } from './tabKindsPrivacy';
 import { fits, type Size } from './paneView';
 import { UPPER_RULES, type TabRules } from './tabRules';
-import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePanes, moveTab, moveToPane, moveToSide, neighborPane, openTab, openTabBeside, replaceTab, resizeSplit, selectTab, setTabData, setTabTitle, splitWith, type Side } from './tabsState';
+import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePanes, moveTab, moveToPane, moveToSide, neighborPane, offerTab, openTab, openTabBeside, replaceTab, resizeSplit, selectTab, setTabData, setTabTitle, splitWith, type Side } from './tabsState';
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import { findPane, findPaneByTab, listPanes, splitPane } from '../../../../hooks/paneLayoutTree';
@@ -95,6 +96,11 @@ export interface TabSetConfig {
 export interface TabSet extends NextTabs {
   open: OpenTab<OpenPlace>;
   canOpen: (place: OpenPlace) => boolean;
+  /**
+   * Adds a tab to the right of the tab `anchor` with no one taken away from what they look at (`offerTab`). `split` false: no
+   * pane is made for it.
+   */
+  offer: <K extends TabKindName>(kind: K, data: TabData[K], anchor: string, split: boolean) => void;
   /** What the selected tab of the pane last touched counts as watched; null when it cannot be shown. */
   watchedId: string | null;
 }
@@ -171,6 +177,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const { threads } = useThreads();
   const { allProjects: projects } = useWorkspaceCatalog();
   const readOnly = useIsReadOnly();
+  const waiting = useWaitingList();
   const [state, setState] = usePersistedTabs(config);
   useRenamedServers(state.tabs, setState);
   const { storageKey } = config;
@@ -192,7 +199,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     setState((current) => current.tabs.reduce((next, tab) => {
       if (tab.status !== 'ok') return next;
       const { listed } = kindFor(tab);
-      const name = listed?.in === list ? listed.name(tab.data, { t, chats, threads, projects }) : null;
+      const name = listed?.in === list ? listed.name(tab.data, { t, chats, threads, projects, waiting }) : null;
       return name === null ? next : setTabTitle(next, tab.key, name);
     }, current));
   };
@@ -216,7 +223,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
     }
     const kind = kindFor(tab);
     // Not even before it is taken out.
-    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads, projects });
+    const title = kind.title(tab.data, readOnly && TAB_TITLE_IS_PRIVATE[tab.kind] ? null : tab.title, { t, chats, threads, projects, waiting });
     return { ...describe(title), closable: kind.closable, endLabel: readOnly ? null : kind.end?.label(t) ?? null, icon: kind.icon(tab.data, title), Body: kind.Body };
   });
 
@@ -258,6 +265,10 @@ export function useTabSet(config: TabSetConfig): TabSet {
     const tab = { key, kind, data, title };
     setState((current) => (side ? openTabBeside(current, tab, side, maxPanes) : openTab(current, tab)));
   }, [canOpen, maxPanes, setState]);
+  const offer = useCallback(<K extends TabKindName>(kind: K, data: TabData[K], anchor: string, split: boolean) => {
+    const key = (TAB_KINDS[kind] as TabKind<TabData[K]>).idOf(data);
+    setState((current) => offerTab(current, { key, kind, data, title: null }, anchor, split ? maxPanes : 1));
+  }, [maxPanes, setState]);
   // A tab that cannot be closed, or holds an edit, is not put out of its place without being asked: the other opens beside it.
   const replace = useCallback(<K extends TabKindName>(replaced: string, kind: K, data: TabData[K], title: string | null = null) => {
     const item = itemsRef.current.find((i) => i.key === replaced);
@@ -322,7 +333,7 @@ export function useTabSet(config: TabSetConfig): TabSet {
   const watchedId = shown?.status === 'ok' && !failed.has(shown.key) ? watched.get(shown.key) ?? kindFor(shown).watchedId(shown.data) : null;
 
   return {
-    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, replace, select, close, end, move,
+    items, layout: state.layout, dirs: config.rules.dirs, activeId, watchedId, open: open as OpenTab<OpenPlace>, canOpen, offer, replace, select, close, end, move,
     moveTo, canMove, moveToPane: toPane, split, canSplit, measured, merge, focusPane, resize, setTitle, setData, setDirty, setHidesRow, setWatched, setFailed,
   };
 }

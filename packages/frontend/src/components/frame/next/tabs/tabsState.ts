@@ -115,6 +115,22 @@ export function openTabBeside(state: TabsState, tab: NewTab, side: Side, maxPane
 }
 
 /**
+ * Adds a tab beside the tab `anchor` without taking the focus or what any pane shows: into the pane on its right, made where
+ * there is none and `maxPanes` allows, else behind the tabs of the anchor's own pane. A tab that is there stays as it is.
+ */
+export function offerTab(state: TabsState, tab: NewTab, anchor: string, maxPanes: number): TabsState {
+  if (state.tabs.some((t) => t.key === tab.key)) return state;
+  const { root, focusedPaneId } = state.layout;
+  const anchorPane = findPaneByTab(root, anchor)!;
+  const beside = neighborPane(root, anchorPane.id, 'right');
+  const into = beside ?? anchorPane;
+  const appended = setActiveTab(openInTree(root, tab.key, into.id).root, into.id, into.activeTabId!);
+  const added = arrange([...state.tabs, { ...tab, no: nextTabNo(), status: 'ok', openerId: null, raw: null } as KnownTab], appended, focusedPaneId);
+  const split = beside ? null : splitWith(added, tab.key, anchorPane.id, 'right', maxPanes);
+  return split ? arrange(split.tabs, split.layout.root, focusedPaneId) : added;
+}
+
+/**
  * Puts `tab` where the tab `key` is: the same pane and place, selected there if that one was. The pane last touched
  * stays. A tab of the new id that is already there is left where it is, and takes the selection over.
  */

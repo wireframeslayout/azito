@@ -158,7 +158,8 @@ test('thirty are answered with the keyboard alone, with a note written through a
   await app.getByRole('button', { name: 'スレッドのメニュー' }).click();
   await app.getByRole('menuitem', { name: 'このスレッドのアクション' }).click();
 
-  const rows = app.locator('.action-row');
+  // The thread behind keeps a list of its own, beside its conversations: the one on screen is meant.
+  const rows = app.locator('.action-row').filter({ visible: true });
   await expect(rows).toHaveCount(30);
   await rows.first().focus();
   for (let n = 0; n < 30; n += 1) {

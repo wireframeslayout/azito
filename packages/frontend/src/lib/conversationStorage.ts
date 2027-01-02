@@ -11,6 +11,7 @@ import { unsentBatchDraftCount } from '../components/threads/workflow/batchStart
 import { unsentDraftCount } from '../components/transcript/transcriptDrafts';
 import i18n from '../i18n';
 import { BROWSER_SCOPE_KEY, confirmedScope, recordScope, type BrowserScope } from './browserScope';
+import { OFFERED_ACTIONS_KEY } from '../components/threads/offeredActionsStorage';
 import { unsentOutboxCount } from './chatOutbox';
 
 /** Settings, layouts and IDs: nothing in them was said in a conversation. */
@@ -62,7 +63,7 @@ const REWRITTEN: Record<string, (saved: string) => string | null> = {
 };
 
 /** Deleted like anything unlisted. Listed so that whoever adds a key has to say which it is. */
-const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe', 'azito.actions.drafts', 'azito.actions.checks']);
+const FORGOTTEN = new Set(['active-windows-finished', 'azito.transcript.inputHistory', 'azito-notifications', 'azito_ui_token_probe', 'azito.actions.drafts', 'azito.actions.checks', OFFERED_ACTIONS_KEY]);
 const FORGOTTEN_PREFIXES = [
   'azito.transcript.draft.',
   'azito.transcript.attachments.',

@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n from 'i18next';
 import '../../i18n';
 import { pressValue } from '../../hooks/usePressGuard';
 import { SIDEBAR_KEY, useClosedSections } from '../frame/next/sidebar/useSidebarLayout';
 import ThreadTree from './ThreadTree';
 import { aChat, aThread, at } from './testThreads';
+import { confirmation } from '../actions/testing';
 
 const mocks = vi.hoisted(() => ({
   list: {} as Record<string, unknown>,
@@ -16,7 +17,9 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   read: vi.fn(),
   listeners: new Set<(id: number) => void>(),
+  waiting: null as unknown,
 }));
+vi.mock('../actions/useWaitingItems', () => ({ useWaitingList: () => mocks.waiting }));
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: mocks.read }));
 // More than one hook of the list listens: a notice goes to each.
 vi.mock('../../hooks/useNotificationChannel', () => ({
@@ -57,6 +60,7 @@ const focused = () => names()[items().indexOf(document.activeElement as HTMLElem
 beforeEach(async () => {
   localStorage.clear();
   mocks.chats = [];
+  mocks.waiting = null;
   mocks.targets = { activeTabId: null, watchedThreadId: null };
   mocks.open.mockClear();
   mocks.list = listed([aThread(1), aThread(2, { projectId: null, title: '' }), aThread(3, { parentId: 1, projectId: 1 }), aThread(4, { parentId: 1, projectId: 2, lastActivityAt: at(0) })]);
@@ -514,4 +518,64 @@ it('does what the press began on, although a row arrives above and the click lan
   await act(async () => { fireEvent.click(screen.getByRole('treeitem', { name: /thread 1/ })); });
   expect(mocks.open).not.toHaveBeenCalled();
   expect(heading('Automations')).toHaveAttribute('aria-expanded', 'false');
+});
+
+describe('what waits in a thread, as rows under it', () => {
+  const waiting = (...items: ReturnType<typeof confirmation>[]) => ({ items, held: [], unavailable: [], total: items.length, receivedAt: 0 });
+  const inSub = (id: number) => confirmation(id, { threadId: 3, thread: { id: 3, title: 'thread 3', parent: { id: 1, title: 'thread 1' } } });
+  const rowNames = () => items().map((row) => row.textContent);
+  const openFirst = () => act(async () => { fireEvent.click(item('thread 1').querySelector('.thread-row-toggle')!); });
+
+  it('counts the sub-threads, stands only under the thread at the top, and asks for its tab', async () => {
+    mocks.waiting = waiting(confirmation(1), inSub(2), confirmation(3, { kind: 'todo', choices: [] }));
+    await mount();
+    expect(names()).toEqual(['thread 1', '#2']);
+    await openFirst();
+    expect(rowNames().slice(1, 3)).toEqual(['Confirm2', 'To-do1']);
+    expect(rowNames().filter((name) => name?.startsWith('Confirm'))).toHaveLength(1);
+    await act(async () => { fireEvent.click(items()[1]); });
+    expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 1, showActions: 'confirm' });
+  });
+
+  it('says no number of its own on an open thread, whose rows say what waits', async () => {
+    mocks.list = listed([aThread(1, { openActions: { confirm: 1, todo: 0 } }), aThread(3, { parentId: 1, openActions: { confirm: 2, todo: 0 } })]);
+    mocks.waiting = waiting(confirmation(1), inSub(2), inSub(4));
+    await mount();
+    const badge = () => item('thread 1').querySelector('.thread-mark.is-mine')?.textContent ?? null;
+    expect(badge()).toContain('3');
+    await openFirst();
+    expect(badge()).toBeNull();
+  });
+
+  it('shows the thread looked at open, and keeps it folded once folded until another is looked at', async () => {
+    mocks.waiting = waiting(confirmation(1, { threadId: 2, thread: { id: 2, title: '', parent: null } }));
+    mocks.targets = { activeTabId: 'thread:2', watchedThreadId: 2 };
+    const view = await mount();
+    const viewedRow = () => item('#2');
+    expect(viewedRow()).toHaveAttribute('aria-expanded', 'true');
+    await act(async () => { fireEvent.click(viewedRow().querySelector('.thread-row-toggle')!); });
+    await view.redraw();
+    expect(viewedRow()).toHaveAttribute('aria-expanded', 'false');
+    mocks.targets = { activeTabId: 'thread:1', watchedThreadId: 1 };
+    await view.redraw();
+    mocks.targets = { activeTabId: 'thread:2', watchedThreadId: 2 };
+    await view.redraw();
+    expect(viewedRow()).toHaveAttribute('aria-expanded', 'true');
+    // Opened by itself, it is not among what the person opened.
+    expect(JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? '{}').openThreads ?? []).not.toContain(2);
+  });
+
+  it('adds no row under a finger, and opens what was pressed', async () => {
+    mocks.waiting = waiting(confirmation(3, { kind: 'todo', choices: [] }));
+    const view = await mount();
+    await openFirst();
+    const pressed = items()[1];
+    fireEvent.pointerDown(pressed, { pointerType: 'touch' });
+    mocks.waiting = waiting(confirmation(1), confirmation(3, { kind: 'todo', choices: [] }));
+    await view.redraw();
+    expect(items()[1]).toBe(pressed);
+    await act(async () => { fireEvent.click(items()[2]); });
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(mocks.open.mock.calls[0][0]).toMatchObject({ threadId: 1, showActions: 'todo' });
+  });
 });

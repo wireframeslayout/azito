@@ -3,6 +3,7 @@
 import { itemKey, itemTitle, sameAnswer, type Held, type WaitingItem } from './actionTypes';
 import type { Draft } from './answerDrafts';
 import { hasComment, splitAnswer, WRITTEN } from './draftAnswer';
+import { inThread } from './waitingCount';
 
 export type ListKind = WaitingItem['kind'];
 
@@ -26,11 +27,6 @@ export interface Group {
   name: string | null;
   number: number | null;
   rows: Row[];
-}
-
-/** Whether the item belongs to the thread or one of its sub-threads. */
-export function inThread(item: WaitingItem, threadId: number | undefined): boolean {
-  return threadId === undefined || item.threadId === threadId || item.thread?.parent?.id === threadId;
 }
 
 // Where an item is put is the one thing that depends on where it is kept: the proposals to the wiki stand together.

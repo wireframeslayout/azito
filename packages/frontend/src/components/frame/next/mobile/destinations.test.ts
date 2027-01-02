@@ -71,7 +71,7 @@ describe('what a narrow screen gives up to what is on it', () => {
     const kinds: Record<TabKindName, object> = {
       thread: { threadId: 1 }, chat: {}, actions: {}, 'automation-fires': {}, 'new-thread': {}, automation: {}, project: {},
       'thread-archive': {}, file: {}, 'storage-file': {}, diff: {}, git: {}, conversations: {}, 'new-chat': {}, references: {},
-      activity: {}, workflow: {}, files: {}, terminal: {}, browser: {},
+      activity: {}, workflow: {}, files: {}, terminal: {}, browser: {}, 'thread-actions': {},
     };
     const tabs = [...Object.entries(kinds).map(([kind, data]) => ok(kind, data)), ok('actions', { threadId: 3 })];
     // Loading, failed and empty have no "back" of their own; what has come may have one.

@@ -20,6 +20,7 @@ const DESTINATION_OF_KIND: Record<TabKindName, Destination | null> = {
   thread: 'threads',
   chat: 'threads',
   actions: 'actions',
+  'thread-actions': null,
   'automation-fires': null,
   'new-thread': 'newThread',
   automation: 'newThread',

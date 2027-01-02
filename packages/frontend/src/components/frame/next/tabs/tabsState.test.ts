@@ -4,7 +4,7 @@ import { listPanes } from '../../../../hooks/paneLayoutTree';
 import { renameServers } from './tabsRename';
 import {
   activeKey, closeTab, emptyState, focusPane, mergePanes, moveTab, moveToSide, openTab, resizeSplit, selectTab,
-  setTabData, setTabTitle, type NewTab,
+  offerTab, setTabData, setTabTitle, type NewTab,
 } from './tabsState';
 import type { TabsState } from './tabTypes';
 
@@ -167,5 +167,28 @@ describe('the tabs in two panes', () => {
       expect(rows.every((p) => (p.tabIds.length === 0 ? p.activeTabId === null : p.tabIds.includes(p.activeTabId!)))).toBe(true);
       expect(rows.some((p) => p.id === state.layout.focusedPaneId)).toBe(true);
     }
+  });
+});
+
+describe('a tab offered beside another', () => {
+  const panes = (state: TabsState) => listPanes(state.layout.root).map((pane) => [pane.tabIds, pane.activeTabId]);
+
+  it('goes to a new pane on the right, and the focus stays', () => {
+    const before = open(chat(1));
+    const state = offerTab(offerTab(before, chat(2), 'chat:1', 3), chat(3), 'chat:1', 3);
+    expect(panes(state)).toEqual([[['chat:1'], 'chat:1'], [['chat:2', 'chat:3'], 'chat:2']]);
+    expect(state.layout.focusedPaneId).toBe(before.layout.focusedPaneId);
+  });
+
+  it('leaves what the pane on the right shows, and a tab that is there stays where it is', () => {
+    const before = selectTab(offerTab(open(chat(1)), chat(2), 'chat:1', 3), 'chat:1');
+    const state = offerTab(before, chat(3), 'chat:1', 3);
+    expect(panes(state)).toEqual([[['chat:1'], 'chat:1'], [['chat:2', 'chat:3'], 'chat:2']]);
+    expect(offerTab(state, chat(2), 'chat:1', 3)).toBe(state);
+  });
+
+  it('goes behind the tabs of the pane where no further pane is allowed', () => {
+    const state = offerTab(open(chat(1)), chat(2), 'chat:1', 1);
+    expect(panes(state)).toEqual([[['chat:1', 'chat:2'], 'chat:1']]);
   });
 });
