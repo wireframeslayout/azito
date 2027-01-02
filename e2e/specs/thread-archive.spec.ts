@@ -54,25 +54,35 @@ test('archives a thread from its row, and restores it from the archive with its 
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
 });
 
-test('keeps the menu and the archiving on the row whose "⋯" a finger is on although a thread is added meanwhile, at 390px', async ({ browser }) => {
+test('keeps the menu and the archiving on the row a finger is held on although a thread arrives meanwhile, at 390px', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block', locale: 'ja-JP' });
   const page = await context.newPage();
   await thread('指の下の仕事');
   await signIn(page);
   await page.goto(hub.harness.baseUrl);
   await bottom(page, /^スレッド/).tap();
-  const more = row(page, '指の下の仕事').locator('.thread-row-more');
-  await more.tap({ trial: true });
-  const box = (await more.boundingBox())!;
+  await row(page, '指の下の仕事').tap({ trial: true });
+  const box = (await row(page, '指の下の仕事').boundingBox())!;
   const touch = await context.newCDPSession(page);
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
   // A newer thread, which would take the first place, is read while the finger is down.
-  const listed = page.waitForResponse((res) => res.url().includes('/api/threads?') && res.ok());
+  let letThrough = () => {};
+  const gate = new Promise<void>((resolve) => { letThrough = resolve; });
+  let held = 0;
+  await page.route('**/api/threads?*', async (route) => {
+    held += 1;
+    await gate;
+    await route.continue();
+  });
   await thread('あとから来た仕事');
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 40, y: box.y + box.height / 2 }] });
+  const listed = page.waitForResponse((res) => res.url().includes('/api/threads?') && res.ok());
+  letThrough();
   await (await listed).finished();
+  const sheet = page.getByRole('dialog', { name: '指の下の仕事' });
+  await expect(sheet).toBeVisible();
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
-  const sheet = page.getByRole('dialog', { name: '指の下の仕事' });
   await sheet.getByRole('button', { name: 'アーカイブする' }).tap();
   const ask = page.getByRole('alertdialog', { name: 'アーカイブする' });
   await expect(ask).toContainText('指の下の仕事');
@@ -98,7 +108,8 @@ test('restores only the thread a finger is on although the archive grows meanwhi
   await bottom(page, /^スレッド/).tap();
   await page.getByRole('button', { name: 'スレッドの一覧のメニュー' }).tap();
   await page.getByRole('button', { name: 'アーカイブを見る' }).tap();
-  const item = (title: string) => page.getByRole('tabpanel').getByRole('listitem').filter({ hasText: title });
+  // A phone has no row of tabs that would name the panel.
+  const item = (title: string) => page.locator('.next-tab-panel').filter({ visible: true }).getByRole('listitem').filter({ hasText: title });
   const restore = item('指で戻す仕事').getByRole('button', { name: '元に戻す' });
   await restore.tap({ trial: true });
   const box = (await restore.boundingBox())!;

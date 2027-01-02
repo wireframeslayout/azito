@@ -67,8 +67,14 @@ for (const [label, viewport] of [['wide', { width: 1440, height: 800 }], ['phone
     await expect(gitBody(page)).toContainText('zzz.txt');
 
     await gitBody(page).getByRole('button', { name: /zzz\.txt/ }).click();
-    await expect(page.getByRole('tab', { name: /^差分/ })).toBeVisible();
-    await page.getByRole('tab', { name: 'chat', exact: true }).click();
+    if (label === 'phone') {
+      // No row of the screen's tabs: "‹" goes back to where the diff was opened from.
+      await expect(page.locator('.mobile-back-bar')).toContainText('差分');
+      await page.locator('[data-mobile-back]').filter({ visible: true }).click();
+    } else {
+      await expect(page.getByRole('tab', { name: /^差分/ })).toBeVisible();
+      await page.getByRole('tab', { name: 'chat', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'この場所でスレッドを始める' }).filter({ visible: true }).click();
     const form = page.locator('.new-thread').filter({ visible: true });
     await expect(form.getByRole('textbox')).toBeVisible();
@@ -175,7 +181,7 @@ test.describe('by touch', () => {
     await expect(row('aab.txt')).toBeVisible();
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
-    await expect(page.getByRole('tab', { name: /^差分/ })).toBeVisible();
+    await expect(page.locator('.mobile-back-bar')).toContainText('差分');
     await expect(page.getByRole('button', { name: /new\.txt/ }).filter({ visible: true }).last()).toBeVisible();
   });
 

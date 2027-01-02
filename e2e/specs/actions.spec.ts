@@ -308,7 +308,7 @@ test('the wiki answer hint scrolls only inside its detail frame on short phones'
     expect(after).not.toBeNull();
     expect(after!.y).toBeCloseTo(before!.y, 0);
     expect(after!.height).toBeCloseTo(before!.height, 0);
-    if (title !== proposals[1].title) await detail.getByRole('button', { name: /一覧に戻る/ }).click();
+    if (title !== proposals[1].title) await detail.getByRole('button', { name: '戻る', exact: true }).click();
   }
 });
 
@@ -345,7 +345,7 @@ test.describe('the detail under a finger', () => {
 
     await expect(detail.getByRole('radio', { name: /進める/ })).toHaveAttribute('aria-checked', 'false');
     await expect(detail.getByRole('button', { name: '送る' })).toHaveAttribute('aria-disabled', 'true');
-    await detail.getByRole('button', { name: /一覧に戻る/ }).tap();
+    await detail.getByRole('button', { name: '戻る', exact: true }).tap();
     await expect(app.locator('.action-row', { hasText: '指で開く確認' })).toBeFocused();
   });
 });

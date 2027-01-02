@@ -99,16 +99,13 @@ test('puts a conversation and a file side by side, and brings both back after a 
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 700 });
-    await expect(titles(page, '開いているタブ')).toHaveCount(2);
-    // A narrow screen has no room for a button that cannot be used: the list of tabs takes its place.
+    // A phone has no row of the screen's tabs, nor buttons that cannot be used: the tab on screen has "‹" and its name.
+    await expect(titles(page, '開いているタブ')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '分割をやめる' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'タブの一覧' })).toBeVisible();
+    await expect(page.locator('[data-mobile-back]').filter({ visible: true })).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`${width}-light.png`) });
   }
-  await titles(page, '開いているタブ').first().click();
-  await expect(composer(page)).toHaveValue('左の書きかけ');
-  await page.screenshot({ path: test.info().outputPath('320-light-chat.png') });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(titles(page, '左のタブ')).toHaveCount(1);
