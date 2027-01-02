@@ -80,10 +80,11 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
     {
       label: held ? t(blockedKey(thread.batch!.state), { action: t('workflow.start.title') }) : t('workflow.start.title'),
       disabled: held,
+      icon: <Icon name="workflow" size={14} />,
       onClick: () => setStartingRun(true),
     },
     // Two levels at most: a subthread has none under it.
-    ...(thread.parentId === null ? [{ label: t('thread.newSubthread'), onClick: () => setCreating(true) }] : []),
+    ...(thread.parentId === null ? [{ label: t('thread.newSubthread'), icon: <Icon name="plus" size={14} />, onClick: () => setCreating(true) }] : []),
     ...(mayBeMain(thread, shown) ? [{ label: t('thread.makeMain'), onClick: () => void makeMain(shown) }] : []),
   ];
 
@@ -105,10 +106,10 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
           ...(rename ? [rename] : []),
           ...beside,
           ...changes,
-          ...(readOnly ? [] : [{ label: t('thread.actions'), onClick: () => openActions({ threadId: thread.id }) }]),
+          ...(readOnly ? [] : [{ label: t('thread.actions'), icon: <Icon name="circle-check" size={14} />, onClick: () => openActions({ threadId: thread.id }) }]),
           copyLink,
-          ...(isMobile ? [{ label: t('frame.next.tabs.closeTab'), onClick: () => closeThrough(closing.toList) }] : []),
-          ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
+          ...(isMobile ? [{ label: t('frame.next.tabs.closeTab'), icon: <Icon name="close" size={14} />, onClick: () => closeThrough(closing.toList) }] : []),
+          ...(parent ? [{ label: t('thread.openParent'), icon: <Icon name="arrow-up" size={14} />, onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
           ...(archiving ? [{ label: '', separator: true, onClick: () => {} }, archiving] : []),
           ...(conversationItems?.length ? [{ label: '', separator: true, onClick: () => {} }, ...conversationItems] : []),
         ]}

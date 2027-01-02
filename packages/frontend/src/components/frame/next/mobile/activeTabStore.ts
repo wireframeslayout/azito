@@ -1,4 +1,4 @@
-// What the screen's tabs tell the narrow screen's menu and list, which stand outside them.
+// What the screen's tabs tell the narrow screen's menu and list and the bar under the screen, which stand outside them.
 
 import { useSyncExternalStore } from 'react';
 import type { TabKindName } from '../tabs/tabTypes';
@@ -12,6 +12,8 @@ export interface ActiveTab {
   threadId: number | null;
   /** What the selected tab shows has a "back" of its own. */
   ownBack: boolean;
+  /** The name of the selected tab; null when none is looked at (no tab, or something stands over them). */
+  title: string | null;
 }
 
 let current: ActiveTab | null = null;

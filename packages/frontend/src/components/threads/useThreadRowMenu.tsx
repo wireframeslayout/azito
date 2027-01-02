@@ -5,6 +5,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { longPressStyle, useLongPress } from '../../hooks/useLongPress';
 import ContextMenu, { type ContextMenuItem } from '../ContextMenu';
 import { ActionSheet } from '../ui/ActionSheet';
+import { Icon } from '../ui/Icon';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import { useThreadActions, type ThreadActionTarget } from './useThreadActions';
 import { useThreadArchive } from './useThreadArchive';
@@ -51,7 +52,7 @@ export function useThreadRowMenu({ onOpen, onChanged, onArchive }: RowMenuOption
   const close = () => setMenu((now) => now && { ...now, open: false });
 
   const items = (target: RowTarget): ContextMenuItem[] => {
-    const open = { label: t('thread.open'), onClick: () => onOpen(target) };
+    const open = { label: t('thread.open'), icon: <Icon name="external-link" size={14} />, onClick: () => onOpen(target) };
     if (target.kind === 'chat') return [open];
     const { rename, copyLink, archiving } = itemsFor({ id: target.threadId, title: target.title, archivedAt: null, batch: target.batch });
     return [

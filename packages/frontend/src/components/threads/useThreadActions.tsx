@@ -5,6 +5,7 @@ import { useToast } from '../../hooks/useToast';
 import { paths } from '../../paths';
 import type { ContextMenuItem } from '../ContextMenu';
 import { copyText } from '../storage/storageFiles';
+import { Icon } from '../ui/Icon';
 import { blockedKey, type BatchState } from './batchBlocked';
 import RenameThreadDialog from './RenameThreadDialog';
 import type { ThreadArchive } from './useThreadArchive';
@@ -47,10 +48,12 @@ export function useThreadActions({ archive, onChanged }: { archive: ThreadArchiv
     const held = !archived && batch?.held === true;
     const archiveLabel = t(archived ? 'thread.restore' : 'thread.archive');
     return {
-      rename: readOnly || archived ? null : { label: t('thread.rename'), onClick: () => setRenaming({ id, title }) },
-      copyLink: { label: t('thread.copyLink'), onClick: () => copyLink(id) },
+      rename: readOnly || archived ? null : { label: t('thread.rename'), icon: <Icon name="edit" size={14} />, onClick: () => setRenaming({ id, title }) },
+      copyLink: { label: t('thread.copyLink'), icon: <Icon name="link" size={14} />, onClick: () => copyLink(id) },
       archiving: readOnly ? null : {
         label: held ? t(blockedKey(batch.state), { action: archiveLabel }) : archiveLabel,
+        // No picture says "restore".
+        icon: archived ? undefined : <Icon name="archive" size={14} />,
         disabled: held || archive.busy !== null,
         onClick: () => void (archived ? archive.unarchive(id) : archive.archive(id)),
       },

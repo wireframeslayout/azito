@@ -36,7 +36,7 @@ export default function SidebarThreads() {
         <MenuButton
           label={t('frame.next.threads.menu')}
           className="icon-btn"
-          items={[{ label: t('frame.next.threads.viewArchive'), onClick: () => openTab('thread-archive', {}) }]}
+          items={[{ label: t('frame.next.threads.viewArchive'), icon: <Icon name="archive" size={14} />, onClick: () => openTab('thread-archive', {}) }]}
         >
           <Icon name="more" size={16} />
         </MenuButton>

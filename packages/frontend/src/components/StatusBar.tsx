@@ -1,4 +1,5 @@
 import { useOpenGlobalSearch } from './search/GlobalSearch';
+import { useActiveTab } from './frame/next/mobile/activeTabStore';
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
@@ -60,6 +61,8 @@ export function StatusBar({ servers }: StatusBarProps) {
 
   const focusedServer = focusedTargetDisplay?.serverName ?? null;
   const contextLabel = focusedTargetDisplay?.label ?? null;
+  // The new screen's tabs name what is looked at; the current screen names the terminal in focus.
+  const viewing = useActiveTab()?.title ?? null;
 
   const handleStartUpdate = useCallback(async () => {
     const res = await startUpdate();
@@ -184,9 +187,9 @@ export function StatusBar({ servers }: StatusBarProps) {
           flexShrink: 0,
         }}
       >
-        {contextLabel && (
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            ❯_ {contextLabel}
+        {(viewing ?? contextLabel) && (
+          <span title={viewing ?? undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {viewing ?? `❯_ ${contextLabel}`}
           </span>
         )}
         <span style={{ flex: 1 }} />
