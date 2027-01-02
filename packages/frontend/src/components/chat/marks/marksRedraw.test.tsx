@@ -37,7 +37,7 @@ it('does not draw the 2,000 entries again when the state of one of 200 marks cha
   hook.rerender({ state: 'done' });
   expect(hook.result.current).toBe(placed);
 
-  const value = (state: 'open' | 'done'): ThreadMarksValue => ({ marks: marks(state), error: null, retry: () => {}, openAction: () => {}, openThread: () => {} });
+  const value = (state: 'open' | 'done'): ThreadMarksValue => ({ marks: marks(state), openAction: () => {}, openThread: () => {} });
   const props: TranscriptLogProps = {
     entries: placed, loading: false, notFound: false, error: null, errorDescription: null, onRetry: () => {}, older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE',
   };

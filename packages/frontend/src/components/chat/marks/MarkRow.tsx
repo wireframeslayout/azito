@@ -1,9 +1,9 @@
-import { useContext } from 'react';
+import { useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useHeldStill } from '../../../hooks/useHeldStill';
 import { useKeptPlaces } from '../../../hooks/useKeptPlaces';
-import { pressValue, usePressGuard } from '../../../hooks/usePressGuard';
+import { pressValue } from '../../../hooks/usePressGuard';
 import { splitUnusual } from '../../../lib/unusualCharacters';
 import ContextMenu, { useContextMenu } from '../../ContextMenu';
 import { Icon } from '../../ui/Icon';
@@ -26,14 +26,19 @@ interface MarkRowProps {
 export function MarkRow({ actions, subthreads, onAction, onThread }: MarkRowProps) {
   const { t } = useTranslation('chat');
   const menu = useContextMenu();
-  // A button that joins the row, or one whose words change, must not come under a press.
+  // A button that joins the row, or one whose words change, must not come under a press: held here, and checked by the
+  // guard of the log (`useMarkPressGuard`).
   const { still, handlers } = useHeldStill();
-  const guard = usePressGuard(() => {});
   const groups = useKeptPlaces(
     [{ id: 'marks', rows: markButtons(actions, subthreads).map((button) => ({ key: button.key, gone: false, button })) }],
     still || menu.menu !== null,
     'marks',
   );
+
+  /** What is there now: a menu that is open was made of what was there when it opened. */
+  const now = useRef(subthreads);
+  now.current = subthreads;
+  const isThere = (threadId: string) => now.current.some((thread) => String(thread.threadId) === threadId);
 
   const press = (button: MarkButton, element: HTMLButtonElement) => {
     if (button.key !== 'subthread') {
@@ -52,36 +57,39 @@ export function MarkRow({ actions, subthreads, onAction, onThread }: MarkRowProp
       return {
         key: String(thread.threadId),
         label: thread.archived ? t('marks.subthread.archivedItem', { name }) : name,
-        onClick: () => onThread(thread.threadId, thread.title || null),
+        onClick: () => {
+          if (isThere(String(thread.threadId))) onThread(thread.threadId, thread.title || null);
+        },
       };
     }), { label: t('marks.subthread.choose'), anchor: element });
   };
 
   return (
     <div className="thread-marks">
-      {/* One element each: both listen to the press. */}
-      <div {...guard.handlers}>
-        <div className="thread-marks-row" {...handlers}>
-          {groups.flatMap((group) => group.rows).map(({ key, gone, button }) => (
-            <button
-              key={key}
-              type="button"
-              className="thread-mark raised-surface"
-              data-over={button.over || undefined}
-              data-press={pressValue('mark', key, button.key === 'subthread' ? button.threads.map((thread) => thread.threadId) : button.target.id)}
-              disabled={gone}
-              aria-haspopup={button.key === 'subthread' && button.threads.length > 1 ? 'menu' : undefined}
-              onClick={(event) => press(button, event.currentTarget)}
-            >
-              <Icon name={button.icon} size={14} />
-              <span>{t(button.labelKey, button.values)}</span>
-              <Icon name="chevron-right" size={14} />
-            </button>
-          ))}
-        </div>
+      <div className="thread-marks-row" {...handlers}>
+        {groups.flatMap((group) => group.rows).map(({ key, gone, button }) => (
+          <button
+            key={key}
+            type="button"
+            className="thread-mark raised-surface"
+            data-over={button.over || undefined}
+            data-press={pressValue('mark', key, button.key === 'subthread' ? button.threads.map((thread) => thread.threadId) : button.target.id)}
+            disabled={gone}
+            aria-haspopup={button.key === 'subthread' && button.threads.length > 1 ? 'menu' : undefined}
+            onClick={(event) => press(button, event.currentTarget)}
+          >
+            <Icon name={button.icon} size={14} />
+            <span>{t(button.labelKey, button.values)}</span>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        ))}
       </div>
       {/* Outside the log, which scrolls and clips. */}
-      {menu.menu && createPortal(<ContextMenu menu={menu.menu} onClose={menu.hide} />, document.body)}
+      {/* What went since it opened stays in its place, and cannot be pressed. */}
+      {menu.menu && createPortal(
+        <ContextMenu menu={{ ...menu.menu, items: menu.menu.items.map((item) => ({ ...item, disabled: !isThere(item.key!) })) }} onClose={menu.hide} />,
+        document.body,
+      )}
     </div>
   );
 }

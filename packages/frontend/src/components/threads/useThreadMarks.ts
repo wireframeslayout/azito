@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ThreadMarks } from '@azito/contract';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -19,10 +19,11 @@ interface ThreadMarksOptions {
 }
 
 const NONE: ThreadMarks = { actions: [], subthreads: [] };
+export const RETRY_MS = 3_000;
 
 /** What the conversations of a thread made, read again when the hub says so, and the ways to it. */
 export function useThreadMarks({ threadId, isVisible, readOnly, archived, tabs }: ThreadMarksOptions): ThreadMarksValue {
-  const { data, error, request, refresh } = useSectionRead<ThreadMarks>(
+  const { data, error, request } = useSectionRead<ThreadMarks>(
     `marks:${threadId}:${readOnly}`,
     isVisible,
     () => (readOnly
@@ -30,6 +31,20 @@ export function useThreadMarks({ threadId, isVisible, readOnly, archived, tabs }
       : callApiWithStatus('GET /api/threads/:id/marks', { params: { id: String(threadId) } })),
     { poll: false, idle: readOnly },
   );
+  // The marks are an aid: a read that fails is made once more, and after that nothing is said over the conversation.
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!error) {
+      retried.current = false;
+      return undefined;
+    }
+    if (retried.current) return undefined;
+    const timer = setTimeout(() => {
+      retried.current = true;
+      request();
+    }, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [error, request]);
   useNotificationChannel({
     onActionUpdated: (action) => { if (action.threadId === threadId) request(); },
     // The thread itself (a sub-thread made), and a sub-thread that has a mark (renamed, put away).
@@ -55,5 +70,5 @@ export function useThreadMarks({ threadId, isVisible, readOnly, archived, tabs }
     openThread: (id, title) => latest.current.openThread({ threadId: id, title, focus: true }),
   }), [threadId]);
 
-  return useMemo(() => ({ marks: data, error, retry: () => void refresh(), ...ways }), [data, error, refresh, ways]);
+  return useMemo(() => ({ marks: data, ...ways }), [data, ways]);
 }

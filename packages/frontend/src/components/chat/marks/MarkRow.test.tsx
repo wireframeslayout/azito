@@ -46,16 +46,14 @@ describe('a row of marks', () => {
     expect(button).toHaveFocus();
   });
 
-  it('does not take a click that comes to another button than the one pressed, and adds at the end', () => {
-    const view = render(row([todo]));
-    const pressed = screen.getByRole('button', { name: 'ToDo を出しました' });
-    fireEvent.pointerDown(pressed, { pointerId: 1, pointerType: 'touch' });
-    view.rerender(row([todo], [sub(9, 's')]));
-    // A sub-thread stands first in a row; under a press it goes to the end, and the click lands where the finger was lifted.
-    expect(screen.getAllByRole('button').map((each) => each.textContent)).toEqual(['ToDo を出しました', 'サブスレッド 1 件']);
-    fireEvent.pointerUp(pressed, { pointerId: 1, pointerType: 'touch' });
-    fireEvent.click(screen.getByRole('button', { name: 'サブスレッド 1 件' }));
-    expect(onAction).not.toHaveBeenCalled();
+  it('keeps a sub-thread that went in its place in the menu, and does not open it', async () => {
+    const view = render(row([], [sub(9, '会員サイト'), sub(10, '採用サイト')]));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'サブスレッド 2 件' })); });
+    view.rerender(row([], [sub(10, '採用サイト')]));
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((each) => each.textContent)).toEqual(['#9 会員サイト', '#10 採用サイト']);
+    expect(items[0]).toBeDisabled();
+    await act(async () => { fireEvent.click(items[0]); });
     expect(onThread).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@
 // something new waits. Only the names of items, kept for this window of the browser and over its reloads: what another
 // window has put beside its own conversations is not on this one's screen.
 
-import { itemKey, type WaitingRead } from '../actions/actionTypes';
+import { itemKey, type WaitingItem, type WaitingRead } from '../actions/actionTypes';
 import type { ListKind } from '../actions/listModel';
 import { inThread } from '../actions/waitingCount';
 import { KEPT_THREADS } from './threadTabsStorage';
@@ -49,17 +49,22 @@ interface Offer {
 }
 
 /**
+ * What the thread's own conversations ask of the person on the spot: a permission to do something, a question of the agent.
+ * It is answered in the conversation, so it brings no tab up by itself; it is in the lists and counts all the same.
+ */
+const isAskedInItsConversation = (item: WaitingItem, threadId: number): boolean => item.source === 'session_request' && item.threadId === threadId;
+
+/**
  * What of a thread is to be put and remembered, from what waits and what was offered before. An item that left the list is
  * forgotten, so that it is new if it waits again (a run asks again under the same name); not where the list cannot tell that
- * it left. What is `withheld` for now (a request whose card is there to be answered) is neither put nor remembered: it is new
- * once it is no longer withheld.
+ * it left.
  */
-export function offerOf(list: WaitingRead, threadId: number, offered: readonly string[], withheld: ReadonlySet<string>): Offer {
+export function offerOf(list: WaitingRead, threadId: number, offered: readonly string[]): Offer {
   const waiting = list.items.filter((item) => inThread(item, threadId));
   const keys = new Set(waiting.map(itemKey));
   const cut = list.total > list.items.length;
   const kept = offered.filter((key) => keys.has(key) || cut || list.unavailable.some((source) => key.startsWith(`${source}:`)));
-  const fresh = waiting.filter((item) => !offered.includes(itemKey(item)) && !withheld.has(itemKey(item)));
+  const fresh = waiting.filter((item) => !offered.includes(itemKey(item)) && !isAskedInItsConversation(item, threadId));
   return {
     lists: (['confirm', 'todo'] as const).filter((kind) => fresh.some((item) => item.kind === kind)),
     kept,

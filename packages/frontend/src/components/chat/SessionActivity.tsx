@@ -25,8 +25,6 @@ interface SessionActivityProps {
   onSettled: () => void;
   capabilities: ChatCapabilities;
   stopSchedules: StopSchedules;
-  /** Whether the conversation is seen. */
-  onScreen: boolean;
 }
 
 /** A message on its way, with what is attached to it. */
@@ -44,7 +42,7 @@ function QueuedMessage({ message, messageId }: { message: string; messageId: str
 }
 
 /** Below the last entry of a conversation: what is being written, what waits, what went wrong and what can be stopped. */
-export default function SessionActivity({ detail, entries, pending, stream, controls, onSettled, capabilities, stopSchedules, onScreen }: SessionActivityProps) {
+export default function SessionActivity({ detail, entries, pending, stream, controls, onSettled, capabilities, stopSchedules }: SessionActivityProps) {
   const { t } = useTranslation('chat');
   const { session, turns } = detail;
   const written = useStreaming(stream);
@@ -67,7 +65,7 @@ export default function SessionActivity({ detail, entries, pending, stream, cont
   return (
     <div className="chat-activity">
       {text && <div className="chat-streaming"><MarkdownRenderer content={text} /></div>}
-      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} running={going} onSettled={onSettled} onScreen={onScreen} />}
+      {!inCli && <RequestCards sessionId={session.id} requests={detail.requests} latestTurnId={last?.id ?? null} running={going} onSettled={onSettled} />}
       {going && (
         <div className="chat-running">
           <Spinner size={14} />

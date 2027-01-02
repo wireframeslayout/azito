@@ -18,7 +18,7 @@ describe('what a thread is to put beside its conversations, and remember', () =>
   const steps = (reads: [items: ReturnType<typeof confirmation>[], put: string[], remembered: string[]][]) => {
     let offered: string[] = [];
     for (const [items, lists, remembered] of reads) {
-      const offer = offerOf(list(items), 1, offered, new Set(['session_request:1']));
+      const offer = offerOf(list(items), 1, offered);
       expect(offer.lists).toEqual(lists);
       offered = offer.lists.length > 0 ? offer.put : offer.kept;
       expect(offered).toEqual(remembered);
@@ -45,12 +45,13 @@ describe('what a thread is to put beside its conversations, and remember', () =>
     [[ask(1)], ['confirm'], ['action:1']],
   ]));
 
-  it('neither puts nor remembers what is withheld, and puts it once it no longer is', () => {
+  it('neither puts nor remembers what the thread itself asks on the spot, and puts what a sub-thread does', () => {
     steps([
       [[card(1, 5)], [], []],
-      [[card(1, 5), card(2, 5)], ['confirm'], ['session_request:2']],
+      [[card(1, 5), ask(2)], ['confirm'], ['action:2']],
     ]);
-    expect(offerOf(list([card(1, 5)]), 1, [], new Set()).lists).toEqual(['confirm']);
+    const below = confirmation(3, { source: 'session_request', threadId: 2, thread: { id: 2, title: 'Sub', parent: { id: 1, title: 'Thread one' } } });
+    expect(offerOf(list([below]), 1, []).put).toEqual(['session_request:3']);
   });
 
   it('counts what the thread and its sub-threads ask, and nothing else', () => {
@@ -58,12 +59,12 @@ describe('what a thread is to put beside its conversations, and remember', () =>
       confirmation(2, { threadId: 2, thread: { id: 2, title: 'Sub', parent: { id: 1, title: 'Thread one' } } }),
       confirmation(3, { threadId: 9, thread: null }),
     ];
-    expect(offerOf(list(items), 1, [], new Set()).put).toEqual(['action:2']);
+    expect(offerOf(list(items), 1, []).put).toEqual(['action:2']);
   });
 
   it('keeps what the list cannot tell has left', () => {
-    expect(offerOf(list([], { unavailable: ['action'] }), 1, ['action:1'], new Set()).kept).toEqual(['action:1']);
-    expect(offerOf(list([], { total: 501 }), 1, ['run_step:4'], new Set()).kept).toEqual(['run_step:4']);
+    expect(offerOf(list([], { unavailable: ['action'] }), 1, ['action:1']).kept).toEqual(['action:1']);
+    expect(offerOf(list([], { total: 501 }), 1, ['run_step:4']).kept).toEqual(['run_step:4']);
   });
 
   it('is kept for the threads looked at last', () => {

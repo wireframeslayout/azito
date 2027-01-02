@@ -67,7 +67,9 @@
   "conversations": {
     "label": "表示する会話",
     "current": "いまの会話",
-    "earlier": "前の会話 {{number}}"
+    "earlier": "前の会話 {{number}}",
+    "waiting": "いまの会話が返事を待っています",
+    "goToCurrent": "いまの会話へ"
   },
   "readOnly": {
     "unreachable": "サーバーに接続できません。つながると続きを送れます。",
@@ -388,7 +390,6 @@
     "conversation": "移す会話"
   },
   "marks": {
-    "failed": "会話の中の印を読み込めませんでした",
     "confirm": {
       "asked": "確認を出しました",
       "askedMany": "確認を {{count}} 件出しました",

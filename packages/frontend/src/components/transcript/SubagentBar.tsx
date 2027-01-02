@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '../ui';
 import { Icon } from '../ui/Icon';
+import WaitingBand from './WaitingBand';
 
 interface SubagentBarProps {
   name: string;
@@ -24,9 +25,7 @@ export default function SubagentBar({ name, onBack, onPrevious, onNext, waiting 
         <Button size="sm" variant="ghost" aria-label={t('subagents.previous')} title={t('subagents.previous')} aria-disabled={!onPrevious} onClick={onPrevious}><Icon name="chevron-left" size={14} /></Button>
         <Button size="sm" variant="ghost" aria-label={t('subagents.next')} title={t('subagents.next')} aria-disabled={!onNext} onClick={onNext}><Icon name="chevron-right" size={14} /></Button>
       </div>
-      <div role="status">
-        {waiting && <Button size="sm" variant="primary" className="subagent-bar-waiting" onClick={onBack}>{t('subagents.waiting')}</Button>}
-      </div>
+      <WaitingBand waiting={waiting} label={t('subagents.waiting')} onGo={onBack} />
     </div>
   );
 }

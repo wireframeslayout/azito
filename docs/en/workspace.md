@@ -246,7 +246,8 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 
 - While something waits in a thread or its sub-threads, the tabs "Confirm N" and "To-do N" appear in a pane to the right of the conversation. They hold the same list, detail and send bar as the Actions screen, and share what was chosen and written.
 - Putting them there changes neither the focus nor the tab in front. Where a pane has to be made, it waits until the end of the conversation is on screen, no text selection, menu or dialog is in use, no field with something written in it or being composed has the focus (an empty one holds it only for a second after it was pressed or typed in), and nothing in the conversation is being pressed or has the focus as a button or choice. On a narrow screen they are only added to the row of tabs, and the conversation stays in front.
-- A request whose card is on screen to be answered (a permission request, a question of the agent) does not bring the tabs up. It is in the rows and the counts, and brings them up once the card leaves the screen (another conversation or an earlier record is looked at, the conversation goes to the terminal, and so on). A request that just arrived is given up to 2 seconds for its card to be drawn.
+- A permission request or a question of the agent asked by the thread's own conversations brings up no pane and no tab: it is answered on the card in the conversation. It is in the rows, the counts and the Actions screen, and can be answered in the "Confirm" tab if you open it yourself. Those of sub-threads do bring the tabs up.
+- While an earlier record is read and the current conversation waits for a reply, a band says so, with a button that goes to it.
 - A tab that was closed does not come back by itself until something new waits (the rows of the thread list still open it). What has been offered is remembered per browser window, over reloads too.
 - With everything answered the tabs stay, saying "Nothing to decide right now".
 - Under a top-level thread with something waiting, the thread list shows the rows "Confirm N" and "To-do N" (sub-threads included). Pressing one opens the thread with that tab in front; for confirmations the first one is opened too. The thread looked at is shown open while something waits; once folded it stays so until another thread is looked at. A parent row whose "Confirm" and "To-do" rows are on screen shows no number of its own.
@@ -259,7 +260,8 @@ When a conversation asks for a confirmation, adds a to-do or makes a sub-thread,
 - Pressing sub-threads opens the thread; with several you choose. Archived ones say so.
 - While a reply is streaming nothing is added at the end: the row appears where the reply ended.
 - Only what the conversation itself made is marked: not what a screen or the API made, not sub-threads made before this, and not permission requests or questions (the conversation has a card for those).
-- The position comes from the time the hub recorded. Where the clock of the conversation's server differs, a row may stand a reply earlier or later.
+- The position comes from the time the hub recorded. Where the clock of the conversation's server differs, a row may stand a reply earlier or later. Words sent within the same second as a reply was stopped may put its row after the next reply.
+- Where the marks cannot be read they are read once more a little later, and otherwise nothing is shown.
 - A read-only device shows none.
 
 ### Files and storage inside a thread

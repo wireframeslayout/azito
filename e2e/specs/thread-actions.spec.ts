@@ -219,32 +219,60 @@ for (const [name, viewport, touch] of [['1440', { width: 1440, height: 900 }, fa
 }
 
 for (const [width, height] of [[1440, 900], [1280, 800]] as const) {
-  test(`a permission asked in the conversation is answered where it was pressed (${width})`, async ({ browser }) => {
-    test.setTimeout(90_000);
+  test(`permissions asked in the conversation are answered there, and nothing moves (${width})`, async ({ browser }) => {
+    test.setTimeout(120_000);
     const title = `許可を求める作業（${width}）`;
     await post('/threads', { title, projectId: hub.projectId });
     const { context, page } = await open(browser, { width, height }, false);
     await threadRow(page, new RegExp(title.slice(0, 6) + '.*' + width)).click();
     await talk(page, '中を見てください。');
-    await composer(page).fill('permit:ls');
-    // The focus stays in the input, as after writing a reply.
-    await composer(page).press('Control+Enter');
     const allow = page.getByRole('button', { name: '1 回だけ' });
-    await expect(allow).toBeVisible();
-    await expect(threadRow(page, /確認\s*1/)).toBeVisible();
-    await shot(page, `${width}-permission`);
-    const box = (await allow.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(600);
-    await page.mouse.up();
-    await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
-    // Nothing is left behind of what the card answered.
+    const places: number[] = [];
+    for (let asked = 1; asked <= 3; asked += 1) {
+      await composer(page).fill('permit:ls');
+      // The focus stays in the input, as after writing a reply.
+      await composer(page).press('Control+Enter');
+      await expect(allow).toBeVisible();
+      await expect(threadRow(page, /確認\s*1/)).toBeVisible();
+      // Long after the card is there: what it asks brings nothing up at any time.
+      await page.waitForTimeout(3_000);
+      await expect(innerTab(page, /^確認/)).toHaveCount(0);
+      if (asked === 1) await shot(page, `${width}-permission`);
+      const box = (await allow.boundingBox())!;
+      places.push(box.x);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(asked);
+    }
+    expect(places).toEqual([places[0], places[0], places[0]]);
     await page.waitForTimeout(1_500);
     await expect(innerTab(page, /^確認/)).toHaveCount(0);
     await context.close();
   });
 }
+
+test('a permission asked while an earlier record is read is told of there, and answered in the current conversation', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const title = '前の会話を読む作業';
+  const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
+  const { context, page } = await open(browser, { width: 1440, height: 900 }, false);
+  await threadRow(page, new RegExp(title)).click();
+  await talk(page, 'はじめの話です。');
+  await composer(page).fill('/clear');
+  await composer(page).press('Control+Enter');
+  const records = page.getByRole('combobox', { name: '表示する会話' }).filter({ visible: true });
+  await records.selectOption({ label: '前の会話 1' });
+  const [conversation] = (await hub.harness.api<{ conversationList: { id: number }[] }>(`/threads/${id}`)).conversationList;
+  await post(`/sessions/${conversation.id}/turns`, { id: randomUUID(), text: 'permit:ls' });
+  const band = page.getByText('いまの会話が返事を待っています').filter({ visible: true });
+  await expect(band).toBeVisible();
+  await expect(innerTab(page, /^確認/)).toHaveCount(0);
+  await shot(page, '1440-earlier-record');
+  await page.getByRole('button', { name: 'いまの会話へ' }).click();
+  await expect(band).toHaveCount(0);
+  await page.getByRole('button', { name: '1 回だけ' }).click();
+  await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
+  await context.close();
+});
 
 test('a thread with no conversation gets what is asked later beside it, although its empty field has the focus', async ({ browser }) => {
   test.setTimeout(90_000);

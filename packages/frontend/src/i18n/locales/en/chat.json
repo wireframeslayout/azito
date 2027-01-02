@@ -67,7 +67,9 @@
   "conversations": {
     "label": "Conversation shown",
     "current": "Current",
-    "earlier": "Earlier {{number}}"
+    "earlier": "Earlier {{number}}",
+    "waiting": "The current conversation is waiting for a reply",
+    "goToCurrent": "Go to it"
   },
   "readOnly": {
     "unreachable": "The server cannot be reached. You can continue once it can.",
@@ -388,7 +390,6 @@
     "conversation": "Conversation to move"
   },
   "marks": {
-    "failed": "Could not read the marks of this conversation",
     "confirm": {
       "asked": "Asked for a confirmation",
       "askedMany": "Asked for {{count}} confirmations",

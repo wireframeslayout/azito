@@ -10,6 +10,7 @@ const seen = vi.hoisted(() => ({
   type: 'local',
   owner: 'chat',
   onOpenCli: undefined as unknown,
+  onShow: undefined as undefined | ((id: string) => void),
   onArchive: undefined as undefined | (() => void),
   failure: null as string | null,
   feed: {} as Record<string, unknown>,
@@ -44,8 +45,8 @@ vi.mock('./ForkDialog', () => ({ default: (props: { name: string; onClose: () =>
 vi.mock('./SessionStatusLine', () => ({ default: () => null }));
 vi.mock('./SessionSettingsDialog', () => ({ default: () => null }));
 vi.mock('./SessionHeader', () => ({
-  default: ({ onOpenCli, onArchive, capabilities }: { onOpenCli?: () => void; onArchive: () => void; capabilities: { handoff: unknown } }) => {
-    seen.onOpenCli = onOpenCli; seen.onArchive = onArchive; seen.handoff = capabilities.handoff; return null;
+  default: ({ onOpenCli, onArchive, onShow, capabilities }: { onOpenCli?: () => void; onArchive: () => void; onShow: (id: string) => void; capabilities: { handoff: unknown } }) => {
+    seen.onShow = onShow; seen.onOpenCli = onOpenCli; seen.onArchive = onArchive; seen.handoff = capabilities.handoff; return null;
   },
 }));
 
@@ -158,3 +159,15 @@ it('asks before archiving, saying what becomes of the schedules, and passes the 
   expect(confirmed).toHaveBeenCalledWith(expect.objectContaining({ message: 'archiveMessage\n\nschedules.archiveWarning\nlook' }));
   expect(archived).toHaveBeenCalledWith(true, expect.any(Function));
 });
+
+it('says over an earlier record that the current conversation waits, and goes back to it', () => {
+  seen.session = { ...seen.session, activity: 'waiting' };
+  render(<ChatSessionView onOpenSession={() => {}} sessionId={1} onTitle={() => {}} />);
+  expect(screen.queryByText('conversations.waiting')).toBeNull();
+  act(() => { seen.onShow!('earlier'); });
+  expect(screen.getByRole('status').textContent).toContain('conversations.waiting');
+  fireEvent.click(screen.getByRole('button', { name: 'conversations.goToCurrent' }));
+  expect(screen.queryByText('conversations.waiting')).toBeNull();
+  seen.session = { ...seen.session, activity: 'idle' };
+});
+

@@ -11,6 +11,7 @@ import ReplyActions, { type ReplyActionsModel } from './ReplyActions';
 import { InsertedRow } from './styles/InsertedRow';
 import { MessageRow } from '../messages/inline/MessageRow';
 import EntryMarks from '../chat/marks/MarkRow';
+import { useMarkPressGuard } from '../chat/marks/useMarkPressGuard';
 import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
 import type { TranscriptEntry } from './transcriptTypes';
@@ -120,6 +121,7 @@ export default function TranscriptLog({
   mediaUnsupported,
 }: TranscriptLogProps) {
   const { t, i18n } = useTranslation('transcript');
+  const markPresses = useMarkPressGuard();
   const [newCount, setNewCount] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -293,6 +295,7 @@ export default function TranscriptLog({
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
+        {...markPresses}
       >
         <div className="transcript-column">
           {loading ? (

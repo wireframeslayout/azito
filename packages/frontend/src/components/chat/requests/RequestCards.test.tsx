@@ -2,7 +2,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import RequestCards from './RequestCards';
-import { ShownCardsContext } from './shownCards';
 import type { SessionRequest } from '../sessionTypes';
 
 vi.mock('react-i18next', async (importOriginal) => {
@@ -24,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const request = (over: Partial<SessionRequest>): SessionRequest => ({ id: 3, turnId: 1, kind: 'permission', tool: 'Bash', input: { command: 'rm -r build', dangerouslyDisableSandbox: true }, state: 'open', reason: null, canAllowForSession: true, sessionAllowance: [{ type: 'accept_edits' }], createdAt: '', answeredAt: null, ...over });
 const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
-const cards = (r: SessionRequest, turnId = 1, running = true) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} running={running} onScreen onSettled={() => {}} />;
+const cards = (r: SessionRequest, turnId = 1, running = true) => <RequestCards sessionId={7} requests={[r]} latestTurnId={turnId} running={running} onSettled={() => {}} />;
 
 it('shows all of what a permission request would do, and sends the chosen scope', async () => {
   render(cards(request({})));
@@ -140,20 +139,4 @@ it('shares what is chosen and being sent between two views of one conversation',
   await act(async () => { answer(new Response('{"request":{}}', { status: 200 })); });
   expect(right.getByText('request.sent')).toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
-});
-
-it('tells what holds the conversation which cards it draws, while the conversation is seen', () => {
-  const withdrawn = vi.fn();
-  const report = vi.fn(() => withdrawn);
-  const drawn = (onScreen: boolean, running = true) => (
-    <ShownCardsContext.Provider value={report}>
-      <RequestCards sessionId={7} requests={[request({})]} latestTurnId={1} running={running} onScreen={onScreen} onSettled={() => {}} />
-    </ShownCardsContext.Provider>
-  );
-  const view = render(drawn(false));
-  expect(report).not.toHaveBeenCalled();
-  view.rerender(drawn(true));
-  expect(report).toHaveBeenCalledWith([3]);
-  view.rerender(drawn(false));
-  expect(withdrawn).toHaveBeenCalled();
 });
