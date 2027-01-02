@@ -34,14 +34,15 @@ export function getPlaywrightChromiumRevision(): string {
  * arguments and then prints as separate lines — `head -1` would return a
  * fragment of the path. Loop expansion keeps each match a single word.
  */
-export function findChromiumBinaryCommand(osName: string, revision = getPlaywrightChromiumRevision()): string {
+export function findChromiumBinaryCommand(osName: string, revision?: string): string {
+  const chromiumPath = revision ? `chromium-${revision}` : 'chromium-*';
   if (osName === 'Windows_NT') {
-    return `$p = Join-Path $env:LOCALAPPDATA 'ms-playwright/chromium-${revision}/chrome-win/chrome.exe'; if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p }`;
+    return `$p = Join-Path $env:LOCALAPPDATA 'ms-playwright/${chromiumPath}/chrome-win/chrome.exe'; if (Test-Path -LiteralPath $p -PathType Leaf) { Write-Output $p }`;
   }
   // Trailing `:` forces exit 0. With no match the loop ends on a failed `[ -x ]`,
   // and local/agent transports turn a non-zero exit into a thrown error — "no
   // browser installed" has to read as an empty result, not a failure.
-  return `for p in "$HOME"/.cache/ms-playwright/chromium-${revision}/chrome-linux*/chrome "$HOME"/Library/Caches/ms-playwright/chromium-${revision}/chrome-mac*/*.app/Contents/MacOS/*; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
+  return `for p in "$HOME"/.cache/ms-playwright/${chromiumPath}/chrome-linux*/chrome "$HOME"/Library/Caches/ms-playwright/${chromiumPath}/chrome-mac*/*.app/Contents/MacOS/*; do [ -x "$p" ] && printf '%s\\n' "$p" && break; done 2>/dev/null; :`;
 }
 
 /**

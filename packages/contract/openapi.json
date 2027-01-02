@@ -35374,6 +35374,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35441,6 +35449,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
@@ -35510,6 +35526,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35577,6 +35601,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
@@ -35646,6 +35678,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35714,6 +35754,14 @@
                         "detail": {
                           "type": "string"
                         },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
+                        },
                         "mode": {
                           "type": "string",
                           "enum": [
@@ -35781,6 +35829,14 @@
                         },
                         "detail": {
                           "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "installed",
+                            "missing",
+                            "check_failed"
+                          ]
                         },
                         "mode": {
                           "type": "string",
