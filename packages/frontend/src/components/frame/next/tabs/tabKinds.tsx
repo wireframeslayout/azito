@@ -82,7 +82,7 @@ function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['cha
   );
 }
 
-function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty, setWatched, setHidesRow }: TabBodyProps<TabData['thread']>) {
+function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty, setWatched, setHidesRow, closeThrough }: TabBodyProps<TabData['thread']>) {
   return (
     <ThreadView
       threadId={data.threadId}
@@ -97,6 +97,7 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
       setDirty={setDirty}
       setWatched={setWatched}
       setHidesRow={setHidesRow}
+      closeThrough={closeThrough}
     />
   );
 }
@@ -246,8 +247,8 @@ export const NEW_THREAD_TAB = 'new-thread';
 
 const actionsId = (data: TabData['actions']): string => (data.threadId === undefined ? 'actions' : `actions:${data.threadId}`);
 
-function ActionsBody({ data, isVisible }: TabBodyProps<TabData['actions']>) {
-  return <ActionsTab threadId={data.threadId} isVisible={isVisible} />;
+function ActionsBody({ data, isVisible, setHidesRow }: TabBodyProps<TabData['actions']>) {
+  return <ActionsTab threadId={data.threadId} isVisible={isVisible} onCover={setHidesRow} />;
 }
 
 function ThreadArchiveBody({ isVisible }: TabBodyProps<TabData['thread-archive']>) {
@@ -352,6 +353,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
+    closesToList: true,
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
@@ -590,6 +592,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'screen',
   },
   project: {
+    closesToList: true,
     parse: parseProject,
     idOf: projectTabId,
     watchedId: projectTabId,

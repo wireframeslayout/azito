@@ -1,7 +1,7 @@
 import { matchPath } from 'react-router-dom';
 import { isGlobalPagePath } from '../../../../paths';
 import type { IconName } from '../../../ui/Icon';
-import type { TabKindName } from '../tabs/tabTypes';
+import type { NextTab, TabKindName } from '../tabs/tabTypes';
 import { MENU_SHEET, type MobileLayers } from './mobileLayers';
 
 export type Destination = 'threads' | 'actions' | 'newThread' | 'projects' | 'menu';
@@ -45,4 +45,27 @@ export function currentDestination(layers: MobileLayers, pathname: string, kind:
   if (layers.list) return 'threads';
   if (isGlobalPagePath(pathname)) return matchPath('/projects/*', pathname) ? 'projects' : 'menu';
   return kind === null ? null : DESTINATION_OF_KIND[kind];
+}
+
+/**
+ * A tab a place of the bottom menu opens: a narrow screen draws no bar with "back" over it. There is one of each at most, so
+ * they do not pile up without a way to close them (a project's tab is one of many, and has the bar).
+ */
+export const isMenuPlace = (tab: NextTab): boolean => tab.status === 'ok'
+  && (tab.kind === 'new-thread' || (tab.kind === 'actions' && tab.data.threadId === undefined));
+
+/**
+ * Whether a narrow screen draws the bar with "back" over a tab. `ownBack`: what the tab shows has a "back" of its own (a
+ * thread's heading, an item over its list).
+ */
+export const hasBackBar = (tab: NextTab, ownBack: boolean): boolean => !ownBack && !isMenuPlace(tab);
+
+/**
+ * Inside a conversation, and on one item to answer, the bottom menu gives its place to what is answered with. Without the
+ * menu there is always a "‹" (`hasBackBar`, or the one of the content): an item counts only while it really covers its
+ * list, and not by what the history still says of it.
+ */
+export function hidesBottomMenu(layers: MobileLayers, pathname: string, kind: TabKindName | null, ownBack: boolean): boolean {
+  if (layers.list || isGlobalPagePath(pathname)) return false;
+  return kind === 'thread' || kind === 'chat' || (kind === 'actions' && ownBack);
 }

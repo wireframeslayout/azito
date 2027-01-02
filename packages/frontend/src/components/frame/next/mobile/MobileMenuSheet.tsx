@@ -12,7 +12,6 @@ import { Button } from '../../../ui/Button';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { UsageBody, useUsage } from '../../../UsageDropdown';
 import { useReturnToCurrentFrame } from '../../useReturnToCurrentFrame';
-import NextActiveWindows from '../sidebar/NextActiveWindows';
 import SidebarNav from '../sidebar/SidebarNav';
 import { SIDEBAR_ITEMS } from '../sidebar/sidebarItems';
 import { useOpenTab } from '../useOpenTab';
@@ -88,7 +87,6 @@ export default function MobileMenuSheet({ open, onClose, onCloseThen, onAddEnvir
           <MenuRow icon="settings" label={t('frame.next.settings')} onClick={() => onCloseThen(() => navigate(paths.settings()))} />
           <MenuRow icon="archive" label={t('frame.next.threads.viewArchive')} onClick={() => onCloseThen(() => openTab('thread-archive', {}))} />
         </div>
-        <NextActiveWindows through={onCloseThen} />
         <div className="next-mobile-menu-rows">
           <Unfolding icon="chip" label={t('frame.next.mobile.usage')}>{() => <Usage />}</Unfolding>
           <Unfolding icon="servers" label={t('workspace:mobile.serverHealth')}>{() => <ServerHealth />}</Unfolding>

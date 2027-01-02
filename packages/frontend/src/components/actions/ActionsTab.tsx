@@ -11,6 +11,7 @@ import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
 import ClosedActions from './ClosedActions';
 import { itemKey, type WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
+import { restoreScroll } from './restoreScroll';
 import { useDetailSelection } from './detail/useDetailSelection';
 import { buildGroups, inThread, isSelected, nextKey, type ListKind } from './listModel';
 import { createRowCursor } from './rowCursor';
@@ -30,6 +31,8 @@ interface ActionsTabProps {
   threadId?: number;
   /** Whether its tab is the one on screen. */
   isVisible: boolean;
+  /** Told whether an item covers the list: it has a "back" of its own, and a narrow screen draws no other. */
+  onCover?: (covering: boolean) => void;
 }
 
 export default function ActionsTab(props: ActionsTabProps) {
@@ -82,21 +85,21 @@ function Announcer() {
   );
 }
 
-function Actions({ threadId, isVisible }: ActionsTabProps) {
+function Actions({ threadId, isVisible, onCover }: ActionsTabProps) {
   const store = useActionStore();
   const list = useActionState(store, (state) => state.list);
   const error = useActionState(store, (state) => state.error);
   return (
     <div className="actions-tab">
       {list
-        ? <ActionList list={list} threadId={threadId} isVisible={isVisible} />
+        ? <ActionList list={list} threadId={threadId} isVisible={isVisible} onCover={onCover} />
         : <Waiting error={error} onRetry={() => store.reread()} />}
       <Announcer />
     </div>
   );
 }
 
-function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: WaitingRead }) {
+function ActionList({ list, threadId, isVisible, onCover }: ActionsTabProps & { list: WaitingRead }) {
   const { t } = useTranslation('workspace');
   const store = useActionStore();
   const answers = useSendAnswers(store);
@@ -128,8 +131,11 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
   const selection = useDetailSelection(store, split, { list: threadId === undefined ? 'actions' : `actions:${threadId}`, isVisible, restore });
   // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
   const places = useRef(new Map<Element, number>());
+  useLayoutEffect(() => (selection.covering ? undefined : restoreScroll([...places.current])), [selection.covering]);
+  // The callback is made anew at every render. A list that goes away covers nothing.
   useLayoutEffect(() => {
-    if (!selection.covering) places.current.forEach((top, element) => { element.scrollTop = top; });
+    onCover?.(selection.covering);
+    return () => onCover?.(false);
   }, [selection.covering]);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {

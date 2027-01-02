@@ -36,6 +36,7 @@ const composer = (page: Page) => page.locator('.thread-textarea').filter({ visib
 const send = (page: Page) => page.getByRole('button', { name: /^送信/ }).filter({ visible: true });
 const done = (page: Page) => page.getByText('done', { exact: true }).filter({ visible: true });
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+const menuItem = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name });
 const back = (page: Page) => page.evaluate(() => history.back());
 const forward = (page: Page) => page.evaluate(() => history.forward());
 /** What is in front: the list, or the selected tab inside the thread (the conversation where that has no row). */
@@ -102,16 +103,18 @@ for (const [look, theme] of [['dark', undefined], ['light', LIGHT]] as const) {
     await page.getByRole('button', { name: '開始' }).tap();
     await expect(done(page)).toHaveCount(1);
 
-    // One conversation and nothing else: the thread's heading is the one row, with "+" in it.
-    await expect(header(page).getByRole('button', { name: 'タブを追加' })).toBeVisible();
+    // The thread's heading and the row of the tabs inside, with "+" at its end; no bottom menu.
+    await expect(header(page).getByRole('button', { name: 'タブを追加' })).toHaveCount(0);
+    await expect(page.locator('.thread-view .next-tabbar').filter({ visible: true }).getByRole('button', { name: 'タブを追加' })).toBeVisible();
     await expect(page.locator('.chat-header').filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByRole('tablist').filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole('tablist').filter({ visible: true })).toHaveCount(1);
+    await expect(bottom(page)).toBeHidden();
     const bubble = page.locator('.thread-bubble').filter({ visible: true }).first();
     expect(await bubble.evaluate((element) => parseFloat(getComputedStyle(element.querySelector('.md-content') ?? element).fontSize))).toBeGreaterThanOrEqual(15);
     await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
-    await expect(page.getByRole('menuitem', { name: '設定' })).toBeVisible();
+    await expect(menuItem(page, '設定')).toBeVisible();
     await back(page);
-    await expect(page.getByRole('menuitem', { name: '設定' })).toHaveCount(0);
+    await expect(menuItem(page, '設定')).toHaveCount(0);
 
     // What is written and the button that sends it are above the keyboard.
     await composer(page).tap();
@@ -143,9 +146,9 @@ for (const [look, theme] of [['dark', undefined], ['light', LIGHT]] as const) {
     await page.setViewportSize(PHONE);
 
     // A press begun on one button of the heading is not taken by another.
-    await plus(page).first().dispatchEvent('pointerdown', { pointerId: 7, isPrimary: true });
+    await header(page).getByRole('button', { name: 'アクティビティ', exact: true }).dispatchEvent('pointerdown', { pointerId: 7, isPrimary: true });
     await header(page).getByRole('button', { name: 'スレッドのメニュー' }).dispatchEvent('click');
-    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'スレッドのメニュー' })).toBeHidden();
 
     await addTab(page, 'ファイル');
     await page.locator('.files-list .row-hover', { hasText: 'memo.txt' }).filter({ visible: true }).tap();
@@ -298,10 +301,10 @@ test('keeps the header and the input on the screen when the keyboard comes at on
 
   await page.setViewportSize(PHONE);
   await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await expect(page.getByRole('menuitem', { name: /^この会話: W-\d+/ })).toBeVisible();
+  await expect(menuItem(page, /^この会話: W-\d+/)).toBeVisible();
   // The last of the menu is reached too.
-  await page.getByRole('menuitem', { name: 'この会話をアーカイブ' }).scrollIntoViewIfNeeded();
-  await expect(page.getByRole('menuitem', { name: 'この会話をアーカイブ' })).toBeInViewport({ ratio: 1 });
+  await menuItem(page, 'この会話をアーカイブ').scrollIntoViewIfNeeded();
+  await expect(menuItem(page, 'この会話をアーカイブ')).toBeInViewport({ ratio: 1 });
   await shot(page, 'conversation-number');
   await page.keyboard.press('Escape');
 
@@ -358,7 +361,7 @@ test('starts a workflow from the thread\'s menu, and its tab keeps the rows and 
   const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
   const request = dialog.getByRole('textbox', { name: '依頼文' });
   await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).tap();
+  await menuItem(page, 'ワークフローを始める').tap();
   await request.fill('一覧を日付で絞り込みたい');
   // "Back" closes the dialog, and what was written is there when it is opened again.
   await back(page);

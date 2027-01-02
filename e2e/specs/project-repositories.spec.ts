@@ -314,8 +314,8 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   // The menu's new thread is a plain one, as the sidebar's is.
   await expect(reference(page)).toHaveCount(0);
   // Back in the section: the last row can be reached above the menu, and the way back from an issue works.
-  await page.getByRole('button', { name: /タブの一覧/ }).filter({ visible: true }).click();
-  await page.getByRole('dialog', { name: '開いているタブ' }).getByRole('button', { name: /^repo-narrow/ }).first().click();
+  await menu.getByRole('button', { name: /^プロジェクト/ }).click();
+  await page.getByRole('button').filter({ has: page.getByText('repo-narrow', { exact: true }) }).click();
   await expect(page.getByText('Issue details')).toBeVisible();
   await page.locator('[data-issue-back]').click();
   await page.locator('[data-project-issue="30"]').scrollIntoViewIfNeeded();

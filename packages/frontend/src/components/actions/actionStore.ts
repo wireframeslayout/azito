@@ -121,8 +121,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   let reread: () => number = () => 0;
   const sentAt = new Map<string, number>();
   const listeners = new Set<() => void>();
-  /** Closes the item the list on screen shows over itself. */
-  let closeShown: (() => void) | null = null;
   /** The browser did not take a write: what it has is behind what is here. */
   let unsaved = false;
   /** Items with a draft that left the list and were asked about. */
@@ -317,18 +315,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
       update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, read: reread() } });
     },
     takeOpenRequest: () => update({ openRequest: null }),
-    /** Says how the item a list shows over itself is closed, for what is outside the list; returns what takes that back. */
-    setCover: (close: () => void) => {
-      closeShown = close;
-      return () => { if (closeShown === close) closeShown = null; };
-    },
-    /** False where no list shows an item over itself. */
-    closeCover: (): boolean => {
-      if (!closeShown) return false;
-      closeShown();
-      return true;
-    },
-
     editDraft,
     editSent,
     kept,

@@ -85,7 +85,8 @@
     "noActive": "稼働中のウィンドウはありません",
     "history": "確認済み {{count}} / {{max}}",
     "clearHistory": "履歴を消去",
-    "deleteHistory": "履歴から削除"
+    "deleteHistory": "履歴から削除",
+    "ended": "終わったウィンドウ（{{count}}）"
   },
   "activityPill": {
     "ariaLabel": "稼働ステータス",
@@ -470,7 +471,10 @@
           "failed": "最後の回が失敗",
           "stopped": "最後の回が停止",
           "next": "次 {{time}}"
-        }
+        },
+        "addAutomation": "オートメーションを追加",
+        "noAutomations": "オートメーションはありません",
+        "rowMenu": "{{name}} のメニュー"
       },
       "addEnvironment": "環境を追加",
       "search": "検索",
@@ -560,6 +564,10 @@
           "moved": "{{name}}: {{total}} 件中 {{at}} 番目",
           "title": "開いているタブ",
           "threadList": "スレッドの一覧"
+        },
+        "back": "戻る",
+        "backBar": {
+          "menu": "この画面のメニュー"
         }
       }
     },
@@ -1025,7 +1033,8 @@
       "earlierFor": "「{{question}}」に書いた答え（前に書いた答え。送りません）",
       "earlierDropped": "古い控えは消えました（残るのは新しい 10 件です）",
       "wideTable": "横に長い表があります。右に続きがあります（横に動かせます）",
-      "hubText": "AZITO がまとめた結果です"
+      "hubText": "AZITO がまとめた結果です",
+      "openThread": "スレッドを開く"
     },
     "todo": {
       "done": "済みにする",

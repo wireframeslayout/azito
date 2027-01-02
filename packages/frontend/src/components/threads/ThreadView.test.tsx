@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, within, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,7 +6,6 @@ import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
 import type { NotificationHandlers } from '../../hooks/useNotificationChannel';
 import { HotkeyProvider } from '../../hooks/useHotkeys';
-import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
 import { TAB_KINDS } from '../frame/next/tabs/tabKinds';
 import { emptyState, openTab, setTabData } from '../frame/next/tabs/tabsState';
 import type { TabData } from '../frame/next/tabs/tabTypes';
@@ -91,7 +90,7 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
         <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
         <output>{sessionId ?? 'none'}</output>
         <ThreadView
-          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
+          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
           threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
           onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
         />
@@ -112,7 +111,7 @@ function KeptTab() {
         <Body
           data={data} isVisible open={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}}
           setData={(next) => setState((current) => setTabData(current, 'thread:612', next))}
-          setWatched={() => {}} setHidesRow={() => {}}
+          setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
         />
       </HotkeyProvider>
     </MemoryRouter>
@@ -378,62 +377,50 @@ it('asks nothing of the hub on a read-only device', async () => {
   expect(container.innerHTML).not.toContain('Secret plan');
 });
 
-/** The view on a narrow screen, among `screenTabs` tabs of the screen. */
-async function mountNarrow(screenTabs: number) {
+/** The view on a narrow screen. */
+async function mountNarrow() {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('768px'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
-  const openList = vi.fn();
   const setHidesRow = vi.fn();
   render(
     <MemoryRouter>
       <HotkeyProvider>
-        <TabSwitcherContext.Provider value={openList}>
-          <TabCountContext.Provider value={screenTabs}>
-            <ThreadView
-              open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={setHidesRow}
-              threadId={612} sessionId={1} isVisible onTitle={onTitle} onClose={onClose} onSelectSession={onSelect}
-            />
-          </TabCountContext.Provider>
-        </TabSwitcherContext.Provider>
+        <ThreadView
+          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={setHidesRow} closeThrough={() => {}}
+          threadId={612} sessionId={1} isVisible onTitle={onTitle} onClose={onClose} onSelectSession={onSelect}
+        />
       </HotkeyProvider>
     </MemoryRouter>,
   );
   await act(async () => {});
-  return { openList, setHidesRow };
+  return { setHidesRow };
 }
 
-it('has "+" and the list of tabs in its header on a narrow screen with one conversation, and no other row', async () => {
+it('has "back", activity and the menu in its header on a narrow screen, and "+" in the row of tabs under it', async () => {
   answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
-  const { openList, setHidesRow } = await mountNarrow(1);
-  expect(screen.queryByRole('tablist')).toBeNull();
+  const { setHidesRow } = await mountNarrow();
   expect(setHidesRow).toHaveBeenLastCalledWith(true);
-  expect(screen.getByRole('button', { name: 'Add a tab' }).closest('header')).not.toBeNull();
-  await click(screen.getByRole('button', { name: 'List of tabs' }));
-  expect(openList).toHaveBeenCalled();
+  const header = screen.getByRole('banner');
+  expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back', 'Activity', 'Thread menu']);
+  expect(screen.getByRole('button', { name: 'Add a tab' }).closest('header')).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
 });
 
-it('does without the row of the screen\'s tabs once the thread has a second row of its own', async () => {
-  const { setHidesRow } = await mountNarrow(2);
-  // Two conversations: their row is there.
-  expect(screen.getByRole('tablist')).toBeInTheDocument();
-  expect(setHidesRow).toHaveBeenLastCalledWith(true);
+it('opens the menu of a narrow screen as a sheet', async () => {
+  answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
+  await mountNarrow();
+  await click(screen.getByRole('button', { name: 'Thread menu' }));
+  expect(screen.getByRole('dialog', { name: 'Thread menu' })).toBeInTheDocument();
 });
 
 it('takes no click on the header that another button of it was pressed for', async () => {
   answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
-  await mountNarrow(1);
+  await mountNarrow();
   const menu = screen.getByRole('button', { name: 'Thread menu' });
-  fireEvent.pointerDown(screen.getByRole('button', { name: 'Add a tab' }), { pointerId: 1, isPrimary: true });
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Activity' }), { pointerId: 1, isPrimary: true });
   await click(menu);
-  expect(screen.queryByRole('menu')).toBeNull();
+  expect(menu).toHaveAttribute('aria-expanded', 'false');
   await click(menu);
-  expect(screen.getByRole('menu')).toBeInTheDocument();
-});
-
-it('leaves the row of two tabs of the screen where the thread has no other row', async () => {
-  answer = { status: 200, body: thread({ conversationList: [chat(1)] }) };
-  const { setHidesRow } = await mountNarrow(2);
-  expect(setHidesRow).toHaveBeenLastCalledWith(false);
-  expect(screen.queryByRole('button', { name: 'List of tabs' })).toBeNull();
+  expect(menu).toHaveAttribute('aria-expanded', 'true');
 });
 
 it('says a batch holds the thread and refuses to start or archive it, until a notice says it has let go', async () => {

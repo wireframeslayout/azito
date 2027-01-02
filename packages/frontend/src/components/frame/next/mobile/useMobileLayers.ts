@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isGlobalPagePath, paths } from '../../../../paths';
+import { historyIndex } from '../history/historyIndex';
 import { layerState, readLayers, type MobileLayers } from './mobileLayers';
 
 export interface MobileLayerActions extends MobileLayers {
+  /** As the browser's "back"; to the list where the app has no entry behind this one. */
+  back: () => void;
   /** Nothing where the list is shown already. */
   showList: () => void;
   openSheet: (sheet: string) => void;
@@ -33,6 +36,16 @@ export function useMobileLayers(): MobileLayerActions {
     const to = isGlobalPagePath(pathname) ? paths.root() : `${pathname}${search}`;
     navigate(to, { state: layerState(null, { list: true, unprompted: false, sheet: null, detail: null }) });
   }, [navigate]);
+  const back = useCallback(() => {
+    const { key } = current.current;
+    if (historyIndex() === 0) {
+      showList();
+      return;
+    }
+    if (leaving.current === key) return;
+    leaving.current = key;
+    navigate(-1);
+  }, [navigate, showList]);
   const openSheet = useCallback((sheet: string) => {
     const { pathname, search, state } = current.current;
     if (readLayers(state).sheet === sheet) return;
@@ -59,5 +72,5 @@ export function useMobileLayers(): MobileLayerActions {
     setTimeout(action);
   }, [location.key, layers.sheet]);
 
-  return { ...layers, showList, openSheet, closeSheet, closeDetail, closeSheetThen };
+  return { ...layers, back, showList, openSheet, closeSheet, closeDetail, closeSheetThen };
 }

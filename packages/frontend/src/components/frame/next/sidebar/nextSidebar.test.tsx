@@ -212,7 +212,7 @@ describe('the sidebar of the new screen', () => {
     await mount('/workspace/3');
     await screen.findByRole('navigation', { name: 'Bottom menu' });
     await press('Menu');
-    await press('Search');
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Search' })); });
     await vi.waitFor(() => expect(mocks.search).toHaveBeenCalled());
     expect(screen.getByRole('dialog', { name: 'Menu' })).not.toHaveClass('is-open');
   });
@@ -258,22 +258,20 @@ describe('the sidebar of the new screen', () => {
 describe('the focus and the handle of the sidebar', () => {
   const widen = () => act(async () => { mocks.mobile = false; mocks.widen.forEach((update) => update()); });
 
-  it('gives the focus to "Menu" when a terminal is not opened after all', async () => {
+  it('leaves the focus on the row under the list when its terminal is not opened after all', async () => {
     mocks.mobile = true;
     mocks.contentBroken = true;
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await mount('/workspace/3');
     await screen.findByRole('button', { name: 'Menu' });
     act(() => mocks.send(window()));
-    button('Menu').focus();
-    await press('Menu');
+    await act(async () => { fireEvent.click(within(screen.getByRole('navigation', { name: 'Bottom menu' })).getByRole('button', { name: 'Threads' })); });
     const row = screen.getByTitle('win1 · W-1');
     row.focus();
     await act(async () => { fireEvent.click(row); });
-    // The row is in the sheet: what it opens comes once the sheet has left the history.
     const cancel = await screen.findByRole('button', { name: 'Cancel' });
     await act(async () => { fireEvent.click(cancel); });
-    await vi.waitFor(() => expect(button('Menu')).toHaveFocus());
+    await vi.waitFor(() => expect(row).toHaveFocus());
   });
 
   it('gives the focus to the column when the screen is widened with the sheet open', async () => {

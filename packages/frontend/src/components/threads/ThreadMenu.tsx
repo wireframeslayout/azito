@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { useToast } from '../../hooks/useToast';
 import { refusalOf } from '../chat/sessionErrors';
 import type { ContextMenuItem } from '../ContextMenu';
-import type { OpenPlace, OpenTab } from '../frame/next/tabs/tabTypes';
+import { useCloseAfterBack } from '../frame/next/mobile/useCloseAfterBack';
+import type { OpenPlace, OpenTab, RemoveThrough } from '../frame/next/tabs/tabTypes';
 import { useOpenActions } from '../frame/next/useOpenActions';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { MenuButton } from '../ui';
@@ -28,6 +30,8 @@ interface ThreadMenuProps {
   conversationItems: ContextMenuItem[] | null;
   /** The thread's own tabs. */
   open: OpenTab<OpenPlace>;
+  /** Closes the thread's tab, which a narrow screen has no row to do it in. */
+  closeThrough: (through: RemoveThrough) => void;
 }
 
 /** The conversation on screen may become the thread's first one when there is another it could be instead. */
@@ -36,10 +40,12 @@ function mayBeMain({ conversationList, mainSessionId }: ThreadDetail, shown: num
   return open.length > 1 && shown !== mainSessionId && open.some((c) => c.id === shown);
 }
 
-export default function ThreadMenu({ thread, shown, archive, onChanged, conversationItems, open }: ThreadMenuProps) {
+export default function ThreadMenu({ thread, shown, archive, onChanged, conversationItems, open, closeThrough }: ThreadMenuProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
+  const isMobile = useIsMobile();
+  const closing = useCloseAfterBack();
   const openThread = useOpenThread();
   const openActions = useOpenActions();
   const [creating, setCreating] = useState(false);
@@ -78,11 +84,13 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
       <MenuButton
         label={t('thread.menu')}
         className="icon-btn toolbar-btn thread-menu"
+        asSheet={isMobile}
         items={[
           ...(rename ? [rename] : []),
           ...changes,
           ...(readOnly ? [] : [{ label: t('thread.actions'), onClick: () => openActions({ threadId: thread.id }) }]),
           copyLink,
+          ...(isMobile ? [{ label: t('frame.next.tabs.closeTab'), onClick: () => closeThrough(closing.toList) }] : []),
           ...(parent ? [{ label: t('thread.openParent'), onClick: () => openThread({ threadId: parent.id, title: parent.title }) }] : []),
           ...(archiving ? [{ label: '', separator: true, onClick: () => {} }, archiving] : []),
           ...(conversationItems?.length ? [{ label: '', separator: true, onClick: () => {} }, ...conversationItems] : []),

@@ -125,7 +125,7 @@ function Harness({ initial, isVisible, run }: { initial: TabData['git']; isVisib
           key={gitTabId(data)}
           data={data} isVisible={isVisible} open={open} setData={keep}
           replace={(_kind, next) => keep(next as TabData['git'])}
-          close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
+          close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
         />
       </ThreadActivityContext.Provider>
     </ThreadContext.Provider>
@@ -417,7 +417,7 @@ describe('the diff tab of a thread', () => {
         <DiffTab
           data={data} isVisible open={open} setData={setData}
           replace={(_kind, next) => { replaced(next); setData(next as TabData['diff']); }}
-          close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
+          close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
         />
       </ThreadContext.Provider>
     );
@@ -496,7 +496,7 @@ describe('the diff tab of a thread', () => {
 describe('a diff opened as a tab of the screen', () => {
   it('says why its working tree cannot be read, and reads it again', async () => {
     const data: TabData['diff'] = { serverName: 'local', path: '/work', projectId: 1, worktree: true, untracked: true };
-    render(<DiffTab data={data} isVisible open={open} setData={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} />);
+    render(<DiffTab data={data} isVisible open={open} setData={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'lose the tree' }));
     expect(screen.getByRole('alert')).toHaveTextContent('作業ツリーが片付けられました');
     fireEvent.click(screen.getByRole('button', { name: 'もう一度' }));

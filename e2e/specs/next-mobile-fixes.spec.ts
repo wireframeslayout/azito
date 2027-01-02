@@ -22,6 +22,19 @@ const question = (page: Page) => page.getByRole('alertdialog');
 /** The browser's own buttons. */
 const back = (page: Page) => page.evaluate(() => history.back());
 const forward = (page: Page) => page.evaluate(() => history.forward());
+/** A finger held on a row of the list: its menu. */
+async function longPress(page: Page, target: ReturnType<Page['locator']>): Promise<void> {
+  const box = (await target.boundingBox())!;
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 40, y: box.y + box.height / 2 }] });
+  await page.waitForTimeout(700);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+/** "Close tab" in the "…" of the band with "back". */
+async function closeShown(page: Page): Promise<void> {
+  await page.locator('.mobile-back-more').filter({ visible: true }).tap();
+  await page.getByRole('dialog', { name: 'この画面のメニュー' }).getByRole('button', { name: 'タブを閉じる' }).tap();
+}
 const settle = (page: Page) => page.waitForTimeout(400);
 
 interface Seed { tabs?: object[]; storage?: Record<string, string> }
@@ -87,7 +100,7 @@ test('stays where it is on "forward" while the menu of a row is open', async ({ 
   await expect(list(page)).toBeHidden();
   await back(page);
   await expect(list(page)).toBeVisible();
-  await row(page, '進むで替わらない仕事').locator('.thread-row-more').tap();
+  await longPress(page, row(page, '進むで替わらない仕事'));
   const sheet = page.getByRole('dialog', { name: '進むで替わらない仕事' });
   await expect(sheet).toBeVisible();
   await forward(page);
@@ -100,7 +113,7 @@ test('keeps the focus on the screen when closing the last tab brings the list', 
   const { context, page } = await phone(browser, { tabs: [fileTab('last.txt')] });
   await page.goto(hub.harness.baseUrl);
   await expect(editor(page)).toBeVisible();
-  await page.getByRole('button', { name: 'last.txt を閉じる' }).tap();
+  await closeShown(page);
   await expect(list(page)).toBeVisible();
   await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.next-mobile-list, .next-mobile-nav'))).toBe(true);
   await context.close();
@@ -125,11 +138,12 @@ test('takes "back" as cancel while it asks about an unsaved file, and can be use
   const { context, page } = await phone(browser, { tabs: [fileTab('asked.txt')] });
   await page.goto(hub.harness.baseUrl);
   await write(page);
-  await page.getByRole('button', { name: 'asked.txt を閉じる' }).tap();
+  await closeShown(page);
   await expect(question(page)).toBeVisible();
   await back(page);
   await expect(question(page)).toHaveCount(0);
   await expect(editor(page)).toContainText('書きかけ');
+  // The file has no bottom menu taken from it.
   await place(page, 'メニュー').tap();
   await expect(menu(page)).toBeVisible();
   await context.close();
@@ -163,10 +177,10 @@ test('closes the menu at a button with "back", without leaving the app', async (
   await page.goto('about:blank');
   await page.goto(`${hub.harness.baseUrl}/?thread=${id}`);
   await page.getByRole('button', { name: 'スレッドのメニュー' }).filter({ visible: true }).tap();
-  const opened = page.getByRole('menu');
+  const opened = page.getByRole('dialog', { name: 'スレッドのメニュー' });
   await expect(opened).toBeVisible();
   await back(page);
-  await expect(opened).toHaveCount(0);
+  await expect(opened).toBeHidden();
   await expect(page.getByRole('heading', { level: 2, name: /ボタンのメニューの仕事/ })).toBeVisible();
   await context.close();
 });
@@ -175,8 +189,10 @@ test('has rows of the active windows a finger can press', async ({ browser }) =>
   const ended = [{ serverName: 'local', target: 'past:1', label: '履歴の窓', finishedAt: Date.now(), seenAt: Date.now() }];
   const { context, page } = await phone(browser, { storage: { 'active-windows-finished': JSON.stringify(ended) } });
   await page.goto(hub.harness.baseUrl);
-  await place(page, 'メニュー').tap();
-  const open = menu(page).getByRole('button', { name: /履歴の窓/ });
+  const folded = list(page).getByRole('button', { name: /^終わったウィンドウ/ });
+  expect((await folded.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await folded.tap();
+  const open = list(page).getByRole('button', { name: /履歴の窓/ });
   await expect(open).toBeVisible();
   expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await context.close();
@@ -198,8 +214,7 @@ test('lets nothing under it show through the list, with a theme over the whole s
   const { context, page } = await phone(browser, { storage: { 'azito-terminal-theme': JSON.stringify(theme) } });
   await page.goto(hub.harness.baseUrl);
   await expect(list(page)).toBeVisible();
-  const color = await list(page).evaluate((element) => getComputedStyle(element).backgroundColor);
-  // No alpha of its own: `rgb(...)`, or `color(... )` without a fourth value.
-  expect(color).not.toMatch(/rgba|\//);
+  // The list has the page's own ground, which may be see-through: what is under it is not drawn.
+  await expect(page.locator('.next-frame')).toHaveCSS('opacity', '0');
   await context.close();
 });

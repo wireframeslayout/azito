@@ -85,7 +85,8 @@
     "noActive": "No active windows",
     "history": "Confirmed {{count}} / {{max}}",
     "clearHistory": "Clear history",
-    "deleteHistory": "Remove from history"
+    "deleteHistory": "Remove from history",
+    "ended": "Ended windows ({{count}})"
   },
   "activityPill": {
     "ariaLabel": "Activity status",
@@ -470,7 +471,10 @@
           "failed": "Last run failed",
           "stopped": "Last run stopped",
           "next": "Next {{time}}"
-        }
+        },
+        "addAutomation": "Add an automation",
+        "noAutomations": "No automations",
+        "rowMenu": "Menu of {{name}}"
       },
       "addEnvironment": "Add environment",
       "search": "Search",
@@ -560,6 +564,10 @@
           "moved": "{{name}}: {{at}} of {{total}}",
           "title": "Open tabs",
           "threadList": "Thread list"
+        },
+        "back": "Back",
+        "backBar": {
+          "menu": "Menu of this screen"
         }
       }
     },
@@ -1025,7 +1033,8 @@
       "earlierFor": "What you wrote before for \"{{question}}\" (not sent)",
       "earlierDropped": "Older ones are gone (the newest 10 are kept)",
       "wideTable": "The table goes on to the right (scroll it sideways)",
-      "hubText": "Put together by AZITO"
+      "hubText": "Put together by AZITO",
+      "openThread": "Open thread"
     },
     "todo": {
       "done": "Mark as done",

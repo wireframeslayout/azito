@@ -68,7 +68,14 @@ const bottom = (page: Page, name: string) => page.getByRole('navigation', { name
 const listRow = (page: Page, name: string) => page.locator('.action-row-title', { hasText: name });
 const detail = (page: Page) => page.getByRole('region', { name: '詳細' });
 const list = (page: Page) => page.getByRole('heading', { level: 2, name: /^アクション/ });
-const threadShown = (page: Page) => page.getByRole('heading', { level: 2, name: /^#\d/ });
+const threadShown = (page: Page) => page.locator('.thread-header').filter({ visible: true });
+const threadList = (page: Page) => page.getByRole('region', { name: 'スレッドの一覧' });
+/** A thread has no bottom menu: "‹" leads to the list, which has it. */
+async function toActions(page: Page): Promise<void> {
+  await threadShown(page).getByRole('button', { name: '戻る', exact: true }).tap();
+  await expect(threadList(page)).toBeVisible();
+  await bottom(page, 'アクション').tap();
+}
 const back = (page: Page) => page.evaluate(() => history.back());
 
 /**
@@ -77,7 +84,8 @@ const back = (page: Page) => page.evaluate(() => history.back());
  */
 async function turn(page: Page, size: { width: number; height: number }): Promise<void> {
   await page.setViewportSize(size);
-  await expect(page.getByRole('navigation', { name: '下のメニュー' })).toBeVisible({ visible: size.width <= 768 });
+  // There on a narrow screen alone, though hidden over an item.
+  await expect(page.locator('.next-mobile-nav')).toHaveCount(size.width <= 768 ? 1 : 0);
 }
 
 async function expectList(page: Page): Promise<void> {
@@ -94,7 +102,7 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
   const thread = await threadWithActions('通しの仕事', ['通し 1', '通し 2']);
   const page = await phone(browser, thread);
   await expect(threadShown(page)).toBeVisible();
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   await expectList(page);
 
   await listRow(page, '通し 1').tap();
@@ -102,12 +110,12 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
   await back(page);
   await expectList(page);
   await back(page);
-  await expect(threadShown(page)).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await page.evaluate(() => history.forward());
   await expectList(page);
   await page.evaluate(() => history.forward());
   await expectDetail(page, '通し 1');
-  await detail(page).getByRole('button', { name: /一覧に戻る/ }).tap();
+  await detail(page).getByRole('button', { name: '戻る', exact: true }).tap();
   await expectList(page);
 
   await listRow(page, '通し 1').tap();
@@ -128,7 +136,7 @@ test('goes from the list to an item, answers, takes it back, answers, goes on, a
   await back(page);
   await expectList(page);
   await back(page);
-  await expect(threadShown(page)).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await page.context().close();
 });
 
@@ -137,7 +145,7 @@ test('keeps the completion notice beside the next action in portrait, landscape 
   const names = ['横向き完了', '中幅完了', '広幅完了', '次も待つ'];
   const thread = await threadWithActions('完了表示の仕事', names);
   const page = await phone(browser, thread);
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
 
   await page.setViewportSize({ width: 844, height: 390 });
   await listRow(page, names[0]).tap();
@@ -176,7 +184,7 @@ test('finds the answer below a long plan and keeps the place after sending then 
   const thread = await threadWithActions('長い計画', ['長い確認'], longPlan);
   const page = await phone(browser, thread);
   await page.setViewportSize({ width: 390, height: 844 });
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   await listRow(page, '長い確認').tap();
   await expectDetail(page, '長い確認');
 
@@ -205,7 +213,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
   const page = await phone(browser, thread);
   // Before it is drawn, the thread's entry of the history does not yet say what it shows, which a reload then loses.
   await expect(threadShown(page)).toBeVisible();
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
   await detail(page).getByRole('textbox').fill('書きかけ');
@@ -241,18 +249,19 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
     await turn(page, PHONE);
     await expectList(page);
     await back(page);
-    await expect(threadShown(page)).toBeVisible();
+    await expect(threadList(page)).toBeVisible();
     await bottom(page, 'アクション').tap();
     await expectList(page);
   }
 
-  // The menu's own place, pressed again: the list, as "back" does, with nothing added to the history.
+  // An item has no bottom menu: its "‹" is the list, as "back" is, with nothing added to the history.
   await listRow(page, 'またぎ 1').tap();
   await expectDetail(page, 'またぎ 1');
-  await bottom(page, 'アクション').tap();
+  await expect(page.getByRole('navigation', { name: '下のメニュー' })).toBeHidden();
+  await detail(page).getByRole('button', { name: '戻る', exact: true }).tap();
   await expectList(page);
   await back(page);
-  await expect(threadShown(page)).toBeVisible();
+  await expect(threadList(page)).toBeVisible();
   await bottom(page, 'アクション').tap();
   await expectList(page);
 
@@ -290,7 +299,7 @@ test('keeps the item over a reload, a turn of the phone and the menu; says one w
 test('opens the row that was pressed although one arrives above it before the finger is lifted', async ({ browser }) => {
   const thread = await threadWithActions('押す仕事', ['押す 1', '押す 2']);
   const page = await phone(browser, thread);
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   const target = listRow(page, '押す 2');
   await target.scrollIntoViewIfNeeded();
   const box = (await target.boundingBox())!;
@@ -316,6 +325,12 @@ const tooSmall = (root: Locator) => root.evaluate((element) => {
   // Only the part that is on screen can lie over something: what is scrolled out from under a bar is not pressed there.
   const shown = (node: HTMLElement, box: DOMRect) => {
     let { left, right, top, bottom } = box;
+    // The band with the send button stays at the foot of what scrolls: what passes under it is not pressed there.
+    const band = node.closest('.action-detail')?.querySelector('.action-detail-send');
+    if (band && !band.contains(node)) bottom = Math.min(bottom, band.getBoundingClientRect().top);
+    // So does the row of "‹" at its top.
+    const up = node.closest('.action-detail')?.querySelector('.action-detail-up');
+    if (up && !up.contains(node)) top = Math.max(top, up.getBoundingClientRect().bottom);
     for (let at = node.parentElement; at; at = at.parentElement) {
       if (getComputedStyle(at).overflowY === 'visible') continue;
       const clip = at.getBoundingClientRect();
@@ -342,7 +357,7 @@ test('has controls a finger can press in the actions, the files and the new term
     detail: '1. 見本を開く\n\n- [ ] 見たことを確かめる\n- [ ] 次へ進む\n\n```sh\necho sample\n```', evidence: [{ type: 'reason', text: '見本の理由' }],
   });
   const page = await phone(browser, thread);
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   await expectList(page);
   const tab = page.locator('.actions-tab').filter({ visible: true });
   expect(await tooSmall(tab)).toEqual([]);
@@ -358,6 +373,8 @@ test('has controls a finger can press in the actions, the files and the new term
   await expectDetail(page, '大きさの ToDo');
   expect(await tooSmall(detail(page))).toEqual([]);
 
+  await detail(page).getByRole('button', { name: '戻る', exact: true }).tap();
+  await expectList(page);
   await bottom(page, 'スレッド').tap();
   await page.getByRole('treeitem', { name: /大きさの仕事/ }).tap();
   const plus = page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).first();
@@ -393,7 +410,7 @@ test('opens the request a step waits with from the step, and goes back to the li
   const { id } = await post<{ id: number }>('/threads', { title: '許可を求める仕事', projectId: hub.projectId });
   const page = await phone(browser, id);
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).tap();
+  await page.getByRole('dialog', { name: 'スレッドのメニュー' }).getByRole('button', { name: 'ワークフローを始める' }).tap();
   const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
   await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
   // The scripted `claude` asks to run the command named after `permit:`.
@@ -433,7 +450,7 @@ for (const [width, height, seen] of [[390, 780, 420], [320, 568, 284]] as const)
     const thread = await threadWithActions(`鍵盤の仕事 ${width}`, [`鍵盤 ${width}`]);
     const page = await phone(browser, thread);
     await page.setViewportSize({ width, height });
-    await bottom(page, 'アクション').tap();
+    await toActions(page);
     await listRow(page, `鍵盤 ${width}`).tap();
     const field = detail(page).getByRole('textbox');
     const band = detail(page).locator('.action-detail-send');
@@ -457,7 +474,7 @@ for (const [width, height] of [[375, 553], [320, 568], [390, 664]] as const) {
     });
     const page = await phone(browser, id);
     await page.setViewportSize({ width, height });
-    await bottom(page, 'アクション').tap();
+    await toActions(page);
     await listRow(page, `低C ${width}`).tap();
     const send = detail(page).getByRole('button', { name: '送る' });
     await expect(send).toBeInViewport({ ratio: 1 });
@@ -482,7 +499,7 @@ test('lets the list and its head scroll on a phone on its side, a whole row betw
   const thread = await threadWithActions('横向きの仕事', ['横向き 1', '横向き 2']);
   const page = await phone(browser, thread);
   await page.setViewportSize({ width: 640, height: 360 });
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   const target = page.locator('.action-row', { hasText: '横向き 2' });
   await target.evaluate((row) => row.scrollIntoView({ block: 'center' }));
   expect(await target.evaluate((row) => {
@@ -508,7 +525,7 @@ test('ticks a box of a to-do beside its words, and not from the empty end of the
     detail: '- [ ] 見たことを確かめる\n- [ ] 次へ進む\n\n1. [ ] 番号の一つ目\n2. [ ] 番号の二つ目', evidence: [{ type: 'reason', text: '見本の理由' }],
   });
   const page = await phone(browser, id);
-  await bottom(page, 'アクション').tap();
+  await toActions(page);
   await page.getByRole('tab', { name: /^ToDo/ }).tap();
   await listRow(page, '箱の ToDo').tap();
   const boxes = detail(page).locator('.md-task-box');

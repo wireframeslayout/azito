@@ -107,9 +107,9 @@ export function rowGroups(nodes: ThreadNode[], placed: ReadonlySet<string> | nul
 
 /**
  * The rows of the tree from top to bottom, as they are drawn: the threads, then the automations. `between`: the items the
- * list adds between the two at the top level.
+ * list adds between the two at the top level. `apart`: the automations are a tree of their own, counted from one.
  */
-export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, between: number): ThreadRowModel[] {
+export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, between: number, apart = false): ThreadRowModel[] {
   const rowsOf = new Map(groups.map((group) => [group.id, group.rows]));
   const rows: ThreadRowModel[] = [];
   const add = ({ key, gone, node }: PlacedRow, parent: ThreadNode | null, { level, posinset, setsize }: RowPosition) => {
@@ -125,8 +125,9 @@ export function threadRows(groups: RowGroup[], open: ReadonlySet<number>, betwee
   };
   const top = rowsOf.get('top') ?? [];
   const automations = rowsOf.get(AUTOMATIONS) ?? [];
-  const setsize = top.length + between + automations.length;
+  const before = apart ? 0 : top.length + between;
+  const setsize = top.length + between + (apart ? 0 : automations.length);
   top.forEach((row, index) => add(row, null, { level: 1, posinset: index + 1, setsize }));
-  automations.forEach((row, index) => add(row, null, { level: 1, posinset: top.length + between + index + 1, setsize }));
+  automations.forEach((row, index) => add(row, null, { level: 1, posinset: before + index + 1, setsize: apart ? automations.length : setsize }));
   return rows;
 }

@@ -5,14 +5,17 @@ import { useIsMobile } from '../../../../hooks/useIsMobile';
 import { usePaneRects } from '../../../../hooks/usePaneRects';
 import ContextMenu, { useContextMenu } from '../../../ContextMenu';
 import { Icon, type IconName } from '../../../ui/Icon';
+import { hasBackBar } from '../mobile/destinations';
+import MobileBackBar from '../mobile/MobileBackBar';
 import { SplitLayout } from '../../../workspace/SplitLayout';
 import { panelDomId } from './domIds';
+import { kindFor } from './tabKinds';
 import { focusWhenUsable } from './focusWhenUsable';
 import NextTabBar from './NextTabBar';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_PX, paneView } from './paneView';
 import TabHost from './TabHost';
 import TabListSheet from './TabListSheet';
-import { TabCountContext, TabSwitcherContext } from './tabSwitcherContext';
+import { TabSwitcherContext } from './tabSwitcherContext';
 import type { Side } from './tabsState';
 import { useContainerSize } from './useContainerSize';
 import type { NextTabs } from './useNextTabs';
@@ -61,10 +64,9 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   const { drag, start, end } = useTabDrag();
   const { menu, showAt, hide } = useContextMenu();
   const isMobile = useIsMobile();
-  // One tab that cannot be closed is not a choice: it is drawn without a row. On a narrow screen what is shown may take
-  // the row's place, and open the list itself.
-  const hasRow = (tabs.items.length > 1 || tabs.items.some((item) => item.closable))
-    && !(isMobile && tabs.items.find((item) => item.key === tabs.activeId)?.hidesRow);
+  // A narrow screen has no row of the screen's tabs, and always one of the tabs inside a tab. Elsewhere one tab that cannot
+  // be closed is not a choice: it is drawn without a row.
+  const hasRow = isMobile ? nested !== undefined : tabs.items.length > 1 || tabs.items.some((item) => item.closable);
   const listOpener = useRef<() => void>(undefined);
   const openList = useCallback(() => listOpener.current?.(), []);
   const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId, scope);
@@ -178,6 +180,21 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
     return parts.some(Boolean) ? <>{parts[0]}{parts[1]}{parts[2]}</> : null;
   };
 
+  const backBar = (pane: PaneNode) => {
+    const item = tabs.items.find((i) => i.key === pane.activeTabId);
+    if (!item || !hasBackBar(item.tab, item.hidesRow)) return null;
+    const { key, title, closable, endLabel, tab } = item;
+    const toList = tab.status === 'ok' && kindFor(tab).closesToList === true;
+    return (
+      <MobileBackBar
+        title={title}
+        onClose={closable ? (through) => tabs.close(key, through) : undefined}
+        leavesTo={toList ? 'list' : tab.no}
+        end={endLabel === null ? undefined : { label: endLabel, onEnd: () => tabs.end(key) }}
+      />
+    );
+  };
+
   const closeIn = (key: string, paneId: string) => {
     follow.closed(key, paneId);
     tabs.close(key);
@@ -208,7 +225,7 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
         onResize={tabs.resize}
         onDrop={onDrop}
         onPaneBodyRef={rects.onPaneBodyRef}
-        renderPaneBar={(pane) => hasRow && (
+        renderPaneBar={(pane) => (isMobile && !nested ? backBar(pane) : hasRow && (
           <NextTabBar
             scope={scope}
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
@@ -224,12 +241,10 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
             onDragEnd={end}
             onFocus={() => tabs.focusPane(pane.id)}
           />
-        )}
+        ))}
       />
       <TabSwitcherContext.Provider value={openList}>
-        <TabCountContext.Provider value={tabs.items.length}>
-          <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} covered={covered} />
-        </TabCountContext.Provider>
+        <TabHost tabs={tabs} panes={drawnPanes} rects={rects.rects} isDragging={drag !== null} scope={scope} hasRow={hasRow} nested={nested} covered={covered} />
       </TabSwitcherContext.Provider>
       {isMobile && (nested?.isVisible ?? true) && (
         <TabListSheet

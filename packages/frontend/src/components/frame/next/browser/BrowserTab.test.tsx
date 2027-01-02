@@ -33,7 +33,7 @@ const socket = () => mocks.sockets.at(-1) as FakeSocket;
 const tell = (message: object) => act(async () => { socket().onmessage!({ data: JSON.stringify(message) }); });
 const data = { serverName: 'local', groupId: 'g1' };
 const tabOf = (isVisible: boolean) => (
-  <BrowserTab data={data} isVisible={isVisible} open={vi.fn()} close={vi.fn()} replace={vi.fn()} setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} />
+  <BrowserTab data={data} isVisible={isVisible} open={vi.fn()} close={vi.fn()} replace={vi.fn()} setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} closeThrough={() => {}} />
 );
 const urlBar = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'URL' });
 

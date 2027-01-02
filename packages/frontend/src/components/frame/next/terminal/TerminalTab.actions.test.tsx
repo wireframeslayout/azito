@@ -34,7 +34,7 @@ async function mount(data: TabData['terminal']) {
   render(
     <div className="next-tab-panel">
       <TerminalTab data={data} isVisible open={vi.fn()} close={close} replace={replace}
-        setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} />
+        setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} closeThrough={() => {}} />
     </div>,
   );
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });

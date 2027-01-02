@@ -110,7 +110,7 @@ function Places({ places }: { places: Place[] }) {
       {places.map((place, i) => (
         <div key={i} className="next-tab-panel" tabIndex={-1} data-testid={`panel-${i}`}>
           <TerminalTab data={place.data} isVisible={place.isVisible} open={vi.fn()} close={vi.fn()} replace={vi.fn()}
-            setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} />
+            setData={vi.fn()} setTitle={vi.fn()} setDirty={vi.fn()} setWatched={vi.fn()} setHidesRow={vi.fn()} closeThrough={() => {}} />
         </div>
       ))}
     </HotkeyProvider>

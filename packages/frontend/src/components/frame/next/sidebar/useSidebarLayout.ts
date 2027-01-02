@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import type { ThreadSectionId } from '../../../threads/ThreadTree';
 
 export const SIDEBAR_KEY = 'azito.frame.next.sidebar';
 export const SIDEBAR_MIN_WIDTH = 200;
@@ -37,7 +38,7 @@ function loadLayout(): Layout {
   };
 }
 
-function save(patch: Partial<Layout> | { openThreads: number[] }): void {
+function save(patch: Partial<Layout> | { openThreads: number[] } | { closedSections: ThreadSectionId[] }): void {
   try {
     // Read again, so that fields this version does not know are written back.
     localStorage.setItem(SIDEBAR_KEY, JSON.stringify({ ...readSaved(), v: 1, ...patch }));
@@ -96,6 +97,24 @@ export function useOpenThreads(): {
       openThreads = next;
       save({ openThreads: [...next] });
       openListeners.forEach((listener) => listener());
+    },
+  };
+}
+
+function loadClosedSections(): ThreadSectionId[] {
+  const { v, closedSections } = readSaved();
+  return v === 1 && Array.isArray(closedSections) ? closedSections.filter((id): id is ThreadSectionId => id === 'threads' || id === 'automations') : [];
+}
+
+/** The parts of a narrow screen's thread list that are folded, kept on the device. */
+export function useClosedSections(): { isOpen: (id: ThreadSectionId) => boolean; toggle: (id: ThreadSectionId) => void } {
+  const [closed, setClosed] = useState(loadClosedSections);
+  return {
+    isOpen: (id) => !closed.includes(id),
+    toggle: (id) => {
+      const next = closed.includes(id) ? closed.filter((other) => other !== id) : [...closed, id];
+      setClosed(next);
+      save({ closedSections: next });
     },
   };
 }

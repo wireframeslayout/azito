@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { formatWindowId } from '@azito/shared';
@@ -17,12 +17,14 @@ import { isGlobalPagePath } from '../../paths';
 import { useOpenThread } from '../frame/next/useOpenThread';
 import { useOpenThreads } from '../frame/next/sidebar/useSidebarLayout';
 import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
 import { CompactState } from '../ui/EmptyState';
 import ThreadListLoading from './ThreadListLoading';
 import ThreadMark from './ThreadMark';
 import ThreadRow from './ThreadRow';
+import ThreadSectionHeading from './ThreadSectionHeading';
 import { buildThreadTree, chatKey, FIRST_THREADS, MORE_THREADS, rowGroups, threadKey, threadRows, visibleThreads, type ThreadNode, type ThreadRowModel } from './threadList';
-import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting } from './threadSignals';
+import { chatSignals, markSources, mustShow, pickMark, rowSignals, totalSignals, undrawnWaiting, waitingInAll } from './threadSignals';
 import { useThreadRowMenu, type RowTarget } from './useThreadRowMenu';
 import { useViewedRun } from './useViewedRun';
 import { useTreeKeys } from './useTreeKeys';
@@ -57,7 +59,21 @@ function selectedKeyOf(rows: ThreadRowModel[], { sessionId, threadId }: { sessio
   return parent?.key ?? null;
 }
 
+export type ThreadSectionId = 'threads' | 'automations';
+
+/** The list in two parts that fold, each under its heading. */
+export interface ThreadSections {
+  isOpen: (section: ThreadSectionId) => boolean;
+  toggle: (section: ThreadSectionId) => void;
+  /** At the right of the heading of the threads. */
+  threadsMenu: ReactNode;
+  /** Absent where no automation can be made. */
+  onAddAutomation?: () => void;
+}
+
 interface ThreadTreeProps {
+  /** Given by the list of a narrow screen: headings over the threads and the automations, and rows with no "⋯" to be seen. */
+  sections?: ThreadSections;
   /** Called when something was asked to open. */
   onOpen?: () => void;
   /** Where the focus goes when the list that held it has no row left. */
@@ -71,7 +87,7 @@ interface ThreadTreeProps {
 }
 
 /** The thread list of the new screen's sidebar, and of a project's tab. */
-export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab, first = projectId === undefined ? FIRST_THREADS : MORE_THREADS }: ThreadTreeProps) {
+export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab, sections, first = projectId === undefined ? FIRST_THREADS : MORE_THREADS }: ThreadTreeProps) {
   const { t } = useTranslation(['workspace', 'chat', 'common']);
   const { threads, loaded, complete, stale, error, refresh } = useThreads();
   const chats = useChatSessions();
@@ -130,7 +146,8 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const shown = [...threadsShown, ...tree.filter((node) => node.thread.automation)];
   const groups = useKeptPlaces(rowGroups(shown, placed), placed !== null, view);
   const more = placed ? drawn.current.more : threadsListed.length - threadsShown.length;
-  const rows = threadRows(groups, open, more > 0 ? 1 : 0);
+  const apart = sections !== undefined;
+  const rows = threadRows(groups, open, more > 0 ? 1 : 0, apart);
   rowsRef.current = rows;
   const staleShown = placed ? drawn.current.stale : stale;
   // The same for the same input, so it can be noted while drawing.
@@ -140,10 +157,13 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const isDrawn = (threadId: number) => drawnThreads.has(threadId);
   /** Where the automations begin: after the threads, and after "more" of them. */
   const automationsAt = rows.findIndex((row) => row.kind === 'thread' && row.level === 1 && !!row.node.thread.automation);
-  const threadRowsDrawn = automationsAt < 0 ? rows : rows.slice(0, automationsAt);
-  const automationRows = automationsAt < 0 ? [] : rows.slice(automationsAt);
+  const threadsOpen = sections?.isOpen('threads') !== false;
+  const automationsOpen = sections?.isOpen('automations') !== false;
+  const threadRowsDrawn = !threadsOpen ? [] : automationsAt < 0 ? rows : rows.slice(0, automationsAt);
+  const automationRows = !automationsOpen || automationsAt < 0 ? [] : rows.slice(automationsAt);
+  const moreShown = threadsOpen && more > 0;
   const moreAt = threadRowsDrawn.filter((row) => row.level === 1).length + 1;
-  const topCount = rows.filter((row) => row.level === 1).length + (more > 0 ? 1 : 0);
+  const topCount = (apart ? threadRowsDrawn : rows).filter((row) => row.level === 1).length + (moreShown ? 1 : 0);
 
   const titleOf = ({ thread }: ThreadNode) => thread.title || `#${thread.id}`;
   const projectOf = (projectId: number | null) =>
@@ -185,9 +205,11 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const guard = usePressGuard((_clicked, pressed) => {
     if (pressed === undefined) return;
     const [what, key] = pressed.split('/');
-    if (what === 'open') activate(key);
+    if (what === 'section') sections?.toggle(key as ThreadSectionId);
+    else if (what === 'add') sections?.onAddAutomation?.();
+    else if (what === 'open') activate(key);
     else if (what === 'more') activate(MORE_KEY);
-    else if (what === 'menu') showMenu(key, keys.elementOf(key)!);
+    else if (what === 'menu') showMenu(key, keysOf(key).elementOf(key)!);
     else if (rowAt(key)) toggle(key);
     else sayGone();
   });
@@ -195,18 +217,12 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
   const keyRow = (row: ThreadRowModel) => ({
     key: row.key, level: row.level, gone: row.gone, expanded: row.kind === 'thread' && row.expandable ? row.expanded : undefined,
   });
-  const keys = useTreeKeys({
-    rows: [
-      ...threadRowsDrawn.map(keyRow),
-      ...(more > 0 ? [{ key: MORE_KEY, level: 1 }] : []),
-      ...automationRows.map(keyRow),
-    ],
-    selectedKey,
-    onToggle: toggle,
-    onActivate: activate,
-    onUsingKeys: setUsingKeys,
-    onMenu: showMenu,
-  });
+  const threadKeyRows = [...threadRowsDrawn.map(keyRow), ...(moreShown ? [{ key: MORE_KEY, level: 1 }] : [])];
+  const keyOptions = { selectedKey, onToggle: toggle, onActivate: activate, onUsingKeys: setUsingKeys, onMenu: showMenu };
+  // Two trees where the list is in two parts, each with a tab stop of its own.
+  const keys = useTreeKeys({ ...keyOptions, rows: apart ? threadKeyRows : [...threadKeyRows, ...automationRows.map(keyRow)] });
+  const automationKeys = useTreeKeys({ ...keyOptions, rows: apart ? automationRows.map(keyRow) : [] });
+  const keysOf = (key: string) => (apart && automationRows.some((row) => row.key === key) ? automationKeys : keys);
 
   // The focus was not on the row when it left (a confirmation had it), and fell on the page.
   useEffect(() => {
@@ -214,12 +230,15 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     if (!left || rows.some((row) => row.key === left.key && !row.gone)) return;
     leaving.current = null;
     if (document.activeElement !== document.body) return;
-    if (!keys.focusNear(left.index)) fallbackFocus?.()?.focus();
+    const inAutomations = apart && left.index >= threadRowsDrawn.length && automationRows.length > 0;
+    const focused = inAutomations ? automationKeys.focusNear(left.index - threadRowsDrawn.length) : keys.focusNear(left.index);
+    if (!focused) fallbackFocus?.()?.focus();
   });
 
   const drawRow = (row: ThreadRowModel) => {
     const common = {
-      ...keys.itemProps(row.key),
+      ...keysOf(row.key).itemProps(row.key),
+      quietMenu: apart,
       ...(row.gone ? {} : menu.rowProps(targetOf(row))),
       onMenu: row.gone ? undefined : (anchor: HTMLElement) => showMenu(row.key, anchor),
       menuPress: row.gone ? undefined : pressValue('menu', `menu/${row.key}`),
@@ -283,6 +302,35 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
     );
   }
 
+  const moreRow = moreShown && (
+    <div
+      {...keys.itemProps(MORE_KEY)}
+      role="treeitem"
+      aria-level={1}
+      aria-posinset={moreAt}
+      aria-setsize={topCount}
+      className="thread-more row-hover"
+      data-press={pressValue('more', 'more/')}
+      onClick={() => activate(MORE_KEY)}
+    >
+      <span className="thread-more-label">{t('frame.next.threads.more', { count: more })}</span>
+      <ThreadMark signals={undrawnWaiting(tree, sources, isDrawn)} />
+    </div>
+  );
+  const treeOf = (label: string, { treeProps }: typeof keys, children: ReactNode) => (
+    <div
+      role="tree"
+      aria-label={label}
+      {...treeProps}
+      onKeyDown={(event) => {
+        treeProps.onKeyDown(event);
+        stir();
+      }}
+    >
+      {children}
+    </div>
+  );
+
   return (
     <>
       {menu.notice}
@@ -306,40 +354,56 @@ export default function ThreadTree({ onOpen, fallbackFocus, projectId, viewedTab
           {goneNotice > 0 && <span key={goneNotice}>{t('frame.next.threads.pressedGone')}</span>}
         </span>
         {staleShown && <p className="thread-list-note" role="status" title={error ?? undefined}>{t('frame.next.threads.stale')}</p>}
-        {tree.length === 0 && rows.length === 0 && <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>}
-        {rows.length > 0 && (
-          <div
-            role="tree"
-            aria-label={t('frame.next.threads.label')}
-            {...keys.treeProps}
-            onKeyDown={(event) => {
-              keys.treeProps.onKeyDown(event);
-              stir();
-            }}
-          >
+        {!sections && tree.length === 0 && rows.length === 0 && <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>}
+        {sections ? (
+          <>
+            <ThreadSectionHeading
+              section="threads"
+              label={t('frame.next.threads.label')}
+              open={threadsOpen}
+              onToggle={() => sections.toggle('threads')}
+              signals={waitingInAll(tree.filter((node) => !node.thread.automation), sources)}
+            >
+              {sections.threadsMenu}
+            </ThreadSectionHeading>
+            {threadsOpen && (threadsListed.length === 0
+              ? <p className="thread-list-empty">{t('frame.next.threads.empty')}</p>
+              : treeOf(t('frame.next.threads.label'), keys, <>{threadRowsDrawn.map(drawRow)}{moreRow}</>))}
+            <ThreadSectionHeading
+              section="automations"
+              label={t('frame.next.threads.automations')}
+              open={automationsOpen}
+              onToggle={() => sections.toggle('automations')}
+              signals={waitingInAll(tree.filter((node) => node.thread.automation), sources)}
+            >
+              {sections.onAddAutomation && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={t('frame.next.threads.addAutomation')}
+                  title={t('frame.next.threads.addAutomation')}
+                  data-press={pressValue('add', 'add/automations')}
+                  onClick={sections.onAddAutomation}
+                >
+                  <Icon name="plus" size={16} />
+                </button>
+              )}
+            </ThreadSectionHeading>
+            {automationsOpen && (automationRows.length === 0
+              ? <p className="thread-list-empty">{t('frame.next.threads.noAutomations')}</p>
+              : treeOf(t('frame.next.threads.automations'), automationKeys, automationRows.map(drawRow)))}
+          </>
+        ) : rows.length > 0 && treeOf(t('frame.next.threads.label'), keys, (
+          <>
             {threadRowsDrawn.map(drawRow)}
-            {more > 0 && (
-              <div
-                {...keys.itemProps(MORE_KEY)}
-                role="treeitem"
-                aria-level={1}
-                aria-posinset={moreAt}
-                aria-setsize={topCount}
-                className="thread-more row-hover"
-                data-press={pressValue('more', 'more/')}
-                onClick={() => activate(MORE_KEY)}
-              >
-                <span className="thread-more-label">{t('frame.next.threads.more', { count: more })}</span>
-                <ThreadMark signals={undrawnWaiting(tree, sources, isDrawn)} />
-              </div>
-            )}
+            {moreRow}
             {automationRows.length > 0 && (
               // Said on each row too, for those who do not see the heading.
               <div role="presentation" aria-hidden="true" className="thread-group-heading">{t('frame.next.threads.automations')}</div>
             )}
             {automationRows.map(drawRow)}
-          </div>
-        )}
+          </>
+        ))}
       </div>
       {menu.overlays}
     </>

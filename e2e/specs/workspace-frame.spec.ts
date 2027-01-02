@@ -101,6 +101,9 @@ test('opens a chat found by search in a tab, which a reload brings back beside o
 
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // A phone has no row of the screen's tabs; what was opened is in one again on a wider screen.
+  await expect(screenTabs(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await screenTabs(page).and(page.locator('[aria-selected="true"]')).focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');

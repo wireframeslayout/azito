@@ -5,7 +5,8 @@ import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
-import { TabCountContext, TabSwitcherContext } from '../frame/next/tabs/tabSwitcherContext';
+import { useCloseAfterBack } from '../frame/next/mobile/useCloseAfterBack';
+import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
 import FireList from '../automations/fires/FireList';
@@ -49,8 +50,10 @@ interface ThreadViewProps extends ThreadTabHost {
   onSelectSession: (sessionId: number | undefined) => void;
   onTitle: (title: string) => void;
   onClose: () => void;
-  /** Told when the thread does without the row of the screen's tabs. */
+  /** Told when the thread's heading is drawn, which has the "back" of a narrow screen. */
   setHidesRow: (hides: boolean) => void;
+  /** As `onClose`, the removing being done by `through` (see `TabBodyProps`). */
+  closeThrough: (through: RemoveThrough) => void;
 }
 
 export default function ThreadView(props: ThreadViewProps) {
@@ -86,7 +89,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow, closeThrough }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -102,8 +105,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   const made = useConversationMade(isVisible);
   const narrow = useIsMobile();
-  const screenTabs = useContext(TabCountContext);
-  const openTabList = useContext(TabSwitcherContext);
+  const closing = useCloseAfterBack();
   const [buttons, setButtons] = useState<HTMLSpanElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [conversationItems, setMenuItems] = useState<ContextMenuItem[] | null>(null);
@@ -113,15 +115,14 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
   const canAdd = !!data && !archived && !readOnly && !gone;
   const rows = data && threadRows({
     narrow,
-    screenTabs,
     conversations: data.conversationList.length,
     archivedConversations: data.conversationList.filter((c) => c.archivedAt !== null).length,
     innerTabs: tabs.items.length,
     canAdd,
   });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
-  // Only once the header is drawn: before that, and where the thread cannot be shown, the row is the way to other tabs.
-  const hidesRow = !!rows && !(gone && tabs.items.length <= 1) && !rows.screenRow;
+  // The header has "back". Before it is drawn, and where the thread cannot be shown, a narrow screen draws a bar with it.
+  const hidesRow = !!data && !(gone && tabs.items.length <= 1);
   useEffect(() => {
     setHidesRow(hidesRow);
     return () => setHidesRow(false);
@@ -132,7 +133,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
     // The callback is made anew at every render; the name is what changes.
   }, [data?.title]);
 
-  const closeButton = <Button size="sm" onClick={onClose}>{t('frame.next.tabs.closeTab')}</Button>;
+  const closeButton = <Button size="sm" onClick={narrow ? () => closeThrough(closing.toList) : onClose}>{t('frame.next.tabs.closeTab')}</Button>;
   const notFound = <EmptyState title={t('thread.notFound')} action={closeButton} />;
   // Also over what was read before: the thread is gone. What was opened beside its conversations is not taken with it.
   if (gone && !(data && tabs.items.length > 1)) return notFound;
@@ -234,11 +235,10 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         onChanged={refresh}
         activity={activity}
         isVisible={isVisible}
-        buttonsRef={setButtons}
         menuRef={menuRef}
         conversationItems={conversationItems}
         plus={plusAt === 'header' ? plus : null}
-        onOpenTabList={hidesRow ? openTabList : undefined}
+        closeThrough={closeThrough}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {data.batch?.held && data.parent && (
@@ -258,7 +258,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
-        <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} />
+        <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
       </ThreadActivityContext.Provider>
     </div>
   );

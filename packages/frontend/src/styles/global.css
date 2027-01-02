@@ -1434,6 +1434,9 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
 .action-sheet-header { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-3); font-family: var(--font-prose); }
 .action-sheet-title { font-size: var(--font-base); font-weight: 600; overflow-wrap: anywhere; }
 .action-sheet-description { margin-top: var(--space-1); color: var(--text-dim); font-size: var(--font-sm); }
+.sheet-heading { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) 0 var(--space-3); }
+.sheet-heading h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--font-base); font-weight: 600; }
+.sheet-heading .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
 
 /* ---- Bottom sheet ----
    Always parent, then the child's backdrop, then the child: two layers for each step of depth, under Overlay (150). */

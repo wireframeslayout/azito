@@ -69,7 +69,7 @@ function Tab() {
   return (
     <MemoryRouter>
       <HotkeyProvider>
-        <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
+        <ThreadView open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}} threadId={612} sessionId={sessionId} isVisible onTitle={() => {}} onClose={() => {}} onSelectSession={setSessionId} />
       </HotkeyProvider>
     </MemoryRouter>
   );
@@ -231,8 +231,8 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Bar } = await import('./ThreadArchivedBar');
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
-  render(<><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} conversationItems={null} open={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
-    <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></>);
+  render(<MemoryRouter><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} conversationItems={null} open={() => {}} closeThrough={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
+    <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></MemoryRouter>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy link']);
