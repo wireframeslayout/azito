@@ -477,6 +477,13 @@ it.each([
   expect(screen.queryByText(/Pull request into/) === null).toBe(cannot);
 });
 
+it('says who opens the PR only as far as one can be opened', async () => {
+  previewMore = { notices: [{ code: 'pr_uncertain', stepId: 'plan' }, { code: 'pr_by_hub', stepId: 'plan' }] };
+  await mount();
+  await write('Do it');
+  expect(screen.getByText('If one can be opened, the hub opens it', { exact: false })).toBeInTheDocument();
+});
+
 it.each([
   ['a step pushes', true, false],
   ['no step pushes', false, true],

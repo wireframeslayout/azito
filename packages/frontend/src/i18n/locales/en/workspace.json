@@ -1496,7 +1496,9 @@
       "pr_uncertain": "Whether a PR can be opened on origin cannot be told. The step “{{step}}” pushes, but may not be able to open the PR.",
       "pr_by_hub": "The hub opens the pull request after the step “{{step}}” (an existing one is used).",
       "pr_by_agent": "The AI opens the pull request in the step “{{step}}”: the hub has no key to this repository.",
-      "pr_registered_only": "origin is a folder on this machine. The step “{{step}}” pushes there. The hub can open a PR only if the work branch is in the registered repository too."
+      "pr_registered_only": "origin is a folder on this machine. The step “{{step}}” pushes there. The hub can open a PR only if the work branch is in the registered repository too.",
+      "pr_by_hub_if_possible": "If one can be opened, the hub opens it after the step “{{step}}” (or uses the one already there).",
+      "pr_by_agent_if_possible": "If one can be opened, the AI opens it in the step “{{step}}”. The hub has no key to this repository."
     },
     "outcome": {
       "running": "Running",
