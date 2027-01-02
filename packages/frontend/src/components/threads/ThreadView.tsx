@@ -5,6 +5,7 @@ import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
+import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
 import FireList from '../automations/fires/FireList';
@@ -35,7 +36,6 @@ import { threadPanelId, useThreadTabs, type ThreadTabHost } from './useThreadTab
 import '../chat/chat.css';
 import '../transcript/transcript.css';
 import './threads.css';
-import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 
 interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
@@ -49,7 +49,7 @@ interface ThreadViewProps extends ThreadTabHost {
   onSelectSession: (sessionId: number | undefined) => void;
   onTitle: (title: string) => void;
   onClose: () => void;
-  /** Told when the thread does without the row of the screen's tabs. */
+  /** Told when the thread's heading is drawn, which has the "back" of a narrow screen. */
   setHidesRow: (hides: boolean) => void;
   closeThrough: (through: RemoveThrough) => void;
 }

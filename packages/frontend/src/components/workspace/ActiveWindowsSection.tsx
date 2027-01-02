@@ -45,8 +45,8 @@ export interface ActiveWindowsSectionProps {
    */
   holdSeen?: (markSeen: () => void) => void;
   /**
-   * Under a list that keeps the whole of a phone: nothing at all without a row, those that wait for an answer first, and
-   * what was folded stays folded when a window starts.
+   * Under a list that keeps the whole of a phone: nothing at all without a row, no height of its own (what holds it gives
+   * it), and what was folded stays folded when a window starts.
    */
   pinnedUnderList?: boolean;
 }

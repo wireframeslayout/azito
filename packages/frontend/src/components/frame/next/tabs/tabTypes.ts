@@ -149,9 +149,9 @@ export interface TabBodyProps<D> {
   setTitle(title: string): void;
   /** `names`: what would be lost, where the tab's own title does not say it. */
   setDirty(dirty: boolean, names?: readonly string[]): void;
-  /** On a narrow screen: the content has its own way to the list of tabs, and the row of tabs is left out. */
   /** As `close`, the removing being done by `through`. */
   closeThrough(through: RemoveThrough): void;
+  /** On a narrow screen: the content has a "back" of its own, and the bar that stands for the row of tabs is left out. */
   setHidesRow(hides: boolean): void;
   /** What counts as watched while the tab is selected, in place of what its saved value says; null for that again. */
   setWatched(id: string | null): void;
