@@ -1,8 +1,12 @@
 .next-mobile-list {
-  position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; overflow-y: auto;
-  padding-bottom: var(--space-2); background: var(--bg-solid); visibility: hidden; pointer-events: none;
+  position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  background: var(--bg); visibility: hidden; pointer-events: none;
 }
 .next-mobile-list.is-shown { visibility: visible; pointer-events: auto; }
+.next-mobile-list-head { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); }
+.next-mobile-list-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.next-mobile-list-head .icon-btn { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--touch-target); height: var(--touch-target); }
+.next-mobile-list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-2); }
 
 .next-mobile-nav {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
@@ -36,13 +40,12 @@
 .next-mobile-menu-unfolded { max-height: 50dvh; overflow-y: auto; border-radius: var(--radius-md); background: var(--bg-card); }
 .next-mobile-menu .next-sidebar-link, .next-mobile-menu .icon-btn, .next-mobile-menu .next-sidebar-foot .btn { min-height: var(--touch-target); }
 .next-mobile-menu .next-sidebar-nav-row .icon-btn { min-width: var(--touch-target); }
-.next-mobile-list .next-sidebar-heading .icon-btn { min-width: var(--touch-target); min-height: var(--touch-target); }
 
 /* The rows of the active windows are the sidebar's, made for a mouse. */
-.next-mobile-menu button[aria-expanded] { min-height: var(--touch-target); }
-.next-mobile-menu .aw-history-row { padding-block: 0 !important; }
-.next-mobile-menu .aw-history-row > button { align-self: stretch; min-height: var(--touch-target); }
-.next-mobile-menu .icon-btn { min-width: var(--touch-target); }
+.next-mobile-list .aw-pinned button[aria-expanded], .next-mobile-menu button[aria-expanded] { min-height: var(--touch-target); }
+.next-mobile-list .aw-history-row { padding-block: 0 !important; }
+.next-mobile-list .aw-history-row > button { align-self: stretch; min-height: var(--touch-target); }
+.next-mobile-list .aw-pinned .icon-btn { min-width: var(--touch-target); min-height: var(--touch-target); }
 
 /* Twice the size on a phone: a name takes a second line rather than being cut. */
 @media (max-width: 300px) {

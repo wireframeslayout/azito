@@ -470,7 +470,10 @@
           "failed": "Last run failed",
           "stopped": "Last run stopped",
           "next": "Next {{time}}"
-        }
+        },
+        "addAutomation": "Add an automation",
+        "noAutomations": "No automations",
+        "rowMenu": "Menu of {{name}}"
       },
       "addEnvironment": "Add environment",
       "search": "Search",

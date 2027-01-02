@@ -107,7 +107,8 @@ export function useTreeKeys({ rows, selectedKey, onToggle, onActivate, onUsingKe
       onBlur: (event: FocusEvent<HTMLDivElement>) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
         // A row taken away while focused blurs too; it is not the person leaving.
-        const left = rowsRef.current.some((row) => elements.current.get(row.key) === event.target);
+        // Or from a button of a row.
+        const left = rowsRef.current.some((row) => elements.current.get(row.key)?.contains(event.target));
         if (!left) return;
         hasFocus.current = false;
         setCursor(null);

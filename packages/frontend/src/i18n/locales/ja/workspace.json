@@ -470,7 +470,10 @@
           "failed": "最後の回が失敗",
           "stopped": "最後の回が停止",
           "next": "次 {{time}}"
-        }
+        },
+        "addAutomation": "オートメーションを追加",
+        "noAutomations": "オートメーションはありません",
+        "rowMenu": "{{name}} のメニュー"
       },
       "addEnvironment": "環境を追加",
       "search": "検索",
