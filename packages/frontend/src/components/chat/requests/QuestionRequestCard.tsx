@@ -49,7 +49,7 @@ export default function QuestionRequestCard({ sessionId, request, input, onSettl
       onChange={(next) => setReplies(() => next)}
       onSubmit={submit}
       footer={(
-        <div className="chat-request-footer">
+        <div className="chat-request-footer" data-request-card={locked ? undefined : true}>
           {!locked && (
             <div className="chat-request-actions">
               <Button variant="primary" size="sm" aria-disabled={!complete || undefined} aria-describedby={complete ? undefined : hintId} onClick={submit}>{t('request.send')}</Button>

@@ -440,7 +440,8 @@
         "newThread": "新しいスレッド",
         "projects": "プロジェクト",
         "environments": "環境",
-        "actions": "アクション"
+        "actions": "アクション",
+        "waiting": "{{count}} 件が待っています"
       },
       "threads": {
         "label": "スレッド",
@@ -481,8 +482,9 @@
       "collapse": "サイドバーを折りたたむ",
       "expand": "サイドバーを開く",
       "resize": "サイドバーの幅",
-      "emptyTitle": "ここには、まだ何もありません",
-      "emptyDescription": "新しい画面は作成中です。作業は、いまの画面で続けられます。",
+      "emptyTitle": "開いているタブはありません",
+      "emptyDescription": "左の一覧から選ぶか、新しく始めてください",
+      "newThreadButton": "新規スレッド",
       "tabs": {
         "label": "開いているタブ",
         "close": "{{name}} を閉じる",
@@ -496,6 +498,10 @@
         "leftLabel": "左のタブ",
         "rightLabel": "右のタブ",
         "splitRight": "右に分ける",
+        "menuClose": "閉じる",
+        "closeOthers": "ほかのタブを閉じる",
+        "menuSplitRight": "右に分割",
+        "menuSplitDown": "下に分割",
         "unsplit": "分割をやめる",
         "moveRight": "右へ移す",
         "moveLeft": "左へ移す",

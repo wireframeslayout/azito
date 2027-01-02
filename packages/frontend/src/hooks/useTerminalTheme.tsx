@@ -3,7 +3,7 @@ import type { TerminalPalette, TerminalThemeStore, ThemeDefinition, BackgroundSe
 import { loadStore, saveStore } from '../themes/defaults';
 import { PRESET_THEMES, findPreset } from '../themes/presets';
 import { computeBackdrop, paletteToXterm, resolveTheme, type BackdropRenderInfo, type XtermTheme } from '../themes/resolveLook';
-import { appTextColors, floatingTextColor, markdownLinkColor } from '../themes/textColors';
+import { appTextColors, floatingTextColor, markdownLinkColor, underlineColor, warningTextColor } from '../themes/textColors';
 import { loadImage, saveImage, deleteImage } from '../lib/imageStore';
 
 interface ThemeContextValue {
@@ -101,9 +101,17 @@ export function TerminalThemeProvider({ children }: { children: React.ReactNode 
     const linkColor = markdownLinkColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent);
     if (linkColor) root.style.setProperty('--md-link', linkColor);
     else root.style.removeProperty('--md-link');
+    const warningText = warningTextColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent, surface.getPropertyValue('--orange'));
+    if (warningText) root.style.setProperty('--warning-text', warningText);
+    else root.style.removeProperty('--warning-text');
+    const underline = underlineColor(surface.getPropertyValue('--surface-base'), surface.getPropertyValue('--surface-fg'), accent);
+    if (underline) root.style.setProperty('--tab-underline', underline);
+    else root.style.removeProperty('--tab-underline');
     return () => {
       clear();
       root.style.removeProperty('--md-link');
+      root.style.removeProperty('--warning-text');
+      root.style.removeProperty('--tab-underline');
       root.style.removeProperty('--surface-accent');
     };
   }, [wsScope, resolvedTheme, store.global.design]);

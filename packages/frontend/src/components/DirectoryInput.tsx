@@ -150,7 +150,7 @@ export default function DirectoryInput({ value, onChange, serverName, placeholde
   };
 
   return (
-    <div ref={wrapperRef} style={{ position: 'relative' }}>
+    <div ref={wrapperRef} className="literal-text" style={{ position: 'relative' }}>
       <input
         value={value}
         onChange={handleChange}

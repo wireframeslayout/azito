@@ -20,6 +20,8 @@
   --font-prose: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Segoe UI', system-ui, sans-serif;
   --font-ui: 'JetBrainsMono Nerd Font', 'JetBrains Mono', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrainsMono Nerd Font', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Words that are not code but were set in the code face: the new screen writes them plainly (below). */
+  --font-label: var(--font-mono);
   /* [1] ソース */
   --surface-base: #0d1117;
   --surface-fg: #e6edf3;
@@ -89,6 +91,11 @@
   --purple-a08: color-mix(in srgb, var(--purple) 8%, transparent);
   --purple-a15: color-mix(in srgb, var(--purple) 15%, transparent);
   --purple-a35: color-mix(in srgb, var(--purple) 35%, transparent);
+
+  /* warning as text on a light tint of itself; darkened by useTerminalTheme where a theme needs it */
+  --warning-text: var(--orange);
+  /* the line under a chosen tab; made stronger by useTerminalTheme where a theme needs it */
+  --tab-underline: var(--surface-accent);
 
   /* semantic aliases */
   --success: var(--green);
@@ -312,6 +319,30 @@
 .diff-code { overflow: hidden; text-overflow: ellipsis; }
 
 /* Prevent double-tap zoom while keeping pinch zoom */
+/* The new screen (FrameProvider names the screen on <html>): plain type, the code face for what is typed or copied. */
+:root[data-frame="next"] { --font-ui: var(--font-prose); --font-label: var(--font-prose); }
+[data-frame="next"] .literal-text { font-family: var(--font-mono); }
+/* A button does not inherit its face by itself. */
+[data-frame="next"] .literal-text button { font-family: inherit; }
+/* A menu with pictures keeps the names of the rows without one in line with the rest. */
+[data-frame="next"] :is(.context-menu, .action-sheet):has(.menu-item-icon) .menu-item:not(:has(.menu-item-icon)) .menu-item-label { padding-left: calc(16px + var(--space-2)); }
+[data-frame="next"] .action-sheet:has(.menu-item-icon) .menu-item.is-touch:not(:has(.menu-item-icon)) .menu-item-label { padding-left: calc(20px + var(--space-4)); }
+
+/* How many things wait for the person (`ui/CountPill`). The ring is a shadow: it takes no room. */
+.count-pill {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--space-5); padding: 0 var(--space-1);
+  border-radius: var(--radius-full); background: var(--warning-a08); box-shadow: inset 0 0 0 1px var(--warning-a35); color: var(--warning-text);
+  font-size: var(--font-xs); font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+/* The chosen one of a row of tabs: a line under it, which takes no room either. */
+.underline-tab[aria-selected="true"], .underline-tab.is-active { box-shadow: inset 0 -2px 0 var(--tab-underline); color: var(--text); }
+.segmented-toggle-btn.underline-tab { min-height: var(--control-size); background: none; }
+/* The row of sections scrolls: a ring outside the button would be cut off at its lower edge. */
+.segmented-toggle-btn.underline-tab:focus-visible { outline-offset: -2px; }
+/* A finger leaves its hover behind, which would read as a filled face on the chosen one. */
+@media (hover: hover) { .segmented-toggle-btn.underline-tab:hover:not(:disabled) { background: var(--bg-hover); } }
+@media (max-width: 768px) { .segmented-toggle-btn.underline-tab { min-height: var(--touch-target); } }
+
 html {
   touch-action: manipulation;
 }
@@ -1343,14 +1374,15 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
    .raised-surface / .raised-hover mark the places whose background is set inline.
    :where() keeps this weak, so that .fixed-dark-surface below wins. */
 :root[data-bg-scope="app"] :where(
-  .raised-surface, .raised-hover:hover, .next-tab:hover, .next-tab.is-active, .next-mobile-nav-count, .next-mobile-list, .thread-conversation:hover, .thread-conversation.is-active, .overlay-panel, .upload-conflicts, .storage-selection-bar, .batch-run-item[data-status="confirm"],
+  .raised-surface, .raised-hover:hover, .next-tab:hover, .segmented-toggle-btn.underline-tab:hover:not(:disabled), .next-mobile-list, .thread-conversation:hover, .overlay-panel, .upload-conflicts, .storage-selection-bar, .batch-run-item[data-status="confirm"],
   .row-hover:hover, .row-selected, .row-hover.is-drop-target, .row-hover.is-drop-inside, .row-hover.is-uploaded,
   .list-row:hover:not(:disabled), .data-table tr:hover, .log-entry, .storage-row.is-open,
   .storage-list.is-drop-target, .file-tree-area.is-drop-target, .tool-run > summary:hover, .tool-run[open] > summary,
   .azt-settings-row:hover, .hf-card:hover, .chat-request-code, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover, .chat-new-choice select option, .chat-new-choice.is-warning,
-  .chat-status-button:hover, .chat-status-rest:hover, .chat-status-rest:active, .media-chip:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
+  .chat-status-button:hover, .chat-status-rest:hover, .chat-status-rest:active, .media-chip:hover:not(:disabled), .conversation-mark:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
+  .waiting-band,
   .workflow-option:has(:checked),
   .automation-check:has(:checked),
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],

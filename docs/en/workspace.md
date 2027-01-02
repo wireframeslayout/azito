@@ -252,6 +252,18 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - With everything answered the tabs stay, saying "Nothing to decide right now".
 - Under a top-level thread with something waiting, the thread list shows the rows "Confirm N" and "To-do N" (sub-threads included). Pressing one opens the thread with that tab in front; for confirmations the first one is opened too. The thread looked at is shown open while something waits; once folded it stays so until another thread is looked at. A parent row whose "Confirm" and "To-do" rows are on screen shows no number of its own.
 
+#### Marks in a conversation
+
+When a conversation asks for a confirmation, adds a to-do or makes a sub-thread, a short row stands after that reply ("Asked for a confirmation ›", "4 subthreads ›"). What was made at the same place shares one row.
+
+- Pressing a confirmation or to-do opens that item in the tab inside the thread (with several, the first that waits). One that is settled or withdrawn says so, and its detail can still be opened.
+- Pressing sub-threads opens the thread; with several you choose. Archived ones say so.
+- While a reply is streaming nothing is added at the end: the row appears where the reply ended.
+- Only what the conversation itself made is marked: not what a screen or the API made, not sub-threads made before this, and not permission requests or questions (the conversation has a card for those).
+- The position comes from the time the hub recorded. Where the clock of the conversation's server differs, a row may stand a reply earlier or later. Words sent within the same second as a reply was stopped may put its row after the next reply.
+- Where the marks cannot be read they are read once more a little later, and otherwise nothing is shown.
+- A read-only device shows none.
+
 ### Files and storage inside a thread
 
 - The head of the tab holds, from the left, the button for the list, the project and "Folder | Storage". Choose among the thread's projects or any other; the server and working tree are chosen above the list.

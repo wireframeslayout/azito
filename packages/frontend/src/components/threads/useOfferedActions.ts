@@ -53,6 +53,9 @@ function isBusy(root: HTMLElement, hasConversation: boolean, hands: Hands): bool
   if (selection && !selection.isCollapsed && root.contains(selection.anchorNode)) return true;
   if (isDialogOpen()) return true;
   if (!hasConversation) return false;
+  // A card on screen that waits for an answer: its buttons would move under the pointer. A panel or a body that is not
+  // shown is inert.
+  if ([...root.querySelectorAll(`${CONVERSATION} [data-request-card]`)].some((card) => card.closest('[inert]') === null)) return true;
   // Read at its end, which a narrower column keeps; anywhere else the place would be lost.
   const log = root.querySelector<HTMLElement>(`${CONVERSATION}:not([inert]) .transcript-scroll`);
   return !log || log.dataset.loading !== undefined || !isNearBottom(log);

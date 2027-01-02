@@ -19,8 +19,6 @@ interface ConversationTabsProps {
   idPrefix: string;
   /** At the end of the row. */
   trailing?: ReactNode;
-  /** A narrow screen leaves the row out: it says nothing that the rest of the screen does not. */
-  hiddenWhenNarrow?: boolean;
   /** A conversation put beside the row, in a tab of its own: in the menu of its tab. */
   openRight: { open: (sessionId: number) => void; isPossible: () => boolean };
 }
@@ -49,7 +47,7 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
       type="button"
       role="tab"
       id={conversationTabId(idPrefix, conversation.id)}
-      className={selected ? 'thread-conversation is-active' : 'thread-conversation'}
+      className={selected ? 'thread-conversation underline-tab is-active' : 'thread-conversation underline-tab'}
       data-tab-id={conversation.id}
       aria-selected={selected}
       aria-controls={selected ? conversationPanelId(idPrefix, conversation.id) : undefined}
@@ -77,7 +75,7 @@ function ConversationTab({ conversation, session, selected, tabStop, idPrefix, o
 }
 
 /** The row of a thread's conversations: arrows move between them, Enter opens one. The archived ones are in the menu at its end. */
-export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, trailing, hiddenWhenNarrow = false, openRight }: ConversationTabsProps) {
+export default function ConversationTabs({ conversations, selected, onSelect, idPrefix, trailing, openRight }: ConversationTabsProps) {
   const { t } = useTranslation('workspace');
   const chats = useChatSessions();
   const { attachRef, elRef } = useTabStripScrolling(selected == null ? null : String(selected));
@@ -105,7 +103,7 @@ export default function ConversationTabs({ conversations, selected, onSelect, id
   };
 
   return (
-    <div className={hiddenWhenNarrow ? 'thread-conversations is-hidden-when-narrow' : 'thread-conversations'}>
+    <div className="thread-conversations">
       {/* A thread with no conversation has a row for what is at its end alone: an empty list of tabs is none. */}
       <div
         className="thread-conversation-row"

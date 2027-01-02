@@ -2,7 +2,7 @@
 // pane, on a phone in the tabs inside the thread. `SHOTS_DIR` keeps pictures of each.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
@@ -44,7 +44,7 @@ async function work(title: string) {
 
 const stateOf = async (id: number) => (await hub.harness.api<{ state: string }>(`/actions/${id}`)).state;
 
-async function open(browser: Browser, viewport: { width: number; height: number }, touch: boolean) {
+async function open(browser: Browser, viewport: { width: number; height: number }, touch: boolean, theme?: object) {
   const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, serviceWorkers: 'block', locale: 'ja-JP' });
   const page = await context.newPage();
   await page.addInitScript((token) => {
@@ -52,6 +52,7 @@ async function open(browser: Browser, viewport: { width: number; height: number 
     localStorage.setItem('azito-language', 'ja');
     localStorage.setItem('azito.workspaceFrame', 'next');
   }, hub.harness.uiToken);
+  if (theme) await page.addInitScript((saved) => { localStorage.setItem('azito-terminal-theme', saved); }, JSON.stringify(theme));
   await page.goto(hub.harness.baseUrl);
   return { context, page };
 }
@@ -67,6 +68,26 @@ const shot = async (page: Page, name: string) => {
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `${name}.png`) });
 };
+
+const LIGHT = { version: 1, global: { palette: { background: '#ffffff', foreground: '#111111' }, background: { scope: 'app' } }, customThemes: {}, projectOverrides: {} };
+
+/** The ratio of the words of an element to what is painted under them, every surface above the page counted. */
+const contrast = (target: Locator) => target.evaluate((element) => {
+  const chain: Element[] = [];
+  for (let each: Element | null = element; each; each = each.parentElement) chain.unshift(each);
+  const context = document.createElement('canvas').getContext('2d')!;
+  const paint = (color: string) => {
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  const under = chain.map((each) => paint(getComputedStyle(each).backgroundColor)).at(-1)!;
+  const words = paint(getComputedStyle(element).color);
+  const light = (rgb: number[]) => rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [a, b] = [light(words), light(under)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+});
 
 async function talk(page: Page, words: string) {
   await page.getByRole('combobox', { name: '許可' }).selectOption({ label: '確認する' });
@@ -250,27 +271,52 @@ for (const [width, height] of [[1440, 900], [1280, 800]] as const) {
   });
 }
 
-test('a permission asked while an earlier record is read is told of there, and answered in the current conversation', async ({ browser }) => {
+for (const [scheme, theme] of [['dark', undefined], ['light', LIGHT]] as const) {
+  test(`a permission asked while an earlier record is read is told of there, and answered in the current conversation (${scheme})`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const title = `前の会話を読む作業（${scheme}）`;
+    const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
+    const { context, page } = await open(browser, { width: 1440, height: 900 }, false, theme);
+    await threadRow(page, new RegExp(title)).click();
+    await talk(page, 'はじめの話です。');
+    await composer(page).fill('/clear');
+    await composer(page).press('Control+Enter');
+    const records = page.getByRole('combobox', { name: '表示する会話' }).filter({ visible: true });
+    await records.selectOption({ label: '前の会話 1' });
+    const [conversation] = (await hub.harness.api<{ conversationList: { id: number }[] }>(`/threads/${id}`)).conversationList;
+    await post(`/sessions/${conversation.id}/turns`, { id: randomUUID(), text: 'permit:ls' });
+    const band = page.getByText('いまの会話が返事を待っています').filter({ visible: true });
+    await expect(band).toBeVisible();
+    await expect(innerTab(page, /^確認/)).toHaveCount(0);
+    for (const words of [band, page.getByRole('button', { name: 'いまの会話へ' })]) expect(await contrast(words)).toBeGreaterThanOrEqual(4.5);
+    await shot(page, `1440-earlier-record-${scheme}`);
+    await page.getByRole('button', { name: 'いまの会話へ' }).click();
+    await expect(band).toHaveCount(0);
+    await page.getByRole('button', { name: '1 回だけ' }).click();
+    await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
+    await context.close();
+  });
+}
+
+test('no pane is made while a card that waits for an answer is on screen, whatever else comes to wait', async ({ browser }) => {
   test.setTimeout(120_000);
-  const title = '前の会話を読む作業';
+  const title = 'カードの出ている作業';
   const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
   const { context, page } = await open(browser, { width: 1440, height: 900 }, false);
   await threadRow(page, new RegExp(title)).click();
-  await talk(page, 'はじめの話です。');
-  await composer(page).fill('/clear');
+  await talk(page, '中を見てください。');
+  await composer(page).fill('permit:ls');
   await composer(page).press('Control+Enter');
-  const records = page.getByRole('combobox', { name: '表示する会話' }).filter({ visible: true });
-  await records.selectOption({ label: '前の会話 1' });
-  const [conversation] = (await hub.harness.api<{ conversationList: { id: number }[] }>(`/threads/${id}`)).conversationList;
-  await post(`/sessions/${conversation.id}/turns`, { id: randomUUID(), text: 'permit:ls' });
-  const band = page.getByText('いまの会話が返事を待っています').filter({ visible: true });
-  await expect(band).toBeVisible();
+  const allow = page.getByRole('button', { name: '1 回だけ' });
+  await expect(allow).toBeVisible();
+  const before = (await allow.boundingBox())!;
+  await confirmIn(id, '別に決めること', ['はい', 'いいえ']);
+  await expect(threadRow(page, /確認\s*2/)).toBeVisible();
+  await page.waitForTimeout(2_000);
   await expect(innerTab(page, /^確認/)).toHaveCount(0);
-  await shot(page, '1440-earlier-record');
-  await page.getByRole('button', { name: 'いまの会話へ' }).click();
-  await expect(band).toHaveCount(0);
-  await page.getByRole('button', { name: '1 回だけ' }).click();
-  await expect(page.getByText('answered: allow').filter({ visible: true })).toHaveCount(1);
+  expect(await allow.boundingBox()).toEqual(before);
+  await allow.click();
+  await expect(innerTab(page, /^確認 1/)).toBeVisible();
   await context.close();
 });
 

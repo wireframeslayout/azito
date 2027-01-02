@@ -148,7 +148,7 @@ export default function TopologyView({ servers, statuses }: TopologyViewProps) {
             position: 'absolute',
             left: e.labelX - 80,
             top: e.labelY,
-            fontFamily: 'var(--font-mono)',
+            fontFamily: 'var(--font-label)',
             fontSize: 'var(--font-xs)',
             color: 'var(--text-dim)',
             background: 'var(--bg)',

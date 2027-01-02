@@ -64,8 +64,8 @@ function FileRow({ file, onOpen }: { file: ChangedFile; onOpen: () => void }) {
       size="sm"
       iconTone="plain"
       icon={<span className="git-status" style={{ color: STATUS_COLOR[letter] }}>{letter}</span>}
-      title={<span title={file.file}><VisibleText text={file.file.slice(cut + 1)} oneLine /></span>}
-      description={cut > 0 ? <VisibleText text={file.file.slice(0, cut)} oneLine /> : undefined}
+      title={<span className="literal-text" title={file.file}><VisibleText text={file.file.slice(cut + 1)} oneLine /></span>}
+      description={cut > 0 ? <span className="literal-text"><VisibleText text={file.file.slice(0, cut)} oneLine /></span> : undefined}
       chips={(
         <span className="git-stat">
           {file.untracked && <Badge tone="accent">{t('threadGit.untracked')}</Badge>}
@@ -127,7 +127,7 @@ export default function GitSections({ overview, onOpenDiff }: { overview: GitOve
                 iconTone="plain"
                 icon={<Icon name="git-commit" size={14} />}
                 title={<span title={commit.subject}><VisibleText text={commit.subject} oneLine /></span>}
-                description={`${commit.shortHash} · ${formatRelativeTime(commit.date)}`}
+                description={<><span className="literal-text">{commit.shortHash}</span> · {formatRelativeTime(commit.date)}</>}
                 onClick={() => onOpenDiff({ commit: commit.hash })}
               />
             ))}

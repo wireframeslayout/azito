@@ -11,7 +11,6 @@ test.beforeAll(async () => { hub = await startChatHub(); });
 test.afterAll(async () => { await hub.stop(); });
 
 const rowOf = (page: Page, name: string) => page.getByRole('tablist', { name }).getByRole('tab');
-const conversation = (page: Page) => page.getByRole('tablist', { name: '会話' }).getByRole('tab').filter({ visible: true });
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const shot = async (page: Page, name: string) => {
   if (process.env.SHOTS_DIR) await page.screenshot({ path: path.join(process.env.SHOTS_DIR, `${name}.png`) });
@@ -26,8 +25,9 @@ async function thread(page: Page, title: string): Promise<number> {
   return id;
 }
 
+/** With one conversation there is no row of them: the thread's menu puts it to the right. */
 async function openRight(page: Page): Promise<void> {
-  await conversation(page).first().click({ button: 'right' });
+  await page.locator('.thread-header').filter({ visible: true }).getByRole('button', { name: 'スレッドのメニュー' }).click();
   await page.getByRole('menuitem', { name: '右に開く' }).click();
 }
 

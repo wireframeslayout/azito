@@ -32,6 +32,7 @@ function CopyablePath({ path, separator = '/' }: PathDisplayProps) {
 
   return (
     <div
+      className="literal-text"
       style={{
         display: 'flex',
         alignItems: 'center',

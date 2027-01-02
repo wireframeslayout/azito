@@ -33,6 +33,8 @@ import { useShownConversation } from './useShownConversation';
 import { useOfferedActions } from './useOfferedActions';
 import { useShownActions } from './useShownActions';
 import { useShownRun } from './useShownRun';
+import { ThreadMarksContext } from '../chat/marks/threadMarksContext';
+import { useThreadMarks } from './useThreadMarks';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -127,6 +129,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
     canAdd,
   });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
+  const marks = useThreadMarks({ threadId, isVisible, readOnly, archived, tabs });
   useShownActions({ threadId, isRead: !!data, tabs, showActions, onActionsShown });
   useOfferedActions({ threadId, tabs, conversation: compose.front ? null : shown, isReady: !!data && isVisible && !gone, root });
   // The header has "back". Before it is drawn, and where the thread cannot be shown, a narrow screen draws a bar with it.
@@ -153,8 +156,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
   }
   const hasConversations = data.conversationList.length > 0;
   const { conversationRow, plus: plusAt } = rows!;
-  // The conversations' tab cannot be closed: with another there is a row of tabs, and "+" is at its end.
-  const hasRow = tabs.items.length > 1;
   const plus = plusAt && <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />;
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
@@ -185,8 +186,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
           onSelect={select}
           idPrefix={idPrefix}
           trailing={plusAt === 'conversations' ? plus : undefined}
-          // One conversation, and not an archived one: the menu of the archived ones is in the row.
-          hiddenWhenNarrow={hasRow && data.conversationList.length === 1 && data.conversationList[0].archivedAt === null}
           openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
         />
       )}
@@ -245,6 +244,8 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
         isVisible={isVisible}
         menuRef={menuRef}
         conversationItems={conversationItems}
+        // Without a row of conversations, what its tab offered is in the heading's menu. A narrow screen had none.
+        openRight={!narrow && !conversationRow && selected ? { open: () => openRight(selected), isPossible: () => tabs.canOpen('right') } : null}
         plus={plusAt === 'header' ? plus : null}
         closeThrough={closeThrough}
       />
@@ -266,7 +267,9 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
+      <ThreadMarksContext.Provider value={marks}>
         <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
+      </ThreadMarksContext.Provider>
       </ThreadActivityContext.Provider>
     </div>
   );

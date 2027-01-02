@@ -71,3 +71,16 @@ it('puts what it holds into the thread\'s header and menu, and keeps its heading
   expect(onSettings).toHaveBeenCalled();
   buttons.remove();
 });
+
+it('says how the conversation stands under a thread with no row of conversations, and gives its rows pictures', () => {
+  render(
+    <SessionHeader
+      detail={{ session: { title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: null, activity: 'waiting', lastTurn: null, problem: null }, conversations: [] } as unknown as SessionDetail}
+      shown="h" onShow={() => {}} onSettings={() => {}} onArchive={() => {}} capabilities={headlessCapabilities('chat', true)}
+      subagents={null} messagesButton={null} messagingItem={null} menuRef={{ current: null }} threadTitle="Plan" showsState
+    />,
+  );
+  expect(screen.getByText(i18n.t('chat:activity.waiting'))).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('chat:menu') }));
+  for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('.menu-item-icon')).not.toBeNull();
+});

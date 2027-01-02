@@ -364,7 +364,7 @@ describe('a failure', () => {
     mocks.sidebarBroken = true;
     mocks.mobile = mobile;
     await mount('/workspace/3');
-    expect(await screen.findByText('Nothing here yet')).toBeInTheDocument();
+    expect(await screen.findByText('No tabs are open')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Projects' })).not.toBeInTheDocument();
     await press('Back to the current screen');
     expect(await screen.findByText('current-body')).toBeInTheDocument();

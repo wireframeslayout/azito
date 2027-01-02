@@ -111,6 +111,21 @@ describe('an item another screen asks for', () => {
     await settle();
   }
 
+  it('that is over shows what became of it, asked for as such', async () => {
+    function Detail() {
+      const store = useActionStore();
+      return <button type="button" onClick={() => store.requestDetail({ source: 'action', id: '5' }, 1, 'confirm')}>ask detail</button>;
+    }
+    hub.items = [confirmation(1)];
+    hub.unlisted = [{ ...confirmation(5), open: false }];
+    render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Detail /><ActionsTab threadId={1} only="confirm" isVisible /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    await press('ask detail');
+    await settle();
+    expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();
+    expect(screen.queryByText('That one is already over.')).toBeNull();
+  });
+
   it('is opened although the list did not hold it yet', async () => {
     await ask(() => { hub.items = [confirmation(1), confirmation(5)]; });
     expect(screen.getByRole('heading', { name: /Question 5/ })).toBeInTheDocument();

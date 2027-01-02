@@ -51,7 +51,7 @@ function SetupHeading() {
   const { t } = useTranslation('servers');
   return (
     <h3 style={{
-      fontFamily: 'var(--font-mono)',
+      fontFamily: 'var(--font-label)',
       fontSize: 'var(--font-xs)',
       letterSpacing: '.12em',
       textTransform: 'uppercase',

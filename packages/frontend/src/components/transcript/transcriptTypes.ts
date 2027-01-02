@@ -1,6 +1,7 @@
 // GET /api/transcripts, GET /api/transcripts/:agent/:id のレスポンス型。
 // サーバー側の型（packages/server/src/modules/transcripts/sources/TranscriptSource.ts）とフィールドを一致させる。
 import type { ContractTranscriptBlock } from '@azito/contract';
+import type { ThreadMarkIds } from '../chat/marks/placeMarks';
 import type { MessageState } from '../messages/messageStatus';
 
 export interface SessionSummary {
@@ -89,6 +90,8 @@ export interface TranscriptEntry {
   turnEnd?: true;
   /** Put in by the screen only: the entry is a message between conversations (`messages/inline/placeMessages.ts`). */
   conversationMessage?: ConversationMessageView;
+  /** Likewise: the entry is the row of what was made here (`chat/marks/placeMarks.ts`). */
+  threadMarks?: ThreadMarkIds;
 }
 
 export type ConversationMessageView = { peerName: string } & (

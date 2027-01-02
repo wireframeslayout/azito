@@ -60,7 +60,7 @@ export default function MobileNav({ current, hidden, onChoose }: MobileNavProps)
             <Icon name={icon} size={20} />
           </span>
           <span className="next-mobile-nav-label">{t(labelKey)}</span>
-          {id === 'actions' && actionStore && !readOnly && <ActionsCount store={actionStore} className="next-mobile-nav-badge next-mobile-nav-count" hidesZero />}
+          {id === 'actions' && actionStore && !readOnly && <ActionsCount store={actionStore} className="next-mobile-nav-badge next-mobile-nav-count" />}
         </button>
       ))}
     </nav>,

@@ -54,7 +54,8 @@ export default function SessionSettingsDialog({ session, onClose, onSaved }: { s
         <FormInput id={serverId} value={session.serverName} readOnly />
       </FormField>
       <FormField label={t('folder')} htmlFor={folderId}>
-        <FormInput id={folderId} value={session.cwd} readOnly />
+        {/* The field inherits its face. */}
+        <div className="literal-text"><FormInput id={folderId} value={session.cwd} readOnly /></div>
       </FormField>
       <p className="chat-hint">{t('settingsApply')}</p>
       {error && <Notice tone="danger" role="alert">{error}</Notice>}

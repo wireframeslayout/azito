@@ -19,6 +19,8 @@ interface SegmentedToggleProps<T extends string> {
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
   ariaLabel?: string;
+  /** `underline`: sections of a screen, the chosen one marked by a line under it instead of a filled face. */
+  appearance?: 'segment' | 'underline';
   /** 全体を操作不可にする（読み込み中など）。 */
   disabled?: boolean;
   wrap?: boolean;
@@ -30,10 +32,11 @@ interface SegmentedToggleProps<T extends string> {
  * （MiniTabBar）とは用途が異なる: あちらは複数タブの並列表示、こちらは同一領域の表示モード切替。
  * デザイン方針によりボーダーは使わない（--bg-* トークンのみで階層表現）。
  */
-export function SegmentedToggle<T extends string>({ options, value, onChange, size = 'sm', ariaLabel, disabled = false, wrap = false }: SegmentedToggleProps<T>) {
+export function SegmentedToggle<T extends string>({ options, value, onChange, size = 'sm', appearance = 'segment', ariaLabel, disabled = false, wrap = false }: SegmentedToggleProps<T>) {
   const padding = size === 'sm' ? 'var(--space-1) var(--space-2)' : 'var(--space-1) var(--space-3)';
   const fontSize = size === 'sm' ? 'var(--font-xs)' : 'var(--font-sm)';
   const iconSize = 14;
+  const underlined = appearance === 'underline';
 
   // 左右キーで有効な隣の選択肢へ移る（tablist の標準操作）。
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -56,9 +59,9 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
         display: 'inline-flex',
         alignItems: 'center',
         gap: 'var(--space-1)',
-        padding: 'var(--space-1)',
-        borderRadius: 'var(--radius-md)',
-        background: 'var(--segment-track)',
+        padding: underlined ? 0 : 'var(--space-1)',
+        borderRadius: underlined ? 0 : 'var(--radius-md)',
+        background: underlined ? undefined : 'var(--segment-track)',
         flexShrink: 0,
         flexWrap: wrap ? 'wrap' : undefined,
         maxWidth: wrap ? '100%' : undefined,
@@ -72,7 +75,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
             key={opt.value}
             type="button"
             role="tab"
-            className={['segmented-toggle-btn', active ? 'raised-surface' : undefined].filter(Boolean).join(' ')}
+            className={['segmented-toggle-btn', underlined ? 'underline-tab' : active && 'raised-surface'].filter(Boolean).join(' ')}
             aria-selected={active}
             title={opt.disabled && opt.disabledReason ? `${opt.label}: ${opt.disabledReason}` : opt.label}
             disabled={isDisabled}
@@ -87,8 +90,9 @@ export function SegmentedToggle<T extends string>({ options, value, onChange, si
               fontWeight: active ? 600 : 400,
               fontFamily: 'inherit',
               border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              background: active ? 'var(--segment-selected)' : 'transparent',
+              borderRadius: underlined ? 'var(--radius-sm) var(--radius-sm) 0 0' : 'var(--radius-sm)',
+              // The underlined ones take theirs from the style sheet, which has a hover.
+              background: underlined ? undefined : active ? 'var(--segment-selected)' : 'transparent',
               color: active ? 'var(--text)' : 'var(--text-dim)',
               cursor: isDisabled ? 'not-allowed' : 'pointer',
               opacity: isDisabled && !active ? 0.5 : 1,

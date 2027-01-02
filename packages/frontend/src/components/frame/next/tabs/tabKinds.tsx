@@ -63,13 +63,17 @@ function shape<D>(guards: { [K in keyof D]-?: Guard }): (data: unknown) => D | n
   };
 }
 
-function confirmDirtyClose({ dirty, name, t }: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null {
-  if (!dirty) return null;
+/** What is asked before unsaved work is closed away; `name` names all of it. */
+export function closeDirtyQuestion(name: string, t: TFunction): CloseConfirm {
   return {
     title: t('workspace:tab.closeDirtyTitle'),
     message: t('workspace:tab.closeDirtyMessage', { name }),
     confirmLabel: t('workspace:tab.closeDirtyConfirm'),
   };
+}
+
+function confirmDirtyClose({ dirty, name, t }: { dirty: boolean; name: string; t: TFunction }): CloseConfirm | null {
+  return dirty ? closeDirtyQuestion(name, t) : null;
 }
 
 function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['chat']>) {

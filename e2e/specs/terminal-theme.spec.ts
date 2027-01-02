@@ -99,7 +99,7 @@ async function sideBySide(page: Page, harness: Harness, left: Terminal, right: T
   await page.getByRole('tab', { name: new RegExp(left.name) }).click();
   await expect(terminals(page).getByText(left.name).first()).toBeVisible();
   await page.getByRole('tab', { name: new RegExp(right.name) }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '右へ移す' }).click();
+  await page.getByRole('menuitem', { name: '右に分割' }).click();
   await expect(terminals(page)).toHaveCount(2);
 }
 

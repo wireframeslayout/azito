@@ -440,7 +440,8 @@
         "newThread": "New thread",
         "projects": "Projects",
         "environments": "Environments",
-        "actions": "Actions"
+        "actions": "Actions",
+        "waiting": "Waiting for you: {{count}}"
       },
       "threads": {
         "label": "Threads",
@@ -481,8 +482,9 @@
       "collapse": "Collapse the sidebar",
       "expand": "Open the sidebar",
       "resize": "Sidebar width",
-      "emptyTitle": "Nothing here yet",
-      "emptyDescription": "The new screen is still being built. You can go on working in the current screen.",
+      "emptyTitle": "No tabs are open",
+      "emptyDescription": "Choose one from the list on the left, or start a new one",
+      "newThreadButton": "New thread",
       "tabs": {
         "label": "Open tabs",
         "close": "Close {{name}}",
@@ -496,6 +498,10 @@
         "leftLabel": "Left tabs",
         "rightLabel": "Right tabs",
         "splitRight": "Split right",
+        "menuClose": "Close",
+        "closeOthers": "Close other tabs",
+        "menuSplitRight": "Split right",
+        "menuSplitDown": "Split down",
         "unsplit": "Stop splitting",
         "moveRight": "Move right",
         "moveLeft": "Move left",

@@ -71,7 +71,13 @@ export interface ActionState {
    * An item another screen asked the list of a thread to open, kept until it is listed or a read made for it (`read`) has
    * not found it. Not saved.
    */
-  openRequest: { key: string; threadId: number; read: number; /** Of the list of one kind inside a thread. */ list?: ListKind } | null;
+  openRequest: {
+    key: string; threadId: number; read: number;
+    /** Of the list of one kind inside a thread. */
+    list?: ListKind;
+    /** The detail is shown also where the list does not have the item: one that is over. */
+    unlisted?: true;
+  } | null;
   /** The one of the lists on screen that says what happened, so that it is said once. */
   announcer: number | null;
   /** The number of the read `list` came from. */
@@ -318,6 +324,10 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
     requestOpen: (item: { source: string; id: string }, threadId: number, list?: ListKind) => {
       // The list may not know of it yet.
       update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, list, read: reread() } });
+    },
+    /** As `requestOpen`, for an item that need not be listed: what became of it is what its detail says. */
+    requestDetail: (item: { source: string; id: string }, threadId: number, list: ListKind) => {
+      update({ openRequest: { key: itemKey({ source: item.source, itemId: item.id }), threadId, list, read: reread(), unlisted: true } });
     },
     takeOpenRequest: () => update({ openRequest: null }),
     /** A list on screen: the one that has been there longest says what happened. */

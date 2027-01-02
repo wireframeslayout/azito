@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   call: undefined as unknown as (route: string, input?: unknown) => Promise<{ status: number; body: unknown }>,
   notify: new Set<() => void>(),
   loading: false,
+  card: false,
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: (route: string, input?: unknown) => mocks.call(route, input) }));
@@ -52,6 +53,7 @@ vi.mock('../chat/ChatSessionView', () => ({
     <>
       <div className="transcript-scroll" data-loading={mocks.loading || undefined}>talk</div>
       <button type="button">allow</button>
+      {mocks.card && <section data-request-card>card</section>}
       <textarea aria-label="message" />
     </>
   ),
@@ -115,6 +117,7 @@ beforeEach(async () => {
   sessionStorage.clear();
   mocks.notify.clear();
   mocks.loading = false;
+  mocks.card = false;
   hub = new FakeHub();
   hub.items = [
     confirmation(1),
@@ -152,6 +155,20 @@ describe('what waits in a thread, beside its conversations', () => {
     expect(screenList.getByRole('tab', { name: 'Confirm 2' })).toBeInTheDocument();
     expect(screenList.getByRole('tab', { name: 'To-do 1' })).toBeInTheDocument();
     expect(within(panel()).queryByText('Orphan answer')).toBeNull();
+  });
+
+  it('makes no pane while a card that waits for an answer is on screen', async () => {
+    hub.items = [];
+    mocks.card = true;
+    await mount();
+    hub.items = [confirmation(1)];
+    await notify();
+    await wait(2000);
+    expect(tab(/^Confirm/)).toBeNull();
+    // Answered: the card has no buttons any more.
+    document.querySelector('[data-request-card]')!.removeAttribute('data-request-card');
+    await wait(600);
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
   });
 
   it('waits until the conversation is read and the person has stopped typing', async () => {

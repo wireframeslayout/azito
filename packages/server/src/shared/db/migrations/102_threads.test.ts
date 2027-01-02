@@ -83,11 +83,11 @@ describe('migration 102: threads', () => {
     const columnsBefore = infoBefore.map((c) => c.name);
     const rowsBefore = db.prepare(`SELECT ${columnsBefore.map((c) => `"${c}"`).join(', ')} FROM tasks ORDER BY id`).all();
 
-    applyMigrations(db, {});
+    applyMigrations(db, {}, 103);
 
     const info = db.pragma('table_info(tasks)') as Array<{ cid: number; name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>;
     expect(info.slice(0, infoBefore.length)).toEqual(infoBefore.map((column) => (column.name === 'project_id' ? { ...column, notnull: 0 } : column)));
-    expect(info.slice(infoBefore.length).map((c) => c.name)).toEqual(['parent_id', 'main_session_id', 'archived_at', 'archived_with_parent', 'thread_origin', 'title_from_main']);
+    expect(info.slice(infoBefore.length).map((c) => c.name)).toEqual(['parent_id', 'main_session_id']);
     expect(info.find((c) => c.name === 'parent_id')?.notnull).toBe(0);
     expect(info.find((c) => c.name === 'main_session_id')?.notnull).toBe(0);
 

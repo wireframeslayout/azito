@@ -268,12 +268,12 @@ export default function ProjectGeneralFields({ name, setName, slug, setSlug, slu
       </FormField>
       {setProjectRepoUrl && (
         <FormField label={t('general.repositoryUrl')}>
-          <FormInput value={projectRepoUrl ?? ''} onChange={(e) => setProjectRepoUrl(e.target.value)} placeholder={t('general.repositoryUrlPlaceholder')} />
+          <div className="literal-text"><FormInput value={projectRepoUrl ?? ''} onChange={(e) => setProjectRepoUrl(e.target.value)} placeholder={t('general.repositoryUrlPlaceholder')} /></div>
         </FormField>
       )}
       {setDefaultBranch && (
         <FormField label={t('general.defaultBranch')}>
-          <FormInput value={defaultBranch ?? ''} onChange={(e) => setDefaultBranch(e.target.value)} placeholder={t('general.defaultBranchPlaceholder')} />
+          <div className="literal-text"><FormInput value={defaultBranch ?? ''} onChange={(e) => setDefaultBranch(e.target.value)} placeholder={t('general.defaultBranchPlaceholder')} /></div>
         </FormField>
       )}
       <FormField label={t('general.unitPrompt')} hint={t('general.unitPromptHint')}>

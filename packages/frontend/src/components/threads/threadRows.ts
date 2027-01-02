@@ -1,7 +1,7 @@
 // Which rows stand above a thread's conversation, decided in one place from how many things are open.
 
 interface ThreadRowsInput {
-  /** A narrow screen has the row of the tabs inside the thread at all times, and one of conversations where there is a choice. */
+  /** A narrow screen has the row of the tabs inside the thread at all times. */
   narrow: boolean;
   conversations: number;
   archivedConversations: number;
@@ -23,8 +23,8 @@ export function threadRows({ narrow, conversations, archivedConversations, inner
   const innerRow = innerTabs > 1;
   // A narrow screen's row of inner tabs is always there, with "+" at its end.
   const addsHere = canAdd && !innerRow && !narrow;
-  // One conversation is not a choice. The menu of the archived ones is in the row.
-  const conversationRow = narrow ? conversations > 1 || archivedConversations > 0 : conversations > 0 || addsHere;
+  // One conversation is not a choice: its name would only repeat the thread's. The menu of the archived ones is in the row.
+  const conversationRow = conversations > 1 || archivedConversations > 0;
   return {
     conversationRow,
     plus: addsHere ? (conversationRow ? 'conversations' : 'header') : null,

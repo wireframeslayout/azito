@@ -83,7 +83,7 @@ async function mount(path: string | { pathname: string; state: unknown }) {
   return router;
 }
 // What the screen shows once it has been drawn, with no tab open.
-const drawn = () => screen.findByText('Nothing here yet');
+const drawn = () => screen.findByText('No tabs are open');
 const openInCurrent = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open in the current screen' })); });
 const notice = () => screen.getByRole('alertdialog', { name: 'The new screen cannot open this yet' });
 
@@ -271,6 +271,22 @@ describe('the tab of a new thread', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New thread' })); });
     expect(form()).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Create a project' })).toBeInTheDocument();
+  });
+
+  const withATab = { pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } };
+
+  it('is opened by the "+" after the screen\'s last tab', async () => {
+    await mount(withATab);
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'New thread' })); });
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(form()[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('has no "+" on a device that only reads', async () => {
+    mocks.readOnly = true;
+    await mount(withATab);
+    expect(await screen.findByRole('tablist')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New thread' })).toBeNull();
   });
 
   it('is opened once by the location, which is then cleared', async () => {

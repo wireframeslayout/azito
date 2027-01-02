@@ -21,7 +21,7 @@ test('a thread is made from what is said to it, in a project and across projects
   }, [hub.harness.uiToken]);
   await page.goto(`${hub.harness.baseUrl}/`);
 
-  await page.getByRole('main').getByRole('button', { name: '新しいスレッド' }).click();
+  await page.getByRole('main').getByRole('button', { name: '新規スレッド' }).click();
   const text = page.getByRole('textbox', { name: '最初の発言' });
   await expect(text).toBeFocused();
   await text.fill('棚を片付ける');

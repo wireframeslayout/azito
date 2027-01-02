@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
 import { isGlobalPagePath, projectIdOfPath } from '../../../paths';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { Button, EmptyState } from '../../ui';
+import { Button, CompactState } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
 import { useTabHistory } from './history/useTabHistory';
@@ -63,16 +63,36 @@ export default function NextFrame() {
     <div className={bare ? 'next-frame is-bare' : 'next-frame'} inert={listed}>
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
-          <TabPanes tabs={tabs} covered={covered} />
+          <TabPanes
+            tabs={tabs}
+            covered={covered}
+            afterTabs={readOnly ? undefined : (paneId) => (
+              <button
+                type="button"
+                className="next-tab-action icon-btn"
+                aria-label={t('frame.next.newThreadButton')}
+                title={t('frame.next.newThreadButton')}
+                onClick={() => {
+                  // The new one goes to the pane whose "+" this is.
+                  tabs.focusPane(paneId);
+                  openNewThread({});
+                }}
+              >
+                <Icon name="plus" size={16} />
+              </button>
+            )}
+          />
         ) : (
           <div ref={emptyRef} className="next-frame-empty" tabIndex={-1}>
-            <EmptyState
+            <CompactState
+              icon="transcript"
               title={t('frame.next.emptyTitle')}
-              description={t('frame.next.emptyDescription')}
+              // A `read` device starts nothing.
+              description={readOnly ? undefined : t('frame.next.emptyDescription')}
               action={!readOnly && (
                 <Button variant="primary" onClick={() => openNewThread({})}>
                   <Icon name="plus" size={14} />
-                  {t('frame.next.nav.newThread')}
+                  {t('frame.next.newThreadButton')}
                 </Button>
               )}
             />
@@ -87,6 +107,7 @@ export default function NextFrame() {
         :root[data-keyboard-open] .next-frame.is-bare, :root:has([data-quick-key-bar]) .next-frame.is-bare { padding-bottom: 0; }
         .next-frame-content { flex: 1; min-width: 0; overflow-y: auto; }
         .next-frame-content.has-tabs { display: flex; flex-direction: column; overflow: hidden; }
+        .next-frame-empty { display: flex; flex-direction: column; justify-content: center; min-height: 100%; }
         .next-frame-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
       `}</style>
     </div>

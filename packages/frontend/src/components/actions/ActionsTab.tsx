@@ -216,12 +216,13 @@ function ActionList({ list, threadId, isVisible, onCover, only }: ActionsTabProp
     // Asked of the screen, it is a confirmation whichever kind its list was left on.
     const kind = only ?? 'confirm';
     const listed = list.items.some((item) => item.kind === kind && itemKey(item) === openRequest.key && inThread(item, threadId));
-    if (!listed && listSeq < openRequest.read) return;
+    if (!listed && !openRequest.unlisted && listSeq < openRequest.read) return;
     store.takeOpenRequest();
     // A list that is not all there is says nothing about what it does not hold: the detail will.
     const complete = list.unavailable.length === 0 && list.total <= list.items.length;
-    setFinished(!listed && complete);
-    if (!listed && complete) return;
+    const over = !listed && complete && !openRequest.unlisted;
+    setFinished(over);
+    if (over) return;
     setView(kind);
     selection.open(openRequest.key);
   }, [openRequest, listSeq, list, store, threadId, only, selection]);

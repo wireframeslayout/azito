@@ -67,7 +67,7 @@ export default function MobileThreadList({ shown, activeTab, scrollTop }: Mobile
                   label={t('frame.next.threads.menu')}
                   className="icon-btn"
                   asSheet
-                  items={[{ label: t('frame.next.threads.viewArchive'), onClick: () => { openTab('thread-archive', {}); focusOpened(); } }]}
+                  items={[{ label: t('frame.next.threads.viewArchive'), icon: <Icon name="archive" size={14} />, onClick: () => { openTab('thread-archive', {}); focusOpened(); } }]}
                 >
                   <Icon name="more" size={16} />
                 </MenuButton>

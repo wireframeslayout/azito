@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { longPressStyle, useLongPress } from '../../../../hooks/useLongPress';
 import { pressValue, usePressGuard } from '../../../../hooks/usePressGuard';
+import { OWN_GUARD, usePressedTarget } from '../../../../hooks/usePressedTarget';
 import { useTabStripScrolling } from '../../../../hooks/useTabStripScrolling';
 import { Icon } from '../../../ui/Icon';
 import { panelDomId, tabDomId } from './domIds';
@@ -15,6 +16,8 @@ interface NextTabBarProps {
   activeId: string | null;
   /** Names the row. */
   label: string;
+  /** Right after the last tab. */
+  afterTabs?: ReactNode;
   /** Controls at the end of the row. */
   actions: ReactNode;
   onSelect: (key: string) => void;
@@ -33,13 +36,15 @@ interface NextTabBarProps {
  * reorder, and Shift+F10 opens the menu. Dropping is left to the pane around the row.
  */
 export default function NextTabBar({
-  scope, items, activeId, label, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
+  scope, items, activeId, label, afterTabs, actions, onSelect, onEnter, onClose, onMove, onMenu, onDragStart, onDragEnd, onFocus,
 }: NextTabBarProps) {
   const { t } = useTranslation('workspace');
   const { attachRef, elRef } = useTabStripScrolling(activeId);
   const longPress = useLongPress();
   // A row moves as a page gets its title, or a tab goes: a "×" is taken only if the press began on it.
   const guard = usePressGuard(() => {});
+  // What follows the tabs ("+" first of all) moves as one comes: a press on it is held to it.
+  const pressed = usePressedTarget();
   const focusTab = (key: string) => elRef.current?.querySelector<HTMLElement>(`[id="${tabDomId(scope, key)}"]`)?.focus();
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
@@ -69,15 +74,15 @@ export default function NextTabBar({
   };
 
   return (
-    <div className="next-tabbar" onFocus={onFocus}>
-      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers}>
+    <div className="next-tabbar" onFocus={onFocus} {...pressed}>
+      <div className="next-tabs" role="tablist" aria-label={label} ref={attachRef} {...guard.handlers} {...{ [OWN_GUARD]: true }}>
         {items.map((item, index) => {
           const active = item.key === activeId;
           return (
             <div
               key={item.key}
               role="presentation"
-              className={active ? 'next-tab is-active' : 'next-tab'}
+              className={active ? 'next-tab underline-tab is-active' : 'next-tab underline-tab'}
               data-tab-id={item.key}
               draggable
               style={longPressStyle}
@@ -130,7 +135,8 @@ export default function NextTabBar({
           );
         })}
       </div>
-    {actions && <div className="next-tabbar-actions">{actions}</div>}
+      {afterTabs}
+      {actions && <div className="next-tabbar-actions">{actions}</div>}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { useOpenGlobalSearch } from './search/GlobalSearch';
+import { useActiveTab } from './frame/next/mobile/activeTabStore';
+import { Icon } from './ui/Icon';
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWorkspaceTargets } from '../hooks/useWorkspaceTargets';
@@ -60,6 +62,8 @@ export function StatusBar({ servers }: StatusBarProps) {
 
   const focusedServer = focusedTargetDisplay?.serverName ?? null;
   const contextLabel = focusedTargetDisplay?.label ?? null;
+  // The new screen's tabs name what is looked at; the current screen names the terminal in focus.
+  const viewing = useActiveTab()?.viewing ?? null;
 
   const handleStartUpdate = useCallback(async () => {
     const res = await startUpdate();
@@ -178,13 +182,18 @@ export function StatusBar({ servers }: StatusBarProps) {
           alignItems: 'center',
           gap: 14,
           padding: '0 12px',
-          fontFamily: 'var(--font-mono)',
+          fontFamily: 'var(--font-label)',
           fontSize: 'var(--font-xs)',
           color: 'var(--text-dim)',
           flexShrink: 0,
         }}
       >
-        {contextLabel && (
+        {viewing ? (
+          <span title={viewing.title} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', minWidth: 0 }}>
+            <span aria-hidden="true" style={{ display: 'inline-flex', color: viewing.icon.color }}><Icon name={viewing.icon.name} size={14} /></span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{viewing.title}</span>
+          </span>
+        ) : contextLabel && (
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             ❯_ {contextLabel}
           </span>
