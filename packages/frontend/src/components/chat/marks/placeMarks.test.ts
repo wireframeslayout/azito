@@ -53,6 +53,11 @@ describe('placeMarks', () => {
     expect(shape(result)).toEqual(['u1', 'a1', 't1', 'a2', 'marks 1/', 'u2', 'a3', 'u3', 'a4']);
   });
 
+  it('puts a row at the end of an earlier record while the current conversation is at work', () => {
+    const cut = [entry('u1', 'user', 0), entry('a1', 'assistant', 20)];
+    expect(shape(placeMarks(cut, [made(1, 11)], { closed: true, running: true }))).toEqual(['u1', 'a1', 'marks 1/']);
+  });
+
   it('leaves out what was made before what is read, and shows it once that is read', () => {
     const newest = talk.slice(4);
     expect(placeMarks(newest, [made(1, 11)], still)).toBe(newest);

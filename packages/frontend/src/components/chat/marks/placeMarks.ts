@@ -47,8 +47,8 @@ function continues(entry: TranscriptEntry, next: TranscriptEntry | undefined): b
 /**
  * The entries with a row after each reply in which something was made: at the end of that turn, or before what was said
  * next. What was made before the first entry read is left out, and so is, in an earlier conversation (`closed`), what was
- * made after its last one. While the conversation is at work (`running`), nothing is put at the end: a row there would move
- * down under the finger as the reply goes on.
+ * made after its last one. While the conversation is at work (`running`), nothing is put at the end of its current record:
+ * a row there would move down under the finger as the reply goes on. An earlier record does not grow.
  */
 export function placeMarks(
   entries: TranscriptEntry[],
@@ -88,7 +88,7 @@ export function placeMarks(
     const ended = clock;
     if (ended !== null && entry.turnEnd && !continues(entry, entries[index + 1])) take((made) => made <= ended);
   });
-  if (!running) take(() => true);
+  if (closed || !running) take(() => true);
   flush();
   return next > 0 ? placed : entries;
 }
