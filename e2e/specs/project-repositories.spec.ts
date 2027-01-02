@@ -280,7 +280,7 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   rejectMore = false;
   await failed.getByRole('button').click();
   await expect(failed).toHaveCount(0);
-  const search = page.getByPlaceholder('Issueを検索...');
+  const search = page.getByPlaceholder('イシューを検索...');
   await search.fill('retain this filter');
   await page.locator('[data-project-issue="30"]').click();
   const detailFailed = page.getByRole('alert').filter({ hasText: 'upstream unavailable' });

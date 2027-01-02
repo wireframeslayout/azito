@@ -189,7 +189,7 @@ test.describe('by touch', () => {
     await openProject(page);
     await section(page, 'Wiki').tap();
     const wiki = page.locator('.project-wiki').filter({ visible: true });
-    await wiki.getByRole('button', { name: '新規ページ' }).first().tap();
+    await wiki.getByRole('button', { name: 'ページを追加' }).first().tap();
     await wiki.locator('.cm-content').tap();
     await page.keyboard.type('not saved yet');
     const question = page.getByRole('alertdialog');
