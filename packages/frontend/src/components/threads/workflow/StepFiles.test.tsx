@@ -17,13 +17,13 @@ it('names what changed with what to do about it, without opening anything, and k
   expect(screen.getByText('Show 2 more')).toBeInTheDocument();
   expect(screen.getByText('For an untracked file, add it to .gitignore or delete it. To keep it, commit it.')).toBeInTheDocument();
   expect(screen.getByText('Branch: main → none')).toBeInTheDocument();
-  expect(screen.queryByText(/too many/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Not all of them can be remembered/)).not.toBeInTheDocument();
 });
 
-it('counts the names that did not come, and says when they are too many to remember', () => {
+it('counts the names that did not come, and says when not all can be remembered', () => {
   render(<StepFiles files={{ changed: { total: 5000, names: names(10), branch: null, head: null, newFiles: 10, remembered: false } }} />);
   expect(screen.getByText('and 4990 more')).toBeInTheDocument();
-  expect(screen.getByText(/too many to remember/)).toBeInTheDocument();
+  expect(screen.getByText(/Not all of them can be remembered/)).toBeInTheDocument();
 });
 
 it('shows what a push step added before what it left out', () => {
