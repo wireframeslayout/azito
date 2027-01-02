@@ -68,4 +68,4 @@
   border-radius: var(--radius-md); background: none; color: var(--text-dim); font: inherit; font-size: var(--font-sm); font-weight: 600; text-align: left; cursor: pointer;
 }
 .thread-section-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.thread-section .icon-btn { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
+.thread-section .icon-btn { padding: 0; border: none; color: var(--text-dim); cursor: pointer; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: var(--touch-target); min-height: var(--touch-target); }
