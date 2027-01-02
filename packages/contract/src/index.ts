@@ -7,6 +7,7 @@ import { runRouteContract } from './routes/runs';
 import { threadReferenceRouteContract } from './routes/threadReferences';
 import { threadChangeRouteContract } from './routes/threadChanges';
 import { threadActivityRouteContract } from './routes/threadActivity';
+import { threadMarkRouteContract } from './routes/threadMarks';
 import { threadArtifactRouteContract } from './routes/threadArtifacts';
 import { sidekickRouteContract } from './routes/sidekicks';
 import { supervisorRouteContract } from './routes/supervisors';
@@ -77,6 +78,7 @@ export type * from './types';
 export type { ContractTranscriptBlock } from './routes/transcripts';
 export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './routes/threadReferences';
 export type { ThreadActivityEvent } from './routes/threadActivity';
+export type { ThreadMarks } from './routes/threadMarks';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
 export type { BatchCandidate, FileList, StepFiles, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
@@ -107,6 +109,7 @@ type Contract =
   & typeof runRouteContract
   & typeof threadReferenceRouteContract
   & typeof threadActivityRouteContract
+  & typeof threadMarkRouteContract
   & typeof threadArtifactRouteContract
   & typeof sidekickRouteContract
   & typeof supervisorRouteContract
@@ -159,6 +162,7 @@ export const contract: Contract = {
   ...runRouteContract,
   ...threadReferenceRouteContract,
   ...threadActivityRouteContract,
+  ...threadMarkRouteContract,
   ...threadArtifactRouteContract,
   ...sidekickRouteContract,
   ...supervisorRouteContract,

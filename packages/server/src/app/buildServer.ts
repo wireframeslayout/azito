@@ -35,6 +35,7 @@ import tasksRoutes from '../modules/tasks/routes';
 import { threadDeletion } from './threadDeletion';
 import { visibleEvent } from '../modules/tasks/visibleTo';
 import threadNoteRoutes from '../modules/threads/notes/routes';
+import threadMarkRoutes from '../modules/threads/marks/routes';
 import threadActivityRoutes from '../modules/threads/activity/routes';
 import { ThreadActivity } from '../modules/threads/activity/ThreadActivity';
 import providersRoutes from '../modules/agents/routes';
@@ -667,6 +668,7 @@ export async function buildServer(app: FastifyInstance, wiring: Wiring, port: nu
   await app.register(threadActivityRoutes, {
     activity: new ThreadActivity(wiring.threadActivityRepo, (sessionIds, before, limit) => wiring.wiki.queries.sessionActivityProposals({ role: 'operator' }, sessionIds, before, limit)),
   });
+  await app.register(threadMarkRoutes, { threadRepo, markRepo: wiring.threadMarkRepo });
   await app.register(threadArtifactRoutes, { artifacts: wiring.threadArtifacts });
   await app.register(tasksRoutes, {
     muxDriverRegistry,

@@ -40,6 +40,7 @@ GET /api/threads/:id/activity preHandler=1
 GET /api/threads/:id/artifacts preHandler=1
 GET /api/threads/:id/batch-candidates preHandler=1
 GET /api/threads/:id/changes preHandler=1
+GET /api/threads/:id/marks preHandler=1
 GET /api/threads/:id/note preHandler=1
 GET /api/threads/:id/note/versions preHandler=1
 GET /api/threads/:id/note/versions/:version preHandler=1
