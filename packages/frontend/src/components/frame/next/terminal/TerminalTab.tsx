@@ -49,7 +49,8 @@ function Shown({ terminalRef, terminalWindow: { sessions, row, project, allTasks
 
   return (
     <div ref={elementRef} style={{ height: '100%' }}>
-      <ProjectTerminalLook projectId={project?.id}>
+      {/* An unregistered window belongs to no project, whichever one was shown when its tab was opened. */}
+      <ProjectTerminalLook projectId={row ? project?.id : undefined}>
         <TerminalContainer
           isVisible
           serverName={terminalRef.serverName}

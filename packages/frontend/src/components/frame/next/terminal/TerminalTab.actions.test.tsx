@@ -55,6 +55,11 @@ describe('a terminal tab', () => {
     expect(state.lookProjectId).toBe(1);
   });
 
+  it('keeps the screen colors for a window with no row, though its tab names a project', async () => {
+    await mount({ serverName: 'local', pane: 1, windowId: 99, projectId: 1 });
+    expect(state.lookProjectId).toBeUndefined();
+  });
+
   it('hands on no window but its own, also with another of the same name', async () => {
     const props = await mount({ serverName: 'local', pane: 1, windowId: 7 });
     expect(props.project.windows.map((w: { id: number }) => w.id)).toEqual([7]);
