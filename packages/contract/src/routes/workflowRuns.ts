@@ -181,6 +181,32 @@ export const workflowRunPreviewSchema = z.object({
   })),
 });
 
+const fileListSchema = z.object({
+  total: z.number(),
+  names: z.array(z.string()),
+  /** Where the names would be cut: the folders whose files are counted instead of named. */
+  folders: z.array(z.object({ path: z.string(), count: z.number() })).optional(),
+});
+const movedSchema = z.object({ from: z.string().nullable(), to: z.string().nullable() }).nullable();
+
+/** The names of files a person should know of, by what happened to them. What is not there is not known, or is none. */
+export const stepFilesSchema = z.object({
+  /** Untracked files that were there when the push was looked at: they are in no commit. */
+  left: fileListSchema.optional(),
+  /** What the commits made during the push step changed. */
+  added: fileListSchema.optional(),
+  /** What a step that was not to change files found changed, the `newFiles` of it first. `remembered`: false when not all
+   * the new ones can be kept. */
+  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, newFiles: z.number(), remembered: z.boolean(), approved: z.boolean().optional(),
+    /** Where HEAD stood when the names were taken: an approval holds against what is committed after it. */
+    since: z.object({ head: z.string(), entries: z.number(), top: z.string() }).nullable().optional(),
+  }).optional(),
+  /** Untracked files a person had approved, which changed again; nothing waits for this. */
+  changedAgain: fileListSchema.optional(),
+});
+export type StepFiles = z.infer<typeof stepFilesSchema>;
+export type FileList = z.infer<typeof fileListSchema>;
+
 /** One sub-thread of a `threads` step. */
 const batchItemProgressSchema = z.object({
   threadId: z.number(),
@@ -195,6 +221,8 @@ const batchItemProgressSchema = z.object({
   /** The sub-thread's run of the latest attempt. */
   run: z.object({ id: z.number(), number: z.number() }).nullable(),
   mergedCommit: z.string().nullable(),
+  /** The untracked files its push left out of what is taken in: how many, and the first of them. */
+  left: fileListSchema.nullable(),
   /** The step the sub-thread's run is at, while it is carried out; null where none can be told. */
   current: z.object({ label: z.string(), status: z.enum(['running', 'confirm']) }).nullable(),
   /** A run asked for it is not known to have stopped, though nothing of it should be going on. */
@@ -233,6 +261,7 @@ const stepProgressSchema = z.object({
     choice: z.string().nullable(),
     /** Of a step that pushes: where the hub's check of it stands. */
     pushCheck: z.enum(['checking', 'verified', 'pr_not_checked', 'accepted_unchecked']).nullable(),
+    files: stepFilesSchema.nullable(),
     sessionId: z.number().nullable(),
     sessionNumber: z.number().nullable(),
   })),

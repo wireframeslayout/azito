@@ -19,7 +19,7 @@ import { RunnerSlots, type ScheduledConversation } from './RunnerSlots';
 import type { SessionRequests } from './requests/SessionRequests';
 import { startModeOf, type StartMode } from './startMode';
 import { SessionError, type Session, type SessionProblem } from './Session';
-import { ISOLATION_MASKED_ENV } from '../../shared/auth/isolationMaskedEnv';
+import { STEP_ENV } from './stepEnv';
 import type { SqliteSessionRepository } from './SqliteSessionRepository';
 import type { SqliteTurnRepository } from './SqliteTurnRepository';
 import { assertTrusted, type StartLocation, type StartLocationPolicy } from './StartLocationPolicy';
@@ -674,7 +674,7 @@ export class SessionRunners {
         args: harness.launchArgs(current, mode, grant?.allowedTools ?? []),
         configDir: current.configDir,
         // A step must not have the key with which what it waits for is answered.
-        env: { ...this.deps.claudeEnv(server), ...(current.forStep && ISOLATION_MASKED_ENV) },
+        env: { ...this.deps.claudeEnv(server), ...(current.forStep && STEP_ENV) },
         launchSignature: harness.settings.signature(current),
         outputFrom: this.deps.turns.cursor(current.id, current.generation),
         schedulesUnknown: current.schedulesUnknown,

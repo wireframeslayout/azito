@@ -920,6 +920,11 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       git('commit', '-m', 'files');
     });
 
+    /** What the latest row of the step says was changed: its files, and where the branch and the commit went. */
+    const changedIn = (stepId: string): string => JSON.stringify(
+      (harness.db.prepare('SELECT files FROM run_steps WHERE step_id = ? ORDER BY id DESC').get(stepId) as { files: string }).files,
+    );
+
     /** Step a, held while `act` is done in its worktree, then reported done. */
     async function runActing(act: (cwd: string) => void): Promise<RunRef> {
       const run = makeRun([step('a')], { a: `hold:${flag('a')}` });
@@ -943,8 +948,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       await start();
       const run = await runActing(act);
       await stateIs('a', 'confirm');
-      expect(rowOf('a')!.reason).toContain('書かないステップがファイルを変えた');
-      expect(rowOf('a')!.reason).toContain(named);
+      expect(rowOf('a')!.reason).toBe('read_only_changed');
+      expect(changedIn('a')).toContain(named);
       expect(runStatus(run)).toBe('phase_review');
     });
 
@@ -967,7 +972,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(second);
       release('a');
       await stepsUntil(() => rowOf('a')!.attempt === 2 && rowOf('a')!.state === 'confirm', 'the second look');
-      expect(rowOf('a')!.reason).toContain('kept.txt');
+      expect(changedIn('a')).toContain('kept.txt');
 
       fs.rmSync(flag('a'));
       await sendBack(rowOf('a')!);
@@ -993,7 +998,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(await handedOver('b'));
       release('b');
       await stateIs('b', 'confirm');
-      expect(rowOf('b')!.reason).toContain('kept.txt');
+      expect(changedIn('b')).toContain('kept.txt');
     });
 
     it('goes on when only ignored output was made', async () => {
@@ -1020,7 +1025,7 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
       report(rowOf('a')!);
       release('a');
       await stateIs('a', 'confirm');
-      expect(rowOf('a')!.reason).toContain('kept.txt');
+      expect(changedIn('a')).toContain('kept.txt');
     });
 
     it('takes the tools that write files from the conversation for as long as its step does not write', async () => {

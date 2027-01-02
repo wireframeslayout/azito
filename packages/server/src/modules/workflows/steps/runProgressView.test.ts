@@ -9,7 +9,7 @@ function row(stepId: string, state: StepState, more: Partial<WaitingStepRow> = {
   rowId += 1;
   return {
     id: rowId, runId: 1, stepId, attempt: 1, lane: 0, state, profile: 'std', reason: null, summary: null, choice: null, comment: null,
-    causedBy: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, startedAt: '2026-01-01', sessionId: null, sessionNumber: null, reasonParts: null,
+    causedBy: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, pushBase: null, files: null, startedAt: '2026-01-01', sessionId: null, sessionNumber: null, reasonParts: null,
     ...more,
   };
 }

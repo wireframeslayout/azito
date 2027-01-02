@@ -115,6 +115,11 @@ used (project, then global, then builtin). The screen does not write definitions
 - A step with `writes = true` after a `threads` step needs a person's confirmation (`confirm = true`) on every route of the
   workflow the sub-threads are carried out with; without one, add a step with `confirm = true` before it
 
+## When something goes wrong
+
+- **It could not be merged (uncommitted files)**: the sub-thread's row names the files (the first ten and how many more). In the sub-thread's folder, add them to `.gitignore`, delete them or commit them, and choose **Merge again**. Files a push left out, and files you approved, do not stop a merge
+- **What a push takes**: the push of a workflow does not take untracked files by itself. See [what a push takes](./sessions.md#what-a-push-takes)
+
 ## Limits
 
 - Only on the hub's own machine (not on agent servers)

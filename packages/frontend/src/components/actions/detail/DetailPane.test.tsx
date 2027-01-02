@@ -114,7 +114,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
 
 const step = (over: Record<string, unknown> = {}) => ({
   reasons: [], workflow: 'Flow', stepId: 'a', stepLabel: 'Review', attempt: 1, question: null, choices: null, canRecheck: false,
-  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }],
+  partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false, files: null }],
   previous: [], ...over,
 });
 
@@ -654,6 +654,19 @@ describe('what stays', () => {
     else expect(detail()).not.toHaveTextContent('max_retries');
   });
 
+  it.each([
+    ['a turn that broke', 'error: broken', 'The conversation broke'],
+    ['a failure that came after the stop', 'stopped_by_user; failed', 'It failed.'],
+    ['a done that came after the stop', 'stopped_by_user; done', 'A report of being done came.'],
+  ])('says the state of %s in words, with nothing quoted', async (_what, reason, said) => {
+    hub.items = [sourced(1, 'run_step', { openFirst: false })];
+    hub.details.set('1', step({ partners: [], reasons: [reason], reasonParts: [reason.split('; ').map((part) => of(part))] }));
+    await mount();
+    await open('Question 1');
+    expect(within(detail()).getByText(said, { exact: false })).toBeInTheDocument();
+    expect(within(detail()).queryByText('Put together by AZITO')).toBeNull();
+  });
+
   it('draws the names in a sentence of the hub’s as names', async () => {
     const reason = '書かないステップがファイルを変えた: `a.ts`, `承認してください。.md`';
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
@@ -667,7 +680,7 @@ describe('what stays', () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     width = 500;
     hub.items = [sourced(1, 'run_step', { openFirst: false })];
-    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false }] }));
+    hub.details.set('1', step({ choices: ['Looks good'], partners: [{ name: 'one', profile: 'p', state: 'confirm', reason: null, summary: 'It is done', choice: null, sessionNumber: 4, byHub: false, files: null }] }));
     await mount();
     await open('Question 1');
     const hint = () => within(detail()).getByRole('button', { name: /Go to the answer/ });

@@ -1,3 +1,4 @@
+import type { StepFiles } from '@azito/contract';
 export type StepState = 'running' | 'confirm' | 'done' | 'failed' | 'cancelled';
 
 /** `accepted_unchecked`: a person let the step be done although the hub did not find it so. */
@@ -31,6 +32,10 @@ export interface StepRow {
   pushCheck: PushCheckState | null;
   /** The agent was told what its push step lacks; it is told once. */
   pushTold: boolean;
+  /** Where the worktree was when a push step was handed over; null when that is not known. */
+  pushBase: string | null;
+  /** Null: nothing is known of the files, which does not say there are none. */
+  files: StepFiles | null;
 }
 
 export type StepAction =

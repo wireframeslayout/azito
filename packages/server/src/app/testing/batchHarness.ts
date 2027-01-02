@@ -60,6 +60,10 @@ export class ScriptedMerge implements MergePort {
   during: () => Promise<void> = async () => undefined;
   midMerge = false;
 
+  async blockingUntracked(): Promise<string[]> {
+    return [];
+  }
+
   async parentInOperation(): Promise<boolean> {
     return this.midMerge;
   }

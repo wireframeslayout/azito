@@ -8,11 +8,11 @@ import type { ThreadDetail } from './threadTypes';
 const AT_WORK: ReadonlySet<string> = new Set(['open', 'running', 'in_progress', 'waiting_input', 'phase_review', 'pending_approval']);
 
 /**
- * Whether the browser has gone back or forward since the page was loaded. A reload is a `POP` to the router too, and is no
+ * How often the browser has gone back or forward since the page was loaded. A reload is a `POP` to the router too, and is no
  * going back: what it shows is opened anew.
  */
-let wentBackOrForward = false;
-window.addEventListener('popstate', () => { wentBackOrForward = true; });
+let travels = 0;
+window.addEventListener('popstate', () => { travels += 1; });
 
 interface ShownRunOptions {
   thread: ThreadDetail | null | undefined;
@@ -39,6 +39,8 @@ export function useShownRun({ thread, tabs, sessionId, showRun, onRunShown, isVi
   const navigation = useNavigationType();
   // The first entry of a page is a `POP` too: it has no key of its own yet.
   const traversed = useLocation().key !== 'default' && navigation === 'POP';
+  /** `travels` as the thread was last put away: the router keeps saying `POP` of a "back" made before that. */
+  const putAwayAt = useRef<number | null>(null);
   const [tab] = tabs.items.flatMap(({ key, tab: held }) => (
     held.status === 'ok' && held.kind === 'workflow' ? [{ key, runId: (held.data as TabData['workflow']).runId }] : []
   ));
@@ -63,12 +65,14 @@ export function useShownRun({ thread, tabs, sessionId, showRun, onRunShown, isVi
     const first = !opened.current;
     // Put away, it is opened anew by being seen again.
     opened.current = isVisible;
+    if (!isVisible) putAwayAt.current = travels;
+    const stayed = putAwayAt.current === travels;
     const { run } = thread;
     if (!isVisible || !first || run?.engine !== 'steps' || !AT_WORK.has(run.status)) return;
     if (tab?.runId === run.id || chosenOver.current >= run.id) return;
     const inFront = tabs.activeId === null || tabs.activeId === `conversations:${thread.id}`;
-    if (!traversed && asked.current === undefined && inFront) tabs.open('workflow', { threadId: thread.id, runId: run.id });
-    else if (tab && !(wentBackOrForward && navigation === 'POP')) tabs.setData(tab.key, { threadId: thread.id, runId: run.id });
+    if ((!traversed || stayed) && asked.current === undefined && inFront) tabs.open('workflow', { threadId: thread.id, runId: run.id });
+    else if (tab && !(travels > 0 && navigation === 'POP' && !stayed)) tabs.setData(tab.key, { threadId: thread.id, runId: run.id });
     // What is asked for, and the thread once it is read; not what is done with the tabs afterwards.
   }, [thread?.id, showRun, isVisible]);
 }

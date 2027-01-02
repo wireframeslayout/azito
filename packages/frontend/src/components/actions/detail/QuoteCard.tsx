@@ -59,7 +59,7 @@ export function AgentText(props: AgentTextProps) {
 
 /** Every second piece stood between backquotes. */
 const Named = ({ text }: { text: string }) => text.split(/`([^`]*)`/).map((piece, index) => (
-  index % 2 === 1 ? <code key={index} className="action-quote-name"><VisibleText text={piece} /></code> : <VisibleText key={index} text={piece} />
+  index % 2 === 1 ? <code key={index} className="action-quote-name raised-surface"><VisibleText text={piece} /></code> : <VisibleText key={index} text={piece} />
 ));
 
 interface QuoteCardProps {

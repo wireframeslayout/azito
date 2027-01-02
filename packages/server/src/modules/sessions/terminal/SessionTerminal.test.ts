@@ -82,13 +82,13 @@ describe('opening a conversation in a terminal', () => {
 
   describe('a step\'s conversation is given no key to the hub', () => {
     const token = () => ({ AZITO_UI_TOKEN: 'the-token' });
-    const blank = { AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '' };
+    const blank = { AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '', AZITO_COMMIT_TRACKED_ONLY: '1' };
 
     it('in a window it is typed into: the window\'s environment and the line', async () => {
       const { terminal, driver } = build('linux', server, () => false, token);
       await terminal.open({ ...session, forStep: true }, server, true, 'g2-chat-7-2', () => {});
       expect(driver.openWorkspace.mock.calls[0][2]).toMatchObject({ extraEnv: blank });
-      expect(driver.sendKeysToHandle.mock.calls[0][2][0]).toContain("AZITO_UI_TOKEN='' AZITO_AGENT_TOKEN='' claude --resume");
+      expect(driver.sendKeysToHandle.mock.calls[0][2][0]).toContain("AZITO_UI_TOKEN='' AZITO_AGENT_TOKEN='' AZITO_COMMIT_TRACKED_ONLY='1' claude --resume");
     });
 
     it('in a window it is the program of: the window\'s environment and the program\'s', async () => {

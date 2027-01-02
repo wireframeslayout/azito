@@ -47,6 +47,17 @@
 .workflow-run-partners, .workflow-run-partner { width: 100%; }
 .workflow-run-partner { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .workflow-push:empty { position: absolute; }
+.workflow-files { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.workflow-files p { margin: 0; }
+.workflow-files-title { color: var(--text); font-weight: 600; }
+.workflow-files-next { color: var(--text); }
+.workflow-file-names { display: flex; flex-direction: column; margin: 0; padding: 0 0 0 var(--space-4); color: var(--text-dim); font-family: var(--font-mono); min-width: 0; }
+.workflow-files-rest { color: var(--text-dim); }
+.workflow-files-rest summary { cursor: pointer; }
+.workflow-files-rest summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 768px) {
+  .workflow-files-rest summary { display: flex; align-items: center; min-height: var(--touch-target); }
+}
 .workflow-run-partner-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .workflow-run-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
 .workflow-run-title { min-width: 0; }

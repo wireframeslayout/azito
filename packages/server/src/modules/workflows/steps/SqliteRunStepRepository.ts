@@ -1,14 +1,17 @@
+import type { StepFiles } from '@azito/contract';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { hubPart, reasonPartsOf, renderReason, type ReasonPart } from './reasonParts';
 import type { PushCheckState, StepRow, StepState } from './StepRow';
 
 const COLUMNS = `id, run_id AS runId, step_id AS stepId, attempt, lane, state, profile, reason, summary, choice, comment,
   caused_by AS causedBy, ended_at AS endedAt, answered_question_id AS answeredQuestionId,
-  decision_answer_id AS decisionAnswerId, push_check AS pushCheck, push_told AS pushTold`;
+  decision_answer_id AS decisionAnswerId, push_check AS pushCheck, push_told AS pushTold, push_base AS pushBase, files`;
 
-type Stored<R extends StepRow> = Omit<R, 'pushTold'> & { pushTold: number };
+type Stored<R extends StepRow> = Omit<R, 'pushTold' | 'files'> & { pushTold: number; files: string | null };
 
-const toRow = <R extends StepRow>(row: Stored<R>): R => ({ ...row, pushTold: row.pushTold === 1 }) as R;
+const toRow = <R extends StepRow>(row: Stored<R>): R => (
+  { ...row, pushTold: row.pushTold === 1, files: row.files === null ? null : JSON.parse(row.files) as StepFiles }
+) as R;
 
 export interface NewStepRow {
   runId: number;
@@ -34,6 +37,9 @@ export interface StepRowChange {
   deliveringAnswer?: string;
   pushCheck?: PushCheckState | null;
   pushTold?: 1;
+  files?: StepFiles | null;
+  /** All the untracked paths behind `files`, for what is accepted of them later; null: too many to be kept. */
+  untrackedFiles?: readonly string[] | null;
   /** Marks now as the time the partner's result arrived. */
   ended?: true;
 }
@@ -42,7 +48,12 @@ const CHANGE_COLUMNS = [
   ['state', 'state'], ['summary', 'summary'], ['choice', 'choice'],
   ['answeredQuestionId', 'answered_question_id'], ['deliveringAnswer', 'delivering_answer'],
   ['decisionAnswerId', 'decision_answer_id'], ['pushCheck', 'push_check'], ['pushTold', 'push_told'],
+  ['files', 'files'], ['untrackedFiles', 'untracked_files'],
 ] as const;
+
+const stored = (value: string | number | object | null | undefined): string | number | null | undefined => (
+  typeof value === 'object' && value !== null ? JSON.stringify(value) : value
+);
 
 /** A row with what a person who is asked about it is shown. */
 export interface WaitingStepRow extends StepRow {
@@ -99,7 +110,7 @@ export class SqliteRunStepRepository {
   update(id: number, change: StepRowChange): void {
     const changed = CHANGE_COLUMNS.filter(([field]) => change[field] !== undefined);
     const sets: string[] = changed.map(([, column]) => `${column} = ?`);
-    const values: unknown[] = changed.map(([field]) => change[field]);
+    const values: unknown[] = changed.map(([field]) => stored(change[field]));
     if (change.reason !== undefined) {
       const reason = renderReason(change.reason);
       sets.push('reason = ?', 'reason_parts = ?');

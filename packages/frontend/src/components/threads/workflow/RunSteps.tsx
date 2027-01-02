@@ -10,6 +10,7 @@ import { Button, Chip, VisibleText, WindowActivityIndicator, type ChipTone } fro
 import { Icon, type IconName } from '../../ui/Icon';
 import BatchItems, { type BatchItemsProps } from './batch/BatchItems';
 import StepCondition from './StepCondition';
+import StepFiles from './StepFiles';
 import StepReason, { partsOf } from './StepReason';
 import { byLevel } from '../../workflows/stepLevels';
 
@@ -75,6 +76,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
       <p className="workflow-meta workflow-push" aria-live="polite">
         {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
       </p>
+      <StepFiles files={partner.files} />
       <StepReason parts={parts} className="workflow-meta" />
     </li>
   );

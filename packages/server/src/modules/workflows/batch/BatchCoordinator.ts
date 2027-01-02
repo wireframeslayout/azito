@@ -1,3 +1,5 @@
+import type { FileList } from '@azito/contract';
+import { leftOfWorktree, namesInReason } from '../steps/stepFiles';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { BatchItemReason, BatchStepReason } from '@azito/shared';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
@@ -93,7 +95,7 @@ export class BatchCoordinator {
     this.childStops = new ChildStops(this.state, deps.runner);
     this.launcher = new ItemLauncher({
       state: this.state, workspace: deps.workspace, starter: deps.starter, retryMs: deps.timing.retryMs,
-      schedule: (rowId) => this.schedule(rowId),
+      schedule: (rowId) => this.schedule(rowId), merge: deps.merge,
     });
   }
 
@@ -436,9 +438,13 @@ export class BatchCoordinator {
         // What has ended is not merged while something may still write to its folder.
         if (outcome === 'working' || (outcome === 'done' && unstopped.has(item.id))) continue;
         if (outcome !== 'done') {
+          // A fix can fail over a file that lies where the merge writes: it is named with the failure.
+          const blocking = attempt.kind === 'fix' && outcome === 'child_failed' ? await this.launcher.blocking(attempt) : [];
+          const reason: BatchItemReason = blocking.length === 0
+            ? outcome : `child_failed: fix_blocked_by_untracked: ${namesInReason(blocking)}`;
           await this.state.write(rowId, () => {
             this.state.items.endAttempt(attempt.id);
-            this.state.items.setState(item.id, 'confirm', outcome);
+            this.state.items.setState(item.id, 'confirm', reason);
           });
           return true;
         }
@@ -502,7 +508,12 @@ export class BatchCoordinator {
       this.state.items.endAll(rowId);
       const titles = new Map(parent.snapshot!.batch!.items.map((item) => [item.threadId, item.title]));
       // What a carried item was done with, a fix included, is with the item it was carried over from.
-      return batchResult(items, (threadId) => titles.get(threadId)!, (item) => fixUsed(this.state.items, this.state.items.origin(item.id)));
+      const leftOf = (item: RunItem): { list: FileList; folder: string } | null => {
+        const childRunId = this.state.items.latestAttempt(this.state.items.origin(item.id))?.childRunId;
+        const list = childRunId ? leftOfWorktree(this.state.db, childRunId) : null;
+        return list && { list, folder: runPlace(this.state.db, childRunId!).path! };
+      };
+      return batchResult(items, (threadId) => titles.get(threadId)!, (item) => fixUsed(this.state.items, this.state.items.origin(item.id)), leftOf);
     });
     if (result) await this.deps.runner().onEnd(rowId, { outcome: 'done', ...result, choice: null });
   }

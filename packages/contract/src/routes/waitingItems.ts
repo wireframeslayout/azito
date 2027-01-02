@@ -7,6 +7,7 @@ import { heldAnswerSchema, heldAnswerSourceSchema, itemSchema } from './heldAnsw
 import { approvalSchema } from './tasks';
 import { reasonPartSchema } from './workflowRuns';
 import { proposalDetailSchema } from './wiki';
+import { stepFilesSchema } from './workflowRuns';
 
 // Everything that waits for the user, wherever it is kept. Answered through `POST /api/held-answers`. `access`: the operator only.
 
@@ -37,6 +38,7 @@ const runStepDetailSchema = z.object({
     summary: z.string().nullable(),
     byHub: z.boolean(),
     choice: z.string().nullable(),
+    files: stepFilesSchema.nullable(),
     sessionNumber: z.number().nullable(),
   })),
   previous: z.array(z.object({ name: z.string(), summary: z.string().nullable(), byHub: z.boolean() })),

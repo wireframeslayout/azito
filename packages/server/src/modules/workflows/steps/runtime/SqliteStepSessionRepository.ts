@@ -96,6 +96,11 @@ export class SqliteStepSessionRepository {
       [sessionId, commandId, text, reportCode], id);
   }
 
+  /** Written with the first message of a push step: what is committed after it is what the step added. */
+  setPushBase(run: RunRef, id: number, commit: string): void {
+    this.write(run, 'push_base = ?', [commit], id);
+  }
+
   /** The next message of the same conversation: the report before it does not speak for it. */
   nextCommand(run: RunRef, id: number, commandId: string, askedAgain: boolean, text: string): boolean {
     return this.write(run, 'command_id = ?, command_text = ?, report = NULL, report_turn = NULL, asked_again = MAX(asked_again, ?)',

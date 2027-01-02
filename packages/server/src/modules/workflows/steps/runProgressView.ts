@@ -1,9 +1,10 @@
+import type { StepFiles, WorkflowRunProgress } from '@azito/contract';
 import { reasonPartsOf } from './reasonParts';
-import type { WorkflowRunProgress } from '@azito/contract';
 import type { SnapshotStep } from '../snapshot/RunSnapshotContent';
 import { laneName } from './laneName';
 import type { WaitingStepRow } from './SqliteRunStepRepository';
 import type { StepQuestion } from './SqliteStepsRunStore';
+import { SHOWN_FILES } from './stepFiles';
 import { lanesOf } from './stepKinds';
 import { REQUEST_QUESTION_PREFIX } from './StepRuntime';
 import { stepProgress, type StepProgress } from './stepStatus';
@@ -38,6 +39,11 @@ function statusOf({ status, rows }: StepProgress, waiting: boolean, active: bool
   }
 }
 
+/** All that changed is read where it is approved; the run's own screen shows the first. */
+const shownInProgress = (files: StepFiles | null): StepFiles | null => (files?.changed
+  ? { ...files, changed: { ...files.changed, names: files.changed.names.slice(0, SHOWN_FILES) } }
+  : files);
+
 /** Where each step of a run stands, in the order of the definition, as a screen shows it. No side effects. */
 export function runProgressView(
   steps: readonly SnapshotStep[], rows: readonly WaitingStepRow[], questions: readonly StepQuestion[], active: boolean,
@@ -66,6 +72,7 @@ export function runProgressView(
         summary: row.summary,
         choice: row.choice,
         pushCheck: row.pushCheck,
+        files: shownInProgress(row.files),
         sessionId: row.sessionId,
         sessionNumber: row.sessionNumber,
       })),

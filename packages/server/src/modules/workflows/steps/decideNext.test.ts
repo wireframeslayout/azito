@@ -26,7 +26,7 @@ function scripted(
 
 function row(rows: readonly StepRow[], data: Pick<StepRow, 'stepId' | 'attempt' | 'lane' | 'state' | 'reason' | 'causedBy'>): StepRow {
   const id = rows.length + 1;
-  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, ...data };
+  return { id, runId: 1, profile: 'p1', summary: null, choice: null, comment: null, endedAt: null, answeredQuestionId: null, decisionAnswerId: null, pushCheck: null, pushTold: false, pushBase: null, files: null, ...data };
 }
 
 function apply(rows: StepRow[], actions: StepAction[]): StepRow[] {

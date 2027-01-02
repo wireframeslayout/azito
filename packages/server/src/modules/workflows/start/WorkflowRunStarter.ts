@@ -1,3 +1,4 @@
+import type { SqliteDatabase } from '../../../shared/db/Database';
 import { createHash } from 'crypto';
 import type { BatchCandidate, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from '@azito/contract';
 import { batchProgress, type BatchProgressDeps } from '../batch/batchProgress';
@@ -37,6 +38,7 @@ import { isRunStoppedByPerson } from '../../../shared/db/stoppedByPerson';
 
 export interface WorkflowRunStarterDeps extends Omit<RunTargetDeps, 'runs'>, SnapshotSourceDeps {
   threads: Pick<SqliteThreadRepository, 'find'> & BatchCandidateDeps['threads'];
+  db: SqliteDatabase;
   /** Folders being removed. */
   folders: { assertStays(serverName: string, folder: string): void };
   tasks: Pick<ITaskRepository, 'findThreadTask'>;

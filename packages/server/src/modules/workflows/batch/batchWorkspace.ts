@@ -1,5 +1,6 @@
 import { hostPathFor } from '@azito/shared';
 import type { RunRef } from '../../runs/Run';
+import { parsePorcelainStatus } from '../../git/porcelainStatus';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { IServerRepository } from '../../servers/Server';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
@@ -23,7 +24,7 @@ export interface BatchWorkspace {
   /** Whether `commit` is in the history of `of`, in the parent run's worktree. Rejects when that cannot be read. */
   contains(run: RunRef, target: RunTarget, commit: string, of: string): Promise<boolean>;
   /** What a worktree is at. */
-  state(serverName: string, path: string): Promise<{ branch: string; head: string; uncommittedFiles: number }>;
+  state(serverName: string, path: string): Promise<{ branch: string; head: string; uncommittedFiles: number; untracked: string[] }>;
   folderExists(serverName: string, path: string): Promise<boolean>;
   /** The folder a new worktree of the thread would take, when something is there already; else null. */
   takenPlace(target: RunTarget, threadId: number): Promise<string | null>;
@@ -68,9 +69,10 @@ export function createBatchWorkspace(
     return result.stdout;
   };
   const headOf = async (serverName: string, path: string): Promise<string> => (await git(serverName, path, ['rev-parse', '--verify', 'HEAD'])).trim();
-  const uncommittedFiles = async (serverName: string, path: string): Promise<number> => (
-    (await git(serverName, path, ['status', '--porcelain', '--untracked-files=all'])).split('\n').filter((line) => line !== '').length
+  const status = async (serverName: string, path: string) => (
+    parsePorcelainStatus(await git(serverName, path, ['status', '--porcelain', '-z', '--untracked-files=all']))
   );
+  const uncommittedFiles = async (serverName: string, path: string): Promise<number> => (await status(serverName, path)).length;
   /** `HEAD`, which no branch can be named, when none is checked out. */
   const branchOf = async (serverName: string, path: string): Promise<string> => {
     const result = await runGit(transportOf(serverName), path, ['symbolic-ref', '--quiet', 'HEAD']);
@@ -97,11 +99,11 @@ export function createBatchWorkspace(
       return result.exitCode === 0;
     },
     async state(serverName, path) {
-      return {
-        branch: await branchOf(serverName, path),
-        head: await headOf(serverName, path),
-        uncommittedFiles: await uncommittedFiles(serverName, path),
-      };
+      const branch = await branchOf(serverName, path);
+      const head = await headOf(serverName, path);
+      const entries = await status(serverName, path);
+      const untracked = entries.filter((entry) => entry.untracked).map((entry) => entry.path);
+      return { branch, head, uncommittedFiles: entries.length, untracked };
     },
     folderExists: async (serverName, path) => await transportOf(serverName).files().stat(path) !== null,
     async takenPlace(target, threadId) {

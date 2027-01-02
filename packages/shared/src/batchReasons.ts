@@ -15,6 +15,7 @@ export const BATCH_MERGE_CHECKS = [
   'would_overwrite', 'identity_missing', 'unsupported_branch_name', 'parent_moved', 'merge_leftovers', 'server_unsupported',
   'worktree_missing', 'sub_worktree_missing', 'branch_changed', 'sub_branch_changed', 'operation_in_progress',
   'sub_operation_in_progress', 'parent_uncommitted', 'sub_not_done', 'sub_uncommitted', 'sub_changed', 'fix_without_merge',
+  'fix_blocked_by_untracked',
   'merge_unexpected', 'merge_failed', 'merge_refused', 'merge_timeout', 'merge_left_in_progress', 'abort_failed',
   'carried_missing', 'carried_unreadable',
 ] as const;

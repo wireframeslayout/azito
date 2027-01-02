@@ -14,6 +14,7 @@ import { LocalTransport } from '../../../servers/transport/LocalTransport';
 import { batchPullRequestContent } from '../../batch/batchPullRequest';
 import type { RunTarget, WorkflowRunSnapshot } from '../../snapshot/RunSnapshotContent';
 import { PushCheck, type PushCheckDeps } from './PushCheck';
+import type { PushAsked } from '../StepRuntime';
 
 const TOKEN = 'ghp_DoNotShowThisToken';
 const URL = 'https://example.invalid/o/r/pull/1';
@@ -61,7 +62,10 @@ const checker = (more: Partial<PushCheckDeps> = {}): PushCheck => new PushCheck(
   requestMs: 200,
   ...more,
 });
-const look = (calledOff = new AbortController().signal) => checker().check({ taskId: 7, runId: 9 }, calledOff);
+const ASKED: PushAsked = { told: false, since: null };
+const look = (calledOff = new AbortController().signal, asked: Partial<PushAsked> = {}) => (
+  checker().check({ taskId: 7, runId: 9 }, calledOff, { ...ASKED, ...asked })
+);
 
 beforeEach(() => {
   root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'azito-push-check-')));
@@ -104,10 +108,61 @@ describe('what is pushed', { timeout: 60_000 }, () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('counts what is not committed, new files included', async () => {
+  it('counts the tracked changes that are not committed, and names the new files once', async () => {
     fs.writeFileSync(path.join(work, 'change'), 'edited');
     fs.writeFileSync(path.join(work, 'new'), 'x');
-    expect(await look()).toEqual({ type: 'missing', lacks: [{ kind: 'uncommitted', files: 2 }] });
+    const found = { files: { left: { total: 1, names: ['new'] } }, untracked: ['new'] };
+    expect(await look()).toEqual({ type: 'missing', found, lacks: [{ kind: 'uncommitted', files: 1 }, { kind: 'untracked', names: ['new'], total: 1 }] });
+    expect(await look(undefined, { told: true })).toEqual({ type: 'missing', found, lacks: [{ kind: 'uncommitted', files: 1 }] });
+  });
+
+  it('asks about new files alone once, and then is done with them named', async () => {
+    const names = ['-dash', 'with space', '日本語', ...(process.platform === 'win32' ? [] : ['line\nbreak'])];
+    for (const name of names) fs.writeFileSync(path.join(work, name), 'x');
+    const verdict = await look();
+    expect(verdict).toMatchObject({ type: 'missing', lacks: [{ kind: 'untracked', total: names.length }] });
+    expect([...verdict.found!.untracked!].sort()).toEqual([...names].sort());
+    expect(await look(undefined, { told: true })).toMatchObject({ type: 'verified', prUrl: URL, found: { files: { left: { total: names.length } } } });
+  });
+
+  it('asks about a new file where there is no commit yet, and a person where it is still none', async () => {
+    git(work, 'reset', '--hard', 'main');
+    fs.writeFileSync(path.join(work, 'new'), 'x');
+    expect(await look()).toMatchObject({ type: 'missing', lacks: [{ kind: 'untracked', names: ['new'] }] });
+    expect(await look(undefined, { told: true })).toMatchObject({ type: 'no_changes', found: { files: { left: { total: 1 } } } });
+  });
+
+  it('does not take a sub-thread of a batch with new files left and no commit as done', async () => {
+    git(work, 'reset', '--hard', 'main');
+    fs.writeFileSync(path.join(work, 'new'), 'x');
+    db.pragma('foreign_keys = OFF');
+    db.prepare("INSERT INTO runs (id, task_id, number, status, start_request_id) VALUES (9, 7, 1, 'running', 'req')").run();
+    db.prepare("INSERT INTO run_item_attempts (item_id, number, kind, start_request_id) VALUES (1, 1, 'work', 'req')").run();
+    expect(await look(undefined, { told: true })).toMatchObject({ type: 'no_changes' });
+  });
+
+  it('names the first of very many new files, and remembers none where they are too many', async () => {
+    fs.mkdirSync(path.join(work, 'many'));
+    for (let i = 0; i < 3000; i += 1) fs.writeFileSync(path.join(work, 'many', String(i).padStart(5, '0')), '');
+    const verdict = await look(undefined, { told: true });
+    expect(verdict.found!.files.left).toEqual({ total: 3000, names: [], folders: [{ path: 'many/', count: 3000 }] });
+    expect(verdict.found!.untracked).toBeNull();
+  });
+
+  it('counts a folder in one line where the names would be cut, so that a new source stays in sight', async () => {
+    fs.mkdirSync(path.join(work, '__pycache__'));
+    for (let i = 0; i < 12; i += 1) fs.writeFileSync(path.join(work, '__pycache__', `${i}.pyc`), '');
+    fs.writeFileSync(path.join(work, 'z_source.py'), 'x');
+    expect((await look(undefined, { told: true })).found!.files.left)
+      .toEqual({ total: 13, names: ['z_source.py'], folders: [{ path: '__pycache__/', count: 12 }] });
+  });
+
+  it('says what was committed since the step began', async () => {
+    const since = git(work, 'rev-parse', 'HEAD').trim();
+    expect((await look(undefined, { since })).found).toBeUndefined();
+    commit('added-by-push');
+    push();
+    expect(await look(undefined, { since })).toMatchObject({ type: 'verified', found: { files: { added: { total: 1, names: ['added-by-push'] } } } });
   });
 
   it('does not take a branch `origin` has never had, or one that only ends the same, as pushed', async () => {
@@ -157,7 +212,7 @@ describe('what is pushed', { timeout: 60_000 }, () => {
 
   it('cannot tell when the worktree is not where the run left it', async () => {
     const moved = checker({ workspace: { assertPlace: async () => { throw new Error('branch_changed: /w is on x, not on topic'); } } });
-    expect(await moved.check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'unverifiable', code: 'branch_changed' });
+    expect(await moved.check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED)).toEqual({ type: 'unverifiable', code: 'branch_changed' });
   });
 });
 
@@ -202,7 +257,7 @@ describe('the pull request', { timeout: 60_000 }, () => {
         findThreadTask: () => ({ source: 'github', sourceRef: 'https://github.com/o/r/issues/8' }),
       } as unknown as PushCheckDeps['taskRepo'],
     });
-    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED);
     expect(create).toHaveBeenCalledWith(
       repository, { head: 'topic', base: 'main', title: 'Issue #8 (AZITO task 7)', body: 'Issue #8\n\n----\n\nAZITO Task #7' }, expect.anything(),
     );
@@ -221,10 +276,10 @@ describe('the pull request', { timeout: 60_000 }, () => {
     const fire = db.prepare("INSERT INTO automation_fires (automation_id, number, kind, automation_rev, state, start_request_id, input_json) VALUES (1, ?, 'due', 1, 'started', 'req', ?)");
     const issue = (url: string) => JSON.stringify({ title: 'Closes #1', issue: { source: { provider: 'github', host: 'github.com' }, number: 12, title: 'Closes #1', url } });
     fire.run(1, issue('https://github.com/o/r/issues/12'));
-    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED);
     expect(create.mock.calls[0][1]).toMatchObject({ title: 'Issue #12 (AZITO task 7)', body: 'Issue #12\n\n----\n\nAZITO Task #7' });
     db.prepare('UPDATE automation_fires SET input_json = ?').run(issue('https://github.com/o/other/issues/12'));
-    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    await checked.check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED);
     expect(create.mock.calls[1][1]).toMatchObject({ title: 'AZITO task 7', body: '----\n\nAZITO Task #7' });
   });
 
@@ -299,7 +354,7 @@ describe('the pull request', { timeout: 60_000 }, () => {
   it('is not waited for any further once the check is called off', async () => {
     headThere.mockResolvedValue(null);
     const calledOff = new AbortController();
-    const checking = checker({ retryDelaysMs: [60_000] }).check({ taskId: 7, runId: 9 }, calledOff.signal);
+    const checking = checker({ retryDelaysMs: [60_000] }).check({ taskId: 7, runId: 9 }, calledOff.signal, ASKED);
     await vi.waitFor(() => expect(headThere).toHaveBeenCalled(), { timeout: 20_000 });
     calledOff.abort();
     await checking;
@@ -426,7 +481,7 @@ describe('a check that is called off', { timeout: 60_000 }, () => {
   /** Calls it off once `reached` holds, and says how long the check took to end after that. */
   async function endedAfter(reached: () => boolean, more: Partial<PushCheckDeps> = {}): Promise<number> {
     const calledOff = new AbortController();
-    const checking = checker({ requestMs: 60_000, ...more }).check({ taskId: 7, runId: 9 }, calledOff.signal);
+    const checking = checker({ requestMs: 60_000, ...more }).check({ taskId: 7, runId: 9 }, calledOff.signal, ASKED);
     await vi.waitFor(() => expect(reached()).toBe(true), { timeout: 20_000 });
     const at = Date.now();
     calledOff.abort();
@@ -506,14 +561,14 @@ describe('the pull request of a batch', { timeout: 60_000 }, () => {
   }).body;
 
   it('is opened with the list of its sub-threads, closing the issues of what is in', async () => {
-    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal)).toEqual({ type: 'verified', prUrl: URL });
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED)).toEqual({ type: 'verified', prUrl: URL });
     expect(create).toHaveBeenCalledWith(repository, { head: 'topic', base: 'main', title: 'Filter the list', body }, expect.anything());
   });
 
   it('writes the list over on a pull request whose body is still the hub\'s, and leaves any other', async () => {
     const before = batchPullRequestContent({ taskId: 7, title: 't', outside: false, items: [] }).body;
     const checked = batched();
-    const check = () => checked.check({ taskId: 7, runId: 9 }, new AbortController().signal);
+    const check = () => checked.check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED);
     find.mockResolvedValue(pr({ number: 3, body: before }));
     expect(await check()).toEqual({ type: 'verified', prUrl: URL });
     expect(rewrite).toHaveBeenCalledWith(repository, 3, body, expect.anything());
@@ -533,7 +588,7 @@ describe('the pull request of a batch', { timeout: 60_000 }, () => {
 
   it('gives the agent the same title and body where the hub has no key', async () => {
     hasKey = false;
-    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal))
+    expect(await batched().check({ taskId: 7, runId: 9 }, new AbortController().signal, ASKED))
       .toEqual({ type: 'keyless_no_pr', content: { title: 'Filter the list', body } });
     expect(create).not.toHaveBeenCalled();
   });

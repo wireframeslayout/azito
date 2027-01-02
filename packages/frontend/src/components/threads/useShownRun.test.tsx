@@ -128,6 +128,24 @@ it('keeps an earlier run the person chose when the newer one was there already',
   expect(setData).not.toHaveBeenCalled();
 });
 
+it('turns to the newer run when seen again without going back or forward since it was put away', () => {
+  const { setData, at } = comeBackTo(8);
+  // Gone back to while it is looked at: the last movement is a "back" from here on.
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  at({ run: 8, runId: 8, isVisible: false });
+  at({ run: 9, runId: 8, isVisible: false });
+  at({ run: 9, runId: 8, isVisible: true });
+  expect(setData).toHaveBeenCalledWith('workflow:5', { threadId: 5, runId: 9 });
+});
+
+it('keeps the run where it was gone back to after being put away', () => {
+  const { setData, at } = comeBackTo(8);
+  at({ run: 8, runId: 8, isVisible: false });
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  at({ run: 9, runId: 8, isVisible: true });
+  expect(setData).not.toHaveBeenCalled();
+});
+
 // Last: the browser has gone back from here on.
 it('keeps the run of a thread come back to', () => {
   window.dispatchEvent(new PopStateEvent('popstate'));

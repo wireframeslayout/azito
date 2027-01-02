@@ -3,6 +3,7 @@ import { renderSidekickBody } from '../../../sidekicks/renderSidekickBody';
 import { pushPromptTexts } from '../../../prompt/resolveTaskPromptVars';
 import { laneName } from '../laneName';
 import type { PushLack } from '../pushVerdict';
+import { jsonName } from '../stepFiles';
 import type { PreviousResult, RetryCause, StepStart } from '../StepRuntime';
 
 /** Where the step runs: what the snapshot cannot say. */
@@ -46,9 +47,18 @@ const EVALUATE_RULE = 'This takes precedence over any instruction above: in this
 const SHARED_FOLDER_RULE = 'Other conversations are reading this same folder at the same time. '
   + 'Avoid what would get in their way, such as rebuilding build output.';
 
+/** Said also where the skill says nothing of it: a file nobody has looked at is not to reach the repository. */
+const PUSH_RULE = 'Commit only what is part of the work. The push script commits the changes of tracked files and what you have '
+  + '`git add`ed, not other new files: name each new file that belongs to the work with `git add -- <path>` first, and do not '
+  + 'use `git add -A` or `git add .`. Do not delete or ignore what you leave out. If `AZITO_COMMIT_TRACKED_ONLY` is not set '
+  + 'in your shell, set it to `1` when you run the script.';
+
 function stepRules(step: StepStart): string | null {
   const readOnly = step.choices === null ? READ_ONLY_RULE : EVALUATE_RULE;
-  const rules = [step.writes ? null : readOnly, step.lanes > 1 || step.parallel ? SHARED_FOLDER_RULE : null].filter((rule) => rule !== null);
+  const rules = [
+    step.writes ? null : readOnly, step.lanes > 1 || step.parallel ? SHARED_FOLDER_RULE : null,
+    step.verify === 'push' ? PUSH_RULE : null,
+  ].filter((rule) => rule !== null);
   return rules.length === 0 ? null : ['## Rules of this step', '', ...rules.map((rule) => `- ${rule}`)].join('\n');
 }
 
@@ -162,12 +172,29 @@ function givenContent(lacks: readonly PushLack[]): string[] {
 }
 
 const LACK_TEXT: Record<PushLack['kind'], (lack: PushLack) => string> = {
-  uncommitted: (lack) => `${(lack as { files: number }).files} file(s) in the worktree are not committed.`,
+  uncommitted: (lack) => `${(lack as { files: number }).files} tracked file(s) with changes are not committed.`,
+  untracked: (lack) => `${(lack as { total: number }).total} new file(s) are not tracked by git, and are in no commit (listed below). `
+    + 'Decide for each: if it is part of the work, `git add -- <path>` it, commit and push; if it is not, leave it where it is '
+    + '(do not delete it) and say in your summary which you left and why.',
   not_pushed: () => 'The commit checked out is not the one `origin` has for the work branch: push it. If `origin` is ahead, '
     + 'take its commits in first. Do not force-push.',
   no_pr: () => 'No open pull request of the work branch was found, and the hub has no key to open one with, whatever the '
     + 'instructions above say about who opens it: make sure one is open (for example with `gh pr create`, or `glab mr create`).',
 };
+
+/** A longer name is not worth its room in a message. */
+const TOLD_NAME = 1000;
+
+function newFiles(lacks: readonly PushLack[]): string[] {
+  const lack = lacks.find((each) => each.kind === 'untracked');
+  if (!lack) return [];
+  const more = lack.total - lack.names.length;
+  const lines = [
+    ...lack.names.map((name) => (name.length > TOLD_NAME ? '(a name too long to list: `git status` shows it)' : jsonName(name))),
+    ...(more > 0 ? [`and ${more} more (\`git status\` lists them)`] : []),
+  ];
+  return [dataBlock('New files that are not committed', lines, 'are names of files, written as JSON strings'), ''];
+}
 
 /** What is said when the hub looked and the push of the step is not done. */
 export function pushMissingMessage(lacks: readonly PushLack[], code: string): string {
@@ -176,6 +203,7 @@ export function pushMissingMessage(lacks: readonly PushLack[], code: string): st
     '',
     ...lacks.map((lack) => `- ${LACK_TEXT[lack.kind](lack)}`),
     '',
+    ...newFiles(lacks),
     ...givenContent(lacks),
     `Finish it, then report the step with ${reportWith(code)}.`,
   ].join('\n');
