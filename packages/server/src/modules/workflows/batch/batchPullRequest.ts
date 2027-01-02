@@ -17,6 +17,8 @@ export interface BatchPullItem {
   reason: string | null;
   /** The issue of this repository the sub-thread was made from; null where there is none. */
   issueNumber: number | null;
+  /** How many untracked files its push left out. Their names may be someone else's words, and stay out of the body. */
+  leftFiles: number;
 }
 
 export interface BatchPullSource {
@@ -46,10 +48,11 @@ function reasonCode(reason: string): string {
   return (first === 'merge_check' || first === 'resume_changed') && second !== undefined ? `${first}: ${second}` : first;
 }
 
-function lineOf({ threadId, title, skipped, reason }: BatchPullItem): string {
+function lineOf({ threadId, title, skipped, reason, leftFiles }: BatchPullItem): string {
   const why = skipped && reason !== null ? ` — ${codeSpan(reasonCode(reason))}` : '';
   // Not `#12`, which a forge reads as an issue of its own.
-  return `- Thread ${threadId}: ${codeSpan(plain(title, ITEM_TITLE_MAX) || '(no title)')}${why}`;
+  const left = !skipped && leftFiles > 0 ? ` (${leftFiles} file(s) not committed)` : '';
+  return `- Thread ${threadId}: ${codeSpan(plain(title, ITEM_TITLE_MAX) || '(no title)')}${why}${left}`;
 }
 
 function listWithin(items: readonly BatchPullItem[], room: number): string[] {

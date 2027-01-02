@@ -186,8 +186,9 @@ export const stepFilesSchema = z.object({
   left: fileListSchema.optional(),
   /** What the commits made during the push step changed. */
   added: fileListSchema.optional(),
-  /** What a step that was not to change files found changed. `remembered`: false when there are too many to be kept. */
-  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, remembered: z.boolean(), approved: z.boolean().optional() }).optional(),
+  /** What a step that was not to change files found changed, the `newFiles` of it first. `remembered`: false when not all
+   * the new ones can be kept. */
+  changed: fileListSchema.extend({ branch: movedSchema, head: movedSchema, newFiles: z.number(), remembered: z.boolean(), approved: z.boolean().optional() }).optional(),
   /** Untracked files a person had approved, which changed again; nothing waits for this. */
   changedAgain: fileListSchema.optional(),
 });
@@ -208,6 +209,8 @@ const batchItemProgressSchema = z.object({
   /** The sub-thread's run of the latest attempt. */
   run: z.object({ id: z.number(), number: z.number() }).nullable(),
   mergedCommit: z.string().nullable(),
+  /** The untracked files its push left out of what is taken in: how many, and the first of them. */
+  left: fileListSchema.nullable(),
   /** The step the sub-thread's run is at, while it is carried out; null where none can be told. */
   current: z.object({ label: z.string(), status: z.enum(['running', 'confirm']) }).nullable(),
   /** A run asked for it is not known to have stopped, though nothing of it should be going on. */

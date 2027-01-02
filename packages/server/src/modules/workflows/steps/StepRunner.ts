@@ -10,7 +10,7 @@ import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotC
 import { applyDecision, type SendBack } from './applyDecision';
 import { approval, canRecheck, pushes, type ConfirmDecision } from './approval';
 import { PushChecks } from './PushChecks';
-import { decidePush, type PushDecision, type PushFound, type PushLack } from './pushVerdict';
+import { decidePush, type PushDecision, type PushLack, type PushVerdict } from './pushVerdict';
 import { setRunPullRequest } from './recordPullRequest';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
@@ -72,6 +72,15 @@ interface TreeLook {
 function filesOfLook(look: TreeLook | null): StepRowChange {
   const report = look?.report;
   return report && Object.keys(report.files).length > 0 ? { files: report.files, untrackedFiles: report.untracked } : {};
+}
+
+/**
+ * What a look at a push has to say of files: what it did not come across is not there. One that could not tell leaves what
+ * was there.
+ */
+function filesOfCheck(verdict: PushVerdict): StepRowChange {
+  if (verdict.found) return { files: verdict.found.files, untrackedFiles: verdict.found.untracked };
+  return verdict.type === 'unverifiable' ? {} : { files: null, untrackedFiles: null };
 }
 
 /** Marks what a person approves as seen by them: its untracked files do not stop the run again. */
@@ -632,10 +641,14 @@ export class StepRunner {
         const decided = decidePush(verdict, row.pushTold);
         if (decided.type === 'tell') {
           lacks = decided.lacks;
-          return () => [];
+          // Written before it is said: a conversation that is lost then takes no name with it.
+          return () => {
+            this.rows.update(stepRowId, filesOfCheck(verdict));
+            return [];
+          };
         }
         await this.runtime.ending(run, stepRowId);
-        return () => this.recordCheck(run, stepRowId, decided, verdict.found);
+        return () => this.recordCheck(run, stepRowId, decided, filesOfCheck(verdict));
       });
       const toTell = lacks as PushLack[] | null;
       if (toTell) await this.handOver(run, stepRowId, 'push_tell_failed', () => this.runtime.tellMissing(stepRowId, toTell), null);
@@ -652,11 +665,10 @@ export class StepRunner {
   }
 
   private recordCheck(
-    run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>, found: PushFound | undefined,
+    run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>, files: StepRowChange,
   ): PartnerStart[] {
     const row = this.rows.get(stepRowId);
     if (row?.state !== 'running') return [];
-    const files = found && { files: found.files, untrackedFiles: found.untracked };
     if (decided.type === 'ask') {
       this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null, ...files });
       return this.advance(run);

@@ -1,10 +1,11 @@
+import { writeStepsRun } from '../../../runs/runWrite';
 import type { SqliteDatabase } from '../../../../shared/db/Database';
 import { KeyedMutex } from '../../../../shared/keyedMutex';
 import type { GitDiffService } from '../../../git/GitDiffService';
 import type { TreeChanges, TreeState } from '../../../git/readTreeState';
 import type { RunRef } from '../../../runs/Run';
 import type { IServerRepository, ServerConfig } from '../../../servers/Server';
-import { approvedFiles, fileList, remembered, REMEMBERED_FILES, SHOWN_FILES, visibleName } from '../stepFiles';
+import { approvedFiles, fileList, forgetApproved, remembered, REMEMBERED_FILES, SHOWN_FILES, shortName, visibleName } from '../stepFiles';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { TreeReport } from '../StepRuntime';
 import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository';
@@ -12,7 +13,7 @@ import type { SqliteStepSessionRepository } from './SqliteStepSessionRepository'
 export interface ReadOnlyGuardDeps {
   db: SqliteDatabase;
   rows: Pick<SqliteStepSessionRepository, 'get'>;
-  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
+  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges' | 'getTrackedEver'>;
   serverRepo: Pick<IServerRepository, 'findByName'>;
   warn(message: string): void;
 }
@@ -34,13 +35,14 @@ function reportOf({ files, untrackedFiles, branch, head }: TreeChanges, approved
   const changedAgain = again.length > 0 ? { changedAgain: fileList(again) } : {};
   if (rest.length === 0 && branch === null && head === null) return { reason: null, files: changedAgain, untracked: null };
   const newFiles = rest.filter((path) => untracked.has(path));
-  const kept = remembered(newFiles);
+  // Only what is read in full where it is approved is remembered: the new files stand first, and none is cut.
+  const kept = remembered(newFiles.filter((path) => shortName(path) === path));
   const changed = {
-    // All that can be approved is to be seen where it is approved.
-    ...fileList(rest, kept === null ? SHOWN_FILES : REMEMBERED_FILES),
+    ...fileList([...newFiles, ...rest.filter((path) => !untracked.has(path))], kept === null ? SHOWN_FILES : REMEMBERED_FILES),
     branch,
     head: head && { from: head.from?.slice(0, 7) ?? null, to: head.to?.slice(0, 7) ?? null },
-    remembered: kept !== null,
+    newFiles: newFiles.length,
+    remembered: kept?.length === newFiles.length,
   };
   return { reason: 'read_only_changed', files: { changed, ...changedAgain }, untracked: kept };
 }
@@ -76,14 +78,24 @@ export class ReadOnlyGuard {
         if ((this.deps.rows.get(stepRowId)?.commandId ?? null) === null) return null;
         return cannotTell(new Error('始める前の状態がありません'));
       }
+      const approved = await this.stillApproved(run, this.server(baseline.serverName), baseline.cwd);
       const changes = await this.deps.git.getTreeChanges(this.server(baseline.serverName), baseline.cwd, baseline.state, calledOff);
       if (changes === null) return null;
       // The names are for the person who decides; the log gets how many.
       this.deps.warn(`[steps] run ${run.runId}: the worktree changed during a read-only step (${changes.files.length} files)`);
-      return reportOf(changes, approvedFiles(this.deps.db, run.runId));
+      return reportOf(changes, approved);
     } catch (err) {
       return cannotTell(err);
     }
+  }
+
+  /** The approved new files that git has never had: one it had once needs a new approval. */
+  private async stillApproved(run: RunRef, server: ServerConfig, cwd: string): Promise<Set<string>> {
+    const approved = approvedFiles(this.deps.db, run.runId);
+    if (approved.size === 0) return approved;
+    const tracked = await this.deps.git.getTrackedEver(server, cwd, [...approved]);
+    if (tracked.size > 0) writeStepsRun(this.deps.db, run, () => forgetApproved(this.deps.db, run.runId, tracked));
+    return new Set([...approved].filter((path) => !tracked.has(path)));
   }
 
   async treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null> {

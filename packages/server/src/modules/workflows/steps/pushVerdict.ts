@@ -42,9 +42,9 @@ export type PushDecision =
   | { type: 'tell'; lacks: PushLack[] }
   | { type: 'ask'; reason: string };
 
-const LACK_REASON: Record<PushLack['kind'], (lack: PushLack) => string> = {
+/** `untracked` is not among them: it is only ever told, and a person is not asked about it as a lack. */
+const LACK_REASON: Record<Exclude<PushLack['kind'], 'untracked'>, (lack: PushLack) => string> = {
   uncommitted: (lack) => `push_uncommitted: ${(lack as { files: number }).files}`,
-  untracked: (lack) => `push_untracked: ${(lack as { total: number }).total}`,
   not_pushed: () => 'push_not_pushed',
   no_pr: () => 'push_no_pr',
 };
@@ -61,11 +61,11 @@ export function decidePush(verdict: PushVerdict, told: boolean): PushDecision {
         : { type: 'tell', lacks: [{ kind: 'no_pr', content: verdict.content }] };
     case 'missing':
       return told
-        ? { type: 'ask', reason: verdict.lacks.map((lack) => LACK_REASON[lack.kind](lack)).join('; ') }
+        ? { type: 'ask', reason: verdict.lacks.flatMap((lack) => (lack.kind === 'untracked' ? [] : [LACK_REASON[lack.kind](lack)])).join('; ') }
         : { type: 'tell', lacks: verdict.lacks };
     case 'no_changes': {
       const left = verdict.found?.files.left?.total;
-      return { type: 'ask', reason: left ? `push_no_changes; push_untracked: ${left}` : 'push_no_changes' };
+      return { type: 'ask', reason: left ? `push_only_new_files: ${left}` : 'push_no_changes' };
     }
     case 'unverifiable':
       return { type: 'ask', reason: `push_unverifiable: ${verdict.code}` };

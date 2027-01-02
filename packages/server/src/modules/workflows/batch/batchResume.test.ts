@@ -170,6 +170,25 @@ describe('going on from a batch that was stopped', { timeout: 180_000 }, () => {
     expect(itemOf(run, a)).toMatchObject({ state: 'done', reason: null });
   });
 
+  it('says on the parent what a sub-thread left out, on its item, in the step\'s summary, and once carried over', async () => {
+    const parent = newThread();
+    const a = sub(parent, 'a');
+    const run = await begin(parent, [listed(a)], 'new');
+    const dir = await atWork(a);
+    write(dir, 'new_source.py', 'x');
+    commit(dir, { 'a.txt': 'a\n' });
+    leftBy(a, ['new_source.py']);
+    await finish(a);
+    await parentIs(run, 'done');
+    const left = { total: 1, names: ['new_source.py'] };
+    const itemsShown = () => starter.progress(parent, run.runId).steps[0].items!;
+    expect(itemsShown()[0].left).toEqual(left);
+    expect(starter.progress(parent, run.runId).steps[0].partners[0].summary).toContain('1 file(s) not committed: "new_source.py"');
+    const again = await begin(parent, [listed(a)]);
+    await parentIs(again, 'done');
+    expect(starter.progress(parent, again.runId).steps[0].items![0]).toMatchObject({ state: 'carried', left });
+  });
+
   it('has the person choose for a sub-thread that has been run by itself since', async () => {
     const { parent, a } = await takenIn();
     await alone(a, { 'later.txt': 'later\n' }, 'continue');

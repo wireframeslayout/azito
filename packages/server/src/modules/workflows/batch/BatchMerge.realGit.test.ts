@@ -46,6 +46,7 @@ async function ready(childFiles: Record<string, string> = { 'child.txt': 'child\
     },
     inspect: (subject) => real.inspect(subject),
     parentInOperation: (runId) => real.parentInOperation(runId),
+    blockingUntracked: (runId, commit) => real.blockingUntracked(runId, commit),
   };
   assembleWithGit(port);
   const thread = newThread();

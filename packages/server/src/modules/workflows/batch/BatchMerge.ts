@@ -10,7 +10,7 @@ import type { IServerTransport } from '../../servers/transport/ServerTransport';
 import type { TransportFactory } from '../../servers/transport/TransportFactory';
 import type { MergePort, MergeResult, MergeSubject } from './MergePort';
 import { runPlace, type RunPlace } from './mergePlaces';
-import { acceptedFiles, SHOWN_FILES, visibleName } from '../steps/stepFiles';
+import { acceptedFiles, namesInReason } from '../steps/stepFiles';
 import { SqliteRunItemRepository, type RunAttempt } from './SqliteRunItemRepository';
 
 /** How long one merge may take before its git is stopped. */
@@ -50,11 +50,6 @@ interface Folder {
   git: GitMerge;
 }
 
-const named = (files: readonly string[]): string => {
-  const names = files.slice(0, SHOWN_FILES).map(visibleName).join(', ');
-  return files.length > SHOWN_FILES ? `${names} (+${files.length - SHOWN_FILES})` : names;
-};
-
 /** Merges a sub-thread's work into the parent's branch with git, on the hub's own machine. */
 export class BatchMerge implements MergePort {
   private readonly items: SqliteRunItemRepository;
@@ -71,10 +66,10 @@ export class BatchMerge implements MergePort {
       const from = await this.subCommit(subject.childRunId);
       const head = await this.readyParent(parent, subject.itemId);
       // A person who asks again may have resolved it another way: the merge itself then says.
-      if (attempt.kind === 'fix' && !attempt.remergeAsked) await this.assertResolved(parent, attempt, from);
+      if (attempt.kind === 'fix' && !attempt.remergeAsked) await this.assertResolved(parent, attempt, subject.childRunId, from);
       if (await parent.git.isAncestor(from, head)) return { type: 'merged', commit: head, note: 'no_changes' };
       const risk = await parent.git.atRisk(head, from);
-      if (risk.length > 0) throw new Check(`would_overwrite: ${named(risk)}`);
+      if (risk.length > 0) throw new Check(`would_overwrite: ${namesInReason(risk)}`);
       const identity = await missingGitIdentity(parent.transport, parent.path, this.deps.hubGitIdentity);
       if (identity === null) throw new Check('identity_missing');
       // `-c` cuts a key at its first `=`.
@@ -134,7 +129,7 @@ export class BatchMerge implements MergePort {
 
   private async assertNothingLeft({ git }: Folder, into: string, from: string): Promise<void> {
     const left = await git.untrackedAtRisk(into, from);
-    if (left.length > 0) throw new Check(`merge_leftovers: ${named(left)}`);
+    if (left.length > 0) throw new Check(`merge_leftovers: ${namesInReason(left)}`);
   }
 
   private transportOf({ serverName }: RunPlace): IServerTransport {
@@ -165,7 +160,7 @@ export class BatchMerge implements MergePort {
 
   private async assertUnchanged({ git }: Folder): Promise<void> {
     const changed = await git.trackedChanges();
-    if (changed.length > 0) throw new Check(`parent_uncommitted: ${named(changed)}`);
+    if (changed.length > 0) throw new Check(`parent_uncommitted: ${namesInReason(changed)}`);
   }
 
   /** The commit of the sub-thread that is to be taken in, read once. */
@@ -179,7 +174,7 @@ export class BatchMerge implements MergePort {
     const accepted = acceptedFiles(this.deps.db, childRunId);
     const uncommitted = (await sub.git.uncommitted())
       .filter((entry) => !(entry.untracked && accepted.has(entry.path))).map((entry) => entry.path);
-    if (uncommitted.length > 0) throw new Check(`sub_uncommitted: ${named(uncommitted)}`);
+    if (uncommitted.length > 0) throw new Check(`sub_uncommitted: ${namesInReason(uncommitted)}`);
     return sub.git.tip(sub.branch);
   }
 
@@ -201,9 +196,23 @@ export class BatchMerge implements MergePort {
     return head;
   }
 
-  private async assertResolved(parent: Folder, fix: RunAttempt, from: string): Promise<void> {
+  private async assertResolved(parent: Folder, fix: RunAttempt, childRunId: number, from: string): Promise<void> {
     const conflicted = this.items.attempts(fix.itemId)[fix.number - 2];
-    if (!await parent.git.isAncestor(conflicted.mergeInto!, from)) throw new Check(`fix_without_merge: ${conflicted.mergeInto}`);
+    const into = conflicted.mergeInto!;
+    if (await parent.git.isAncestor(into, from)) return;
+    const blocking = await this.blockingUntracked(childRunId, into);
+    if (blocking.length > 0) throw new Check(`fix_blocked_by_untracked: ${namesInReason(blocking)}`);
+    throw new Check(`fix_without_merge: ${into}`);
+  }
+
+  async blockingUntracked(childRunId: number, commit: string): Promise<string[]> {
+    try {
+      const sub = await this.folder(runPlace(this.deps.db, childRunId), 'sub_');
+      return await sub.git.untrackedAtRisk(await sub.git.head(), commit);
+    } catch (err) {
+      this.deps.warn(`[batch] what lies in the way of run ${childRunId} could not be read: ${redactGitUrlCredentials(err instanceof Error ? err.message : String(err))}`);
+      return [];
+    }
   }
 
   private async run(parent: Folder, identity: Array<{ key: string; value: string }>, into: string, from: string): Promise<MergeResult> {
@@ -244,9 +253,9 @@ export class BatchMerge implements MergePort {
     if (operation !== null && operation !== 'index_locked') notes.push(`operation_in_progress: ${operation}`);
     if (await git.head() !== into) notes.push('parent_moved');
     const changed = await git.trackedChanges();
-    if (changed.length > 0) notes.push(`parent_uncommitted: ${named(changed)}`);
+    if (changed.length > 0) notes.push(`parent_uncommitted: ${namesInReason(changed)}`);
     const left = await git.untrackedAtRisk(into, from);
-    if (left.length > 0) notes.push(`merge_leftovers: ${named(left)}`);
+    if (left.length > 0) notes.push(`merge_leftovers: ${namesInReason(left)}`);
     return new Check(notes.length === 0 ? 'merge_timeout' : `merge_timeout: ${notes.join('. ')}`);
   }
 
@@ -257,10 +266,10 @@ export class BatchMerge implements MergePort {
       this.deps.warn(`[batch] git merge --abort in ${parent.path} failed: ${redactGitUrlCredentials(err instanceof Error ? err.message : String(err))}`);
     }
     // Said apart from the rest: the folder is in the middle of the merge until a person ends it.
-    if (await parent.git.mergeHead() !== null) throw new Check(`merge_left_in_progress: git could not take its merge back, which is unfinished in the parent's folder (${named(files)})`);
+    if (await parent.git.mergeHead() !== null) throw new Check(`merge_left_in_progress: git could not take its merge back, which is unfinished in the parent's folder (${namesInReason(files)})`);
     const back = await parent.git.head() === into && await parent.git.operation() === null
       && (await parent.git.trackedChanges()).length === 0;
-    if (!back) throw new Check(`abort_failed: ${named(files)}`);
+    if (!back) throw new Check(`abort_failed: ${namesInReason(files)}`);
     return { type: 'conflict', files };
   }
 }

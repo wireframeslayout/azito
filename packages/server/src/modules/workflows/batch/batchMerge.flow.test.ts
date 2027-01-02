@@ -350,6 +350,7 @@ describe('a hub that goes away while it merges', { timeout: 180_000 }, () => {
       },
       inspect: (subject) => real.inspect(subject),
       parentInOperation: (runId) => real.parentInOperation(runId),
+      blockingUntracked: (runId, commit) => real.blockingUntracked(runId, commit),
     };
     assembleWithGit(port);
     return () => reached;

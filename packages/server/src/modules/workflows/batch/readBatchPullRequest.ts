@@ -1,3 +1,4 @@
+import { leftOfWorktree } from '../steps/stepFiles';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import type { ProjectRepository, ProjectRepositoryWithToken } from '../../projects/Project';
 import type { RunRef } from '../../runs/Run';
@@ -20,7 +21,9 @@ export function readBatchPullRequest(
   const row = step && new SqliteRunStepRepository(db).list(run.runId).filter((each) => each.stepId === step.id).at(-1);
   if (row?.state !== 'done') return null;
   const titles = new Map(snapshot.batch!.items.map((item) => [item.threadId, item.title]));
-  const items = new SqliteRunItemRepository(db).list(row.id).map((item) => {
+  const runItems = new SqliteRunItemRepository(db);
+  const items = runItems.list(row.id).map((item) => {
+    const childRunId = runItems.latestAttempt(runItems.origin(item.id))?.childRunId;
     const task = taskRepo.findThreadTask(item.threadId);
     return {
       threadId: item.threadId,
@@ -28,6 +31,7 @@ export function readBatchPullRequest(
       skipped: item.state === 'skipped',
       reason: item.reason,
       issueNumber: task ? issueNumberIn(task, repository, repositories) : null,
+      leftFiles: childRunId ? leftOfWorktree(db, childRunId)?.total ?? 0 : 0,
     };
   });
   return batchPullRequestContent({

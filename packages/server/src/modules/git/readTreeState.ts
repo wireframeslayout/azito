@@ -198,7 +198,12 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     git.git(...QUOTED, 'status', '--porcelain=v2', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
   );
   const flagged = await flaggedFiles(reader, git, dirPath);
-  const listed = new Map<string, Listed>(lines(status).map(parseStatusLine).map((entry) => [entry.name.text, entry]));
+  const listed = new Map<string, Listed>();
+  for (const entry of lines(status).map(parseStatusLine)) {
+    // A path taken out of the index and still there is both a tracked change and a new file: neither is to be lost.
+    const known = listed.get(entry.name.text);
+    listed.set(entry.name.text, known ? { name: entry.name, said: `${known.said} ${entry.said}` } : entry);
+  }
   for (const { name, said } of flagged.present) {
     const known = listed.get(name.text);
     listed.set(name.text, { name, said: known ? `${known.said} ${said}` : said });
@@ -260,7 +265,7 @@ export async function treeChangesSince(reader: TreeReader, before: TreeState): P
   if (files.size === 0 && branch === null && head === null) return null;
   const sorted = [...files].sort();
   const untrackedFiles = sorted.filter((path) => (
-    is.has(path) ? UNTRACKED_FILE.test(is.get(path)!) : UNTRACKED_FILE.test(was.get(path) ?? '') && !committed.includes(path)
+    !committed.includes(path) && UNTRACKED_FILE.test(is.get(path) ?? was.get(path) ?? '')
   ));
   return { files: sorted, untrackedFiles, branch, head };
 }

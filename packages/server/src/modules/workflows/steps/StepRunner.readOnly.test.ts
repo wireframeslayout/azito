@@ -142,4 +142,29 @@ describe('a file a person approved in a read-only step', { timeout: 60_000 }, ()
     await end('check');
     expect(filesOf('check').changed.names).toEqual(['.coverage/inside']);
   });
+
+  it('stops the run when a file that was committed since is taken out of the index again', async () => {
+    await approvedLeftovers();
+    git('add', '--', '.coverage');
+    git('commit', '-qm', 'track it');
+    await writeStepEnds();
+    git('rm', '-q', '--cached', '.coverage');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'confirm', reason: 'read_only_changed' });
+    expect(filesOf('check').changed.names).toContain('.coverage');
+  });
+
+  it('takes a path that was ever committed off the approved files, also when it is untracked again', async () => {
+    await approvedLeftovers();
+    git('add', '--', '.coverage');
+    git('commit', '-qm', 'track it');
+    git('rm', '-q', '--cached', '.coverage');
+    git('commit', '-qm', 'untrack it');
+    await writeStepEnds();
+    write('.coverage', 'changed');
+    await end('check');
+    expect(rowOf('check')).toMatchObject({ state: 'confirm', reason: 'read_only_changed' });
+    const stored = db.prepare("SELECT untracked_files AS names FROM run_steps WHERE step_id = 'review'").get() as { names: string };
+    expect(JSON.parse(stored.names)).toEqual(['cache/a.pyc']);
+  });
 });

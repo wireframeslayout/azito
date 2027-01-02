@@ -3,7 +3,7 @@ import { renderSidekickBody } from '../../../sidekicks/renderSidekickBody';
 import { pushPromptTexts } from '../../../prompt/resolveTaskPromptVars';
 import { laneName } from '../laneName';
 import type { PushLack } from '../pushVerdict';
-import { visibleName } from '../stepFiles';
+import { jsonName } from '../stepFiles';
 import type { PreviousResult, RetryCause, StepStart } from '../StepRuntime';
 
 /** Where the step runs: what the snapshot cannot say. */
@@ -182,11 +182,17 @@ const LACK_TEXT: Record<PushLack['kind'], (lack: PushLack) => string> = {
     + 'instructions above say about who opens it: make sure one is open (for example with `gh pr create`, or `glab mr create`).',
 };
 
+/** A longer name is not worth its room in a message. */
+const TOLD_NAME = 1000;
+
 function newFiles(lacks: readonly PushLack[]): string[] {
   const lack = lacks.find((each) => each.kind === 'untracked');
   if (!lack) return [];
   const more = lack.total - lack.names.length;
-  const lines = [...lack.names.map((name) => JSON.stringify(visibleName(name))), ...(more > 0 ? [`and ${more} more (\`git status\` lists them)`] : [])];
+  const lines = [
+    ...lack.names.map((name) => (name.length > TOLD_NAME ? '(a name too long to list: `git status` shows it)' : jsonName(name))),
+    ...(more > 0 ? [`and ${more} more (\`git status\` lists them)`] : []),
+  ];
   return [dataBlock('New files that are not committed', lines, 'are names of files, written as JSON strings'), ''];
 }
 

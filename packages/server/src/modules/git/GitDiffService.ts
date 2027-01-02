@@ -6,6 +6,7 @@ import { pathApiFor } from '../../shared/os/hostPath';
 import type { CommandResult } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
 import { runGit } from './runGit';
+import { trackedEver } from './trackedEver';
 import { containsTaskWorktreeStatusPath, createTaskWorktreeStatusPathMatcher, normalizeGitPath, resolveGitPath, taskIdOfWorktreePath, type GitTransport } from './gitPath';
 import { parseWorktreePorcelain } from './parseWorktreePorcelain';
 import { parseNumstat, parseStatus } from './parseStat';
@@ -363,6 +364,18 @@ export class GitDiffService {
   /** What differs from `before` in that working tree; null when nothing does. */
   async getTreeChanges(srv: ServerConfig, requestedDirPath: string, before: TreeState, calledOff?: AbortSignal): Promise<TreeChanges | null> {
     return this.readTree(srv, requestedDirPath, calledOff, (reader) => treeChangesSince(reader, before));
+  }
+
+  /** Of `paths`, those git tracks or has had in a commit of that working tree. */
+  async getTrackedEver(srv: ServerConfig, requestedDirPath: string, paths: readonly string[]): Promise<Set<string>> {
+    return this.readTree(srv, requestedDirPath, undefined, ({ root, gitFor }) => {
+      const { git } = gitFor(root);
+      return trackedEver(async (...args) => {
+        const result = await git(...args);
+        assertGitSucceeded(result, `git ${args[1]}`);
+        return result.stdout;
+      }, paths);
+    });
   }
 
   /**

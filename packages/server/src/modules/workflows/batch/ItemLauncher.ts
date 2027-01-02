@@ -1,3 +1,4 @@
+import type { MergePort } from './MergePort';
 import { randomUUID } from 'crypto';
 import type { BatchSubChange } from '@azito/shared';
 import { redactGitUrlCredentials } from '../../git/redactGitUrlCredentials';
@@ -19,6 +20,7 @@ const REFUSALS_BEFORE_ASKING = 3;
 export interface ItemLauncherDeps {
   state: BatchState;
   workspace: BatchWorkspace;
+  merge: Pick<MergePort, 'blockingUntracked'>;
   starter: () => Pick<WorkflowRunStarter, 'startFromSnapshot'>;
   /** Looks at the step's items again. */
   schedule(rowId: number): void;
@@ -202,18 +204,27 @@ export class ItemLauncher {
       if (!previous) throw new Error('worktree_missing: the worktree the attempt was to go on in is not there any more');
       place = { base: branch, continues: { path: previous.path, branch: previous.branch } };
     }
-    const made = childSnapshot(snapshot, asked, place, this.askedOf(snapshot.batch!, asked, attempt));
+    const made = childSnapshot(snapshot, asked, place, await this.askedOf(snapshot.batch!, asked, attempt));
     const { projectId } = state.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id = ?').get(parent.run.taskId) as { projectId: number };
     await starter().startFromSnapshot(item.threadId, {
       snapshot: made, projectId, fingerprint: hashRunSnapshot(made), serverName: made.target.server.name!, requestId: attempt.startRequestId,
     }, beforeCreate);
   }
 
+  /** The untracked files of the sub-thread's folder that taking the parent's commit in would write over. */
+  async blocking(fix: RunAttempt): Promise<string[]> {
+    const conflicted = this.deps.state.items.attempts(fix.itemId)[fix.number - 2];
+    return this.deps.merge.blockingUntracked(conflicted.childRunId!, conflicted.mergeInto!);
+  }
+
   /** Which workflow the attempt's run follows, and what it is asked to do. */
-  private askedOf(batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt): { copy: SnapshotWorkflowCopy; request: string } {
+  private async askedOf(
+    batch: SnapshotBatch, asked: SnapshotBatchItem, attempt: RunAttempt,
+  ): Promise<{ copy: SnapshotWorkflowCopy; request: string }> {
     if (attempt.kind === 'work') return { copy: batch.child, request: asked.request };
     const conflicted = this.deps.state.items.attempts(attempt.itemId)[attempt.number - 2];
-    const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request });
+    const blocking = await this.blocking(attempt);
+    const request = fixRequest({ into: conflicted.mergeInto!, files: conflicted.conflictFiles, request: asked.request, blocking });
     return { copy: batch.fix, request };
   }
 

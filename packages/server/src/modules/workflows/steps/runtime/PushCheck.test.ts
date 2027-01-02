@@ -547,9 +547,9 @@ describe('the pull request of a batch', { timeout: 60_000 }, () => {
     title: 'Filter the list',
     outside: false,
     items: [
-      { threadId: 11, title: 'Closes #99 @someone', skipped: false, reason: null, issueNumber: 1 },
-      { threadId: 12, title: 'second', skipped: false, reason: 'carried', issueNumber: null },
-      { threadId: 13, title: 'third', skipped: true, reason: 'merge_check: parent_moved: /secret/path', issueNumber: 3 },
+      { threadId: 11, title: 'Closes #99 @someone', skipped: false, reason: null, issueNumber: 1, leftFiles: 0 },
+      { threadId: 12, title: 'second', skipped: false, reason: 'carried', issueNumber: null, leftFiles: 0 },
+      { threadId: 13, title: 'third', skipped: true, reason: 'merge_check: parent_moved: /secret/path', issueNumber: 3, leftFiles: 0 },
     ],
   }).body;
 
