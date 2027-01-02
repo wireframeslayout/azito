@@ -96,8 +96,11 @@ export interface TabSetConfig {
 export interface TabSet extends NextTabs {
   open: OpenTab<OpenPlace>;
   canOpen: (place: OpenPlace) => boolean;
-  /** Adds a tab to the right of the tab `anchor` with no one taken away from what they look at (`offerTab`). */
-  offer: <K extends TabKindName>(kind: K, data: TabData[K], anchor: string) => void;
+  /**
+   * Adds a tab to the right of the tab `anchor` with no one taken away from what they look at (`offerTab`). `split` false: no
+   * pane is made for it.
+   */
+  offer: <K extends TabKindName>(kind: K, data: TabData[K], anchor: string, split: boolean) => void;
   /** What the selected tab of the pane last touched counts as watched; null when it cannot be shown. */
   watchedId: string | null;
 }
@@ -262,9 +265,9 @@ export function useTabSet(config: TabSetConfig): TabSet {
     const tab = { key, kind, data, title };
     setState((current) => (side ? openTabBeside(current, tab, side, maxPanes) : openTab(current, tab)));
   }, [canOpen, maxPanes, setState]);
-  const offer = useCallback(<K extends TabKindName>(kind: K, data: TabData[K], anchor: string) => {
+  const offer = useCallback(<K extends TabKindName>(kind: K, data: TabData[K], anchor: string, split: boolean) => {
     const key = (TAB_KINDS[kind] as TabKind<TabData[K]>).idOf(data);
-    setState((current) => offerTab(current, { key, kind, data, title: null }, anchor, maxPanes));
+    setState((current) => offerTab(current, { key, kind, data, title: null }, anchor, split ? maxPanes : 1));
   }, [maxPanes, setState]);
   // A tab that cannot be closed, or holds an edit, is not put out of its place without being asked: the other opens beside it.
   const replace = useCallback(<K extends TabKindName>(replaced: string, kind: K, data: TabData[K], title: string | null = null) => {

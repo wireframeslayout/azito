@@ -28,7 +28,8 @@ test('a to-do is read, copied from, said done, taken back, said done again and f
   await app.getByRole('button', { name: 'スレッドのメニュー' }).click();
   await app.getByRole('menuitem', { name: 'このスレッドのアクション' }).click();
   await app.getByRole('tab', { name: 'ToDo 1' }).click();
-  await app.locator('.action-row-read', { hasText: 'メールを送る' }).click();
+  // The thread behind keeps a list of its own, beside its conversations: the one on screen is meant.
+  await app.locator('.action-row-read', { hasText: 'メールを送る' }).filter({ visible: true }).click();
 
   const detail = app.getByRole('region', { name: '詳細' });
   await detail.getByRole('button', { name: 'コピー' }).click();

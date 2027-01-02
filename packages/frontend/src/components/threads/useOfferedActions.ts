@@ -63,10 +63,11 @@ export function useOfferedActions({ threadId, tabs, conversation, isReady, root 
       const { offer: now, tabs: set, conversation: shown, narrow: isPhone } = latest.current;
       const anchor = `conversations:${threadId}`;
       const layout = set.layout.root;
-      // A phone draws the tabs in one row, and a pane that is there takes a tab without moving anything.
+      // A phone gets no pane made: turned on its side it would show two narrow ones. A pane that is there takes a tab without
+      // moving anything.
       const moves = !isPhone && !neighborPane(layout, findPaneByTab(layout, anchor)!.id, 'right');
       if (moves && (!root.current || isBusy(root.current, shown !== null))) return false;
-      for (const kind of now!.lists) set.offer('thread-actions', { threadId, list: kind }, anchor);
+      for (const kind of now!.lists) set.offer('thread-actions', { threadId, list: kind }, anchor, !isPhone);
       writeOffered(threadId, now!.seen);
       return true;
     };

@@ -201,6 +201,13 @@ describe('what waits in a thread, beside its conversations', () => {
     expect(hub.posts).toHaveLength(1);
   });
 
+  it('only adds to the row of tabs on a phone, which turned on its side shows no second pane', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    await mount();
+    expect(tab(/^Confirm 2/)).toHaveAttribute('aria-selected', 'false');
+    expect(JSON.parse(localStorage.getItem('azito.frame.next.thread.1')!).layout.root.type).toBe('pane');
+  });
+
   it('sends fifty confirmations from beside the conversation, one request each', async () => {
     hub.items = Array.from({ length: 50 }, (_, index) => confirmation(index + 1));
     await mount();

@@ -65,7 +65,7 @@ async function phone(browser: Browser, threadId: number): Promise<Page> {
 }
 
 const bottom = (page: Page, name: string) => page.getByRole('navigation', { name: '下のメニュー' }).getByRole('button', { name: new RegExp(`^${name}`) });
-const listRow = (page: Page, name: string) => page.locator('.action-row-title', { hasText: name });
+const listRow = (page: Page, name: string) => page.locator('.action-row-title', { hasText: name }).filter({ visible: true });
 const detail = (page: Page) => page.getByRole('region', { name: '詳細' });
 const list = (page: Page) => page.getByRole('heading', { level: 2, name: /^アクション/ });
 const threadShown = (page: Page) => page.locator('.thread-header').filter({ visible: true });
@@ -497,7 +497,8 @@ test('lets the list and its head scroll on a phone on its side, a whole row betw
   const page = await phone(browser, thread);
   await page.setViewportSize({ width: 640, height: 360 });
   await toActions(page);
-  const target = page.locator('.action-row', { hasText: '横向き 2' });
+  // The thread behind keeps a list of its own, among its tabs: the one on screen is meant.
+  const target = page.locator('.action-row', { hasText: '横向き 2' }).filter({ visible: true });
   await target.evaluate((row) => row.scrollIntoView({ block: 'center' }));
   expect(await target.evaluate((row) => {
     const box = row.getBoundingClientRect();
@@ -523,7 +524,7 @@ test('ticks a box of a to-do beside its words, and not from the empty end of the
   });
   const page = await phone(browser, id);
   await toActions(page);
-  await page.getByRole('tab', { name: /^ToDo/ }).tap();
+  await page.getByRole('tablist', { name: '確認と ToDo' }).getByRole('tab', { name: /^ToDo/ }).tap();
   await listRow(page, '箱の ToDo').tap();
   const boxes = detail(page).locator('.md-task-box');
   await expect(boxes).toHaveCount(4);

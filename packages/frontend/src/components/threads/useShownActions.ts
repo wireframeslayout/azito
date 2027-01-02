@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { buildGroups, type ListKind } from '../actions/listModel';
 import { useOptionalActionStore, useWaitingList } from '../actions/useWaitingItems';
 import type { TabSet } from '../frame/next/tabs/useNextTabs';
@@ -16,9 +17,10 @@ interface ShownActionsOptions {
 export function useShownActions({ threadId, isRead, tabs, showActions, onActionsShown }: ShownActionsOptions): void {
   const store = useOptionalActionStore();
   const list = useWaitingList();
+  const narrow = useIsMobile();
   useEffect(() => {
     if (!isRead || showActions === undefined || !store || !list) return;
-    tabs.offer('thread-actions', { threadId, list: showActions }, `conversations:${threadId}`);
+    tabs.offer('thread-actions', { threadId, list: showActions }, `conversations:${threadId}`, !narrow);
     tabs.select(`thread-actions:${threadId}:${showActions}`);
     const first = showActions === 'confirm' ? buildGroups(list.items, {}, threadId, 'confirm')[0]?.rows[0].item : undefined;
     if (first) store.requestOpen({ source: first.source, id: first.itemId }, threadId, 'confirm');
