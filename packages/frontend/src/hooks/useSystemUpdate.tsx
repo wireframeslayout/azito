@@ -108,6 +108,8 @@ interface SystemUpdateContextValue {
   channel: 'stable' | 'rc' | null;
   versions: VersionEntry[];
   loadingVersions: boolean;
+  /** Why the version list could not be had, when GitHub limited the request. */
+  versionsError: UpdateStatusResponse['checkError'] | null;
   checkNow: () => void;
   startUpdate: () => Promise<UpdateStartResult>;
   startUpdateToVersion: (version: string) => Promise<UpdateStartResult>;
@@ -130,6 +132,7 @@ export const SystemUpdateContext = createContext<SystemUpdateContextValue>({
   channel: null,
   versions: [],
   loadingVersions: false,
+  versionsError: null,
   checkNow: noop,
   startUpdate: async () => ({ started: false, error: 'not initialized' }),
   startUpdateToVersion: async () => ({ started: false, error: 'not initialized' }),
@@ -154,6 +157,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [dismissedOverlayKey, setDismissedOverlayKey] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionEntry[]>([]);
   const [loadingVersions, setLoadingVersions] = useState(false);
+  const [versionsError, setVersionsError] = useState<UpdateStatusResponse['checkError'] | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [reloadScheduled, setReloadScheduled] = useState(false);
   const [runningVersion, setRunningVersion] = useState<string | null>(null);
@@ -288,7 +292,9 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     setLoadingVersions(true);
     try {
       const result = await callApi('GET /api/system/update/versions');
-      setVersions(result.versions);
+      setVersionsError(result.checkError ?? null);
+      // A refused request says nothing about what is released: the list already shown stays.
+      if (!result.checkError) setVersions(result.versions);
     } catch {
       // Version listing is auxiliary to update status; keep the current list.
     } finally {
@@ -303,6 +309,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       await fetchVersions();
     } else {
       setVersions([]);
+      setVersionsError(null);
     }
   }, [fetchStatus, fetchVersions]);
 
@@ -437,6 +444,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     channel,
     versions,
     loadingVersions,
+    versionsError,
     checkNow,
     startUpdate,
     startUpdateToVersion,

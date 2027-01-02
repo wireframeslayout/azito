@@ -54,7 +54,7 @@ const systemRoutes: FastifyPluginCallback<SystemRouteOptions> = (fastify, opts, 
   });
 
   registerRoute(fastify, 'GET /api/system/update/versions', async () => {
-    return { versions: await systemUpdateService.fetchAvailableVersions() };
+    return systemUpdateService.fetchAvailableVersions();
   });
 
   // ── misao service ──

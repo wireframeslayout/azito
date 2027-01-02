@@ -50,7 +50,7 @@ async function build(started: { started: boolean; error?: string } = { started: 
   };
   const systemUpdateService = {
     getStatus: async () => status, getProgress: () => progress, startUpdate: async () => started,
-    fetchAvailableVersions: async () => versions, clearCache: () => {},
+    fetchAvailableVersions: async () => ({ versions }), clearCache: () => {},
   };
   const channelResolver = { resolveChannel: () => 'rc', updateChannelKind: () => {} };
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService } as never);

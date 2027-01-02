@@ -48,7 +48,7 @@ export interface UpdateStatusResponse {
   missingAsset: string | null;
   /** 稼働検知診断の導線を UI に出してよいか（{@link isDiagnosticsEnabled}）。 */
   diagnosticsEnabled: boolean;
-  checkError?: { code: 'github_rate_limited'; retryAt: string | null };
+  checkError?: UpdateCheckError;
 }
 
 export interface UpdateProgressResponse {
@@ -95,11 +95,16 @@ interface UpdateTarget {
 type TargetResolution =
   | { kind: 'found'; target: UpdateTarget }
   | { kind: 'no-asset'; version: string; missingAsset: string }
-  | { kind: 'failed'; checkError?: { code: 'github_rate_limited'; retryAt: string | null } };
+  | FailedResolution;
 
-const FAILED: TargetResolution = { kind: 'failed' };
+/** GitHub's limit on API requests; `retryAt` is when it said to ask again, null when it did not say. */
+export interface UpdateCheckError { code: 'github_rate_limited'; retryAt: string | null }
 
-function failedResponse(res: Response): TargetResolution {
+type FailedResolution = { kind: 'failed'; checkError?: UpdateCheckError };
+
+const FAILED: FailedResolution = { kind: 'failed' };
+
+function failedResponse(res: Response): FailedResolution {
   const limited = res.status === 429 || (res.status === 403 && (res.headers.has('retry-after') || res.headers.get('x-ratelimit-remaining') === '0'));
   if (!limited) return FAILED;
   const retryAfter = res.headers.get('retry-after');
@@ -201,6 +206,8 @@ function parseChangelog(body: string | null): UpdateCommit[] {
 export class SystemUpdateService {
   private cachedCheck: CachedCheck | null = null;
   private cachedVersions: { fetchedAt: number; versions: VersionEntry[] } | null = null;
+  /** The limit GitHub last reported, until the time it named. Kept over `clearCache`: asking again before then extends it. */
+  private rateLimit: UpdateCheckError | null = null;
   // In-process lock closing the TOCTOU window between reading the on-disk
   // state and writing it: the state file alone isn't enough because two
   // concurrent startUpdate() calls (double-click, two browser tabs) can both
@@ -396,10 +403,20 @@ export class SystemUpdateService {
     return Array.isArray(release.assets) && this.missingAsset(release) === null;
   }
 
+  /** One request to the release API, or why there is none to read. Nothing is sent while a reported limit lasts. */
+  private async askGithub(path: string): Promise<Response | FailedResolution> {
+    if (this.rateLimit?.retryAt && Date.now() < Date.parse(this.rateLimit.retryAt)) return { kind: 'failed', checkError: this.rateLimit };
+    const res = await fetch(`${this.options.githubApiBase}/repos/${path}`, { headers: this.buildGithubHeaders() });
+    if (res.ok) return res;
+    const failure = failedResponse(res);
+    this.rateLimit = failure.checkError ?? null;
+    return failure;
+  }
+
   private async fetchLatestRelease(repo: string): Promise<TargetResolution> {
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases/latest`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return failedResponse(res);
+      const res = await this.askGithub(`${repo}/releases/latest`);
+      if ('kind' in res) return res;
       const release = await res.json() as GithubRelease;
 
       return this.resolveReleaseAssets(release);
@@ -410,8 +427,8 @@ export class SystemUpdateService {
 
   private async fetchLatestPrerelease(repo: string): Promise<TargetResolution> {
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases?per_page=30`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return failedResponse(res);
+      const res = await this.askGithub(`${repo}/releases?per_page=30`);
+      if ('kind' in res) return res;
       const releases = await res.json() as GithubRelease[];
       if (!Array.isArray(releases)) return FAILED;
       const valid = releases
@@ -433,8 +450,8 @@ export class SystemUpdateService {
     assertSupportedHubHost(this.host);
     try {
       const tag = version.startsWith('v') ? version : `v${version}`;
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return failedResponse(res);
+      const res = await this.askGithub(`${repo}/releases/tags/${encodeURIComponent(tag)}`);
+      if ('kind' in res) return res;
       const release = await res.json() as GithubRelease;
       return this.resolveReleaseAssets(release);
     } catch {
@@ -442,18 +459,18 @@ export class SystemUpdateService {
     }
   }
 
-  async fetchAvailableVersions(): Promise<VersionEntry[]> {
-    if (!this.deployModeDetector.canUpdate()) return [];
+  async fetchAvailableVersions(): Promise<{ versions: VersionEntry[]; checkError?: UpdateCheckError }> {
+    if (!this.deployModeDetector.canUpdate()) return { versions: [] };
     if (this.cachedVersions && Date.now() - this.cachedVersions.fetchedAt < CHECK_CACHE_TTL_MS) {
-      return this.cachedVersions.versions;
+      return { versions: this.cachedVersions.versions };
     }
     const repo = this.channelResolver.resolve();
-    if (!repo) return [];
+    if (!repo) return { versions: [] };
     try {
-      const res = await fetch(`${this.options.githubApiBase}/repos/${repo}/releases?per_page=30`, { headers: this.buildGithubHeaders() });
-      if (!res.ok) return [];
+      const res = await this.askGithub(`${repo}/releases?per_page=30`);
+      if ('kind' in res) return { versions: [], ...(res.checkError ? { checkError: res.checkError } : {}) };
       const releases = await res.json() as GithubRelease[];
-      if (!Array.isArray(releases)) return [];
+      if (!Array.isArray(releases)) return { versions: [] };
       const release = getReleaseInfo();
       const currentVersion = release?.version ?? null;
       const versions: VersionEntry[] = [];
@@ -469,9 +486,9 @@ export class SystemUpdateService {
       }
       versions.sort((a, b) => compareVersions(b.version, a.version));
       this.cachedVersions = { fetchedAt: Date.now(), versions };
-      return versions;
+      return { versions };
     } catch {
-      return [];
+      return { versions: [] };
     }
   }
 

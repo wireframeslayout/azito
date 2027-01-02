@@ -98,7 +98,7 @@ export const systemRouteContract = {
     response: z.object({ channel: channelSchema }),
     errors: { 400: apiErrorSchema },
   },
-  'GET /api/system/update/versions': { summary: 'The releases that can be installed.', response: z.object({ versions: z.array(versionSchema) }) },
+  'GET /api/system/update/versions': { summary: 'The releases that can be installed.', response: z.object({ versions: z.array(versionSchema), checkError: z.object({ code: z.literal('github_rate_limited'), retryAt: z.string().nullable() }).optional() }) },
   'GET /api/system/misao': { summary: "The hub's own misao service.", response: misaoStatusSchema },
   'POST /api/system/misao/install': {
     summary: 'Install the misao service. Operator only.',

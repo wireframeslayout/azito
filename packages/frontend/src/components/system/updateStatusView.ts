@@ -40,11 +40,16 @@ export interface UpdateStatusNotice {
   values: Record<string, string>;
 }
 
+/** What to say of GitHub's limit, with the time to try again when GitHub named one. */
+export function rateLimitNotice(checkError: NonNullable<UpdateStatusResponse['checkError']>): UpdateStatusNotice {
+  return checkError.retryAt === null
+    ? { severity: 'danger', key: 'system.githubRateLimited', values: {} }
+    : { severity: 'danger', key: 'system.githubRateLimitedUntil', values: { retryAt: new Date(checkError.retryAt).toLocaleString() } };
+}
+
 export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' | 'latestVersion' | 'missingAsset' | 'checkError'>): UpdateStatusNotice | null {
   if (status.status === 'check-failed') {
-    if (status.checkError?.code === 'github_rate_limited') {
-      return { severity: 'danger', key: status.checkError.retryAt === null ? 'system.githubRateLimited' : 'system.githubRateLimitedUntil', values: status.checkError.retryAt === null ? {} : { retryAt: new Date(status.checkError.retryAt).toLocaleString() } };
-    }
+    if (status.checkError?.code === 'github_rate_limited') return rateLimitNotice(status.checkError);
     return { severity: 'danger', key: 'system.checkFailedDetail', values: {} };
   }
   if (status.status === 'no-asset') {

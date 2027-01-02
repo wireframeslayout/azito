@@ -49753,6 +49753,25 @@
                           "relation"
                         ]
                       }
+                    },
+                    "checkError": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "github_rate_limited"
+                        },
+                        "retryAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "retryAt"
+                      ]
                     }
                   },
                   "required": [

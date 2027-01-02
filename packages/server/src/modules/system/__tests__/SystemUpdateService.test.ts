@@ -138,6 +138,33 @@ describe('SystemUpdateService', () => {
     expect(status).toMatchObject({ status: 'check-failed', checkError: { code: 'github_rate_limited', retryAt: '2030-03-17T17:46:40.000Z' } });
   });
 
+  it('says so on the version list too, and does not ask GitHub again before the time it named', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2030-03-17T17:00:00.000Z'));
+    try {
+      const fetchMock = vi.fn(() => Promise.resolve({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'retry-after': '90' }),
+      } as Response));
+      vi.stubGlobal('fetch', fetchMock);
+      const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(0), null, host);
+      const limited = { code: 'github_rate_limited', retryAt: '2030-03-17T17:01:30.000Z' };
+
+      expect(await service.fetchAvailableVersions()).toEqual({ versions: [], checkError: limited });
+      expect(await service.fetchAvailableVersions()).toEqual({ versions: [], checkError: limited });
+      service.clearCache();
+      expect(await service.checkForUpdate()).toMatchObject({ status: 'check-failed', checkError: limited });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(new Date('2030-03-17T17:01:31.000Z'));
+      await service.fetchAvailableVersions();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('identifies a secondary 403 rate limit from retry-after even without the primary reset headers', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: false,
@@ -430,7 +457,7 @@ describe('SystemUpdateService', () => {
       vi.stubGlobal('fetch', fetchMock);
       const disabled = { detect: () => 'taskscheduler', canUpdate: () => false, getDisabledReason: () => 'off' } as unknown as DeployModeDetector;
       const service = new SystemUpdateService(channelResolver, stateManager, disabled, dataPaths, makeTaskRepoStub(0), null, { platform: 'win32', arch: 'arm64', bundleRoot: host.bundleRoot });
-      await expect(service.fetchAvailableVersions()).resolves.toEqual([]);
+      await expect(service.fetchAvailableVersions()).resolves.toEqual({ versions: [] });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
