@@ -57,12 +57,16 @@ Each run makes a working folder (`<repository>/.worktrees/g2-<number>`) and a br
 It is cleared only when all of the following hold. Where one does not, or cannot be told, it stays and the row says why.
 
 - No uncommitted change, no untracked file and no ignored file of its own (`.env` and the like). **An ignored folder (`node_modules/` and the like) is taken to be what can be made again, and goes with its contents**
-- The branch holds no commit beyond the one the run started at, and no pull request is on record. A commit made on no branch or reset away with `git reset --hard` (one in the reflog of the worktree's HEAD that no branch, tag or remote holds) keeps it, and so do more than 500 moves of HEAD
+- The branch holds no commit beyond the one the run started at (what the tip of the base branch holds is not counted: taking the base in by fast-forward adds none), and no pull request is on record. A commit made on no branch or reset away with `git reset --hard` (one in the reflog of the worktree's HEAD that no branch, tag or remote holds) keeps it, and so do more than 500 moves of HEAD and a reflog of HEAD that is missing or empty. **The same is looked at when the deletion of a thread or a project removes the folder**
 - The base branch still holds the commit the run started at (it may have gone on; one that is gone or was made again keeps the folder)
 - The folder is still on the run's branch, with no other worktree or repository inside it (**inside an ignored folder, another repository is looked for in that folder and one level below only: a deeper one is not found and goes with it**)
 - Nobody is working there (a window, a conversation, a message to a step's conversation). On Windows, no process has it open
 
 The branch is deleted when the hub named it, made it for this run and it has not been sent to `origin` (one that was there before stays). The conversations stay (nothing more can be sent to them, as their folder is gone). A failed or stopped run keeps its folder so that it can be gone on with. A reason that may pass a moment later, such as a conversation at work, is looked at again for up to 10 minutes. If the hub goes away in the middle of a removal, or git fails half way, and what is left is not whole, it is not touched and the row says it is only partly removed. Once the folder is gone, the row says it was cleared.
+
+Where a folder renamed to see whether it is in use on Windows (`<folder>.in-use-check`) cannot be renamed back, it is kept and that path is shown. Close what has it open and give it its name again (the hub also tries every minute).
+
+An automation one of whose folders is being cleared away is not deleted: wait a moment and delete it again.
 
 #### Clearing the folders that are left
 
@@ -78,7 +82,7 @@ Above the list of runs is the number of working folders of ended runs that are s
 ```sh
 git -C <folder> status --ignored                # what is there
 git -C <folder> restore --staged --worktree .   # discard changes to tracked files
-git -C <folder> clean -n                        # what untracked would go
+git -C <folder> clean -n -d                     # what untracked would go, folders too
 git -C <folder> clean -f -d                     # delete untracked files
 rm <folder>/.env                                # ignored files one by one
 git worktree remove <folder>
