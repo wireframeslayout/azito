@@ -83,7 +83,7 @@ function Announcer({ isVisible }: { isVisible: boolean }) {
     setJoined(id);
     return leave;
   }, [store, isVisible]);
-  const speaks = useActionState(store, (state) => state.announcer === joined);
+  const speaks = useActionState(store, (state) => joined !== null && state.announcer === joined);
   // What was said before it was this one's turn is not said again.
   const heard = useRef(0);
   if (!speaks) heard.current = announcement?.seq ?? 0;

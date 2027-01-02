@@ -135,6 +135,20 @@ describe('an item another screen asks for', () => {
   });
 });
 
+describe('what is said of an answer', () => {
+  function Say() {
+    const store = useActionStore();
+    return <button type="button" onClick={() => store.announce('recommended', 2, 0)}>say</button>;
+  }
+
+  it('is not said by a list that is not on screen', async () => {
+    const view = render(<MemoryRouter><HotkeyProvider><WaitingItemsProvider enabled><Say /><ActionsTab isVisible={false} /></WaitingItemsProvider></HotkeyProvider></MemoryRouter>);
+    await settle();
+    await press('say');
+    expect(view.container.querySelector('[aria-live="polite"].sr-only')!.textContent).toBe('');
+  });
+});
+
 describe('the list', () => {
   it('groups by thread, with sub-threads in their parent and the wiki proposals together', async () => {
     hub.items = [
