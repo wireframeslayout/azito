@@ -19,6 +19,7 @@ function GroupEntries({ entries, prevTimestamp, isUser, mediaMatches }: {
   isUser: boolean;
   mediaMatches?: ReadonlyMap<string, string>;
 }) {
+  const markedEntries = new Set<string>();
   const imagePosition = (entryKey: string, block: TranscriptEntry['blocks'][number]) => {
     const entry = entries.find((candidate) => candidate.uuid === entryKey);
     if (!entry) throw new Error(`Media entry ${entryKey} is not in this transcript group`);
@@ -47,11 +48,16 @@ function GroupEntries({ entries, prevTimestamp, isUser, mediaMatches }: {
     if (segment.entryType !== 'tool') return <div className={isUser ? 'thread-bubble' : 'thread-answer'}>{content}</div>;
     return content;
   };
-  return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => (
-    <div key={segment.key} className="thread-segment" style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
-      {renderSegment(segment)}
-    </div>
-  ))}</>;
+  return <>{buildBlockSegments(entries, prevTimestamp).map((segment, i) => {
+    const entryKey = segment.blocks[0]?.entryKey;
+    const anchorKey = entryKey && !markedEntries.has(entryKey) ? entryKey : undefined;
+    if (anchorKey) markedEntries.add(anchorKey);
+    return (
+      <div key={segment.key} className="thread-segment" data-transcript-entry={anchorKey} style={{ marginTop: i > 0 ? 'var(--space-1)' : 0, minWidth: 0, maxWidth: '100%' }}>
+        {renderSegment(segment)}
+      </div>
+    );
+  })}</>;
 }
 
 /**
@@ -79,7 +85,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
   if (group.type === 'interrupted') {
     return (
       <>
-        {group.entries.map((entry) => <InterruptedRow key={entry.uuid} />)}
+        {group.entries.map((entry) => <div key={entry.uuid} data-transcript-entry={entry.uuid}><InterruptedRow /></div>)}
       </>
     );
   }
@@ -87,7 +93,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
   if (group.type === 'command') {
     return (
       <>
-        {group.entries.map((entry) => <CommandRow key={entry.uuid} entry={entry} />)}
+        {group.entries.map((entry) => <div key={entry.uuid} data-transcript-entry={entry.uuid}><CommandRow entry={entry} /></div>)}
       </>
     );
   }
@@ -95,7 +101,7 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
   if (group.type === 'interaction') {
     return (
       <>
-        {group.entries.map((entry) => <InteractionCard key={entry.uuid} entry={entry} />)}
+        {group.entries.map((entry) => <div key={entry.uuid} data-transcript-entry={entry.uuid}><InteractionCard entry={entry} /></div>)}
       </>
     );
   }
@@ -108,8 +114,8 @@ export default function BubbleEntry({ group, prevTimestamp, agentLabel, mediaMat
           const thinkingSeconds = computeThinkingGapSeconds(prevTs, entry.timestamp);
           prevTs = entry.timestamp;
           const notification = taskNotificationSummary(entry);
-          if (notification !== null) return <SystemEntryText key={entry.uuid} entry={entry} />;
-          return <BlockList key={entry.uuid} blocks={entry.blocks} markdownText={false} thinkingSeconds={thinkingSeconds} />;
+          if (notification !== null) return <div key={entry.uuid} data-transcript-entry={entry.uuid}><SystemEntryText entry={entry} /></div>;
+          return <div key={entry.uuid} data-transcript-entry={entry.uuid}><BlockList blocks={entry.blocks} markdownText={false} thinkingSeconds={thinkingSeconds} /></div>;
         })}
       </SystemOtherChip>
     );

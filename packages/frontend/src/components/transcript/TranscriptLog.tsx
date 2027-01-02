@@ -29,6 +29,36 @@ export const NO_OLDER_ENTRIES: OlderEntries = {
 
 const NO_PROVISIONAL: readonly ProvisionalMessage[] = [];
 
+interface TranscriptAnchor {
+  uuid: string;
+  top: number;
+  immediate: boolean;
+  startedAt: number;
+}
+
+function transcriptEntryElement(container: HTMLElement, uuid: string): HTMLElement | null {
+  return [...container.querySelectorAll<HTMLElement>('[data-transcript-entry]')]
+    .find((element) => element.dataset.transcriptEntry === uuid) ?? null;
+}
+
+function findVisibleTranscriptAnchor(container: HTMLElement): { uuid: string; top: number } | null {
+  const bounds = container.getBoundingClientRect();
+  const xs = [0.25, 0.5, 0.75].map((part) => bounds.left + bounds.width * part);
+  let first: { uuid: string; top: number } | null = null;
+  for (let y = bounds.top + 2; y < bounds.bottom - 2; y += 8) {
+    for (const x of xs) {
+      const hit = document.elementsFromPoint(x, y).find((element) => container.contains(element));
+      const row = hit?.closest<HTMLElement>('[data-transcript-entry]');
+      if (!row || !container.contains(row)) continue;
+      const rect = row.getBoundingClientRect();
+      if (rect.height <= 0 || rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+      if (!first || rect.top < first.top) first = { uuid: row.dataset.transcriptEntry!, top: rect.top };
+    }
+    if (first && first.top <= y) break;
+  }
+  return first;
+}
+
 /** A forked conversation: the line that says where it was forked from, and what it took over, folded above that line. */
 export interface TranscriptFork {
   divider: ReactNode;
@@ -129,8 +159,12 @@ export default function TranscriptLog({
   const pendingInitialScrollRef = useRef(false);
   const nearBottomRef = useRef(true);
   const lastScrollTopRef = useRef(0);
-  // 上方向ページングでの prepend 直前のスクロール位置。反映後の useLayoutEffect でアンカー補正する。
-  const pendingAnchorRef = useRef<{ prevScrollHeight: number; prevScrollTop: number } | null>(null);
+  const pendingAnchorRef = useRef<TranscriptAnchor | null>(null);
+  const anchorObserverRef = useRef<ResizeObserver | null>(null);
+  const anchorStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const anchorMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastUserScrollIntentRef = useRef(Number.NEGATIVE_INFINITY);
+  const anchorCompensationTopRef = useRef<number | null>(null);
   const [showInherited, setShowInherited] = useState(false);
   // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
   const folded = fork?.folded;
@@ -149,11 +183,22 @@ export default function TranscriptLog({
     setNewCount(0);
   }, []);
 
+  const stopAnchorTracking = useCallback(() => {
+    anchorObserverRef.current?.disconnect();
+    anchorObserverRef.current = null;
+    if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
+    if (anchorMaxTimerRef.current !== null) clearTimeout(anchorMaxTimerRef.current);
+    anchorStopTimerRef.current = null;
+    anchorMaxTimerRef.current = null;
+    anchorCompensationTopRef.current = null;
+    pendingAnchorRef.current = null;
+  }, []);
+
   useImperativeHandle(ref, () => ({
     scrollToBottom,
     reset: () => {
       setNewCount(0);
-      pendingAnchorRef.current = null;
+      stopAnchorTracking();
       pendingInitialScrollRef.current = false;
       nearBottomRef.current = true;
       lastScrollTopRef.current = 0;
@@ -161,20 +206,42 @@ export default function TranscriptLog({
     showEnd: () => { pendingInitialScrollRef.current = true; },
     keepPlace: () => {
       const container = containerRef.current;
-      if (container) pendingAnchorRef.current = { prevScrollHeight: container.scrollHeight, prevScrollTop: container.scrollTop };
+      if (!container) return;
+      const visible = findVisibleTranscriptAnchor(container);
+      if (!visible) return;
+      const now = performance.now();
+      const current = pendingAnchorRef.current;
+      pendingAnchorRef.current = {
+        uuid: visible.uuid,
+        top: visible.top,
+        immediate: true,
+        startedAt: current?.startedAt ?? now,
+      };
     },
     appended: (count) => {
       if (nearBottomRef.current) requestAnimationFrame(() => scrollToBottom('smooth'));
       else setNewCount((c) => c + count);
     },
-  }), [scrollToBottom]);
+  }), [scrollToBottom, stopAnchorTracking]);
 
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     nearBottomRef.current = nextNearBottom(nearBottomRef.current, lastScrollTopRef.current, el);
     lastScrollTopRef.current = el.scrollTop;
+    const anchor = pendingAnchorRef.current;
+    const compensationTop = anchorCompensationTopRef.current;
+    if (compensationTop !== null && Math.abs(el.scrollTop - compensationTop) <= 1) {
+      anchorCompensationTopRef.current = null;
+    } else if (anchor && lastUserScrollIntentRef.current >= anchor.startedAt) {
+      const visible = findVisibleTranscriptAnchor(el);
+      if (visible) pendingAnchorRef.current = { ...anchor, uuid: visible.uuid, top: visible.top, immediate: false };
+    }
     if (nearBottomRef.current) setNewCount(0);
+  }, []);
+
+  const noteUserScrollIntent = useCallback(() => {
+    lastUserScrollIntentRef.current = performance.now();
   }, []);
 
   // 上方向ページングのトリガー: センチネル（先頭に置いたダミー要素）がスクロールコンテナ内で
@@ -210,18 +277,52 @@ export default function TranscriptLog({
     lastScrollTopRef.current = el.scrollTop;
   }, [loading, entries, provisional]);
 
-  // 上方向ページングのスクロール位置アンカー補正: prepend 直前に記録した scrollHeight/scrollTop を
-  // 元に、描画後の差分だけ scrollTop を進めて視界を固定する（entries 反映後に同期実行する必要が
-  // あるため useLayoutEffect を使う）。
+  // Prepend changes the content above the row being read. Correct the row before paint, then follow
+  // its position while content above it finishes laying out.
   useLayoutEffect(() => {
     const anchor = pendingAnchorRef.current;
-    if (!anchor) return;
-    pendingAnchorRef.current = null;
+    if (!anchor?.immediate) return;
     const container = containerRef.current;
     if (!container) return;
-    const newScrollHeight = container.scrollHeight;
-    container.scrollTop = anchor.prevScrollTop + (newScrollHeight - anchor.prevScrollHeight);
+    const row = transcriptEntryElement(container, anchor.uuid);
+    if (!row) {
+      stopAnchorTracking();
+      return;
+    }
+    const delta = row.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) > 0.5) {
+      container.scrollTop += delta;
+      anchorCompensationTopRef.current = container.scrollTop;
+    }
+    pendingAnchorRef.current = { ...anchor, immediate: false };
+    const content = contentRef.current;
+    if (!content) return;
+    if (!anchorObserverRef.current) {
+      anchorObserverRef.current = new ResizeObserver(() => {
+        const current = pendingAnchorRef.current;
+        const scrollContainer = containerRef.current;
+        if (!current || !scrollContainer) return;
+        if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
+        anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
+        const currentRow = transcriptEntryElement(scrollContainer, current.uuid);
+        if (!currentRow) {
+          stopAnchorTracking();
+          return;
+        }
+        const movement = currentRow.getBoundingClientRect().top - current.top;
+        if (Math.abs(movement) > 0.5) {
+          scrollContainer.scrollTop += movement;
+          anchorCompensationTopRef.current = scrollContainer.scrollTop;
+        }
+      });
+      anchorObserverRef.current.observe(content);
+      anchorMaxTimerRef.current = setTimeout(stopAnchorTracking, 5000);
+    }
+    if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
+    anchorStopTimerRef.current = setTimeout(stopAnchorTracking, 1000);
   }, [entries, inherited]);
+
+  useEffect(() => stopAnchorTracking, [stopAnchorTracking]);
 
   // 連続読み込み（Minor #3）: IntersectionObserver は isIntersecting の遷移（enter/exit）でしか
   // 発火しないため、prepend 後もセンチネルが可視のままだと再発火しない（例: ビューポートが広く
@@ -295,6 +396,11 @@ export default function TranscriptLog({
         role="region"
         aria-label={t('conversation.logLabel')}
         onScroll={handleScroll}
+        onWheel={noteUserScrollIntent}
+        onTouchMove={noteUserScrollIntent}
+        onKeyDown={(event) => {
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) noteUserScrollIntent();
+        }}
         {...markPresses}
       >
         <div className="transcript-column">
