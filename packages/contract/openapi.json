@@ -96063,6 +96063,32 @@
                                 "number"
                               ]
                             }
+                          },
+                          "detailParts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "string"
+                                },
+                                "values": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  }
+                                }
+                              },
+                              "required": [
+                                "code"
+                              ]
+                            }
                           }
                         },
                         "required": [

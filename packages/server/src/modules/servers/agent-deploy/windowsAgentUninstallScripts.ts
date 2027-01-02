@@ -11,12 +11,20 @@ import { PIPE_HOLDER_HELPER } from '../../../shared/os/pipeHolderHelper';
  */
 export type UninstallOutcome = 'done' | 'absent' | 'failed' | 'skipped';
 
+/** One sentence of a detail, as a code and the values the screen puts into its own words. */
+export interface DetailPart {
+  code: string;
+  values?: Record<string, string | number>;
+}
+
 /** What a step script answered, before it is worded: an outcome and the detail that goes with it. */
 export interface ScriptOutcome {
   outcome: UninstallOutcome;
   detail?: string;
   detailCode?: string;
   detailValues?: Record<string, string | number>;
+  /** For a detail made of several sentences; `detail` stays the English text of all of them. */
+  detailParts?: DetailPart[];
 }
 
 export const lines = (output: string): string[] => output.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter((l) => l !== '');
@@ -80,7 +88,11 @@ export function parseFolderOutput(output: string): ScriptOutcome {
   if (last === 'DONE') return { outcome: 'done' };
   if (last === 'ABSENT') return { outcome: 'absent' };
   const reason = /^FAILED (.*)$/.exec(last)?.[1];
-  if (reason !== undefined) return { outcome: 'failed', detail: redactSecretText(reason).slice(0, 600) };
+  if (reason !== undefined) {
+    const detail = redactSecretText(reason).slice(0, 600);
+    const remaining = /^(\d+) item\(s\) could not be removed \([^)]*\): (.*)$/.exec(detail);
+    return { outcome: 'failed', detail, ...(remaining ? { detailCode: 'folderItemsRemaining', detailValues: { count: Number(remaining[1]), items: remaining[2]! } } : {}) };
+  }
   throw unreadable(output);
 }
 
@@ -197,7 +209,7 @@ export function leftoverProcessesScript(root: string, home: string): string {
   ].join('\n');
 }
 
-export function parseLeftoverOutput(output: string, root: string, advice = ''): ScriptOutcome {
+export function parseLeftoverOutput(output: string, root: string, advice?: { text: string; part: DetailPart }): ScriptOutcome {
   const all = lines(output);
   if (all.length === 1 && all[0] === 'CLEAR') return { outcome: 'absent' };
   const hidden = all.filter((l) => l.startsWith('HIDDEN|')).map((l) => {
@@ -213,20 +225,26 @@ export function parseLeftoverOutput(output: string, root: string, advice = ''): 
     const [, pid = '', name = ''] = l.split('|');
     return { pid, name: redactSecretText(name).slice(0, 100) };
   });
+  const hiddenPart: DetailPart[] = note === undefined ? [] : [{ code: 'processesHidden', values: { processes: hidden.join('; ') } }];
   if (left.length === 0 && blind.length === 0) {
     if (note === undefined) throw unreadable(output);
-    return { outcome: 'absent', detail: note };
+    return { outcome: 'absent', detail: note, detailParts: hiddenPart };
   }
   const parts: string[] = [];
+  const detailParts: DetailPart[] = [];
   if (left.length > 0) {
     const listed = left.map((p) => `${p.name} (process ${p.pid}${p.exe ? `, ${p.exe}` : ''})`).join('; ');
-    parts.push(`The task was ended, but ${left.length === 1 ? 'a process is' : `${left.length} processes are`} still running from ${root}: ${listed}. AZITO does not stop ${left.length === 1 ? 'it' : 'them'}: check what ${left.length === 1 ? 'it is' : 'they are'} and stop ${left.length === 1 ? 'it' : 'them'} yourself (Stop-Process -Id <pid>).${advice === '' ? '' : ` ${advice}`}`);
+    parts.push(`The task was ended, but ${left.length === 1 ? 'a process is' : `${left.length} processes are`} still running from ${root}: ${listed}. AZITO does not stop ${left.length === 1 ? 'it' : 'them'}: check what ${left.length === 1 ? 'it is' : 'they are'} and stop ${left.length === 1 ? 'it' : 'them'} yourself (Stop-Process -Id <pid>).${advice === undefined ? '' : ` ${advice.text}`}`);
+    detailParts.push({ code: 'processesStillRunning', values: { count: left.length, root, processes: listed } });
+    if (advice !== undefined) detailParts.push(advice.part);
   }
   if (blind.length > 0) {
     const listed = blind.map((p) => `${p.name} (process ${p.pid})`).join('; ');
     parts.push(`The host did not give the program or the command line of ${blind.length === 1 ? 'a process of yours' : `${blind.length} processes of yours`}, so it cannot be told whether ${blind.length === 1 ? 'it uses' : 'they use'} ${root}: ${listed}. Check ${blind.length === 1 ? 'it' : 'them'}.`);
+    detailParts.push({ code: 'processesUnreadable', values: { count: blind.length, root, processes: listed } });
   }
-  return { outcome: 'failed', detail: `${parts.join(' ')} The folder was left; delete it, or remove the server again, once that is settled. (Processes of other users cannot be seen from this session.)${note === undefined ? '' : ` ${note}`}` };
+  detailParts.push({ code: 'processesFolderKept' }, ...hiddenPart);
+  return { outcome: 'failed', detail: `${parts.join(' ')} The folder was left; delete it, or remove the server again, once that is settled. (Processes of other users cannot be seen from this session.)${note === undefined ? '' : ` ${note}`}`, detailParts };
 }
 
 // ─── Stopping a misao daemon that outlived its task ───

@@ -22,7 +22,7 @@ export function UninstallStepList({ steps }: UninstallStepListProps) {
             <Chip tone={OUTCOME_TONE[step.outcome]}>{t(`danger.hostRemoval.outcomes.${step.outcome}`)}</Chip>
           </div>
           {step.detail !== undefined && (
-            <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', marginTop: 'var(--space-1)', lineHeight: 'var(--leading-body)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{uninstallDetailText(step.detail, t, step.detailCode, step.detailValues)}</div>
+            <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', marginTop: 'var(--space-1)', lineHeight: 'var(--leading-body)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{uninstallDetailText(step.detail, t, step.detailCode, step.detailValues, step.detailParts)}</div>
           )}
         </li>
       ))}

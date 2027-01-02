@@ -8,7 +8,7 @@ import { firewallRuleName } from './windowsFirewall';
 import { windowsMisaoPipe } from '../transport/agentMisaoSocket';
 import { agentTaskIdentity, type AgentTaskIdentity } from './windowsAgentTask';
 import type { WindowsAgentOptions } from './windowsAgentConfig';
-import { decideMisaoStop, decidePathChains, folderScript, leftoverProcessesScript, misaoHolderScript, misaoStopScript, parseFolderOutput, parsePresenceOutput, presenceScript, parseLeftoverOutput, parseMisaoHolderOutput, parsePathChainOutput, pathChainScript, type ScriptOutcome, type UninstallOutcome } from './windowsAgentUninstallScripts';
+import { decideMisaoStop, decidePathChains, folderScript, leftoverProcessesScript, misaoHolderScript, misaoStopScript, parseFolderOutput, parsePresenceOutput, presenceScript, parseLeftoverOutput, parseMisaoHolderOutput, parsePathChainOutput, pathChainScript, type DetailPart, type ScriptOutcome, type UninstallOutcome } from './windowsAgentUninstallScripts';
 import { firewallInspectScript, misaoDaemonScript, misaoHubScript, parseFirewallOutput, parseMisaoGuardOutput, parseSameFileOutput, sameFileScript } from './windowsAgentOwnership';
 
 /*
@@ -39,6 +39,7 @@ export interface UninstallStep {
   detail?: string;
   detailCode?: string;
   detailValues?: Record<string, string | number>;
+  detailParts?: DetailPart[];
 }
 
 export interface WindowsUninstallResult {
@@ -89,14 +90,28 @@ function leftFolders(home: string, hubId: string): Array<{ id: UninstallStepId; 
 const failed = (id: UninstallStepId, err: unknown): UninstallStep => {
   const detail = err instanceof Error ? err.message : String(err);
   const knownCode = detail in { app_control_blocked: true, unsupported_os: true, daemon_unreachable: true, protocol_incompatible: true } ? detail : undefined;
-  return { id, outcome: 'failed', detail, detailCode: knownCode ?? 'hostResultDetail', detailValues: { reason: detail } };
+  if (knownCode) return { id, outcome: 'failed', detail, detailCode: knownCode, detailValues: { reason: detail } };
+  return { id, outcome: 'failed', detail, ...refusalOf(detail) };
 };
+
+/** The refusals the scripts themselves throw; anything else is the host's own wording. */
+function refusalOf(detail: string): Pick<UninstallStep, 'detailCode' | 'detailValues'> {
+  const link = /Refusing to remove anything: (.+?) is a link \(/.exec(detail)?.[1];
+  if (link !== undefined) return { detailCode: 'folderIsLink', detailValues: { path: link } };
+  const blocked = /Refusing to remove anything: (.+?) cannot be looked at \((.*)\)/.exec(detail);
+  if (blocked) return { detailCode: 'folderNotInspectable', detailValues: { path: blocked[1]!, reason: blocked[2]! } };
+  const running = /The task "(.+?)" is still running \d+s after it was stopped/.exec(detail)?.[1];
+  if (running !== undefined) return { detailCode: 'taskStillRunning', detailValues: { taskName: running } };
+  const registered = /The task "(.+?)" is still registered after it was deleted/.exec(detail)?.[1];
+  if (registered !== undefined) return { detailCode: 'taskStillRegistered', detailValues: { taskName: registered } };
+  return { detailCode: 'hostResultDetail', detailValues: { reason: detail } };
+}
 const skipped = (id: UninstallStepId, detail: string, detailCode = 'hostResultDetail', detailValues: Record<string, string | number> = { reason: detail }): UninstallStep => ({ id, outcome: 'skipped', detail, detailCode, detailValues });
 
 async function step(id: UninstallStepId, action: () => Promise<ScriptOutcome>): Promise<UninstallStep> {
   try {
     const result = await action();
-    return { id, ...result, ...(result.detail && !result.detailCode ? { detailCode: 'hostResultDetail', detailValues: { reason: result.detail } } : {}) };
+    return { id, ...result, ...(result.detail && !result.detailCode && !result.detailParts ? { detailCode: 'hostResultDetail', detailValues: { reason: result.detail } } : {}) };
   } catch (err) {
     return failed(id, err);
   }
@@ -173,7 +188,7 @@ export async function uninstallWindowsAgent(host: WindowsUninstallHost, facts: H
     }, `have the form the AZITO install writes for ${envFile}, with this host's node.exe`);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    removal = { step: { outcome: 'failed', detail, detailCode: 'hostResultDetail', detailValues: { reason: detail } }, foreign: false };
+    removal = { step: { outcome: 'failed', detail, ...refusalOf(detail) }, foreign: false };
   }
   steps.push({ id: 'task', ...removal.step });
 
@@ -283,10 +298,14 @@ async function askToStop(host: WindowsUninstallHost, root: string, pipe: string,
 }
 
 /** What to tell the person when a misao daemon is still running after the task was ended (and the daemon was, or was not, asked to stop: `stopNote` says why not). */
-function misaoAdvice(root: string, pipe: string, version: string | undefined, stopNote: string): string {
+function misaoAdvice(root: string, pipe: string, version: string | undefined, stopNote: string): { text: string; part: DetailPart } {
   const exe = version === undefined ? '<the misao.exe of the daemon>' : path.win32.join(root, version, 'misao.exe');
   const why = stopNote === '' ? 'The daemon was asked to stop and is still there.' : `The daemon was not asked to stop, because ${stopNote}.`;
-  return `Ending the task does not end a misao daemon. ${why} If it is the daemon of this install, stop it cleanly (every window it holds closes), in PowerShell: $env:MISAO_SOCKET = '${pipe}'; & '${exe}' stop`;
+  const command = `$env:MISAO_SOCKET = '${pipe}'; & '${exe}' stop`;
+  return {
+    text: `Ending the task does not end a misao daemon. ${why} If it is the daemon of this install, stop it cleanly (every window it holds closes), in PowerShell: ${command}`,
+    part: stopNote === '' ? { code: 'misaoDaemonStillThere', values: { command } } : { code: 'misaoDaemonNotAsked', values: { reason: stopNote, command } },
+  };
 }
 
 /** The hub's misao folder, from the hub task's launcher script (`$hubRoot = '<prefix>\hub'`; the hub keeps its misao in `<prefix>\misao`). */

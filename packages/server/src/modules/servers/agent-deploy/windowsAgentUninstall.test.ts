@@ -168,7 +168,7 @@ describe('uninstallWindowsAgent', () => {
     const host = new FakeUninstallHost({ AzitoAgent: { xml: AGENT_XML, running: true } });
     host.answers['Looking for processes still running from the agent folder'] = 'HIDDEN|4242|mystery.exe';
     const result = await run(host);
-    expect(result.steps.filter((step) => step.detail !== undefined).every((step) => step.detailCode !== undefined)).toBe(true);
+    expect(result.steps.filter((step) => step.detail !== undefined).every((step) => step.detailCode !== undefined || step.detailParts !== undefined)).toBe(true);
   });
 
   it('keeps both MCP registrations when the agent task cannot be removed', async () => {
@@ -425,6 +425,37 @@ describe('uninstallWindowsAgent', () => {
     const host = new FakeUninstallHost({});
     host.answers['Removing C:'] = 'something else';
     expect(outcomes(await run(host)).folder).toBe('failed');
+  });
+
+  describe('the codes the screen words its own reasons from', () => {
+    const codesOf = (result: WindowsUninstallResult, id: UninstallStepId): string[] => {
+      const found = result.steps.find((s) => s.id === id);
+      return found?.detailParts?.map((p) => p.code) ?? (found?.detailCode === undefined ? [] : [found.detailCode]);
+    };
+
+    it('names what is left running, what cannot be deleted and the rules left in place, never as the host\'s own words', async () => {
+      const left = new FakeUninstallHost({ AzitoAgent: { xml: AGENT_XML } });
+      left.answers['Looking for processes still running from the agent folder'] = LEFT_AGENT;
+      left.answers['Looking for the Windows Firewall rule'] = 'RULE|{1111-AAAA}|Allow|Any|C:\\n\\node.exe|TCP|3002|Any|Any';
+      const first = await run(left);
+      expect(codesOf(first, 'processes')).toEqual(['processesStillRunning', 'processesFolderKept']);
+      expect(codesOf(first, 'firewall')).toEqual(['firewallRulesLeft']);
+
+      const held = new FakeUninstallHost({});
+      held.answers['Removing C:'] = `FAILED 2 item(s) could not be removed (a file in use?): ${AGENT_ROOT}\\a.log: used; ${AGENT_ROOT}\\b: used`;
+      const second = await run(held);
+      expect(second.steps.find((s) => s.id === 'folder')).toMatchObject({ detailCode: 'folderItemsRemaining', detailValues: { count: 2, items: expect.stringContaining('a.log') } });
+
+      const linked = new FakeUninstallHost({});
+      linked.answers['Removing C:'] = new Error(`Removing ${AGENT_ROOT} failed on the Windows host (exit 1): Refusing to remove anything: C:\\Users\\u\\.azito is a link (junction or symbolic link), and removing below it could delete files elsewhere`);
+      expect((await run(linked)).steps.find((s) => s.id === 'folder')).toMatchObject({ detailCode: 'folderIsLink', detailValues: { path: 'C:\\Users\\u\\.azito' } });
+    });
+
+    it('keeps the host\'s own words for what it does not know', async () => {
+      const host = new FakeUninstallHost({});
+      host.answers['Removing C:'] = new Error('something new happened');
+      expect(codesOf(await run(host), 'folder')).toEqual(['hostResultDetail']);
+    });
   });
 
   describe('the firewall rule (reported, never removed)', () => {

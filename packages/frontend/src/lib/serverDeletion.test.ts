@@ -4,6 +4,8 @@ import {
   runDeletion, runEntryOnly, setRemoveFromHost, setRemoveMisao, uninstallDetailText, uninstallRequestFor,
   type DeletionCalls, type DeletionEvent, type DeletionState,
 } from './serverDeletion';
+import en from '../i18n/locales/en/servers.json';
+import ja from '../i18n/locales/ja/servers.json';
 
 describe('uninstall detail copy', () => {
   it('translates known internal reason codes and keeps unknown dynamic values', () => {
@@ -11,6 +13,29 @@ describe('uninstall detail copy', () => {
     expect(uninstallDetailText('app_control_blocked', translate)).toBe('translated:danger.hostRemoval.reasons.appControlBlocked');
     expect(uninstallDetailText('process 123 is still running at C:\\agent', translate)).toBe('process 123 is still running at C:\\agent');
     expect(uninstallDetailText('legacy reason', translate, 'unrecognized_internal_code')).toBe('legacy reason');
+  });
+});
+
+describe('uninstall detail of several sentences', () => {
+  const step = { id: 'processes', outcome: 'failed', detail: 'English text', detailParts: [{ code: 'processesStillRunning', values: { count: 1, root: 'C:\\a', processes: 'node.exe (process 4)' } }, { code: 'processesFolderKept' }] };
+
+  it('keeps the parts the hub sends and words each one', () => {
+    const answer = readUninstallAnswer({ ok: false, steps: [step] });
+    expect(answer).toEqual({ kind: 'steps', steps: [step] });
+    expect(uninstallDetailText(step.detail, (key) => key, undefined, undefined, step.detailParts))
+      .toBe('danger.hostRemoval.reasons.processesStillRunning\ndanger.hostRemoval.reasons.processesFolderKept');
+  });
+
+  it('shows the whole English text when one sentence has no words here', () => {
+    expect(uninstallDetailText('English text', (key) => key, undefined, undefined, [{ code: 'processesFolderKept' }, { code: 'fromANewerHub' }])).toBe('English text');
+  });
+
+  it('has words in both languages for every code', () => {
+    const codes = ['folderItemsRemaining', 'folderIsLink', 'folderNotInspectable', 'taskStillRunning', 'taskStillRegistered', 'processesStillRunning', 'processesUnreadable', 'processesFolderKept', 'processesHidden', 'misaoDaemonStillThere', 'misaoDaemonNotAsked', 'firewallUnknown', 'firewallRulesUnverified', 'firewallRulesLeft', 'mcpDifferentCommand', 'mcpPathNotAbsolute', 'mcpOtherHarness', 'mcpUnresolvable', 'mcpClaudeSettingsLink', 'mcpClaudeSettingsChanged', 'mcpCodexCliMissing', 'mcpCodexUninspected', 'mcpCodexChanged', 'mcpClaudeFailed', 'mcpCodexFailed'];
+    for (const code of codes) {
+      expect(uninstallDetailText('x', (key) => key, code)).toBe(`danger.hostRemoval.reasons.${code}`);
+      for (const locale of [en, ja]) expect(locale.danger.hostRemoval.reasons).toHaveProperty(code);
+    }
   });
 });
 

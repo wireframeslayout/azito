@@ -91,6 +91,22 @@ export function harnessMcpScript(kind: 'claude' | 'codex', node: string, home: s
   return `$env:AZITO_MCP_SRC = ${q(encoded)}\n& ${q(node)} -e ${q(launcher)}\nif ($LASTEXITCODE -ne 0) { throw 'MCP inspection failed' }`;
 }
 
+/** The codes of the reasons the host script gives (its fixed texts). */
+const MCP_REASON_CODES: Readonly<Record<string, string>> = {
+  'registration has a different command or arguments': 'mcpDifferentCommand',
+  'registration path is not absolute': 'mcpPathNotAbsolute',
+  'registration points to a different harness': 'mcpOtherHarness',
+  'registration or harness file cannot be resolved': 'mcpUnresolvable',
+  'Claude settings is a link and was left in place': 'mcpClaudeSettingsLink',
+  'settings changed during inspection': 'mcpClaudeSettingsChanged',
+  'Codex CLI could not be resolved on PATH': 'mcpCodexCliMissing',
+  'Codex registration could not be inspected; check it manually': 'mcpCodexUninspected',
+  'Codex registration changed or could not be inspected': 'mcpCodexChanged',
+  'Codex registration changed during inspection': 'mcpCodexChanged',
+  'Claude settings could not be read or updated': 'mcpClaudeFailed',
+  'Codex registration could not be removed': 'mcpCodexFailed',
+};
+
 export function parseHarnessMcpOutput(output: string): ScriptOutcome {
   const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const marked = lines.filter((line) => line.startsWith('AZITO_MCP_RESULT:'));
@@ -105,5 +121,6 @@ export function parseHarnessMcpOutput(output: string): ScriptOutcome {
     throw new Error('MCP inspection returned an invalid response: missing or invalid outcome');
   }
   const detail = 'detail' in value && typeof value.detail === 'string' ? value.detail : undefined;
-  return { outcome: value.outcome as ScriptOutcome['outcome'], ...(detail ? { detail } : {}) };
+  const detailCode = detail ? MCP_REASON_CODES[detail] : undefined;
+  return { outcome: value.outcome as ScriptOutcome['outcome'], ...(detail ? { detail } : {}), ...(detailCode ? { detailCode } : {}) };
 }
