@@ -158,13 +158,15 @@ test('new screen: each terminal wears its project, and the screen does not', asy
       if (label === 'dark') {
         // The project's theme is changed with its terminal open: only the terminal follows.
         await page.goto(`${harness.baseUrl}/settings/appearance`);
-        await page.locator('select').nth(0).selectOption('dracula');
+        await page.getByRole('combobox', { name: 'nord-shop theme' }).selectOption('dracula');
         expect(await screenColors(page)).toBe(chosen);
         await open(page, harness, nord);
         await expect.poll(async () => (await drawn(page))[0]).toEqual(DRACULA);
 
         // To the current screen (its own rule: the project over the screen), back, and read again.
         await page.goto(`${harness.baseUrl}/settings/appearance`);
+        // Named: with none saved the current screen takes the first of the list, which may be the one with no theme.
+        await page.evaluate((id) => localStorage.setItem('workspace-active-project', String(id)), dracula.projectId);
         await page.getByRole('radio', { name: 'いまの画面' }).or(page.getByRole('button', { name: 'いまの画面', exact: true })).click();
         await expect.poll(() => screenColors(page)).not.toBe(chosen);
         await page.getByRole('radio', { name: '新しい画面（作成中）' }).or(page.getByRole('button', { name: '新しい画面（作成中）' })).click();
