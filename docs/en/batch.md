@@ -57,7 +57,8 @@ under Workflow. The run goes on when you close the screen. When an answer
 is needed, the heading says “Waiting for your answer (N)” and the item is in the **Actions** list.
 
 A workflow tab left on an earlier run turns to the run at work or waiting when the thread is opened (a reload too). A run that
-starts while you look is only told of (“A newer run, #N, is there.”, **Show it**).
+starts while you look is only told of (“A newer run, #N, is there.”, **Show it**). Coming back to a thread from another counts as
+opening it, unless you chose the earlier run after the newer one was there.
 
 | What asks | How to answer |
 |---|---|
