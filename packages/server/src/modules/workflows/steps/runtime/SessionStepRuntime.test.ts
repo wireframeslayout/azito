@@ -1,4 +1,5 @@
 import { execFileSync } from 'child_process';
+import { SqliteRunStepRepository } from '../SqliteRunStepRepository';
 import { OPERATOR_PRINCIPAL } from '../../../../shared/auth/Principal';
 import { createHash, randomUUID } from 'crypto';
 import fs from 'fs';
@@ -452,6 +453,8 @@ describe('SessionStepRuntime', { timeout: 120_000 }, () => {
     await stepsUntil(() => rows().some((row) => row.reason === 'waiting_for_place'), 'one partner to wait');
     const waiting = rows().find((row) => row.reason === 'waiting_for_place')!;
     expect(waiting.state).toBe('running');
+    // The hub's own word: not to be shown as what an agent wrote.
+    expect(new SqliteRunStepRepository(harness.db).reasonParts(waiting.id)).toEqual([{ hub: 'waiting_for_place', agent: null }]);
     const other = rows().find((row) => row.id !== waiting.id)!;
     await handedOver('a', other.lane);
     report(rowOf('a', other.lane)!);
