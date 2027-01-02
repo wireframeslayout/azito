@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   call: undefined as unknown as (route: string, input?: unknown) => Promise<{ status: number; body: unknown }>,
   notify: new Set<() => void>(),
   loading: false,
+  /** The requests whose cards the conversation draws, and what is told when they change. */
+  cards: [] as number[],
+  redraw: new Set<() => void>(),
 }));
 
 vi.mock('../../api/contractClient', () => ({ callApiWithStatus: (route: string, input?: unknown) => mocks.call(route, input) }));
@@ -47,15 +50,21 @@ vi.mock('../../hooks/useChatSessions', () => ({ useChatSessions: () => [] }));
 vi.mock('../frame/next/useOpenThread', () => ({ useOpenThread: () => vi.fn() }));
 vi.mock('../frame/next/useOpenActions', () => ({ useOpenActions: () => vi.fn() }));
 vi.mock('../../hooks/useCrossProjectNavigation', () => ({ useCrossProjectNavigation: () => ({ openChat: vi.fn() }) }));
-vi.mock('../chat/ChatSessionView', () => ({
-  default: () => (
+vi.mock('../chat/ChatSessionView', async () => {
+  const { useShownCardsReport } = await import('../chat/requests/shownCards');
+  const { useSyncExternalStore } = await import('react');
+  function Conversation() {
+    useShownCardsReport(useSyncExternalStore((listener) => { mocks.redraw.add(listener); return () => { mocks.redraw.delete(listener); }; }, () => mocks.cards));
+    return (
     <>
       <div className="transcript-scroll" data-loading={mocks.loading || undefined}>talk</div>
       <button type="button">allow</button>
       <textarea aria-label="message" />
     </>
-  ),
-}));
+    );
+  }
+  return { default: Conversation };
+});
 
 const detail = {
   id: 1, title: 'Thread one', projectId: 1, parentId: null, mainSessionId: 5, archivedAt: null, run: null, parent: null, subthreads: [],
@@ -115,6 +124,8 @@ beforeEach(async () => {
   sessionStorage.clear();
   mocks.notify.clear();
   mocks.loading = false;
+  mocks.cards = [];
+  mocks.redraw.clear();
   hub = new FakeHub();
   hub.items = [
     confirmation(1),
@@ -163,6 +174,7 @@ describe('what waits in a thread, beside its conversations', () => {
     await wait(2000);
     expect(tab(/^Confirm/)).toBeNull();
     const field = screen.getByLabelText('message');
+    fireEvent.change(field, { target: { value: 'half' } });
     field.focus();
     mocks.loading = false;
     document.querySelector<HTMLElement>('.transcript-scroll')!.removeAttribute('data-loading');
@@ -261,15 +273,35 @@ describe('when a pane is made for what waits', () => {
     expect(tab(/^Confirm 1/)).toBeInTheDocument();
   });
 
-  const request = (sessionId: number) => confirmation(7, { source: 'session_request', sessionId });
+  const request = (id: number) => confirmation(id, { source: 'session_request', sessionId: 5 });
+  const draw = (ids: number[]) => act(async () => {
+    mocks.cards = ids;
+    mocks.redraw.forEach((listener) => listener());
+  });
 
-  it('is not made for what the card of the conversation on screen answers, but is for another conversation', async () => {
-    await waitingAfterStart(request(5));
-    expect(tab(/^Confirm/)).toBeNull();
-    expect(counted).toEqual([1]);
-    hub.items = [request(5), confirmation(8, { source: 'session_request', sessionId: 99 })];
+  it('is not made for a request whose card is drawn, and is as soon as the card goes', async () => {
+    await mount();
+    await click(screen.getByRole('button', { name: /^Close Confirm/ }));
+    await draw([7]);
+    hub.items = [...hub.items, request(7)];
     await notify();
-    expect(tab(/^Confirm 2/)).toBeInTheDocument();
+    await wait(3000);
+    expect(tab(/^Confirm/)).toBeNull();
+    expect(counted).toEqual([3, 1]);
+    // An earlier record is read: the card is not drawn there.
+    await draw([]);
+    expect(tab(/^Confirm 3/)).toBeInTheDocument();
+  });
+
+  it('gives a card that comes after the list the time to be drawn', async () => {
+    hub.items = [];
+    await mount();
+    hub.items = [request(7)];
+    await notify();
+    await wait(1000);
+    await draw([7]);
+    await wait(3000);
+    expect(tab(/^Confirm/)).toBeNull();
   });
 
   it('waits while something in the conversation is being pressed, or has the focus', async () => {
@@ -298,6 +330,35 @@ describe('when a pane is made for what waits', () => {
     expect(tab(/^Confirm/)).toBeNull();
     dialog.remove();
     await wait(600);
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
+  });
+});
+
+describe('what is looked at, not whose it is', () => {
+  const arrives = async (...items: ReturnType<typeof confirmation>[]) => {
+    hub.items = items;
+    await notify();
+    await wait(3000);
+  };
+
+  it('puts a request of the conversation whose card is not drawn, as while an earlier record is read', async () => {
+    hub.items = [];
+    await mount();
+    await arrives(confirmation(7, { source: 'session_request', sessionId: 5 }));
+    expect(tab(/^Confirm 1/)).toBeInTheDocument();
+  });
+
+  it('is not held by an empty field that has the focus, and waits a second after it was typed in', async () => {
+    hub.items = [];
+    await mount();
+    const field = screen.getByLabelText('message');
+    field.focus();
+    fireEvent.keyDown(field, { key: 'a' });
+    hub.items = [confirmation(1)];
+    await notify();
+    await wait(400);
+    expect(tab(/^Confirm/)).toBeNull();
+    await wait(1200);
     expect(tab(/^Confirm 1/)).toBeInTheDocument();
   });
 });

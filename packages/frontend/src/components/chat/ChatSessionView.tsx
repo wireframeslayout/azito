@@ -211,6 +211,8 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
       <SessionActivity
         detail={detail} entries={feed.entries} pending={pending} stream={stream} controls={controls} onSettled={refresh}
         capabilities={capabilities} stopSchedules={stopSchedules}
+        // Not while a subagent's conversation covers it.
+        onScreen={isVisible && subagents.selected === null}
       />
     )
     : undefined;

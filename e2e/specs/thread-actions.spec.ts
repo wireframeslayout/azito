@@ -245,3 +245,17 @@ for (const [width, height] of [[1440, 900], [1280, 800]] as const) {
     await context.close();
   });
 }
+
+test('a thread with no conversation gets what is asked later beside it, although its empty field has the focus', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const title = '会話の無い作業';
+  const { id } = await post<{ id: number }>('/threads', { title, projectId: hub.projectId });
+  const { context, page } = await open(browser, { width: 1440, height: 900 }, false);
+  await threadRow(page, new RegExp(title)).click();
+  const first = page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true });
+  await expect(first).toBeFocused();
+  await confirmIn(id, '先に決めること', ['はい', 'いいえ']);
+  await expect(innerTab(page, /^確認 1/)).toBeVisible();
+  await expect(first).toBeFocused();
+  await context.close();
+});

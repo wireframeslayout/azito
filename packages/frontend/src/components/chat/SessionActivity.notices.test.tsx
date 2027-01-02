@@ -21,11 +21,11 @@ const detail = (notice: unknown) => ({
 }) as never;
 
 it.each(['hub_address_local', 'hub_unreachable', 'agent_outdated', 'failed'])('says that the chat was started without the wiki, and why (%s)', (reason) => {
-  render(<SessionActivity detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
+  render(<SessionActivity onScreen detail={detail({ kind: 'tools_unavailable', reason })} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
   expect(screen.getByText(`notices.toolsUnavailable.${reason}`)).toBeInTheDocument();
 });
 
-const show = (value: never) => render(<SessionActivity detail={value} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
+const show = (value: never) => render(<SessionActivity onScreen detail={value} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
 
 it.each([
   [{ kind: 'schedules_lost', descriptions: ['look'] }, 'notices.schedulesLost'],
@@ -71,7 +71,7 @@ it('shows every message of a fork that was cut off before it could take them, in
     session: { id: 1, activity: 'idle', owner: 'chat', problem: 'fork_incomplete', archivedAt: null, background: [], schedules: [], schedulesUnknown: false },
     turns: [turn(1, 'first message'), turn(2, null), turn(3, 'second message')], requests: [], conversations: [],
   } as never;
-  render(<SessionActivity detail={cut} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
+  render(<SessionActivity onScreen detail={cut} entries={[]} pending={{ entries: [], sendingEntryId: null, queued: [], sending: false }} stream={STREAM as never} controls={{} as never} onSettled={() => {}} stopSchedules={STOP} capabilities={headlessCapabilities('chat', true)} />);
   expect([...document.querySelectorAll('.fork-unsent')].map((line) => line.textContent)).toEqual(['first message', 'second message']);
 });
 
