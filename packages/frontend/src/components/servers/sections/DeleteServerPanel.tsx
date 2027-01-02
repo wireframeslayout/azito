@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, DocsLink, Notice, ToggleField } from '../../ui';
+import { Button, CopyableCommand, DocsLink, Notice, ToggleField } from '../../ui';
 import { UninstallStepList } from '../UninstallStepList';
+import { commandsOf } from '../../../lib/serverDeletion';
 import type { ServerDeletion } from '../../../hooks/useServerDeletion';
 
 interface DeleteServerPanelProps {
@@ -29,6 +30,7 @@ function HostFailure({ deletion }: DeleteServerPanelProps) {
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
   if (failure === null) return null;
+  const manualCommands = failure.kind === 'steps' ? commandsOf(failure.steps) : [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       <div ref={heading} tabIndex={-1} style={{ outline: 'none' }}>
@@ -43,6 +45,12 @@ function HostFailure({ deletion }: DeleteServerPanelProps) {
             {failure.message === '' ? t('danger.hostRemoval.failedUnknown') : t('danger.hostRemoval.failedNoAnswer', { reason: failure.message })}
           </div>
         )}
+      {manualCommands.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+          <div style={{ fontSize: 'var(--font-sm)', fontWeight: 600 }}>{t('danger.hostRemoval.manualCommands')}</div>
+          {manualCommands.map((command) => <CopyableCommand key={command} command={command} />)}
+        </div>
+      )}
       {rowError !== null && <RowError reason={rowError} />}
       <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         <Button onClick={deletion.cancel} disabled={busy}>{t('common:actions.cancel')}</Button>

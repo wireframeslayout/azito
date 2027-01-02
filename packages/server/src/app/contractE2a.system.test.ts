@@ -23,6 +23,7 @@ const progress: UpdateProgressResponse = {
     steps: [{ step: 'download', status: 'ok', message: '' }],
   },
   log: ['line'],
+  logPath: '/data/update.log',
 };
 const versions: VersionEntry[] = [{ version: 'v1.1.0', publishedAt: 'p', prerelease: false, relation: 'newer' }];
 const misaoStatus: MisaoServiceStatus = {
@@ -49,7 +50,7 @@ async function build(started: { started: boolean; error?: string } = { started: 
   };
   const systemUpdateService = {
     getStatus: async () => status, getProgress: () => progress, startUpdate: async () => started,
-    fetchAvailableVersions: async () => versions, clearCache: () => {},
+    fetchAvailableVersions: async () => ({ versions }), clearCache: () => {},
   };
   const channelResolver = { resolveChannel: () => 'rc', updateChannelKind: () => {} };
   await app.register(systemRoutes, { systemUpdateService, channelResolver, misaoService } as never);
@@ -87,6 +88,8 @@ const CALLS: Call[] = [
 describe('system, usage, supervisors and audit routes', () => {
   it('answer as recorded', async () => {
     await build();
+    const progressResponse = await app.inject({ method: 'GET', url: '/api/system/update/progress' });
+    expect(JSON.parse(progressResponse.body)).toMatchObject({ logPath: '/data/update.log' });
     expect(await recordResponses(app, CALLS)).toMatchSnapshot();
   });
 

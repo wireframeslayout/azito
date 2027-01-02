@@ -257,7 +257,7 @@ import { guardMuxClient } from '../modules/system/generation/guardMuxClient';
 import { createUpdateEvidence } from '../modules/system/generation/updateEvidence';
 import { isRollbackInProgress, isRollbackStoppingHub } from '../modules/system/generation/rollbackState';
 import { DeployModeDetector } from '../modules/system/DeployModeDetector';
-import { findRunningTasks } from '../modules/system/generation/activeWork';
+import { findRunningWork } from '../modules/system/generation/activeWork';
 import { SystemUpdateService, resolveGithubApiBase, type WindowsUpdateHost } from '../modules/system/SystemUpdateService';
 import { runCommandSpec, runHostOf } from '../shared/exec/runCommandSpec';
 import { SchtasksClient, rawRunnerOf } from '../shared/os/taskScheduler/schtasks';
@@ -954,7 +954,7 @@ function buildMisaoService(misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard
     pathsError = err instanceof Error ? err.message : String(err);
     console.warn(`[misao] the managed misao service is unavailable: ${pathsError}`);
   }
-  const serviceManager = createMisaoServiceManager(hostEnv, runCommand);
+  const serviceManager = createMisaoServiceManager(hostEnv, runCommand, paths?.prefix ?? null);
   return new MisaoServiceService({
     paths,
     ...(pathsError ? { pathsError } : {}),
@@ -984,8 +984,8 @@ function buildConfirmationGate(db: SqliteDatabase, dataPaths: DataPaths, hostEnv
 function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos: Repositories, misao: MisaoHandle, hostEnv: HostEnv, secretFileGuard: SecretFileGuard, launchedByTaskScheduler: boolean): SystemUpdateModule {
   const channelResolver = new UpdateChannelResolver(dataPaths.updateChannel, secretFileGuard);
   const stateManager = new UpdateStateManager(dataPaths.updateState, dataPaths.updateLog, secretFileGuard);
-  const deployModeDetector = new DeployModeDetector(hostEnv.homeDir, launchedByTaskScheduler, hostEnv.arch);
-  const hubService = createServiceManager(hostEnv, HUB_SERVICE, runCommand);
+  const hubService = createServiceManager(hostEnv, HUB_SERVICE, runCommand, resolveInstallPrefix(getBundleRoot()));
+  const deployModeDetector = new DeployModeDetector(launchedByTaskScheduler, hostEnv.arch, 'manager' in hubService ? hubService.manager : null);
   // Windows updates through a one-shot task of their own: the means to register and start it, resolved here once.
   const windowsUpdate: WindowsUpdateHost | null = hostEnv.platform === 'win32' && hostEnv.systemRoot
     ? { launcher: { client: new SchtasksClient(rawRunnerOf((spec) => runCommandSpec(spec, { ...runHostOf(hostEnv), rawOutput: true })), hostEnv), guard: secretFileGuard, run: (spec) => runCommandSpec(spec, runHostOf(hostEnv)) }, systemRoot: hostEnv.systemRoot }
@@ -993,7 +993,7 @@ function buildSystemUpdateModule(db: SqliteDatabase, dataPaths: DataPaths, repos
   const systemUpdateService = new SystemUpdateService(
     channelResolver, stateManager, deployModeDetector, dataPaths, repos.taskRepo, 'manager' in hubService ? hubService.manager : null,
     { platform: hostEnv.platform, arch: hostEnv.arch, bundleRoot: getBundleRoot() },
-    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningTasks(db) },
+    { githubApiBase: resolveGithubApiBase(process.env), windowsUpdate, runningWork: () => findRunningWork(db) },
   );
   return { deployModeDetector, systemUpdateService, channelResolver, misaoService: buildMisaoService(misao, hostEnv, secretFileGuard) };
 }

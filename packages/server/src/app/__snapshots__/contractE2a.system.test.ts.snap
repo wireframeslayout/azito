@@ -12,7 +12,7 @@ exports[`system, usage, supervisors and audit routes > answer as recorded 1`] = 
   "GET /api/system/update/status  -> 200 application/json; charset=utf-8
 {"status":"update-available","currentVersion":"v1.0.0","currentCommit":"abc","latestVersion":"v1.1.0","latestCommit":"def","latestDate":"2026-01-01","commits":[{"sha":"def","message":"m"}],"commitsBehind":1,"repo":"o/r","deployMode":"systemd","runningTasks":0,"disabledReason":null,"channel":"stable","missingAsset":null,"diagnosticsEnabled":false}",
   "GET /api/system/update/progress  -> 200 application/json; charset=utf-8
-{"state":{"status":"failed","step":"verify","fromVersion":"a","toVersion":"b","startedAt":"s","completedAt":"c","error":"e","note":"n","steps":[{"step":"download","status":"ok","message":""}]},"log":["line"]}",
+{"state":{"status":"failed","step":"verify","fromVersion":"a","toVersion":"b","startedAt":"s","completedAt":"c","error":"e","note":"n","steps":[{"step":"download","status":"ok","message":""}]},"log":["line"],"logPath":"/data/update.log"}",
   "GET /api/system/update/channel  -> 200 application/json; charset=utf-8
 {"channel":"rc"}",
   "GET /api/system/update/versions  -> 200 application/json; charset=utf-8

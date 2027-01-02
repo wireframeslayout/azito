@@ -127,11 +127,72 @@ describe('SystemUpdateService', () => {
     await expect(service.checkForUpdate()).resolves.toMatchObject({ status: 'check-failed' });
   });
 
+  it('identifies a GitHub rate limit and preserves the retry time for the screen', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1900000000' }),
+    } as Response)));
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(0), null, host);
+    const status = await service.checkForUpdate();
+    expect(status).toMatchObject({ status: 'check-failed', checkError: { code: 'github_rate_limited', retryAt: '2030-03-17T17:46:40.000Z' } });
+  });
+
+  it('says so on the version list too, and does not ask GitHub again before the time it named', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2030-03-17T17:00:00.000Z'));
+    try {
+      const fetchMock = vi.fn(() => Promise.resolve({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'retry-after': '90' }),
+      } as Response));
+      vi.stubGlobal('fetch', fetchMock);
+      const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(0), null, host);
+      const limited = { code: 'github_rate_limited', retryAt: '2030-03-17T17:01:30.000Z' };
+
+      expect(await service.fetchAvailableVersions()).toEqual({ versions: [], checkError: limited });
+      expect(await service.fetchAvailableVersions()).toEqual({ versions: [], checkError: limited });
+      service.clearCache();
+      expect(await service.checkForUpdate()).toMatchObject({ status: 'check-failed', checkError: limited });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(new Date('2030-03-17T17:01:31.000Z'));
+      await service.fetchAvailableVersions();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('identifies a secondary 403 rate limit from retry-after even without the primary reset headers', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'retry-after': '90' }),
+    } as Response)));
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(0), null, host);
+    const status = await service.checkForUpdate();
+    expect(status).toMatchObject({ status: 'check-failed', checkError: { code: 'github_rate_limited' } });
+    expect(Date.parse(status.checkError?.retryAt ?? '')).toBeGreaterThan(Date.now());
+  });
+
   it('startUpdate refuses when non-terminal tasks are running', async () => {
-    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(2), null, host);
+    const detail = { kind: 'batch' as const, threadId: 12, title: 'Batch title', status: 'running' as const, subThreadIds: [13, 14] };
+    const work = [{ ...detail, line: 'batch (sub-threads #13, #14) of thread 12 "Batch title" is running' }];
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(2), null, host, { githubApiBase: 'https://api.github.com', windowsUpdate: null, runningWork: async () => work });
     const result = await service.startUpdate();
     expect(result.started).toBe(false);
     expect(result.error).toMatch(/2/);
+    // The screen words the codes; a client that only prints `error` still reads the list there.
+    expect(result).toMatchObject({ code: 'active_work', activeWork: [detail] });
+    expect(result.activeWork?.[0]).not.toHaveProperty('line');
+    expect(result.error).toContain(`\n- ${work[0]!.line}`);
+  });
+
+  it('startUpdate still refuses when the running work cannot be named, and says why', async () => {
+    const service = new SystemUpdateService(channelResolver, stateManager, deployModeDetector, dataPaths, makeTaskRepoStub(1), null, host, { githubApiBase: 'https://api.github.com', windowsUpdate: null, runningWork: async () => { throw new Error('database is locked'); } });
+    await expect(service.startUpdate()).resolves.toMatchObject({ started: false, error: expect.stringContaining('could not be checked (database is locked)') });
   });
 
   it('startUpdate refuses a second concurrent call while the first is still resolving', async () => {
@@ -230,6 +291,7 @@ describe('SystemUpdateService', () => {
     expect(result.state).not.toBeNull();
     expect(result.state!.status).toBe('success');
     expect(result.log.length).toBeGreaterThan(0);
+    expect(result.logPath).toBe(dataPaths.updateLog);
   });
 
   it('getProgress clears terminal state after TTL expires', () => {
@@ -404,7 +466,7 @@ describe('SystemUpdateService', () => {
       vi.stubGlobal('fetch', fetchMock);
       const disabled = { detect: () => 'taskscheduler', canUpdate: () => false, getDisabledReason: () => 'off' } as unknown as DeployModeDetector;
       const service = new SystemUpdateService(channelResolver, stateManager, disabled, dataPaths, makeTaskRepoStub(0), null, { platform: 'win32', arch: 'arm64', bundleRoot: host.bundleRoot });
-      await expect(service.fetchAvailableVersions()).resolves.toEqual([]);
+      await expect(service.fetchAvailableVersions()).resolves.toEqual({ versions: [] });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });

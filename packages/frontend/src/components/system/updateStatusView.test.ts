@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import enSettings from '../../i18n/locales/en/settings.json';
 import jaSettings from '../../i18n/locales/ja/settings.json';
 import type { SystemUpdateStatus } from '../../hooks/useSystemUpdate';
-import { STATUS_LABEL_KEYS, updateStatusLabel, updateStatusNotice, updateStatusTone } from './updateStatusView';
+import { STATUS_LABEL_KEYS, updateStartRefusal, updateStatusLabel, updateStatusNotice, updateStatusTone } from './updateStatusView';
 
 function lookup(tree: unknown, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((node, part) => {
@@ -13,7 +13,7 @@ function lookup(tree: unknown, dotted: string): unknown {
 
 describe('update status view', () => {
   it.each([['ja', jaSettings], ['en', enSettings]])('%s has every status label and notice text', (_l, tree) => {
-    for (const key of [...Object.values(STATUS_LABEL_KEYS), 'system.checkFailedDetail', 'system.noAssetDetail']) {
+    for (const key of [...Object.values(STATUS_LABEL_KEYS), 'system.checkFailedDetail', 'system.noAssetDetail', 'system.githubRateLimited', 'system.githubRateLimitedUntil']) {
       expect(typeof lookup(tree, key), key).toBe('string');
     }
   });
@@ -39,6 +39,35 @@ describe('update status view', () => {
   it('keeps the network advice for a failed check', () => {
     expect(updateStatusNotice({ status: 'check-failed', latestVersion: null, missingAsset: null }))
       .toEqual({ severity: 'danger', key: 'system.checkFailedDetail', values: {} });
+  });
+
+  it('uses the rate-limit wording and preserves the supplied retry time', () => {
+    expect(updateStatusNotice({ status: 'check-failed', latestVersion: null, missingAsset: null, checkError: { code: 'github_rate_limited', retryAt: '2030-03-17T17:46:40.000Z' } }))
+      .toEqual({ severity: 'danger', key: 'system.githubRateLimitedUntil', values: { retryAt: new Date('2030-03-17T17:46:40.000Z').toLocaleString() } });
+    expect(updateStatusNotice({ status: 'check-failed', latestVersion: null, missingAsset: null, checkError: { code: 'github_rate_limited', retryAt: null } }))
+      .toEqual({ severity: 'danger', key: 'system.githubRateLimited', values: {} });
+  });
+
+  it('localizes structured thread and batch details and keeps unknown refusals unchanged', () => {
+    const result = updateStartRefusal({ started: false, code: 'active_work', activeWork: [{ kind: 'batch', threadId: 8, title: 'Release', status: 'waiting_input', subThreadIds: [9, 10] }] }, ((key: string, values?: Record<string, unknown>) => `${key}:${JSON.stringify(values ?? {})}`) as never);
+    expect(result).toContain('system.activeWorkIntro');
+    expect(result).toContain('system.workBatch');
+    expect(result).toContain('#9, #10');
+    expect(updateStartRefusal({ started: false, error: 'raw server message' }, (() => 'fallback') as never)).toBe('raw server message');
+  });
+
+  it.each([['ja', jaSettings], ['en', enSettings]])('%s says how to stop each kind of work, and whose batch holds it', (_l, tree) => {
+    for (const kind of ['taskWaits', 'workflowWaits']) {
+      for (const status of ['running', 'in_progress', 'phase_review', 'waiting_input']) expect(typeof lookup(tree, `system.${kind}.${status}`)).toBe('string');
+    }
+    expect(lookup(tree, 'system.workBatchMember')).toContain('{{parentThreadId}}');
+    const t = ((key: string) => key) as never;
+    const refusal = updateStartRefusal({ started: false, code: 'active_work', activeWork: [
+      { kind: 'workflow', threadId: 9, title: 'Sub', status: 'running', parentThreadId: 8, subThreadIds: [] },
+      { kind: 'thread', threadId: 3, title: 'Old', status: 'phase_review', subThreadIds: [] },
+    ] }, t);
+    expect(refusal).toContain('system.workBatchMember');
+    expect(refusal).toContain('system.workThread');
   });
 
   it.each<SystemUpdateStatus>(['up-to-date', 'update-available', 'disabled'])('has no notice for %s', (status) => {

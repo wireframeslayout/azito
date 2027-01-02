@@ -86,7 +86,7 @@ describe.skipIf(!fs.existsSync(MISAO_CLI))('installing misao on a real agent pro
       expect(res?.ok, agentLog).toBe(true);
     }, { timeout: 30000, interval: 200 });
 
-    server = { name: 'agent2', type: 'agent', host: '127.0.0.1', agentPort: port, agentToken: AGENT_SECRET_TOKEN, defaultMux: 'misao', muxRuntime: 'system', isolationIntent: false } as ServerConfig;
+    server = { name: 'agent2', type: 'agent', host: '127.0.0.1', agentPort: port, agentToken: AGENT_SECRET_TOKEN, defaultMux: 'misao', muxRuntime: 'system', isolationIntent: false, hostProfile: { platform: 'linux', arch: 'x64' } } as ServerConfig;
     transport = new TransportFactory(HUB_ENV.publicUrl, testLocalHost(), new TaskTempFiles('/tmp', 'linux'), { platform: 'linux', arch: 'x64' }).getAgentTransport(server);
   }, 60000);
 

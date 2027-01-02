@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { closedSetupRows, describeMisaoItem, getSetupSummary, type InstallStatusResponse } from './serverSections';
+import { browserSupportState, closedSetupRows, describeMisaoItem, getSetupSummary, serverProblemText, type InstallStatusResponse } from './serverSections';
 
 const base = { node: { installed: true }, aztHarness: { installed: true } };
+
+describe('browserSupportState', () => {
+  it('reports browser support only after the host confirms its Chromium runtime', () => {
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true, code: 'installed' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('supported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false, code: 'missing' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unsupported');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: true, version: 'chromium-older' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unknown');
+    expect(browserSupportState({ type: 'agent' }, { chromium: { installed: false, code: 'check_failed', detail: 'permission denied' }, node: { installed: true }, aztHarness: { installed: true } })).toBe('unknown');
+    expect(browserSupportState({ type: 'local' })).toBe('unknown');
+  });
+
+  it('does not claim support when the host type is unknown', () => {
+    expect(browserSupportState({ type: 'unknown' })).toBe('unknown');
+  });
+});
 
 describe('getSetupSummary', () => {
   it('counts the misao daemon of a misao server', () => {
@@ -63,6 +77,21 @@ describe('closedSetupRows', () => {
     expect([...closedSetupRows({ platform: 'win32' })].sort()).toEqual(['chromium', 'tmux']);
     expect(closedSetupRows({ platform: 'darwin' }).size).toBe(0);
     expect(closedSetupRows(undefined).size).toBe(0);
+  });
+});
+
+describe('serverProblemText', () => {
+  const t = ((key: string) => `translated:${key}`) as unknown as TFunction;
+  const down = { message: 'misao: Windows application control is blocking misao', mux: { misao: { available: false, detail: 'app_control_blocked' } } };
+
+  it('words a default misao that is down from its reason, not from the English message', () => {
+    expect(serverProblemText({ defaultMux: 'misao' }, down, t)).toBe('misao: translated:overview.misaoBlocked');
+  });
+
+  it('shows the hub message for another default mux, an unknown reason and a server that did not answer', () => {
+    expect(serverProblemText({ defaultMux: 'tmux' }, { ...down, message: 'tmux not found' }, t)).toBe('tmux not found');
+    expect(serverProblemText({ defaultMux: 'misao' }, { message: 'misao: boom', mux: { misao: { available: false, detail: 'boom' } } }, t)).toBe('misao: boom');
+    expect(serverProblemText({ defaultMux: 'misao' }, { message: 'Agent unreachable: timeout', mux: {} }, t)).toBe('Agent unreachable: timeout');
   });
 });
 

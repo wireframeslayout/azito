@@ -117,6 +117,17 @@ describe('SystemUpdateService.launchUpdateScript', () => {
     expect(stateManager.read()).toBeNull();
   });
 
+  it('starts no update when the registered hub service is another install\'s by now', async () => {
+    const hubService = { ownership: () => ({ kind: 'different', registered: '/home/u/.azito', own: '/tmp/trial' }), loadedDomain: vi.fn() } as unknown as ServiceManager;
+    const service = new SystemUpdateService(channelResolver, stateManager, detectorFor('systemd'), dataPaths, taskRepoStub, hubService, host);
+
+    await expect(service.startUpdate()).resolves.toMatchObject({ started: false, error: expect.stringContaining('/home/u/.azito') });
+
+    expect(mockedExecFile).not.toHaveBeenCalled();
+    expect(mockedSpawn).not.toHaveBeenCalled();
+    expect(stateManager.read()).toBeNull();
+  });
+
   it('detaches the update process directly under launchd, where systemd-run does not exist', async () => {
     const service = new SystemUpdateService(channelResolver, stateManager, detectorFor('launchd'), dataPaths, taskRepoStub, null, host);
 

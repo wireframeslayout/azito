@@ -35,6 +35,17 @@ interface TaskRow {
   engine?: 'legacy' | 'steps';
 }
 
+export interface RunningWorkDetail {
+  kind: 'thread' | 'workflow' | 'batch';
+  threadId: number;
+  title: string;
+  status: TaskRow['status'];
+  parentThreadId?: number;
+  subThreadIds: number[];
+  /** The English sentence, for the refusal of a client that only prints it. Not part of the answer's `activeWork`. */
+  line: string;
+}
+
 /** What each status waits for, and where it is answered or stopped. */
 const WORKFLOW_WAITS: Record<TaskRow['status'], string> = {
   running: `is running: ${STOP_WORKFLOW}`,
@@ -106,6 +117,20 @@ export function databaseSources(db: SqliteDatabase): ActiveWorkSource[] {
 /** The tasks and workflows that are running or waiting, one line each. */
 export function findRunningTasks(db: SqliteDatabase): Promise<string[]> {
   return findActiveWork(databaseSources(db).filter((source) => source.name === 'tasks'));
+}
+
+/** Structured thread/workflow blockers for the update screen; user-facing wording belongs to the client locale. */
+export async function findRunningWork(db: SqliteDatabase): Promise<RunningWorkDetail[]> {
+  const marks = NON_TERMINAL_TASK_STATUSES.map(() => '?').join(', ');
+  const rows = db.prepare(`SELECT runs.*, tasks.id AS id, tasks.title FROM runs JOIN tasks ON tasks.id = runs.task_id WHERE runs.status IN (${marks}) ORDER BY tasks.id`)
+    .all(...NON_TERMINAL_TASK_STATUSES) as TaskRow[];
+  const held = heldByBatches(db);
+  return rows.map((row) => {
+    const parentThreadId = held.get(row.id);
+    const subThreadIds = [...held].filter(([, parent]) => parent === row.id).map(([sub]) => sub);
+    const kind = row.engine !== 'steps' ? 'thread' : parentThreadId !== undefined ? 'workflow' : subThreadIds.length > 0 ? 'batch' : 'workflow';
+    return { kind, threadId: row.id, title: row.title, status: row.status, ...(parentThreadId === undefined ? {} : { parentThreadId }), subThreadIds, line: describeTask(row, held) };
+  });
 }
 
 /** A window an agent was started in, and how to see what its panes run now. */

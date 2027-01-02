@@ -16,6 +16,7 @@ import type { RouteResponse } from '@azito/contract';
 import type { MuxCapabilities, MuxDriverKind, MuxStatusItem, MuxWorkspace } from '@azito/shared';
 import { checkTmuxStatus, describeDefaultMuxProblem, misaoStatusItem } from './muxStatus';
 import { probeOutput, resolveOsName } from './installProbe';
+import { buildCommandSpec } from '../../shared/exec/commandSpec';
 import type { AgentInstaller, InstallProgress } from './agent-deploy/AgentInstaller';
 import type { AgentBundler } from './agent-deploy/AgentBundler';
 import type { AgentHostRecorder } from './agent-deploy/AgentHostRecorder';
@@ -31,8 +32,9 @@ import type { IWindowRepository } from '../windows/SqliteWindowRepository';
 import { parseTmuxVersion, parseNodeVersion, parseHarnessCheck, parseTailscaleCheck, parseChromiumInstall } from './installStatusParsers';
 import { readHarnessCheck } from './harnessCheck';
 import { buildBaseUrlCandidates } from './baseUrlCandidates';
-import { findChromiumBinaryCommand } from './agent-deploy/BrowserRuntimeInstaller';
+import { getPlaywrightChromiumRevision, probeChromium } from './agent-deploy/BrowserRuntimeInstaller';
 import { stripTerminalArtifacts } from '../../shared/utils/stripTerminalArtifacts';
+import { powershellEncodedArgs } from '../../shared/os/shellDialect';
 import type { TmuxInstaller } from './agent-deploy/TmuxInstaller';
 import type { AuditLogService } from '../../shared/audit/AuditLogService';
 import { recordAuditBestEffort } from '../../shared/audit/recordAuditBestEffort';
@@ -780,12 +782,24 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
         }
       };
 
-      const checkChromium = async (osName: string) => {
+      // `sameRelease`: the host runs the Playwright this hub ships (its own, or an agent of the same bundle). Another agent may
+      // carry another Playwright, and with it need another Chromium.
+      const checkChromium = async (osName: string, sameRelease: boolean) => {
         try {
-          const r = await transport.exec(findChromiumBinaryCommand(osName));
-          return parseChromiumInstall(stripTerminalArtifacts(r.stdout));
+          const revision = sameRelease ? getPlaywrightChromiumRevision() : null;
+          // A Windows host has no sh: the probe is PowerShell, started as a program.
+          const probe = osName === 'Windows_NT'
+            ? async (script: string) => {
+              const result = await transport.run(buildCommandSpec('powershell.exe', powershellEncodedArgs(script), { timeoutMs: 20_000, maxOutputBytes: 64 * 1024 }));
+              // A probe that failed says nothing about whether a browser is there.
+              if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `the probe ended with code ${result.exitCode}`);
+              return result;
+            }
+            : (command: string) => transport.exec(command);
+          const stdout = await probeChromium(probe, osName, revision);
+          return parseChromiumInstall(stripTerminalArtifacts(stdout), revision);
         } catch (err: unknown) {
-          return { installed: false, detail: (err as Error).message };
+          return { installed: false, detail: (err as Error).message, code: 'check_failed' as const };
         }
       };
 
@@ -822,13 +836,14 @@ const serversRoutes: FastifyPluginCallback<ServersRouteOptions> = (fastify, opts
       // Every server lists misao (even on a tmux default and with no daemon): its row carries the install / update
       // controls (a local server's bundled service, an agent server's install).
       const muxKinds = supportedMuxKinds(srv).filter((kind) => kind === srv.defaultMux || kind === 'misao' || muxDriverRegistry.availabilityFor(kind, srv).available);
+      const agentCheck = srv.type === 'agent' ? checkAgent() : null;
       const [muxResults, nodeResult, harnessResult, tailscaleResult, agentResult, chromiumResult] = await Promise.all([
         Promise.all(muxKinds.map(checkMux)),
         checkNode(),
         checkHarness(),
         isRemote ? checkTailscale() : null,
-        srv.type === 'agent' ? checkAgent() : null,
-        checkChromium(osName),
+        agentCheck,
+        (async () => checkChromium(osName, agentCheck === null || (await agentCheck).versionMatch === true))(),
       ]);
 
       const result: Record<string, unknown> = {};
