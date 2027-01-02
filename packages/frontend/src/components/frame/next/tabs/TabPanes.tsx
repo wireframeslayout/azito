@@ -66,9 +66,6 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   // A narrow screen has no row of the screen's tabs, and always one of the tabs inside a tab. Elsewhere one tab that cannot
   // be closed is not a choice: it is drawn without a row.
   const hasRow = isMobile ? nested !== undefined : tabs.items.length > 1 || tabs.items.some((item) => item.closable);
-  /** Called once the history has moved, by when the tabs may be others. */
-  const latestClose = useRef(tabs.close);
-  latestClose.current = tabs.close;
   const listOpener = useRef<() => void>(undefined);
   const openList = useCallback(() => listOpener.current?.(), []);
   const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId, scope);
@@ -190,7 +187,7 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
     return (
       <MobileBackBar
         title={title}
-        onClose={closable ? () => latestClose.current(key) : undefined}
+        onClose={closable ? (through) => tabs.close(key, through) : undefined}
         end={endLabel === null ? undefined : { label: endLabel, onEnd: () => tabs.end(key) }}
       />
     );

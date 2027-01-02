@@ -47,9 +47,12 @@ export function currentDestination(layers: MobileLayers, pathname: string, kind:
   return kind === null ? null : DESTINATION_OF_KIND[kind];
 }
 
-/** A tab a place of the bottom menu opens: a narrow screen draws no bar with "back" over it. */
+/**
+ * A tab a place of the bottom menu opens: a narrow screen draws no bar with "back" over it. There is one of each at most, so
+ * they do not pile up without a way to close them (a project's tab is one of many, and has the bar).
+ */
 export const isMenuPlace = (tab: NextTab): boolean => tab.status === 'ok'
-  && (tab.kind === 'project' || tab.kind === 'new-thread' || (tab.kind === 'actions' && tab.data.threadId === undefined));
+  && (tab.kind === 'new-thread' || (tab.kind === 'actions' && tab.data.threadId === undefined));
 
 /** Inside a conversation, and on one item to answer, the bottom menu gives its place to what is answered with. */
 export function hidesBottomMenu(layers: MobileLayers, pathname: string, kind: TabKindName | null): boolean {

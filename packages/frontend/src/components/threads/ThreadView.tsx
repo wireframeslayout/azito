@@ -35,6 +35,7 @@ import { threadPanelId, useThreadTabs, type ThreadTabHost } from './useThreadTab
 import '../chat/chat.css';
 import '../transcript/transcript.css';
 import './threads.css';
+import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 
 interface ThreadViewProps extends ThreadTabHost {
   threadId: number;
@@ -50,6 +51,7 @@ interface ThreadViewProps extends ThreadTabHost {
   onClose: () => void;
   /** Told when the thread does without the row of the screen's tabs. */
   setHidesRow: (hides: boolean) => void;
+  closeThrough: (through: RemoveThrough) => void;
 }
 
 export default function ThreadView(props: ThreadViewProps) {
@@ -85,7 +87,7 @@ function NoConversation({ thread, onOpenRun }: { thread: ThreadDetail; onOpenRun
   );
 }
 
-function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow }: ThreadViewProps) {
+function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectSession, onTitle, onClose, open, setDirty, setWatched, setHidesRow, closeThrough }: ThreadViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('workspace');
   const idPrefix = useId();
@@ -233,6 +235,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         menuRef={menuRef}
         conversationItems={conversationItems}
         plus={plusAt === 'header' ? plus : null}
+        closeThrough={closeThrough}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
       {data.batch?.held && data.parent && (

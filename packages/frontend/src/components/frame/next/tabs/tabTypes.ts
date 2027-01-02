@@ -134,6 +134,9 @@ export interface TabEnd<D> {
   run(data: D, t: TFunction): Promise<string | null>;
 }
 
+/** Takes a tab away once it may go: called with what removes it, after anything it asked has been answered. */
+export type RemoveThrough = (remove: () => void) => void;
+
 export interface TabBodyProps<D> {
   data: D;
   isVisible: boolean;
@@ -147,6 +150,8 @@ export interface TabBodyProps<D> {
   /** `names`: what would be lost, where the tab's own title does not say it. */
   setDirty(dirty: boolean, names?: readonly string[]): void;
   /** On a narrow screen: the content has its own way to the list of tabs, and the row of tabs is left out. */
+  /** As `close`, the removing being done by `through`. */
+  closeThrough(through: RemoveThrough): void;
   setHidesRow(hides: boolean): void;
   /** What counts as watched while the tab is selected, in place of what its saved value says; null for that again. */
   setWatched(id: string | null): void;

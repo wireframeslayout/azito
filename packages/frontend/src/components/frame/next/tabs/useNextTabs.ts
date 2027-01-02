@@ -20,7 +20,7 @@ import { activeKey, closeTab, focusPane as focusTabPane, forgetTitles, mergePane
 import { renameServers } from './tabsRename';
 import { loadTabs, saveTabs, TABS_KEY } from './tabsStorage';
 import { findPane, findPaneByTab, listPanes, splitPane } from '../../../../hooks/paneLayoutTree';
-import type { KnownTab, NextTab, OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
+import type { KnownTab, RemoveThrough, NextTab, OpenPlace, OpenTab, TabBodyProps, TabData, TabKind, TabKindName, TabsLayout, TabsState } from './tabTypes';
 import { PROJECT_DELETED_EVENT } from '../../../../lib/projectsChanged';
 
 /** A tab with what the tab bar and the content show of it. */
@@ -55,7 +55,8 @@ export interface NextTabs {
   /** Puts another tab where the tab `key` is. */
   replace: <K extends TabKindName>(key: string, kind: K, data: TabData[K], title?: string | null) => void;
   select: (key: string) => void;
-  close: (key: string) => void;
+  /** `through`: what takes the tab away once it may go, where something is to be done first. */
+  close: (key: string, through?: RemoveThrough) => void;
   /** Closes the tab and ends what it shows (`TabKind.end`), once asked. */
   end: (key: string) => void;
   /** Reorders within the pane of the tab. */
@@ -282,19 +283,19 @@ export function useTabSet(config: TabSetConfig): TabSet {
     setState((current) => closeTab(current, key));
     setDirty(key, false);
   }, [setDirty, setState]);
-  const close = useCallback((key: string) => {
+  const close = useCallback((key: string, through: RemoveThrough = (removeNow) => removeNow()) => {
     const item = itemsRef.current.find((i) => i.key === key);
     if (!item?.closable || asking.current) return;
     const question = item.tab.status === 'ok'
       ? kindFor(item.tab).closeConfirm({ dirty: item.dirty, name: item.dirty ? listNames(item.unsaved, t) : item.title, t })
       : null;
     if (!question) {
-      remove(key);
+      through(() => remove(key));
       return;
     }
     asking.current = true;
     void confirm({ ...question, danger: true })
-      .then((ok) => { if (ok) remove(key); })
+      .then((ok) => { if (ok) through(() => remove(key)); })
       .finally(() => { asking.current = false; });
   }, [confirm, remove, t]);
   const end = useCallback((key: string) => {

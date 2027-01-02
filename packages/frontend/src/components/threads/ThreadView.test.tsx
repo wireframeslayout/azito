@@ -90,7 +90,7 @@ function Tab({ first, visible = true }: { first?: number; visible?: boolean }) {
         <button type="button" onClick={() => setSessionId(9)}>ask for 9</button>
         <output>{sessionId ?? 'none'}</output>
         <ThreadView
-          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}}
+          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
           threadId={612} sessionId={sessionId} isVisible={visible} onTitle={onTitle} onClose={onClose}
           onSelectSession={(id) => { onSelect(id); setSessionId(id); }}
         />
@@ -111,7 +111,7 @@ function KeptTab() {
         <Body
           data={data} isVisible open={() => {}} replace={() => {}} close={() => {}} setTitle={() => {}} setDirty={() => {}}
           setData={(next) => setState((current) => setTabData(current, 'thread:612', next))}
-          setWatched={() => {}} setHidesRow={() => {}}
+          setWatched={() => {}} setHidesRow={() => {}} closeThrough={() => {}}
         />
       </HotkeyProvider>
     </MemoryRouter>
@@ -385,7 +385,7 @@ async function mountNarrow() {
     <MemoryRouter>
       <HotkeyProvider>
         <ThreadView
-          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={setHidesRow}
+          open={() => {}} setDirty={() => {}} setWatched={() => {}} setHidesRow={setHidesRow} closeThrough={() => {}}
           threadId={612} sessionId={1} isVisible onTitle={onTitle} onClose={onClose} onSelectSession={onSelect}
         />
       </HotkeyProvider>

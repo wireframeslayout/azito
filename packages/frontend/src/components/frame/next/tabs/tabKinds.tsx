@@ -82,7 +82,7 @@ function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['cha
   );
 }
 
-function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty, setWatched, setHidesRow }: TabBodyProps<TabData['thread']>) {
+function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty, setWatched, setHidesRow, closeThrough }: TabBodyProps<TabData['thread']>) {
   return (
     <ThreadView
       threadId={data.threadId}
@@ -97,6 +97,7 @@ function ThreadBody({ data, isVisible, open, close, setData, setTitle, setDirty,
       setDirty={setDirty}
       setWatched={setWatched}
       setHidesRow={setHidesRow}
+      closeThrough={closeThrough}
     />
   );
 }

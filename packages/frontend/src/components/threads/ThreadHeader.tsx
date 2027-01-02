@@ -8,6 +8,7 @@ import MobileBackButton from '../frame/next/mobile/MobileBackButton';
 import { Badge } from '../ui';
 import ActivityButton from './activity/ActivityButton';
 import type { ActivityHost } from './activity/threadActivityContext';
+import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 import ThreadMenu from './ThreadMenu';
 import type { ThreadDetail } from './threadTypes';
 import type { ThreadArchive } from './useThreadArchive';
@@ -24,6 +25,8 @@ interface ThreadHeaderProps {
   conversationItems: ContextMenuItem[] | null;
   /** "+", where the tabs inside have no row and the conversations none either. */
   plus: ReactNode;
+  /** See `ThreadMenu`. */
+  closeThrough: (through: RemoveThrough) => void;
 }
 
 /** A button of the header may be another one when the click comes: what stands beside it comes and goes. */
@@ -31,7 +34,7 @@ function HeaderItem({ name, children }: { name: string; children: ReactNode }) {
   return <span className="thread-header-item" data-press={pressValue('header', name)}>{children}</span>;
 }
 
-export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, plus }: ThreadHeaderProps) {
+export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, plus, closeThrough }: ThreadHeaderProps) {
   const { t } = useTranslation('workspace');
   const narrow = useIsMobile();
   const { allProjects } = useWorkspaceCatalog();
@@ -63,7 +66,7 @@ export default function ThreadHeader({ thread, shown, archive, onChanged, activi
       <HeaderItem name="activity"><ActivityButton key={thread.id} host={activity} isVisible={isVisible} /></HeaderItem>
       <HeaderItem name="menu">
         <div ref={menuRef} className="thread-header-item">
-          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} open={activity.open} />
+          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} open={activity.open} closeThrough={closeThrough} />
         </div>
       </HeaderItem>
     </header>

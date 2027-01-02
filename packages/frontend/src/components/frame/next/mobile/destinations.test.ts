@@ -48,9 +48,9 @@ describe('what a narrow screen gives up to what is on it', () => {
   const ok = (kind: string, data: object) => ({ status: 'ok', kind, data }) as unknown as NextTab;
 
   it('draws no bar with "back" over the places of the bottom menu', () => {
-    expect([ok('actions', {}), ok('project', { projectId: 1 }), ok('new-thread', {})].map(isMenuPlace)).toEqual([true, true, true]);
-    expect([ok('actions', { threadId: 3 }), ok('terminal', {}), ok('thread', { threadId: 1 }), { status: 'unknown' } as unknown as NextTab].map(isMenuPlace))
-      .toEqual([false, false, false, false]);
+    expect([ok('actions', {}), ok('new-thread', {})].map(isMenuPlace)).toEqual([true, true]);
+    expect([ok('project', { projectId: 1 }), ok('actions', { threadId: 3 }), ok('terminal', {}), ok('thread', { threadId: 1 }), { status: 'unknown' } as unknown as NextTab].map(isMenuPlace))
+      .toEqual([false, false, false, false, false]);
   });
 
   it('hides the bottom menu inside a thread or a conversation, and on an item to answer', () => {
