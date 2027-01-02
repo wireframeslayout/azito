@@ -2,7 +2,7 @@
 // 以前は rAF の1回きりスクロール + content-visibility の仮高さ（200px）のせいで、実高さ確定前に
 // スクロールが空振りして途中で止まっていた。
 
-import { test, expect, type Harness } from '../fixtures/test';
+import { test, expect } from '../fixtures/test';
 import type { Locator, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createTranscriptFixture } from '../fixtures/transcript';
@@ -135,6 +135,18 @@ async function verifyOlderPageAnchor(app: Page, harness: Harness, width: number,
     await expect(row).toBeVisible();
     await expect.poll(async () => row.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), anchor.top), { timeout: 10_000 })
       .toBeLessThanOrEqual(2);
+    if (page === 0) {
+      // Keep scrolling upward while the five-second prepend anchor is still being followed.
+      for (let step = 0; step < 6; step += 1) {
+        await app.mouse.wheel(0, -300);
+        const scrolledAnchor = await visibleAnchor(log);
+        const scrolledRow = log.locator(`[data-transcript-entry="${scrolledAnchor.uuid}"][data-transcript-block-index="${scrolledAnchor.blockIndex}"]`).first();
+        await app.waitForTimeout(500);
+        const movement = await scrolledRow.evaluate((element, top) => Math.abs(element.getBoundingClientRect().top - top), scrolledAnchor.top);
+        expect(movement, `tracked row moved ${movement}px at scroll ${step}`).toBeLessThanOrEqual(2);
+      }
+      anchor = await visibleAnchor(log);
+    }
     if (page < 2) {
       await log.evaluate((element) => {
         element.scrollTop = 0;
@@ -158,4 +170,58 @@ test.describe('390px touch', () => {
     test.setTimeout(60_000);
     await verifyOlderPageAnchor(app, harness, 390, true);
   });
+});
+
+async function measureLazyRowMovement(app: Page, width: number, mode: 'integration' | 'current' | 'fixed'): Promise<{ max: number; mean: number }> {
+  await app.setViewportSize({ width, height: 900 });
+  const rows = Array.from({ length: 200 }, (_, turn) => {
+    const content = turn % 3 === 0
+      ? `<p>Short reply ${turn}</p>`
+      : turn % 3 === 1
+        ? `<pre>${Array.from({ length: 18 }, (_, line) => `const value${line} = ${turn};`).join('<br>')}</pre>`
+        : `<table><tbody>${Array.from({ length: 10 }, (_, line) => `<tr><td>row ${line}</td><td>${turn}-${line}</td></tr>`).join('')}</tbody></table>`;
+    return `<section data-row="${turn}"><b>Round ${turn}</b>${content}</section>`;
+  }).join('');
+  await app.setContent(`<style>
+    * { box-sizing: border-box; } body { margin: 0; font: 16px/1.5 sans-serif; }
+    #log { height: 100vh; overflow-y: auto; }
+    section { content-visibility: auto; contain-intrinsic-size: auto 200px; padding: 12px; border-bottom: 1px solid #888; }
+    p { margin: 0; } pre { margin: 0; white-space: pre-wrap; } table { border-collapse: collapse; }
+    td { padding: 2px 12px 2px 0; }
+  </style><main id="log">${rows}</main>`);
+  const log = app.locator('#log');
+  if (mode === 'current') await log.evaluate((element: HTMLElement) => { element.style.overflowAnchor = 'none'; });
+  await log.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+
+  const movements: number[] = [];
+  for (let step = 0; step < 30; step += 1) {
+    await log.evaluate((element) => {
+      element.scrollTop = Math.max(0, element.scrollTop - 300);
+      element.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    const anchor = await log.evaluate((element) => {
+      const row = [...element.querySelectorAll<HTMLElement>('[data-row]')].find((candidate) => {
+        const rect = candidate.getBoundingClientRect();
+        return rect.bottom > 0 && rect.top < window.innerHeight;
+      });
+      if (!row) throw new Error('No visible row to measure');
+      return { index: row.dataset.row!, top: row.getBoundingClientRect().top };
+    });
+    await app.waitForTimeout(500);
+    movements.push(Math.abs(await log.locator(`[data-row="${anchor.index}"]`).evaluate((element, top) => element.getBoundingClientRect().top - top, anchor.top)));
+  }
+  return { max: Math.max(...movements), mean: movements.reduce((sum, value) => sum + value, 0) / movements.length };
+}
+
+test('可変高さの200往復を上へ読む間の行移動量を3状態で計測する', async ({ app }) => {
+  test.setTimeout(180_000);
+  const results: Record<string, { max: number; mean: number }> = {};
+  for (const width of [1440, 390]) {
+    for (const mode of ['integration', 'current', 'fixed'] as const) {
+      results[`${width}px/${mode}`] = await measureLazyRowMovement(app, width, mode);
+    }
+  }
+  console.log(`lazy-scroll-row-movement-px ${JSON.stringify(results)}`);
+  expect(results['1440px/fixed'].max).toBeLessThanOrEqual(results['1440px/integration'].max + 0.5);
+  expect(results['390px/fixed'].max).toBeLessThanOrEqual(results['390px/integration'].max + 0.5);
 });

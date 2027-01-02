@@ -166,6 +166,7 @@ export default function TranscriptLog({
   const anchorStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorMaxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchorCompensationTopRef = useRef<number | null>(null);
+  const anchorContainerRef = useRef<HTMLDivElement | null>(null);
   const [showInherited, setShowInherited] = useState(false);
   // While what was taken over is folded, everything older is part of it: nothing is read for what is not shown.
   const folded = fork?.folded;
@@ -185,6 +186,8 @@ export default function TranscriptLog({
   }, []);
 
   const stopAnchorTracking = useCallback(() => {
+    if (anchorContainerRef.current) anchorContainerRef.current.style.overflowAnchor = '';
+    anchorContainerRef.current = null;
     anchorObserverRef.current?.disconnect();
     anchorObserverRef.current = null;
     if (anchorStopTimerRef.current !== null) clearTimeout(anchorStopTimerRef.current);
@@ -208,6 +211,10 @@ export default function TranscriptLog({
     keepPlace: () => {
       const container = containerRef.current;
       if (!container) return;
+      anchorContainerRef.current = container;
+      container.style.overflowAnchor = 'none';
+      if (anchorMaxTimerRef.current !== null) clearTimeout(anchorMaxTimerRef.current);
+      anchorMaxTimerRef.current = setTimeout(stopAnchorTracking, 5000);
       const visible = findVisibleTranscriptAnchor(container);
       pendingAnchorRef.current = {
         uuid: visible?.uuid ?? '',

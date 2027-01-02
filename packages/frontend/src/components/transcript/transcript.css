@@ -2,7 +2,7 @@
    One centered column, at most 760px wide (the answer itself at most 70 characters a line). */
 /* The frame both chat entry points are drawn in (ChatSurface). */
 .chat-session { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.transcript-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; }
+.transcript-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
 .transcript-thread { padding: var(--space-6); }
 .transcript-column { width: 100%; max-width: 760px; min-width: 0; margin: 0 auto; }
 .thread-group { display: flex; flex-direction: column; min-width: 0; margin: 0 0 var(--space-6); font-size: var(--font-base); }

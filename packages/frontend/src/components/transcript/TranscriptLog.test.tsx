@@ -48,9 +48,30 @@ it('uses the previous height-difference correction when no visible block has a m
   Object.defineProperty(container, 'scrollHeight', { configurable: true, get: () => scrollHeight });
   Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [] });
   act(() => ref.current?.keepPlace());
+  expect(container.style.overflowAnchor).toBe('none');
   scrollHeight = 700;
   view.rerender(<TranscriptLog {...props} entries={[entry('older'), entry('current')]} />);
   expect(container.scrollTop).toBe(200);
+  act(() => ref.current?.reset());
+  expect(container.style.overflowAnchor).toBe('');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('restores browser scroll anchoring when anchor tracking unmounts', () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const ref = createRef<TranscriptLogHandle>();
+  const props: TranscriptLogProps = {
+    ref, entries: [], loading: false, notFound: false, error: null, errorDescription: null,
+    older: NO_OLDER_ENTRIES, agentLabel: 'CLAUDE',
+  };
+  const view = render(<TranscriptLog {...props} />);
+  const container = view.container.querySelector<HTMLElement>('.transcript-scroll')!;
+  act(() => ref.current?.keepPlace());
+  expect(container.style.overflowAnchor).toBe('none');
+  view.unmount();
+  expect(container.style.overflowAnchor).toBe('');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
