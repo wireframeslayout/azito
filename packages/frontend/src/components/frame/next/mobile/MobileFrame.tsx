@@ -5,7 +5,7 @@ import { useOpenActions } from '../useOpenActions';
 import { useOpenNewThread } from '../useOpenNewThread';
 import { useActiveTab } from './activeTabStore';
 import { useOptionalActionStore } from '../../../actions/useWaitingItems';
-import { currentDestination, type Destination } from './destinations';
+import { currentDestination, hidesBottomMenu, type Destination } from './destinations';
 import MobileMenuSheet from './MobileMenuSheet';
 import MobileNav from './MobileNav';
 import MobileThreadList from './MobileThreadList';
@@ -55,7 +55,10 @@ export default function MobileFrame({ onAddEnvironment, menuOpenRef, listScrollT
     <>
       <MobileThreadList shown={layers.list} activeTab={activeTab} scrollTop={listScrollTop} />
       <MobileMenuSheet open={menuOpen} onClose={layers.closeSheet} onCloseThen={layers.closeSheetThen} onAddEnvironment={onAddEnvironment} />
-      <MobileNav current={currentDestination(layers, pathname, activeTab?.kind ?? null)} onChoose={(id) => choose[id]()} />
+      <MobileNav
+        current={currentDestination(layers, pathname, activeTab?.kind ?? null)}
+        hidden={hidesBottomMenu(layers, pathname, activeTab?.kind ?? null)}
+        onChoose={(id) => choose[id]()} />
     </>
   );
 }

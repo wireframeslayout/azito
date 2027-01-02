@@ -9,6 +9,8 @@ import { Button, EmptyState } from '../../ui';
 import { Icon } from '../../ui/Icon';
 import { useNextBrowserKeepalive } from './browser/useNextBrowserKeepalive';
 import { useTabHistory } from './history/useTabHistory';
+import { hidesBottomMenu } from './mobile/destinations';
+import { useActiveTab } from './mobile/activeTabStore';
 import { readLayers } from './mobile/mobileLayers';
 import { readNextProjectId, saveNextProjectId } from './nextFrameStorage';
 import { focusWhenUsable } from './tabs/focusWhenUsable';
@@ -61,9 +63,12 @@ export default function NextFrame() {
   useThreadTabsRetention(tabs);
   useNextBrowserKeepalive();
   const emptyRef = useFocusWhenEmptied(tabs.items.length);
+  const activeKind = useActiveTab()?.kind ?? null;
+  // The menu keeps clear of the phone's own bar at the bottom; without it, the screen does.
+  const bare = isMobile && hidesBottomMenu(readLayers(state), pathname, activeKind);
 
   return (
-    <div className="next-frame" inert={listed}>
+    <div className={bare ? 'next-frame is-bare' : 'next-frame'} inert={listed}>
       <main className={tabs.items.length > 0 ? 'next-frame-content has-tabs' : 'next-frame-content'}>
         {tabs.items.length > 0 ? (
           <TabPanes tabs={tabs} covered={covered} />
@@ -84,6 +89,10 @@ export default function NextFrame() {
       </main>
       <style>{`
         .next-frame { position: absolute; inset: 0; display: flex; overflow: hidden; }
+        /* The list is over it: nothing of it may show through. */
+        .next-frame[inert] { opacity: 0; }
+        .next-frame.is-bare { padding-bottom: env(safe-area-inset-bottom); }
+        :root[data-keyboard-open] .next-frame.is-bare, :root:has([data-quick-key-bar]) .next-frame.is-bare { padding-bottom: 0; }
         .next-frame-content { flex: 1; min-width: 0; overflow-y: auto; }
         .next-frame-content.has-tabs { display: flex; flex-direction: column; overflow: hidden; }
         .next-frame-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
