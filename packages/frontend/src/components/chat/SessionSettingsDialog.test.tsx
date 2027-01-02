@@ -15,7 +15,7 @@ beforeEach(async () => { await i18n.changeLanguage('ja'); vi.mocked(callApiWithS
 afterEach(cleanup);
 
 it('does not send a name nobody touched, which may have become a made title meanwhile', async () => {
-  const props = { onClose: () => {}, onSaved: vi.fn() };
+  const props = { onClose: () => {}, onSaved: vi.fn(), fallbackFocusTo: () => null };
   const { rerender } = render(<SessionSettingsDialog session={session} {...props} />, { wrapper: HotkeyProvider });
   rerender(<SessionSettingsDialog session={{ ...session, title: '作られた題名' }} {...props} />);
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -24,7 +24,7 @@ it('does not send a name nobody touched, which may have become a made title mean
 });
 
 it('sends a changed name, and none for an emptied one', async () => {
-  render(<SessionSettingsDialog session={session} onClose={() => {}} onSaved={() => {}} />, { wrapper: HotkeyProvider });
+  render(<SessionSettingsDialog session={session} onClose={() => {}} onSaved={() => {}} fallbackFocusTo={() => null} />, { wrapper: HotkeyProvider });
   fireEvent.change(screen.getByLabelText('名前'), { target: { value: ' ' } });
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() => expect(sent()).toHaveProperty('title', null));

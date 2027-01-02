@@ -26,9 +26,11 @@ interface MessagingDialogProps {
   restart?: RestartControl;
   onConfirm: () => void;
   onClose: () => void;
+  /** Where the focus goes on closing when what opened the dialog is gone. */
+  fallbackFocusTo: () => HTMLElement | null;
 }
 
-export default function MessagingDialog({ facts, loadError, onRetry, sending, error, restartNeeded, restart, onConfirm, onClose }: MessagingDialogProps) {
+export default function MessagingDialog({ facts, loadError, onRetry, sending, error, restartNeeded, restart, onConfirm, onClose, fallbackFocusTo }: MessagingDialogProps) {
   const { t } = useTranslation(['chat', 'common']);
   const mobile = useIsMobile();
   // An error left by an earlier start of the window is not this dialog's.
@@ -64,7 +66,7 @@ export default function MessagingDialog({ facts, loadError, onRetry, sending, er
   }
 
   return (
-    <ResponsiveDialog mobile={mobile} title={t('messaging.toggle')} onClose={onClose}>
+    <ResponsiveDialog mobile={mobile} title={t('messaging.toggle')} onClose={onClose} fallbackFocusTo={fallbackFocusTo}>
       <div className="messaging-dialog-text">{body}</div>
       {failure && <p className="messaging-error" role="alert">{failure}</p>}
       <div className="dialog-actions">{actions}</div>

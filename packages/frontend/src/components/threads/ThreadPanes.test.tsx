@@ -125,6 +125,15 @@ describe('the tabs inside a thread', () => {
     expect([...end.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Split right', 'Split down']);
   });
 
+  it('give a conversation opened to the right a place in the row of its own pane', async () => {
+    await mount([]);
+    await click(screen.getByRole('button', { name: 'Thread menu' }));
+    await click(screen.getByRole('menuitem', { name: 'Open to the right' }));
+    const rows = [...document.querySelectorAll('.thread-row-buttons')].map((place) => place.closest<HTMLElement>('.next-tabbar')!);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]).getByRole('tab', { name: 'Talk 1' })).toBeInTheDocument();
+  });
+
   it('put the place of the conversation\'s buttons in the row of the pane that has it', async () => {
     await mount();
     await menu('a.md', 'Split right');

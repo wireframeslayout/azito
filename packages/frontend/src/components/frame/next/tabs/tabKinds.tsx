@@ -15,6 +15,7 @@ import ActivityTab from '../../../threads/activity/ActivityTab';
 import ReferencesTab from '../../../threads/references/ReferencesTab';
 import { THREAD_ARCHIVE_TAB, threadTabScope } from '../../../threads/domIds';
 import SubchatStart from '../../../threads/SubchatStart';
+import ThreadChatPlace from '../../../threads/ThreadChatPlace';
 import { ThreadContext } from '../../../threads/threadChatContext';
 import AutomationTab from '../../../automations/form/AutomationTab';
 import FireList from '../../../automations/fires/FireList';
@@ -78,13 +79,18 @@ function confirmDirtyClose({ dirty, name, t }: { dirty: boolean; name: string; t
 
 function ChatBody({ data, isVisible, open, setTitle }: TabBodyProps<TabData['chat']>) {
   return (
-    <ChatTab
-      projectId={data.projectId}
-      sessionId={data.sessionId}
-      isVisible={isVisible}
-      onOpenSession={(sessionId, title) => open('chat', { projectId: data.projectId, sessionId }, title)}
-      onTitle={setTitle}
-    />
+    <ThreadChatPlace tabKey={chatId(data)} isVisible={isVisible}>
+      {(threadTitle) => (
+        <ChatTab
+          projectId={data.projectId}
+          sessionId={data.sessionId}
+          isVisible={isVisible}
+          threadTitle={threadTitle}
+          onOpenSession={(sessionId, title) => open('chat', { projectId: data.projectId, sessionId }, title)}
+          onTitle={setTitle}
+        />
+      )}
+    </ThreadChatPlace>
   );
 }
 

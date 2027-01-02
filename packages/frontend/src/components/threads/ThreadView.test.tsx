@@ -532,12 +532,12 @@ it('says the name of a conversation named otherwise than its thread on the conve
   localStorage.clear();
   answer.body = thread({ conversationList: [chat(1)] });
   await mount();
-  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat · Talk 1');
+  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat · Talk 1 · W-31');
 });
 
-it('says no more than "Chat" where the conversation has the thread\'s name', async () => {
+it('says the number alone where the conversation has the thread\'s name', async () => {
   localStorage.clear();
   answer.body = thread({ conversationList: [chat(1, { title: 'Secret plan' })] });
   await mount();
-  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat');
+  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat · W-31');
 });

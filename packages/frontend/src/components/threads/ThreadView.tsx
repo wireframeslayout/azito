@@ -1,5 +1,6 @@
 import type { ListKind } from '../actions/listModel';
 import { useEffect, useId, useRef, useState } from 'react';
+import { formatWindowId } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
@@ -151,7 +152,10 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
   const conversationRow = data.conversationList.length > 1 || data.conversationList.some((c) => c.archivedAt !== null);
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
-  const selectedTitle = data.conversationList.find((c) => c.id === selected)?.title;
+  const inFront = data.conversationList.find((c) => c.id === selected);
+  const conversationName = inFront
+    ? [inFront.title === data.title ? null : inFront.title, formatWindowId(inFront.number)].filter(Boolean).join(' · ')
+    : null;
   // A narrow screen keeps the buttons beside the tabs inside, also with a row of conversations.
   const buttonsWithConversations = conversationRow && !narrow;
   const headerSlot = { buttons, menu: menuRef, setMenuItems: narrow ? setMenuItems : null, press: slotGuard.handlers };
@@ -272,7 +276,8 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
           canAdd={canAdd}
           renderChat={chat}
           buttonsRef={buttonsWithConversations ? null : setButtons}
-          conversationName={selectedTitle && selectedTitle !== data.title ? selectedTitle : null}
+          conversationName={conversationName}
+          chatTabSlot={narrow ? null : { press: slotGuard.handlers, menu: menuRef }}
         />
       </ThreadMarksContext.Provider>
       </ThreadActivityContext.Provider>

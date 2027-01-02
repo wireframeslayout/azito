@@ -40,6 +40,7 @@ import { useSessionDetail } from './useSessions';
 import { useSessionStream } from './useSessionStream';
 import { useSessionTranscript } from './useSessionTranscript';
 import { useStopSchedules } from './useStopSchedules';
+import { useFocusAfter } from './useFocusAfter';
 import { scheduleName, scheduleWarning } from './scheduleWarning';
 import { usePendingMessages } from './usePendingMessages';
 import { watchChat } from '../../lib/watchedChats';
@@ -144,6 +145,11 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
   const draftKey = sessionDraftKey(session.id);
   useStrandedDrafts(session);
   const menuRef = useRef<HTMLDivElement>(null);
+  // The "…" of the conversation, or of its thread where that holds the rows: where the focus goes when what had it is gone.
+  const focusHome = useCallback(() => menuRef.current?.querySelector('button') ?? null, []);
+  // Asking back from the CLI takes away the button that was pressed.
+  useFocusAfter(handoff.busy, focusHome);
+  useFocusAfter(inCli, focusHome);
   const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null, menuRef });
   const fork = useFork(session.id);
   const forkView = useForkView({
@@ -263,8 +269,8 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
               onArchive={() => void archive()}
               onOpenCli={inCli || session.problem ? undefined : () => void handoff.openCli()}
               capabilities={capabilities}
-              subagents={subagentView.menu}
-              messagesButton={messaging.button}
+              subagents={subagentView.panel}
+              messages={messaging.panel}
               messagingItem={messaging.menuItem}
               menuRef={menuRef}
               threadTitle={threadTitle}
@@ -356,7 +362,7 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
             />
           )}
           {messaging.dialog}
-          {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} />}
+          {settingsOpen && <SessionSettingsDialog session={session} onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); refresh(); }} fallbackFocusTo={focusHome} />}
         </ChatSurface>
       </SubagentLinkContext>
     </MediaScopeContext>

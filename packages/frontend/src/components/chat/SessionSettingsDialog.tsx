@@ -9,7 +9,12 @@ import { refusalOf, sessionErrorText } from './sessionErrors';
 import type { ChatSession } from './sessionTypes';
 
 /** The name and how the agent runs. The latter takes effect the next time the agent's process starts. */
-export default function SessionSettingsDialog({ session, onClose, onSaved }: { session: ChatSession; onClose: () => void; onSaved: () => void }) {
+export default function SessionSettingsDialog({ session, onClose, onSaved, fallbackFocusTo }: {
+  session: ChatSession;
+  onClose: () => void;
+  onSaved: () => void;
+  fallbackFocusTo: () => HTMLElement | null;
+}) {
   const { t } = useTranslation(['chat', 'common']);
   // Compared with what the dialog was opened with: a title may be made for the chat while it is open.
   const [openedTitle] = useState(session.title ?? '');
@@ -42,6 +47,7 @@ export default function SessionSettingsDialog({ session, onClose, onSaved }: { s
       title={t('settings')}
       open
       onClose={onClose}
+      fallbackFocusTo={fallbackFocusTo}
       maxWidth={440}
       actions={<Button variant="primary" onClick={() => void save()} loading={saving}>{t('common:actions.save')}</Button>}
     >

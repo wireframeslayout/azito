@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import ChatSessionView from '../chat/ChatSessionView';
-import { useContainerSize } from '../frame/next/tabs/useContainerSize';
+import ConversationPlace from './ConversationPlace';
 import { conversationPanelId, conversationTabId } from './domIds';
-import { ThreadHeaderSlotContext, type ThreadHeaderSlot } from './threadHeaderSlot';
+import type { ThreadHeaderSlot } from './threadHeaderSlot';
 import type { ThreadConversation } from './threadTypes';
 
 interface ConversationLayersProps {
@@ -22,9 +22,6 @@ interface ConversationLayersProps {
   headerSlot: Omit<ThreadHeaderSlot, 'active' | 'compact'>;
 }
 
-/** Narrower than this, the buttons beside a row of tabs would leave the tabs too little. */
-const COMPACT_PX = 480;
-
 /** The conversations looked at so far, one over another: an answer half chosen in a question card is kept by nothing else. */
 function useDrawn(conversations: readonly ThreadConversation[], selected: number | null | undefined): number[] {
   const [drawn, setDrawn] = useState<number[]>([]);
@@ -34,35 +31,6 @@ function useDrawn(conversations: readonly ThreadConversation[], selected: number
   return kept;
 }
 
-/** One conversation's place. It is as wide as its pane, whatever is put beside the row of tabs: what is measured stays. */
-function ConversationLayer({ shown, headerSlot, children, ...panel }: {
-  shown: boolean;
-  headerSlot: Omit<ThreadHeaderSlot, 'compact'>;
-  children: ReactNode;
-  role?: 'tabpanel';
-  id: string;
-  'aria-labelledby'?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const size = useContainerSize(ref);
-  return (
-    <div
-      {...panel}
-      ref={ref}
-      // What takes the keyboard where there is no tab to give it to.
-      tabIndex={-1}
-      className="thread-layer"
-      inert={!shown}
-      // The shown one says nothing: `visible` would show it through a tab that is hidden.
-      style={shown ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
-    >
-      <ThreadHeaderSlotContext.Provider value={{ ...headerSlot, compact: size !== null && size.width < COMPACT_PX }}>
-        {children}
-      </ThreadHeaderSlotContext.Provider>
-    </div>
-  );
-}
-
 export default function ConversationLayers({ conversations, selected, isVisible, idPrefix, threadTitle, onOpenSession, inPlaceOfInput, hasRow, headerSlot }: ConversationLayersProps) {
   const drawn = useDrawn(conversations, selected);
   return drawn.map((id) => {
@@ -70,13 +38,18 @@ export default function ConversationLayers({ conversations, selected, isVisible,
     // A fork is of its source's project.
     const { projectId } = conversations.find((c) => c.id === id)!;
     return (
-      <ConversationLayer
+      <ConversationPlace
         key={id}
-        shown={shown}
-        headerSlot={{ ...headerSlot, active: shown && isVisible }}
+        slot={{ ...headerSlot, active: shown && isVisible }}
         role={hasRow ? 'tabpanel' : undefined}
         id={conversationPanelId(idPrefix, id)}
         aria-labelledby={hasRow ? conversationTabId(idPrefix, id) : undefined}
+        // What takes the keyboard where there is no tab to give it to.
+        tabIndex={-1}
+        className="thread-layer"
+        inert={!shown}
+        // The shown one says nothing: `visible` would show it through a tab that is hidden.
+        style={shown ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
       >
         <ChatSessionView
           sessionId={id}
@@ -87,7 +60,7 @@ export default function ConversationLayers({ conversations, selected, isVisible,
           onTitle={() => {}}
           onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}
         />
-      </ConversationLayer>
+      </ConversationPlace>
     );
   });
 }

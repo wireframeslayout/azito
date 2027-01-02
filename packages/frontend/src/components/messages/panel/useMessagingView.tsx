@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../../api/contractClient';
 import { useIsReadOnly } from '../../../hooks/useAuthSelf';
 import { useToast } from '../../../hooks/useToast';
 import type { ContextMenuItem } from '../../ContextMenu';
-import MessagesButton from './MessagesButton';
+import type { HeadingPanel } from '../../transcript/headingPanel';
+import MessagesButton, { messageCount } from './MessagesButton';
 import MessagingDialog, { type RestartControl } from './MessagingDialog';
 import type { MessagesOverview } from './types';
 import { useMessagesOverview } from './useMessagesOverview';
@@ -37,7 +38,8 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 
 /** What a conversation puts on the screen for its messages: the heading's button, the menu's item and the dialog. */
 export function useMessagingView({ number: asked, changeSignal, restart, menuRef }: Options): {
-  button: ReactNode;
+  /** The count and the list under it; null while nothing is counted. */
+  panel: HeadingPanel | null;
   menuItem: ContextMenuItem | null;
   dialog: ReactNode;
 } {
@@ -139,25 +141,32 @@ export function useMessagingView({ number: asked, changeSignal, restart, menuRef
     if (gone) setTimeout(() => { if (document.activeElement === document.body) menuRef.current?.querySelector('button')?.focus(); });
   }, [counted, menuRef]);
 
-  const button = counted ? (
-    <MessagesButton
-      key={number}
-      overview={data}
-      open={open}
-      onOpenChange={(next) => { setOffError(null); setOpenFor(next ? number : null); }}
-      stale={stale}
-      onRetry={() => void refresh()}
-      toggle={{
-        checked: enabled,
-        busy,
-        error: offError?.number === number ? offError.text : undefined,
-        onChange: (next) => (next ? ask(number, true) : turnOff(number)),
-      }}
-    />
-  ) : null;
+  const onOpenChange = (next: boolean) => { setOffError(null); setOpenFor(next ? number : null); };
+  const panel: HeadingPanel | null = counted ? {
+    render: (anchorRef) => (
+      <MessagesButton
+        key={number}
+        anchorRef={anchorRef}
+        overview={data}
+        open={open}
+        onOpenChange={onOpenChange}
+        stale={stale}
+        onRetry={() => void refresh()}
+        toggle={{
+          checked: enabled,
+          busy,
+          error: offError?.number === number ? offError.text : undefined,
+          onChange: (next) => (next ? ask(number, true) : turnOff(number)),
+        }}
+      />
+    ),
+    row: { label: t('messaging.button', { count: messageCount(data) }), count: messageCount(data), alert: false, open: () => onOpenChange(true) },
+  } : null;
+
+  const focusHome = useCallback(() => menuRef.current?.querySelector('button') ?? null, [menuRef]);
 
   return {
-    button,
+    panel,
     menuItem,
     dialog: shownDialog ? (
       <MessagingDialog
@@ -172,6 +181,7 @@ export function useMessagingView({ number: asked, changeSignal, restart, menuRef
         restart={data?.number === shownDialog.number ? restart : undefined}
         onConfirm={() => void turnOn(shownDialog)}
         onClose={() => setDialog(null)}
+        fallbackFocusTo={focusHome}
       />
     ) : null,
   };

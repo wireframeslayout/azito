@@ -161,7 +161,7 @@ function mount(initial: Partial<TabData['files']> = {}, context: Partial<ThreadC
   return render(
     <HotkeyProvider><ConfirmProvider>
       <FileUploadProvider>
-        <ThreadContext.Provider value={{ thread, gone: false, refresh: () => {}, renderChat: () => null, ...context }}>
+        <ThreadContext.Provider value={{ thread, gone: false, refresh: () => {}, renderChat: () => null, chatSlot: () => null, ...context }}>
           <Tab initial={{ ...NEW, ...initial }} />
         </ThreadContext.Provider>
       </FileUploadProvider>

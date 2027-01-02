@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, type ReactNode, type RefObject } from 'react';
+import { useCallback, useContext, useLayoutEffect, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { formatWindowId } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import type { ContextMenuItem } from '../ContextMenu';
 import { WindowIdChip } from '../ui/WindowIdChip';
 import type { ChatCapabilities } from '../transcript/chatCapabilities';
+import type { HeadingPanel } from '../transcript/headingPanel';
 import type { SessionDetail } from './sessionTypes';
 import { ThreadHeaderSlotContext, useHeaderMenuItems } from '../threads/threadHeaderSlot';
 import { ChatTitle } from './ChatTitle';
@@ -23,10 +24,10 @@ interface SessionHeaderProps {
   /** Absent where the conversation cannot be opened there (already there, archived, stopped). */
   onOpenCli?: () => void;
   capabilities: ChatCapabilities;
-  /** The button of the conversation's subagents. */
-  subagents: ReactNode;
+  /** The conversation's subagents. */
+  subagents: HeadingPanel | null;
   /** The count of the conversation's messages, and the menu's item that turns them on and off. */
-  messagesButton: ReactNode;
+  messages: HeadingPanel | null;
   messagingItem: ContextMenuItem | null;
   menuRef: RefObject<HTMLDivElement | null>;
   /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
@@ -35,7 +36,7 @@ interface SessionHeaderProps {
   showsState?: boolean;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle, showsState }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messages, messagingItem, menuRef, threadTitle, showsState }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   const slot = useContext(ThreadHeaderSlotContext);
@@ -53,17 +54,22 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
     ...(messagingItem ? [messagingItem] : []),
     { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), icon: picture('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
   ];
-  // With little room, and in the thread's menu, "open in CLI" is a row of the menu.
-  const cliInMenu = !!slot && (slot.setMenuItems !== null || slot.compact);
+  const intoThreadMenu = !!slot && slot.setMenuItems !== null;
+  // With little room at the end of a row, what has a button of its own there is a row of the conversation's menu.
+  const tight = !!slot && !intoThreadMenu && slot.compact;
+  const cliInMenu = intoThreadMenu || tight;
+  const heldRows: ContextMenuItem[] = tight
+    ? [subagents, messages].flatMap((panel) => (panel?.row ? [{ label: panel.row.label, onClick: panel.row.open }] : []))
+    : [];
   const rowMenu: ContextMenuItem[] = [
     // The heading that shows it has no row here.
     { label: t('conversationNumber', { number: formatWindowId(session.number) }), disabled: true, onClick: () => {} },
     ...(conversations.length > 0 ? earlier.map(({ id, label }) => ({ label, selected: id === shown, onClick: () => onShow(id) })) : []),
+    ...heldRows,
     ...(openCli && cliInMenu ? [{ label: t('cli.open'), icon: picture('terminal'), onClick: openCli }] : []),
     ...actions,
   ];
   useHeaderMenuItems(slot, rowMenu);
-  const intoThreadMenu = !!slot && slot.setMenuItems !== null;
   const inThreadMenu = intoThreadMenu && slot.active;
   useLayoutEffect(() => {
     if (inThreadMenu) menuRef.current = slot!.menu.current;
@@ -71,6 +77,15 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
   // The band that says the current conversation waits has the way back of its own.
   const banded = session.activity === 'waiting' && capabilities.handoff !== 'to_chat';
   const read = earlier.findIndex(({ id }) => id === shown);
+  const focusHome = useCallback(() => menuRef.current?.querySelector('button') ?? null, [menuRef]);
+  const backToCurrent = read > 0 && !banded ? {
+    label: earlier[read].label,
+    onLeave: () => {
+      onShow(session.harnessSessionId);
+      // The button goes with the earlier record.
+      focusHome()?.focus();
+    },
+  } : null;
   const title = (
     <Heading className={slot ? 'chat-title sr-only' : 'chat-title'} data-chat-focus-fallback tabIndex={-1}>
       {session.title === threadTitle
@@ -88,20 +103,21 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
             session={session}
             press={slot.press}
             showsState={showsState && !intoThreadMenu}
-            earlier={read > 0 && !banded ? {
-              label: earlier[read].label,
-              onLeave: () => {
-                onShow(session.harnessSessionId);
-                // The button goes with the earlier record.
-                menuRef.current?.querySelector('button')?.focus();
-              },
-            } : null}
-            subagents={subagents}
-            messagesButton={messagesButton}
+            earlier={tight ? null : backToCurrent}
+            panels={[subagents, messages]}
+            tight={tight}
             onOpenCli={cliInMenu ? undefined : openCli}
+            home={focusHome}
             menu={intoThreadMenu ? null : { items: rowMenu, ref: menuRef }}
           />,
           slot.buttons,
+        )}
+        {/* No room beside the tabs: it says so over the record instead. */}
+        {tight && backToCurrent && (
+          <div className="thread-earlier">
+            <span>{backToCurrent.label}</span>
+            <Button size="sm" onClick={backToCurrent.onLeave}>{t('conversations.goToCurrent')}</Button>
+          </div>
         )}
       </>
     );
@@ -120,8 +136,8 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
           {earlier.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </FormSelect>
       )}
-      {subagents}
-      {messagesButton}
+      {subagents?.render()}
+      {messages?.render()}
       {openCli && <Button size="sm" onClick={openCli}>{t('cli.open')}</Button>}
       {!session.archivedAt && (
         <div ref={menuRef} style={{ display: 'contents' }}>
