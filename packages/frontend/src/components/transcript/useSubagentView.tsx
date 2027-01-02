@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { HeadingPanel } from './headingPanel';
 import SubagentBar from './SubagentBar';
 import SubagentConversation from './SubagentConversation';
-import SubagentMenu from './SubagentMenu';
+import SubagentMenu, { subagentsLabel } from './SubagentMenu';
 import { groupSubagents } from './subagents';
 import type { Subagents } from './useSubagents';
 import type { TranscriptSource } from './useTranscriptFeed';
@@ -20,6 +22,8 @@ interface Options {
 export function useSubagentView({ subagents, sourceFor, composer, waiting, isVisible = true }: Options) {
   const { agents, error, selected, select, refresh } = subagents;
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const { t } = useTranslation('transcript');
+  const [asked, setAsked] = useState(false);
   const selectedId = selected?.id ?? null;
   const source = useMemo(() => (selectedId === null ? null : sourceFor(selectedId)), [selectedId, sourceFor]);
 
@@ -45,9 +49,23 @@ export function useSubagentView({ subagents, sourceFor, composer, waiting, isVis
   const at = order.findIndex((agent) => agent.id === selectedId);
   const step = (to: number) => (order[to] ? () => select(order[to].id) : undefined);
 
+  const panel: HeadingPanel = {
+    render: (anchorRef) => (
+      <SubagentMenu
+        buttonRef={buttonRef} anchorRef={anchorRef} asked={asked} onAsk={setAsked}
+        agents={agents} selected={selectedId} onSelect={select} error={error} onRetry={refresh}
+      />
+    ),
+    open: asked,
+    close: () => setAsked(false),
+    row: agents.length > 0 || error !== null
+      ? { label: subagentsLabel(t, agents.length, error !== null), count: agents.length, alert: error !== null, open: () => setAsked(true) }
+      : null,
+  };
+
   return {
     openerFor,
-    menu: <SubagentMenu buttonRef={buttonRef} agents={agents} selected={selectedId} onSelect={select} error={error} onRetry={refresh} />,
+    panel,
     cover: selected && source ? (
       <SubagentConversation
         key={selected.id}

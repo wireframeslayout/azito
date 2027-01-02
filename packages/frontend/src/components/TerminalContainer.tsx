@@ -391,7 +391,7 @@ export function TerminalContainer({ registeredWindow, serverName, target: rawTar
         <div style={{ marginLeft: (activePaneName && !isMobile) ? undefined : 'auto', display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4, minWidth: 0 }}>
           {isTaskOwnedPane && <TaskOwnedPaneBadge />}
           <div ref={setSubagentSlot} style={{ display: 'contents' }} />
-          {messaging.button}
+          {messaging.panel?.render()}
           {windowId !== null && <ChatReturnButton windowId={windowId} noticeSlot={noticeSlot} />}
           {!isMobile && windowId !== null && viewModeProp === undefined && (
             <SegmentedToggle

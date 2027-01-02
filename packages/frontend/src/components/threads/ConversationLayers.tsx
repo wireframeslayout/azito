@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import ChatSessionView from '../chat/ChatSessionView';
+import ConversationPlace from './ConversationPlace';
 import { conversationPanelId, conversationTabId } from './domIds';
-import { ThreadHeaderSlotContext, type ThreadHeaderSlot } from './threadHeaderSlot';
+import type { ThreadHeaderSlot } from './threadHeaderSlot';
 import type { ThreadConversation } from './threadTypes';
 
 interface ConversationLayersProps {
@@ -17,8 +18,8 @@ interface ConversationLayersProps {
   inPlaceOfInput?: (shown: boolean) => ReactNode;
   /** Whether a row of tabs names the conversations. */
   hasRow: boolean;
-  /** Where the headings of the conversations go; null where they keep their own. */
-  headerSlot: Omit<ThreadHeaderSlot, 'active'> | null;
+  /** Where the headings of the conversations go. */
+  headerSlot: Omit<ThreadHeaderSlot, 'active' | 'compact'>;
 }
 
 /** The conversations looked at so far, one over another: an answer half chosen in a question card is kept by nothing else. */
@@ -37,8 +38,9 @@ export default function ConversationLayers({ conversations, selected, isVisible,
     // A fork is of its source's project.
     const { projectId } = conversations.find((c) => c.id === id)!;
     return (
-      <div
+      <ConversationPlace
         key={id}
+        slot={{ ...headerSlot, active: shown && isVisible }}
         role={hasRow ? 'tabpanel' : undefined}
         id={conversationPanelId(idPrefix, id)}
         aria-labelledby={hasRow ? conversationTabId(idPrefix, id) : undefined}
@@ -49,18 +51,16 @@ export default function ConversationLayers({ conversations, selected, isVisible,
         // The shown one says nothing: `visible` would show it through a tab that is hidden.
         style={shown ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
       >
-        <ThreadHeaderSlotContext.Provider value={headerSlot && { ...headerSlot, active: shown && isVisible }}>
-          <ChatSessionView
-            sessionId={id}
-            isVisible={isVisible && shown}
-            threadTitle={threadTitle}
-            showsState={!hasRow}
-            inPlaceOfInput={inPlaceOfInput?.(isVisible && shown)}
-            onTitle={() => {}}
-            onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}
-          />
-        </ThreadHeaderSlotContext.Provider>
-      </div>
+        <ChatSessionView
+          sessionId={id}
+          isVisible={isVisible && shown}
+          threadTitle={threadTitle}
+          showsState={!hasRow}
+          inPlaceOfInput={inPlaceOfInput?.(isVisible && shown)}
+          onTitle={() => {}}
+          onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}
+        />
+      </ConversationPlace>
     );
   });
 }

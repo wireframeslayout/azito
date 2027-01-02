@@ -44,7 +44,7 @@ function Host({ number, signal = 'a', restart }: HostProps) {
   return (
     <>
       <div ref={menuRef}><button type="button">heading menu</button></div>
-      {view.button}
+      {view.panel?.render()}
       {view.menuItem && (
         <button type="button" role="menuitemcheckbox" aria-checked={view.menuItem.selected} disabled={view.menuItem.disabled} onClick={view.menuItem.onClick}>menu</button>
       )}

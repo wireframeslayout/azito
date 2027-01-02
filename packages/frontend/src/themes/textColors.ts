@@ -112,8 +112,9 @@ export function underlineColor(background: string, foreground: string, accent: s
   const theme = parseTheme(background, foreground, accent), accentRgb = parseHex(accent);
   if (!theme || !accentRgb) return null;
   const card = mix(theme.base, theme.fg, SURFACE_MIX.card);
+  const rows = [mix(theme.base, theme.fg, SURFACE_MIX.bg), card, mix(theme.base, theme.fg, SURFACE_MIX.solid)];
   // A row at rest, and a tab with the pointer on it.
-  const surfaces = [mix(theme.base, theme.fg, SURFACE_MIX.bg), card, mix(theme.base, theme.fg, SURFACE_MIX.solid)];
+  const surfaces = [...rows, ...rows.map((surface) => mix(surface, theme.fg, SURFACE_MIX.hover))];
   const towards: Rgb = luminance(theme.base) < 0.5 ? theme.fg : [0, 0, 0];
   return toCss(readableColor(surfaces, accentRgb, towards, undefined, 3.05));
 }

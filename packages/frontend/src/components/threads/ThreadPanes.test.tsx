@@ -108,12 +108,38 @@ beforeEach(async () => {
 });
 
 describe('the tabs inside a thread', () => {
-  it('draw no row for the conversations alone', async () => {
+  it('have a row also for the conversations alone, "+" following the tab and nothing to split', async () => {
     await mount([]);
-    // The screen's row alone: one conversation is not a choice.
-    expect(screen.getAllByRole('tablist')).toHaveLength(1);
-    expect(screen.queryByRole('tab', { name: 'Chat' })).toBeNull();
+    expect(screen.getAllByRole('tablist')).toHaveLength(2);
+    const row = tab('Chat').closest<HTMLElement>('.next-tabbar')!;
+    expect(tab('Chat').closest('[role="tablist"]')!.nextElementSibling).toBe(within(row).getByRole('button', { name: 'Add a tab' }));
+    expect(within(row).queryByRole('button', { name: /^Split/ })).toBeNull();
     expect(screen.getByText('conversation 1')).toBeInTheDocument();
+  });
+
+  it('keep the buttons that split at the end of the row, after the place of the conversation\'s', async () => {
+    await mount();
+    const row = tab('Chat').closest<HTMLElement>('.next-tabbar')!;
+    const end = row.querySelector('.next-tabbar-actions')!;
+    expect(end.firstElementChild).toHaveClass('thread-row-buttons');
+    expect([...end.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Split right', 'Split down']);
+  });
+
+  it('give a conversation opened to the right a place in the row of its own pane', async () => {
+    await mount([]);
+    await click(screen.getByRole('button', { name: 'Thread menu' }));
+    await click(screen.getByRole('menuitem', { name: 'Open to the right' }));
+    const rows = [...document.querySelectorAll('.thread-row-buttons')].map((place) => place.closest<HTMLElement>('.next-tabbar')!);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]).getByRole('tab', { name: 'Talk 1' })).toBeInTheDocument();
+  });
+
+  it('put the place of the conversation\'s buttons in the row of the pane that has it', async () => {
+    await mount();
+    await menu('a.md', 'Split right');
+    const places = document.querySelectorAll('.thread-row-buttons');
+    expect(places).toHaveLength(1);
+    expect(within(places[0].closest<HTMLElement>('.next-tabbar')!).getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
   });
 
   it('open a conversation to the right from the heading\'s menu, with the conversations not closable', async () => {

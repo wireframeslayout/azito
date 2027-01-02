@@ -71,7 +71,7 @@ export default function SubagentChat({ windowId, sessionId, onParentChanged, hea
   return (
     <SubagentLinkContext value={view.openerFor}>
       <ConversationView windowId={windowId} sessionId={sessionId} cover={view.cover} {...conversationProps} />
-      {headerSlot && createPortal(view.menu, headerSlot)}
+      {headerSlot && createPortal(view.panel.render(), headerSlot)}
     </SubagentLinkContext>
   );
 }

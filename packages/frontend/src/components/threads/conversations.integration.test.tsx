@@ -46,11 +46,14 @@ const reads = (id: number) => [
   vi.mocked(callApiWithStatus).mock.calls.filter(([route, args]) => route === 'GET /api/sessions/:id/subagents'
     && (args as unknown as { params: { id: string } }).params.id === String(id)).length,
 ];
+const NO_GUARD = { onPointerDownCapture: () => {}, onPointerCancelCapture: () => {}, onKeyDownCapture: () => {}, onClickCapture: () => {} };
+/** Where the conversations' buttons are put. */
+const place = document.body.appendChild(document.createElement('span'));
 const layers = (selected: number, isVisible = true) => (
   <HotkeyProvider>
     <ConversationLayers
       conversations={[{ id: 1 }, { id: 2 }] as ThreadConversation[]} selected={selected} isVisible={isVisible}
-      idPrefix="t" threadTitle="Thread" onOpenSession={() => {}} hasRow headerSlot={null}
+      idPrefix="t" threadTitle="Thread" onOpenSession={() => {}} hasRow headerSlot={{ buttons: place, menu: { current: null }, setMenuItems: null, press: NO_GUARD }}
     />
   </HotkeyProvider>
 );
@@ -92,7 +95,7 @@ it('sends a message once when the conversation is in two places', async () => {
 it('keeps a dialog left open acting on its own conversation after another is chosen', async () => {
   const view = render(layers(1));
   await act(async () => {});
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chat actions' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Chat actions: Talk 1 W-31' })); });
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' })); });
   view.rerender(layers(2));
   await act(async () => {});
