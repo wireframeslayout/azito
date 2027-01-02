@@ -54,6 +54,7 @@ export default function ConversationLayers({ conversations, selected, isVisible,
             sessionId={id}
             isVisible={isVisible && shown}
             threadTitle={threadTitle}
+            showsState={!hasRow}
             inPlaceOfInput={inPlaceOfInput?.(isVisible && shown)}
             onTitle={() => {}}
             onOpenSession={(sessionId, title) => onOpenSession(projectId, sessionId, title)}

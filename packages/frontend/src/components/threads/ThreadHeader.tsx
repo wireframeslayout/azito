@@ -9,7 +9,7 @@ import { Badge } from '../ui';
 import ActivityButton from './activity/ActivityButton';
 import type { ActivityHost } from './activity/threadActivityContext';
 import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
-import ThreadMenu from './ThreadMenu';
+import ThreadMenu, { type ConversationRight } from './ThreadMenu';
 import type { ThreadDetail } from './threadTypes';
 import type { ThreadArchive } from './useThreadArchive';
 
@@ -23,6 +23,8 @@ interface ThreadHeaderProps {
   isVisible: boolean;
   menuRef: RefObject<HTMLDivElement | null>;
   conversationItems: ContextMenuItem[] | null;
+  /** See `ThreadMenu`. */
+  openRight: ConversationRight | null;
   /** "+", where the tabs inside have no row and the conversations none either. */
   plus: ReactNode;
   /** See `ThreadMenu`. */
@@ -34,7 +36,7 @@ function HeaderItem({ name, children }: { name: string; children: ReactNode }) {
   return <span className="thread-header-item" data-press={pressValue('header', name)}>{children}</span>;
 }
 
-export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, plus, closeThrough }: ThreadHeaderProps) {
+export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, openRight, plus, closeThrough }: ThreadHeaderProps) {
   const { t } = useTranslation('workspace');
   const narrow = useIsMobile();
   const { allProjects } = useWorkspaceCatalog();
@@ -66,7 +68,7 @@ export default function ThreadHeader({ thread, shown, archive, onChanged, activi
       <HeaderItem name="activity"><ActivityButton key={thread.id} host={activity} isVisible={isVisible} /></HeaderItem>
       <HeaderItem name="menu">
         <div ref={menuRef} className="thread-header-item">
-          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} open={activity.open} closeThrough={closeThrough} />
+          <ThreadMenu thread={thread} shown={shown} archive={archive} onChanged={onChanged} conversationItems={conversationItems} openRight={openRight} open={activity.open} closeThrough={closeThrough} />
         </div>
       </HeaderItem>
     </header>

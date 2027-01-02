@@ -20,6 +20,12 @@ import { useThreadActions } from './useThreadActions';
 import WorkflowStartDialog from './workflow/WorkflowStartDialog';
 import type { ThreadArchive } from './useThreadArchive';
 
+/** Puts the conversation on screen beside the thread, in a tab of its own. */
+export interface ConversationRight {
+  open: () => void;
+  isPossible: () => boolean;
+}
+
 interface ThreadMenuProps {
   thread: ThreadDetail;
   /** The conversation on screen; null when none is. */
@@ -28,6 +34,8 @@ interface ThreadMenuProps {
   onChanged: () => void;
   /** Of the conversation on screen, where its heading has no menu of its own. */
   conversationItems: ContextMenuItem[] | null;
+  /** Null where the tab of the conversation offers it, or it cannot be offered. */
+  openRight: ConversationRight | null;
   /** The thread's own tabs. */
   open: OpenTab<OpenPlace>;
   /** Closes the thread's tab, which a narrow screen has no row to do it in. */
@@ -40,7 +48,7 @@ function mayBeMain({ conversationList, mainSessionId }: ThreadDetail, shown: num
   return open.length > 1 && shown !== mainSessionId && open.some((c) => c.id === shown);
 }
 
-export default function ThreadMenu({ thread, shown, archive, onChanged, conversationItems, open, closeThrough }: ThreadMenuProps) {
+export default function ThreadMenu({ thread, shown, archive, onChanged, conversationItems, openRight, open, closeThrough }: ThreadMenuProps) {
   const { t } = useTranslation(['workspace', 'chat']);
   const { showToast } = useToast();
   const readOnly = useIsReadOnly();
@@ -79,6 +87,14 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
     ...(mayBeMain(thread, shown) ? [{ label: t('thread.makeMain'), onClick: () => void makeMain(shown) }] : []),
   ];
 
+  const beside: ContextMenuItem[] = openRight ? [{
+    label: t('thread.openRight'),
+    icon: <Icon name="split-h" size={14} />,
+    disabled: !openRight.isPossible(),
+    title: openRight.isPossible() ? undefined : t('frame.next.tabs.noRoom'),
+    onClick: openRight.open,
+  }] : [];
+
   return (
     <>
       <MenuButton
@@ -87,6 +103,7 @@ export default function ThreadMenu({ thread, shown, archive, onChanged, conversa
         asSheet={isMobile}
         items={[
           ...(rename ? [rename] : []),
+          ...beside,
           ...changes,
           ...(readOnly ? [] : [{ label: t('thread.actions'), onClick: () => openActions({ threadId: thread.id }) }]),
           copyLink,

@@ -61,11 +61,13 @@ interface ChatSessionViewProps {
   onOpenSession: (sessionId: number, title: string | null) => void;
   /** The name of the thread it is shown under, if any. */
   threadTitle?: string;
+  /** Under a thread with no row of conversations: the heading says how the conversation stands. */
+  showsState?: boolean;
   /** Shown where one writes, instead of the input: nothing can be written to the conversation from here. */
   inPlaceOfInput?: ReactNode;
 }
 
-export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession, threadTitle, inPlaceOfInput }: ChatSessionViewProps) {
+export default function ChatSessionView({ sessionId, isVisible = true, onTitle, onOpenSession, threadTitle, showsState, inPlaceOfInput }: ChatSessionViewProps) {
   const { t } = useTranslation('chat');
   const detail = useSessionDetail(sessionId);
   const tabTitle = detail.data ? detail.data.session.title ?? t('untitled', { number: detail.data.session.number }) : null;
@@ -73,7 +75,7 @@ export default function ChatSessionView({ sessionId, isVisible = true, onTitle, 
     if (tabTitle !== null) onTitle(tabTitle);
     // The callback is made anew at every render; the name is what changes.
   }, [tabTitle]);
-  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} threadTitle={threadTitle} inPlaceOfInput={inPlaceOfInput} />;
+  if (detail.data) return <Conversation detail={detail.data} refresh={detail.refresh} onOpen={onOpenSession} isVisible={isVisible} threadTitle={threadTitle} showsState={showsState} inPlaceOfInput={inPlaceOfInput} />;
   if (detail.loading) {
     return (
       <ChatSurface
@@ -103,12 +105,13 @@ function pendingText(entry: TranscriptEntry): string {
     .join('\n'));
 }
 
-function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlaceOfInput }: {
+function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsState, inPlaceOfInput }: {
   detail: SessionDetail;
   refresh: () => void;
   onOpen: ChatSessionViewProps['onOpenSession'];
   isVisible: boolean;
   threadTitle?: string;
+  showsState?: boolean;
   inPlaceOfInput?: ReactNode;
 }) {
   const { t } = useTranslation('chat');
@@ -260,6 +263,7 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
               messagingItem={messaging.menuItem}
               menuRef={menuRef}
               threadTitle={threadTitle}
+              showsState={showsState}
             />
           )}
           notice={(

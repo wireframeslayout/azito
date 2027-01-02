@@ -49,8 +49,6 @@
 }
 @media (prefers-reduced-motion: reduce) { .thread-conversation, .thread-plus-place-option { transition: none; } }
 .thread-subchat { flex: 1; min-height: 0; }
-/* Only the tabs inside a thread are under `.thread-view`: their narrow panes, not the screen's. */
-.thread-view .next-tab-split.is-narrow .thread-conversations.is-hidden-when-narrow { display: none; }
 /* The footer never widens its menu; this is what the three places need. */
 .context-menu:has(.thread-plus-place) { min-width: min(240px, calc(100vw - var(--space-4))); }
 .thread-plus-place { display: flex; flex-direction: column; gap: var(--space-1); }

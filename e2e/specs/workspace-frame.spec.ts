@@ -123,8 +123,9 @@ test('opens ?thread= in a tab, and a reload brings back its conversation with wh
   await composer(page).fill('スレッドの書きかけ');
 
   await page.reload();
-  await expect(page.getByRole('tablist', { name: '会話' }).getByRole('tab', { selected: true })).toHaveCount(1);
   await expect(composer(page)).toHaveValue('スレッドの書きかけ');
+  // One conversation has no row of tabs.
+  await expect(page.getByRole('tablist', { name: '会話' })).toHaveCount(0);
 
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

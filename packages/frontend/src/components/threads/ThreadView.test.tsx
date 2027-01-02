@@ -196,7 +196,7 @@ it('moves along the row with the arrows, Home and End', async () => {
 });
 
 it('says in words what a conversation is doing', async () => {
-  answer.body = thread({ conversationList: [chat(1, { activity: 'waiting' })] });
+  answer.body = thread({ conversationList: [chat(1, { activity: 'waiting' }), chat(2)] });
   await mount();
   expect(tab('Talk 1')).toHaveAccessibleName(/Waiting/i);
 });

@@ -226,14 +226,10 @@ it('gives the keyboard back to "+" when the form is cancelled', async () => {
   await vi.waitFor(() => expect(addButtons()[0]).toHaveFocus());
 });
 
-// Which of the two is out of sight is the style sheet's (e2e/specs/thread-plus.spec.ts); what it goes by is here.
-it.each([[1, true], [2, false]])('with %i conversations, lets a narrow screen leave their row out: %s', async (count, leftOut) => {
+it.each([[1, false], [2, true]])('with %i conversations, draws their row: %s', async (count, drawn) => {
   mocks.conversations = count;
   await mount();
-  const row = () => document.querySelector('.thread-conversations')!;
-  expect(row()).not.toHaveClass('is-hidden-when-narrow');
-  await addSubchat();
-  expect(row().classList.contains('is-hidden-when-narrow')).toBe(leftOut);
+  expect(document.querySelector('.thread-conversations') !== null).toBe(drawn);
 });
 
 it('has a "+" above the form of a thread with no conversation, and no empty list of tabs', async () => {

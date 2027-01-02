@@ -22,8 +22,12 @@ describe('the rows above a conversation on a narrow screen', () => {
     expect(threadRows({ ...base, ...over }).plus).toBeNull();
   });
 
-  it('keeps every row on a wide screen', () => {
-    expect(threadRows({ ...base, narrow: false })).toEqual({ conversationRow: true, plus: 'conversations', chatHeaderRow: true });
-    expect(threadRows({ ...base, narrow: false, conversations: 0, canAdd: true }).plus).toBe('conversations');
+  it('draws a row of conversations on a wide screen only where there is a choice, "+" going to the header without it', () => {
+    const wide = { ...base, narrow: false };
+    expect(threadRows(wide)).toEqual({ conversationRow: false, plus: 'header', chatHeaderRow: true });
+    expect(threadRows({ ...wide, conversations: 0 }).plus).toBe('header');
+    expect(threadRows({ ...wide, conversations: 2 })).toEqual({ conversationRow: true, plus: 'conversations', chatHeaderRow: true });
+    expect(threadRows({ ...wide, archivedConversations: 1 }).conversationRow).toBe(true);
+    expect(threadRows({ ...wide, innerTabs: 2 }).plus).toBeNull();
   });
 });

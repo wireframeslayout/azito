@@ -231,7 +231,7 @@ it('offers a read-only device nothing that changes the thread', async () => {
   const { default: Bar } = await import('./ThreadArchivedBar');
   const { default: Tabs } = await import('./ConversationTabs');
   const archive = { busy: null } as never;
-  render(<MemoryRouter><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} conversationItems={null} open={() => {}} closeThrough={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
+  render(<MemoryRouter><ThreadMenu thread={thread()} shown={2} archive={archive} onChanged={() => {}} conversationItems={null} openRight={null} open={() => {}} closeThrough={() => {}} /><Bar shown busy={false} onRestore={() => {}} />
     <Tabs openRight={{ open: () => {}, isPossible: () => true }} conversations={[chat(1)]} selected={1} onSelect={() => {}} idPrefix="t" /></MemoryRouter>);
   expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
   await click(screen.getByRole('button', { name: 'Thread menu' }));

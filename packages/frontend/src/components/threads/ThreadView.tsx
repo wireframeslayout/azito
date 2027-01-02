@@ -145,8 +145,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
   }
   const hasConversations = data.conversationList.length > 0;
   const { conversationRow, plus: plusAt } = rows!;
-  // The conversations' tab cannot be closed: with another there is a row of tabs, and "+" is at its end.
-  const hasRow = tabs.items.length > 1;
   const plus = plusAt && <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />;
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
@@ -177,8 +175,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
           onSelect={select}
           idPrefix={idPrefix}
           trailing={plusAt === 'conversations' ? plus : undefined}
-          // One conversation, and not an archived one: the menu of the archived ones is in the row.
-          hiddenWhenNarrow={hasRow && data.conversationList.length === 1 && data.conversationList[0].archivedAt === null}
           openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
         />
       )}
@@ -237,6 +233,8 @@ function Thread({ threadId, sessionId, showRun, onRunShown, isVisible, onSelectS
         isVisible={isVisible}
         menuRef={menuRef}
         conversationItems={conversationItems}
+        // Without a row of conversations, what its tab offered is in the heading's menu. A narrow screen had none.
+        openRight={!narrow && !conversationRow && selected ? { open: () => openRight(selected), isPossible: () => tabs.canOpen('right') } : null}
         plus={plusAt === 'header' ? plus : null}
         closeThrough={closeThrough}
       />

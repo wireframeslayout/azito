@@ -10,6 +10,7 @@ import type { ChatCapabilities } from '../transcript/chatCapabilities';
 import type { SessionDetail } from './sessionTypes';
 import { ThreadHeaderSlotContext, useHeaderMenuItems } from '../threads/threadHeaderSlot';
 import { ChatTitle } from './ChatTitle';
+import SessionMark, { markOf } from './SessionMark';
 
 interface SessionHeaderProps {
   detail: SessionDetail;
@@ -29,9 +30,11 @@ interface SessionHeaderProps {
   menuRef: RefObject<HTMLDivElement | null>;
   /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
   threadTitle?: string;
+  /** No tab shows how the conversation stands: the heading does. */
+  showsState?: boolean;
 }
 
-export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle }: SessionHeaderProps) {
+export default function SessionHeader({ detail, shown, onShow, onSettings, onArchive, onOpenCli, capabilities, subagents, messagesButton, messagingItem, menuRef, threadTitle, showsState }: SessionHeaderProps) {
   const { t } = useTranslation('chat');
   const { session, conversations } = detail;
   const slot = useContext(ThreadHeaderSlotContext);
@@ -75,6 +78,12 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
   }
   return (
     <header className="chat-header">
+      {showsState && mark !== 'idle' && (
+        <span className="chat-header-state" title={t(`activity.${mark}`)}>
+          <SessionMark session={session} />
+          <span className="sr-only">{t(`activity.${mark}`)}</span>
+        </span>
+      )}
       {title}
       {conversations.length > 0 && (
         <FormSelect className="chat-conversations" aria-label={t('conversations.label')} value={shown} onChange={(e) => onShow(e.target.value)}>
