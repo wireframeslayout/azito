@@ -8,10 +8,7 @@ import { SqliteStepsRunStore } from './SqliteStepsRunStore';
 import { kindNameOf } from './stepKinds';
 import type { ParentHeadTrail } from '../batch/parentHeadTrail';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
-import {
-  isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow,
-  type StepRuntime, type StepStart,
-} from './StepRuntime';
+import { isBatchStart, type BatchStart, type PartnerStart, type RestoredStep, type StepRecoveryDecision, type StepRecoveryRow, type StepRuntime, type StepStart, type TreeReport, type PushAsked } from './StepRuntime';
 
 type RowPartner = Pick<StepRuntime, 'answer' | 'cancel' | 'release' | 'releaseAfterStep' | 'resume' | 'decideRecovery' | 'isBusy'>;
 
@@ -92,8 +89,8 @@ export class KindStepRuntime implements StepRuntime {
     return this.ofRow(stepRowId).resume(stepRowId, restored);
   }
 
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
-    return this.deps.worktree.checkPush(run, calledOff);
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    return this.deps.worktree.checkPush(run, calledOff, asked);
   }
 
   async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
@@ -108,7 +105,7 @@ export class KindStepRuntime implements StepRuntime {
     return this.ofRow(stepRowId).isBusy(stepRowId);
   }
 
-  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<TreeReport | null> {
     return this.deps.worktree.treeChanges(run, stepRowId, calledOff);
   }
 

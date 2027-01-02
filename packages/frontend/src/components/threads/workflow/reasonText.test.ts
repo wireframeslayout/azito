@@ -33,3 +33,9 @@ it('puts the branch a pull request could not be opened into into the sentence', 
   });
   for (const locale of [ja, en]) expect(locale.workflow.reason.pr_base_missing).toContain('{{n}}');
 });
+
+it('reads none of the names of files as words of the hub', () => {
+  expect(readBatchReason('merge_check: sub_uncommitted: by_hand, carried: x<U+003B> merge_failed')).toEqual({
+    words: ['merge_check', 'sub_uncommitted'], quoted: 'by_hand, carried: x<U+003B> merge_failed', main: 'sub_uncommitted',
+  });
+});

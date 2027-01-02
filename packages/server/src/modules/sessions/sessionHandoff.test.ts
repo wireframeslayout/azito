@@ -672,7 +672,7 @@ describe('what the CLI is in, when the hub could not take it all in', () => {
     const target = { ids: [view().harnessSessionId], windowId: view().windowId };
     const [forStep, launch] = await again.launching(target, async (held) => [held!.forStep, await held!.launch()] as const);
     expect(forStep).toBe(true);
-    expect(launch.env).toMatchObject({ AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '' });
+    expect(launch.env).toMatchObject({ AZITO_UI_TOKEN: '', AZITO_AGENT_TOKEN: '', AZITO_COMMIT_TRACKED_ONLY: '1' });
   });
 
   // A hook is sent once: what the CLI did while the hub was away is only in the files.

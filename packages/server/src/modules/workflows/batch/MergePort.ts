@@ -26,6 +26,11 @@ export interface MergePort {
   merge(subject: MergeSubject): Promise<MergeResult>;
   /** What became of a merge the hub stopped in the middle of; `not_merged` has left nothing and may be asked again. */
   inspect(subject: MergeSubject): Promise<MergeResult | { type: 'not_merged' }>;
+  /**
+   * The untracked files of the folder of a sub-thread's run that taking `commit` in would write over; none when it cannot
+   * be read.
+   */
+  blockingUntracked(childRunId: number, commit: string): Promise<string[]>;
   /** Whether git is in the middle of something in the parent's folder. */
   parentInOperation(parentRunId: number): Promise<boolean>;
 }

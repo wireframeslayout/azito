@@ -63624,6 +63624,49 @@
                                     "null"
                                   ]
                                 },
+                                "left": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "total": {
+                                          "type": "number"
+                                        },
+                                        "names": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "folders": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "path": {
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "number"
+                                              }
+                                            },
+                                            "required": [
+                                              "path",
+                                              "count"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "total",
+                                        "names"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "current": {
                                   "anyOf": [
                                     {
@@ -63691,6 +63734,7 @@
                                 "attempt",
                                 "run",
                                 "mergedCommit",
+                                "left",
                                 "current",
                                 "unstopped",
                                 "waitingItem"
@@ -63755,6 +63799,257 @@
                                     }
                                   ]
                                 },
+                                "files": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "left": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "added": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        },
+                                        "changed": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            },
+                                            "branch": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "head": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "from": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    },
+                                                    "to": {
+                                                      "type": [
+                                                        "string",
+                                                        "null"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "from",
+                                                    "to"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "newFiles": {
+                                              "type": "number"
+                                            },
+                                            "remembered": {
+                                              "type": "boolean"
+                                            },
+                                            "approved": {
+                                              "type": "boolean"
+                                            },
+                                            "since": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "head": {
+                                                      "type": "string"
+                                                    },
+                                                    "entries": {
+                                                      "type": "number"
+                                                    },
+                                                    "top": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "head",
+                                                    "entries",
+                                                    "top"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names",
+                                            "branch",
+                                            "head",
+                                            "newFiles",
+                                            "remembered"
+                                          ]
+                                        },
+                                        "changedAgain": {
+                                          "type": "object",
+                                          "properties": {
+                                            "total": {
+                                              "type": "number"
+                                            },
+                                            "names": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "folders": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "path": {
+                                                    "type": "string"
+                                                  },
+                                                  "count": {
+                                                    "type": "number"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "path",
+                                                  "count"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "total",
+                                            "names"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "sessionId": {
                                   "type": [
                                     "number",
@@ -63776,6 +64071,7 @@
                                 "summary",
                                 "choice",
                                 "pushCheck",
+                                "files",
                                 "sessionId",
                                 "sessionNumber"
                               ]
@@ -71663,6 +71959,257 @@
                                       "null"
                                     ]
                                   },
+                                  "files": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "left": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "added": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          },
+                                          "changed": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              },
+                                              "branch": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "head": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "from": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "to": {
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "from",
+                                                      "to"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "newFiles": {
+                                                "type": "number"
+                                              },
+                                              "remembered": {
+                                                "type": "boolean"
+                                              },
+                                              "approved": {
+                                                "type": "boolean"
+                                              },
+                                              "since": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "object",
+                                                    "properties": {
+                                                      "head": {
+                                                        "type": "string"
+                                                      },
+                                                      "entries": {
+                                                        "type": "number"
+                                                      },
+                                                      "top": {
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "head",
+                                                      "entries",
+                                                      "top"
+                                                    ]
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names",
+                                              "branch",
+                                              "head",
+                                              "newFiles",
+                                              "remembered"
+                                            ]
+                                          },
+                                          "changedAgain": {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "type": "number"
+                                              },
+                                              "names": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "folders": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "path": {
+                                                      "type": "string"
+                                                    },
+                                                    "count": {
+                                                      "type": "number"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "path",
+                                                    "count"
+                                                  ]
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "names"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "sessionNumber": {
                                     "type": [
                                       "number",
@@ -71678,6 +72225,7 @@
                                   "summary",
                                   "byHub",
                                   "choice",
+                                  "files",
                                   "sessionNumber"
                                 ]
                               }

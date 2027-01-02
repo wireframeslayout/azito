@@ -27,7 +27,9 @@
 //                `ask-first` asks a question at the plan, `commit:<file>=<word>` is written and committed at `impl`,
 //                `resolve` merges the commit named in the message and takes its conflicts as resolved. `ship:<file>`
 //                commits that file and pushes, at the step whose message names push.sh; `open-pr:<url>` posts the
-//                branch there when the hub says that no pull request is open
+//                branch there when the hub says that no pull request is open. `leave:<file>` and `forgot:<file>` are written
+//                at `impl` and not added; `run-push` runs the skill's push.sh at the push step, and adds the `forgot:` files
+//                the hub names before running it again
 //   orphan       exit while a child of its own still holds its output pipes
 //   deaf         from here on, interrupt and stop_task are heard and not acted on (`bg:` with `hold:` leaves a task behind)
 //   title-return:<text> / title-long / title-newline / title-error / title-silent / title-wait:<file>
@@ -273,6 +275,10 @@ function commitStep(phase, text) {
       fs.writeFileSync(file, `${word}\n`);
       git('add', '--', file);
     }
+    for (const [, file] of text.matchAll(/\b(?:leave|forgot):([\w./-]+)/g)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'not added\n');
+    }
   }
   if (phase === 'resolve') {
     try {
@@ -296,6 +302,14 @@ async function pushStep(message, asked) {
     git('add', '--', ship[1]);
     git('commit', '-qm', 'fake ship');
     git('push', '-q', 'origin', 'HEAD');
+  }
+  // Only a push step names the script.
+  const script = /`([^`]+scripts\/push\.sh)`/.exec(asked)?.[1];
+  if (script && /\brun-push\b/.test(asked)) {
+    for (const [, file] of asked.matchAll(/\bforgot:([\w./-]+)/g)) {
+      if (message.includes(JSON.stringify(file))) git('add', '--', file);
+    }
+    log({ push: execFileSync('bash', [script], { encoding: 'utf8', env: { ...process.env, AZITO_COMMIT_MESSAGE: 'fake push', AZITO_SKIP_PR: '1' } }) });
   }
   const openPr = /\bopen-pr:(\S+)/.exec(asked);
   if (openPr && message.includes('No open pull request')) {

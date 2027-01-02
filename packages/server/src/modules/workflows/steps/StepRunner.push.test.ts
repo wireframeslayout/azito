@@ -71,6 +71,49 @@ async function waiting(verdict: PushVerdict = unverifiable): Promise<{ run: RunR
 }
 
 describe('a step that pushes', () => {
+  const left = { files: { left: { total: 1, names: ['new.py'] } }, untracked: ['new.py'] };
+  const filesOf = (rowId: number) => JSON.parse((db.prepare('SELECT files FROM run_steps WHERE id = ?').get(rowId) as { files: string | null }).files ?? 'null');
+
+  it('keeps the names it tells the conversation, also when the conversation is lost right after', async () => {
+    runtime.push = async () => ({ type: 'missing', lacks: [{ kind: 'untracked', names: ['new.py'], total: 1 }], found: left });
+    runtime.onTell = async () => { throw new Error('lost'); };
+    const { rowId } = await begin();
+    await runner.onEnd(rowId, done);
+    expect(row(rowId).state).toBe('confirm');
+    expect(filesOf(rowId)).toEqual(left.files);
+  });
+
+  it('forgets the files that are not there when it is looked at again', async () => {
+    runtime.push = async () => ({ type: 'no_changes', found: left });
+    const { run, rowId } = await begin();
+    await runner.onEnd(rowId, done);
+    expect(filesOf(rowId)).toEqual(left.files);
+    runtime.push = async () => verified;
+    await runner.decide(run, shown(rowId), { type: 'recheck' }, randomUUID());
+    await vi.waitFor(() => expect(row(rowId).state).toBe('done'));
+    expect(filesOf(rowId)).toBeNull();
+  });
+
+  it('keeps the names of what was left out and added, and says of the step where it began', async () => {
+    const files = { left: { total: 1, names: ['a.pyc'] }, added: { total: 1, names: ['src.py'] } };
+    runtime.push = async () => ({ type: 'verified', prUrl: null, found: { files, untracked: ['a.pyc'] } });
+    runtime.onStart = async (start) => { db.prepare("UPDATE run_steps SET push_base = 'base-1' WHERE id = ?").run(start.stepRowId); };
+    const { rowId } = await begin();
+    await runner.onEnd(rowId, done);
+    expect(runtime.pushAsked).toEqual([{ told: false, since: 'base-1' }]);
+    const stored = db.prepare('SELECT files, untracked_files AS untracked FROM run_steps WHERE id = ?').get(rowId) as { files: string; untracked: string };
+    expect([JSON.parse(stored.files), JSON.parse(stored.untracked)]).toEqual([files, ['a.pyc']]);
+    const steps = new WaitingSteps(db, () => {});
+    expect(steps.detail(steps.find(rowId)!).partners[0].files).toEqual(files);
+  });
+
+  it('asks a person, with the count, about new files that are all the step has', async () => {
+    runtime.push = async () => ({ type: 'no_changes', found: { files: { left: { total: 2, names: ['a', 'b'] } }, untracked: ['a', 'b'] } });
+    const { rowId } = await begin();
+    await runner.onEnd(rowId, done);
+    expect(row(rowId)).toMatchObject({ state: 'confirm', reason: 'push_only_new_files: 2' });
+  });
+
   it('is done once the hub has found it so, and the run records the pull request', async () => {
     const check = held(verified);
     const { run, rowId } = await begin();

@@ -1,3 +1,4 @@
+import type { StepFiles } from '@azito/contract';
 import type { TreeState } from '../../git/readTreeState';
 import type { RunRef } from '../../runs/Run';
 import type { WorkflowConversation, WorkflowVerifyKind } from '../Workflow';
@@ -148,14 +149,14 @@ export interface StepRuntime {
   /** Whether the row's partner is still at its work. */
   isBusy(stepRowId: number): boolean;
   /**
-   * What became of the worktree since the read-only steps that end with this row began, in words for a person; null when
-   * nothing did. Does not reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
+   * What became of the worktree since the read-only steps that end with this row began; null when nothing did. Does not
+   * reject: a worktree that cannot be compared is said so. `calledOff` ends the reading.
    */
-  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null>;
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<TreeReport | null>;
   /** The worktree of the run's read-only steps as it is now; null when it cannot be read. Does not reject. */
   treeNow(run: RunRef, calledOff: AbortSignal): Promise<TreeState | null>;
   /** Whether the push step of a running row is done, opening its PR where that is the hub's to do. Does not reject. */
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict>;
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict>;
   /** Tells the row's conversation what its push still lacks; the row is no longer being checked once that is written. */
   tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void>;
   /**
@@ -163,6 +164,23 @@ export interface StepRuntime {
    * have it, and watches it. A rejection's message is recorded, under the same rule as `start`.
    */
   resume(stepRowId: number, restored: RestoredStep): Promise<void>;
+}
+
+/** What the row of the step says of it. */
+export interface PushAsked {
+  /** The agent has been told once what was missing. */
+  told: boolean;
+  /** Where the worktree was when the step began; null when that is not known. */
+  since: string | null;
+}
+
+/** What became of the worktree during read-only steps. */
+export interface TreeReport {
+  /** Why a person has to look; null: nothing to stop for. */
+  reason: string | null;
+  files: StepFiles;
+  /** Every untracked path behind `files.changed`; null when there are too many to be kept, or none. */
+  untracked: string[] | null;
 }
 
 /** Starts the `questionId` of a permission request: it is answered in its conversation, never through the run. */

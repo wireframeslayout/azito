@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'crypto';
 import { hostPathFor } from '@azito/shared';
 import type { CommandResult, CommandSpecOptions } from '../../shared/exec/commandSpec';
 import type { IServerTransport } from '../servers/transport/ServerTransport';
+import type { StatusEntry } from './porcelainStatus';
 import { combinedOutput, runGit } from './runGit';
 
 const READ_TIMEOUT_MS = 60_000;
@@ -88,8 +89,8 @@ export class GitMerge {
   }
 
   /** The files that are not committed, new ones included; ignored ones are not. */
-  async uncommitted(): Promise<string[]> {
-    return (await this.status('all')).map(({ path }) => path);
+  async uncommitted(): Promise<StatusEntry[]> {
+    return (await this.status('all')).map(({ path, staged }) => ({ path, untracked: staged === '?' }));
   }
 
   /**

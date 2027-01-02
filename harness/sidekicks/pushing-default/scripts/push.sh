@@ -23,6 +23,8 @@
 #   AZITO_SKIP_PR         (optional) "1" なら PR を作成しない。デフォルトは作成する
 #   AZITO_PR_TITLE        (optional) PR タイトル。未指定なら AZITO_COMMIT_MESSAGE を使う
 #   AZITO_PR_BODY         (optional) PR 本文。未指定なら AZITO_COMMIT_MESSAGE を使う
+#   AZITO_COMMIT_TRACKED_ONLY (optional) "1"（ワークフローのステップ）なら、追跡中の変更と `git add` 済みのものだけを
+#                         コミットする。追跡していないファイルは残し（消さない）、名前を NOT_ADDED に出す
 #
 # 標準出力に BRANCH / COMMIT_SHA / PR_URL（CLI で作成・検出できた場合のみ。
 # できなくても "(deferred to server)" を出して正常終了する）を出力する。
@@ -61,7 +63,25 @@ fi
 
 # ─── commit ───
 
-if [ -n "$(git status --porcelain)" ]; then
+if [ "${AZITO_COMMIT_TRACKED_ONLY:-}" = "1" ]; then
+  # 下のフォルダーから呼ばれても、作業ツリー全体を見る
+  TOP="$(git rev-parse --show-toplevel)"
+  git -C "$TOP" add -u
+  if git diff --cached --quiet --ignore-submodules=none; then
+    echo "No changes to commit."
+  else
+    git commit -m "$AZITO_COMMIT_MESSAGE"
+  fi
+  # 名前は git の引用形のまま出す（改行や見えない字が行を崩さない）
+  git -C "$TOP" -c core.quotepath=true ls-files --others --exclude-standard | awk '
+    { n++; if (n <= 20) shown[n] = $0 }
+    END {
+      if (!n) exit
+      print "NOT_ADDED: " n " untracked file(s) were not committed"
+      for (i = 1; i <= n && i <= 20; i++) print "  " shown[i]
+      if (n > 20) print "  ... and " (n - 20) " more"
+    }'
+elif [ -n "$(git status --porcelain)" ]; then
   git add -A
   git commit -m "$AZITO_COMMIT_MESSAGE"
 else

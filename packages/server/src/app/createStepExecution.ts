@@ -66,7 +66,7 @@ export interface StepExecutionDeps extends Omit<StepWorkspaceDeps, 'taskRepo'> {
   sessions: Pick<Sessions, 'service' | 'events'>;
   timing: StepExecutionTiming;
   /** How the worktree of a read-only step is read before and after it. */
-  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges'>;
+  git: Pick<GitDiffService, 'getTreeState' | 'getTreeChanges' | 'getHeadMark' | 'getTrackedSince'>;
   /** Told when what waits for a person may be different, and of a run's status when it moved. */
   changed: (run: RunRef, moved: TaskStatus | null) => void;
   batch: BatchExecutionDeps;

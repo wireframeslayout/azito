@@ -79,7 +79,7 @@ export type { AddReferenceBody, ThreadReference, UpdateReferenceBody } from './r
 export type { ThreadActivityEvent } from './routes/threadActivity';
 export type { ThreadArtifact } from './routes/threadArtifacts';
 export type { ChangePlace } from './routes/threadChanges';
-export type { BatchCandidate, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
+export type { BatchCandidate, FileList, StepFiles, WorkflowRunPreview, WorkflowRunProgress, WorkflowRunRequest, WorkflowRunStart } from './routes/workflowRuns';
 export type {
   AutomationCreate, AutomationFireView, AutomationPreviewView, AutomationTarget, AutomationTrialPreview, AutomationTrialStart, AutomationTrigger,
   AutomationUpdate, AutomationView,

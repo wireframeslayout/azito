@@ -223,6 +223,7 @@ export function attach(batch?: TestBatch): void {
   }), new SqliteSessionRepository(db));
   starter = new WorkflowRunStarter({
     gitProvider: { hasCredential: () => hubHasKey },
+    db,
     folders: { assertStays: () => {} },
     items: new SqliteRunItemRepository(db),
     threads,

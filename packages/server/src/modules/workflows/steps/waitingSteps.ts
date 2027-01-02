@@ -1,3 +1,4 @@
+import type { StepFiles } from '@azito/contract';
 import type { SqliteDatabase } from '../../../shared/db/Database';
 import { unreadableWarner, type Unreadable } from '../../../shared/readEach';
 import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotContent';
@@ -42,6 +43,7 @@ export interface WaitingStepPartner {
   /** The hub wrote the summary itself, not a partner. */
   byHub: boolean;
   choice: string | null;
+  files: StepFiles | null;
   sessionNumber: number | null;
 }
 
@@ -139,6 +141,7 @@ function partnerOf(step: SnapshotStep | undefined, row: WaitingStepRow): Waiting
     summary: row.summary,
     byHub: step?.kind === 'threads',
     choice: row.choice,
+    files: row.files,
     sessionNumber: row.sessionNumber,
   };
 }
