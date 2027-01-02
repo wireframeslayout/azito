@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findPaneByTab, type PaneNode } from '../../../../hooks/paneLayoutTree';
-import { useIsMobile } from '../../../../hooks/useIsMobile';
 import type { PaneRect, PaneRectMap } from '../../../../hooks/usePaneRects';
 import { FrameErrorBoundary } from '../../FrameErrorBoundary';
 import { panelDomId, tabDomId } from './domIds';
@@ -18,16 +17,6 @@ function useDrawnTabs(items: TabItem[], shown: string[]): string[] {
   kept.push(...shown.filter((key) => !kept.includes(key)));
   if (kept.length !== drawn.length || kept.some((key, i) => key !== drawn[i])) setDrawn(kept);
   return kept;
-}
-
-/** How many of the tabs last shown a phone still draws; the others are kept as they are, and not drawn. */
-const DRAWN_ON_PHONE = 3;
-
-/** The keys of the tabs that are kept, the most recently shown first. */
-function useRecentlyShown(shown: string[], kept: string[]): string[] {
-  const recent = useRef<string[]>([]);
-  recent.current = [...shown, ...recent.current.filter((key) => !shown.includes(key) && kept.includes(key))];
-  return recent.current;
 }
 
 /**
@@ -110,8 +99,6 @@ export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow,
   const shown = panes.flatMap((pane) => (pane.activeTabId === null ? [] : [pane.activeTabId]));
   const drawn = useDrawnTabs(tabs.items, shown);
   const lastRect = useLastRects();
-  const narrow = useIsMobile();
-  const recent = useRecentlyShown(shown, drawn).slice(0, DRAWN_ON_PHONE);
   const touch = (key: string) => {
     const pane = findPaneByTab(tabs.layout.root, key);
     if (pane) tabs.focusPane(pane.id);
@@ -140,8 +127,6 @@ export default function TabHost({ tabs, panes, rects, isDragging, scope, hasRow,
               // `visible` inside a tab would show it through that tab while it is hidden.
               visibility: isVisible ? (nested ? 'inherit' : 'visible') : 'hidden',
               pointerEvents: isVisible && !isDragging ? 'auto' : 'none',
-              // Its state, its edit and how far it was scrolled stay; only its layout and styles are left uncomputed.
-              contentVisibility: narrow && !isVisible && !recent.includes(key) ? 'hidden' : undefined,
             }}
           >
             <TabContent item={item} isVisible={isVisible && !covered && (nested?.isVisible ?? true)} tabs={tabs} />

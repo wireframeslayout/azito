@@ -6,6 +6,7 @@ import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
+import { useCloseAfterBack } from '../frame/next/mobile/useCloseAfterBack';
 import type { RemoveThrough } from '../frame/next/tabs/tabTypes';
 import ReadScopeGate from '../ReadScopeGate';
 import AutomationBar from '../automations/AutomationBar';
@@ -110,6 +111,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
   const tabs = useThreadTabs(threadId, { open, setDirty, setWatched });
   const made = useConversationMade(isVisible);
   const narrow = useIsMobile();
+  const closing = useCloseAfterBack();
   const [buttons, setButtons] = useState<HTMLSpanElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [conversationItems, setMenuItems] = useState<ContextMenuItem[] | null>(null);
@@ -139,7 +141,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
     // The callback is made anew at every render; the name is what changes.
   }, [data?.title]);
 
-  const closeButton = <Button size="sm" onClick={onClose}>{t('frame.next.tabs.closeTab')}</Button>;
+  const closeButton = <Button size="sm" onClick={narrow ? () => closeThrough(closing.toList) : onClose}>{t('frame.next.tabs.closeTab')}</Button>;
   const notFound = <EmptyState title={t('thread.notFound')} action={closeButton} />;
   // Also over what was read before: the thread is gone. What was opened beside its conversations is not taken with it.
   if (gone && !(data && tabs.items.length > 1)) return notFound;

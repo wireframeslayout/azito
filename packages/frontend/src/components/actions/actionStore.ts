@@ -126,7 +126,6 @@ export function createActionStore(storage: () => Pick<Storage, 'getItem' | 'setI
   const listeners = new Set<() => void>();
   const announcers: number[] = [];
   let announcersMade = 0;
-  /** Closes the item the list on screen shows over itself. */
   /** The browser did not take a write: what it has is behind what is here. */
   let unsaved = false;
   /** Items with a draft that left the list and were asked about. */

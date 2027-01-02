@@ -9,6 +9,7 @@ import { hasBackBar } from '../mobile/destinations';
 import MobileBackBar from '../mobile/MobileBackBar';
 import { SplitLayout } from '../../../workspace/SplitLayout';
 import { panelDomId } from './domIds';
+import { kindFor } from './tabKinds';
 import { focusWhenUsable } from './focusWhenUsable';
 import NextTabBar from './NextTabBar';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_PX, paneView } from './paneView';
@@ -182,11 +183,13 @@ export default function TabPanes({ tabs, nested, rowEnd, covered }: TabPanesProp
   const backBar = (pane: PaneNode) => {
     const item = tabs.items.find((i) => i.key === pane.activeTabId);
     if (!item || !hasBackBar(item.tab, item.hidesRow)) return null;
-    const { key, title, closable, endLabel } = item;
+    const { key, title, closable, endLabel, tab } = item;
+    const toList = tab.status === 'ok' && kindFor(tab).closesToList === true;
     return (
       <MobileBackBar
         title={title}
         onClose={closable ? (through) => tabs.close(key, through) : undefined}
+        leavesTo={toList ? 'list' : tab.no}
         end={endLabel === null ? undefined : { label: endLabel, onEnd: () => tabs.end(key) }}
       />
     );

@@ -370,6 +370,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'any',
   },
   thread: {
+    closesToList: true,
     parse: shape<TabData['thread']>({ threadId: count, sessionId: optional(count), showRun: optional(count), showActions: optional(oneOf(['confirm', 'todo'])) }),
     idOf: threadTabId,
     watchedId: (data) => (data.sessionId === undefined ? threadTabId(data) : `chat:${data.sessionId}`),
@@ -622,6 +623,7 @@ export const TAB_KINDS: { [K in TabKindName]: TabKind<TabData[K]> } = {
     level: 'screen',
   },
   project: {
+    closesToList: true,
     parse: parseProject,
     idOf: projectTabId,
     watchedId: projectTabId,
