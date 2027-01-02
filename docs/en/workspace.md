@@ -60,9 +60,9 @@ At 768px and below, a menu of five at the bottom takes the sidebar's place: Thre
 
 ### New thread (the new screen)
 
-"New thread" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
+"New" in the sidebar, or the button of the same name when no tab is open. There is only one such tab: if it is already open it is selected. Write what you want done, choose the project, server, folder, model and effort, and permissions, and send: the thread and its first conversation are made at once and your text is sent as the first message. The tab turns into that thread's tab in the same place. If it cannot be made, neither is left behind.
 
-- "Across projects" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
+- "Across projects (none chosen)" in the project field makes a thread without a project. A conversation needs a registered folder, so you also choose the project of the first conversation. Such a thread does not appear in the task list of the current screen.
 - No title is asked for. The thread follows the conversation's title; rename it from the "⋯" of its tab.
 - The project you last made a thread in is chosen to begin with. Model, effort and permissions are shared with "New chat".
 - What you wrote stays when you switch or close the tab or reload, and is cleared once sent.
@@ -157,7 +157,7 @@ In a thread of a project, "Start a workflow" in "+" or in the header's "⋯" sta
 - Where an earlier run left a worktree, you choose "Continue" or "Start fresh".
 - Where there is text written by someone outside, it cannot be started until "I have read it" under that text is checked. A changed text unchecks it.
 - The keyboard (Ctrl/Cmd+Enter) starts it only while the Start button is on screen; otherwise it moves to the list of steps.
-- The request stays in the browser until the run starts. When a start has no answer, what was sent stands in place of the form. "Send this again" sends it without starting it twice; "Cancel and go back" opens the run if it did start, and otherwise puts what was sent back into the fields.
+- The request stays in the browser until the run starts. When a start has no answer, what was sent stands in place of the form. "Resend this" sends it without starting it twice; "Cancel and go back" opens the run if it did start, and otherwise puts what was sent back into the fields.
 - Starting opens the "Workflow" tab: where each step stands, its attempt, links to the conversations and to the item to decide. "Stop" asks first; the worktree and branch stay.
 - Where a step pushes and the repository has no `origin`, or no PR can be opened on it (or that cannot be told), a warning says before the start which step is concerned. It can still be started.
 - A run you stopped reads "Stopped" in the Workflow tab and in the activity history. In the thread list it has a quiet stop mark ("Stopped"), not the failure mark.
@@ -209,7 +209,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 - What cannot be undone, and what has no choices for a list, offers "Open". It is answered in the detail.
 - "Undo" of a row and of the detail takes no press for half a second after the answer is sent off, so that a double press does not take it back.
 - "Send N" at the bottom sends what was chosen. For 5 seconds each can be taken back with "Undo" in its row or "Undo N" at the bottom. The hub sends them even if you close the tab meanwhile. They go one at a time: a row waiting its turn says "Waiting to be sent", and the same "Undo" takes it out of the line.
-- A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Send again" and "Dismiss".
+- A choice made before the content changed is not sent. An answer that came back shows why and what you chose, with "Resend" and "Dismiss".
 - Choices not sent yet are kept in this browser, over a reload too.
 - While something is chosen or the list is being worked on, rows do not move: an answered one stays in place and new ones are added below.
 
@@ -227,7 +227,7 @@ What waits for you to decide (confirmations and to-dos, questions and permission
 
 ### Tabs and panes inside a thread (the new screen)
 
-The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Open to the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
+The area under a thread's heading can be split into tabs. The first is "Chat" (the conversation row and the conversations) and cannot be closed. With "Chat" alone no tab row is shown. A tab is added with "+" at the right end of a pane's row (of the conversation row when there is no tab row). In the conversation row, "Show on the right" in a conversation's menu (right-click, Shift+F10 or long press) opens it in a tab of the pane on the right.
 
 - "+" opens the "Add a tab" menu. Under it, "Open in" chooses "Current tab" (the pane whose "+" was pressed), "Right" or "Below"; a side where nothing can be split is not offered. At 768px and under it is a sheet from the bottom, and the tab opens in that pane.
 - "Files" and "Storage" open the same kind of tab (only what it starts with differs): a list on the left, the chosen file on the right. See "Files and storage inside a thread" below.
@@ -249,7 +249,7 @@ The area under a thread's heading can be split into tabs. The first is "Chat" (t
 - A permission request or a question of the agent asked by the thread's own conversations brings up no pane and no tab: it is answered on the card in the conversation. It is in the rows, the counts and the Actions screen, and can be answered in the "Confirm" tab if you open it yourself. Those of sub-threads do bring the tabs up.
 - While an earlier record is read and the current conversation waits for a reply, a band says so, with a button that goes to it.
 - A tab that was closed does not come back by itself until something new waits (the rows of the thread list still open it). What has been offered is remembered per browser window, over reloads too.
-- With everything answered the tabs stay, saying "Nothing to decide right now".
+- With everything answered the tabs stay, saying "Nothing needs your attention".
 - Under a top-level thread with something waiting, the thread list shows the rows "Confirm N" and "To-do N" (sub-threads included). Pressing one opens the thread with that tab in front; for confirmations the first one is opened too. The thread looked at is shown open while something waits; once folded it stays so until another thread is looked at. A parent row whose "Confirm" and "To-do" rows are on screen shows no number of its own.
 
 #### Marks in a conversation
@@ -309,7 +309,7 @@ Up to 768px wide ([On a phone](#on-a-phone-new-screen)) the list and the detail 
 
 ### To-dos
 
-Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing to do".
+Work the agent cannot do, such as sending an email or preparing an account. Press a row to open its detail: the steps, what stops without it, and the reasons and quotes. With none, it says "Nothing needs your attention".
 
 - Each code block has a "Copy" button. What is copied is the text as it was written (tabs, spaces and line ends stay, inside lists too). A block that holds invisible characters says so beside the button (they are copied too). Where copying is not possible, the text is selected and you are told.
 - The boxes of the steps (`- [ ]`) are your own memo. They are kept in this browser only (numbers, not the words), are sent neither to the hub nor to the agent, and are no condition of "Mark as done". They are cleared when the content changes.
@@ -336,7 +336,7 @@ The confirmations and to-dos that are over, withdrawn ones too: the 100 answered
 
 ### Choose the rest as suggested
 
-- **Choose the rest as suggested** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
+- **Choose the rest as recommended** chooses the suggested answer on every row where you have written nothing yet. It only chooses; it sends nothing. Suggestions come from the agent that asked.
 - It never chooses what cannot be undone, what has to be opened first, an item without a suggestion, one with a held answer, or one that changed and needs choosing again.
 - **Undo choosing** takes away only what that press chose; rows you changed afterwards stay. In a thread's list it works inside that list only.
 

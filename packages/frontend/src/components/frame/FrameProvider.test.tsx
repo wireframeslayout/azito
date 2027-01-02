@@ -74,6 +74,14 @@ describe('switching', () => {
     expect(localStorage.getItem(FRAME_STORAGE_KEY)).toBe('current');
   });
 
+  it('lays the words of the new screen over, and takes them off with it', async () => {
+    mount();
+    await press();
+    expect(i18n.t('chat:unconfirmed.resend')).toBe('Resend');
+    await press();
+    expect(i18n.t('chat:unconfirmed.resend')).toBe('Send again');
+  });
+
   it.each([['an edited file', file], ['an open form', form]])('names %s and changes nothing when cancelled', async (_, tab) => {
     mount([tab]);
     await press();

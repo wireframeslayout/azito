@@ -131,7 +131,7 @@ test('three confirmations are answered beside the conversation on a wide screen'
   await list.getByRole('button', { name: '3 件を送信' }).click();
   await expect.poll(async () => Promise.all(ids.map(stateOf)), { timeout: 30_000 }).toEqual(['done', 'done', 'done']);
   await expect(innerTab(page, /^確認 0/)).toBeVisible();
-  await expect(list).toContainText('いま決めることはありません');
+  await expect(list).toContainText('対応が必要な項目はありません');
   await shot(page, '1440-empty');
   await context.close();
 });
@@ -154,7 +154,7 @@ test('the tabs inside a thread answer the same on a phone, and the list has a ro
   for (const choice of [/上げる$/, /22:00$/, /消す$/]) await list.getByRole('button', { name: choice }).first().tap();
   await list.getByRole('button', { name: '3 件を送信' }).tap();
   await expect.poll(async () => Promise.all(actions.map(stateOf)), { timeout: 30_000 }).toEqual(['done', 'done', 'done']);
-  await expect(list).toContainText('いま決めることはありません');
+  await expect(list).toContainText('対応が必要な項目はありません');
   await shot(page, '390-empty');
   await innerTab(page, /^ToDo 1/).tap();
   await expect(panel(page, 'todo')).toContainText('お客様へのお知らせ');

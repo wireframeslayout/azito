@@ -20,7 +20,7 @@ async function open(page: Page, threadId: number): Promise<void> {
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 
 const tabOf = (page: Page, name: string) => page.getByRole('tablist', { name: '会話' }).getByRole('tab', { name: new RegExp(name) });
-const input = (page: Page) => page.getByRole('combobox', { name: 'プロンプトを入力…' }).filter({ visible: true });
+const input = (page: Page) => page.getByRole('combobox', { name: 'メッセージを入力…' }).filter({ visible: true });
 const addSubchat = async (page: Page) => {
   await page.getByRole('button', { name: 'タブを追加' }).click();
   await page.getByRole('menuitem', { name: 'サブチャット' }).click();
@@ -40,7 +40,7 @@ test('two conversations of a thread are both read after it is archived and resto
   await expect(first).toBeFocused();
   await first.fill('ひとつめ');
   await page.getByRole('button', { name: '開始' }).click();
-  await page.getByRole('alertdialog', { name: 'このフォルダーを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
+  await page.getByRole('alertdialog', { name: 'このフォルダを信頼しますか' }).getByRole('button', { name: '信頼する' }).click();
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
 
   await addSubchat(page);
@@ -57,10 +57,10 @@ test('two conversations of a thread are both read after it is archived and resto
   expect(await overflows(page)).toBe(false);
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  await menu(page, 'アーカイブする');
-  const ask = page.getByRole('alertdialog', { name: 'アーカイブする' });
+  await menu(page, 'アーカイブ');
+  const ask = page.getByRole('alertdialog', { name: 'アーカイブ' });
   await expect(ask).toContainText('未回答の確認: 0');
-  await ask.getByRole('button', { name: 'アーカイブする' }).click();
+  await ask.getByRole('button', { name: 'アーカイブ' }).click();
   await expect(page.getByText('アーカイブ済みのスレッドです').filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'タブを追加' })).toHaveCount(0);
 
@@ -72,7 +72,7 @@ test('two conversations of a thread are both read after it is archived and resto
   await expect(page.getByText('done', { exact: true }).filter({ visible: true })).toHaveCount(1);
 
   // The keyboard: a dialog closed gives the focus back to the button that opened the menu.
-  for (const item of ['名前を変える', 'サブスレッドを作る']) {
+  for (const item of ['名前を変更', 'サブスレッドを作成']) {
     await menu(page, item);
     const dialog = page.getByRole('dialog', { name: item });
     // Escape is the dialog's once it has taken the focus.

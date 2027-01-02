@@ -273,7 +273,7 @@ test('goes back to the list and forward to the end through the tabs added from "
   // A tab moved in the list: the keyboard stays on it, and its place is told.
   await page.locator('.thread-view .next-tabbar-actions').filter({ visible: true }).getByRole('button', { name: 'タブの一覧' }).tap();
   await sheet.getByRole('button', { name: 'チャット の並べ替え' }).tap();
-  await page.getByRole('menuitem', { name: '後ろへ動かす' }).tap();
+  await page.getByRole('menuitem', { name: '後ろへ移動' }).tap();
   await expect(sheet.getByRole('button', { name: 'チャット の並べ替え' })).toBeFocused();
   await expect(sheet.getByRole('status')).toContainText('3 件中 2 番目');
   await shot(page, 'tab-list-moved');
@@ -344,7 +344,7 @@ test('goes back from a thread of a project, and from one started at an issue', a
 
   await section('リポジトリ').tap();
   await page.locator('[data-project-issue="7"]').filter({ visible: true }).tap();
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).tap();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).tap();
   const first = page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true });
   await expect(first).toBeVisible();
   await back(page);
@@ -358,23 +358,23 @@ test('goes back from a thread of a project, and from one started at an issue', a
 test('starts a workflow from the thread\'s menu, and its tab keeps the rows and goes back and forward', async ({ browser }) => {
   await post('/execution-profiles', { name: 'e2e', label: '確認用', harness: 'claude', permissionMode: 'default' });
   const { context, page } = await threadWithReply(browser, 'ワークフローの仕事');
-  const dialog = page.getByRole('dialog', { name: 'ワークフローを始める' });
-  const request = dialog.getByRole('textbox', { name: '依頼文' });
+  const dialog = page.getByRole('dialog', { name: 'ワークフローを開始' });
+  const request = dialog.getByRole('textbox', { name: '依頼内容' });
   await header(page).getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await menuItem(page, 'ワークフローを始める').tap();
+  await menuItem(page, 'ワークフローを開始').tap();
   await request.fill('一覧を日付で絞り込みたい');
   // "Back" closes the dialog, and what was written is there when it is opened again.
   await back(page);
   await expect(dialog).toHaveCount(0);
   await plus(page).first().tap();
-  await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name: 'ワークフローを始める' }).tap();
+  await page.getByRole('dialog', { name: 'タブを追加' }).getByRole('button', { name: 'ワークフローを開始' }).tap();
   await expect(request).toHaveValue('一覧を日付で絞り込みたい');
   await dialog.getByRole('combobox', { name: 'ワークフロー' }).selectOption({ label: '開発の標準' });
   await dialog.getByRole('combobox', { name: '既定の実行設定' }).selectOption({ label: '確認用' });
   const server = dialog.getByRole('combobox', { name: 'サーバー' });
   if (await server.inputValue() === '') await server.selectOption({ index: 1 });
   await shot(page, 'workflow-dialog');
-  await dialog.getByRole('button', { name: '始める', exact: true }).tap();
+  await dialog.getByRole('button', { name: '開始', exact: true }).tap();
   await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => seen(page)).toBe('ワークフロー');

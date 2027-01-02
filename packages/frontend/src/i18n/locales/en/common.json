@@ -275,7 +275,8 @@
       "timeout": "no response",
       "failed": "measurement failed"
     },
-    "loadNotMeasured": "Load is not measured"
+    "loadNotMeasured": "Load is not measured",
+    "hub": "Hub"
   },
   "globalPages": {
     "backToWorkspace": "Back to workspace",

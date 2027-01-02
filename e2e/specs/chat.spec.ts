@@ -638,7 +638,7 @@ test('a permission chosen on the screen of actions reaches the chat: once, and f
     const detail = page.getByRole('region', { name: '詳細' });
     await expect(detail.getByRole('button', { name: `会話 W-${(await chat()).session.number} を開く` })).toBeVisible();
     await detail.getByRole('radio', { name: choice }).click();
-    await detail.getByRole('button', { name: '送る' }).click();
+    await detail.getByRole('button', { name: '送信' }).click();
     // Sent 5 seconds later; the request is then delivered to claude.
     await expect.poll(open, { timeout: 30_000 }).toBe(0);
     await expect.poll(async () => (await chat()).requests.at(-1)!.state, { timeout: 30_000 }).toBe('delivered');

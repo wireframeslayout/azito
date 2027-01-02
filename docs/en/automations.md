@@ -4,18 +4,18 @@ An automation is a workflow, what it works on and what starts it. One time it ru
 
 ## On the screen
 
-- **Make one**: press "New thread" ("New" on a phone) and choose "Automation", or press "Create an automation" in a project's Workflows tab or in a workflow's detail. Its thread opens, and it is off to begin with. What is half written is kept on the device. Where none of the project’s servers can be used, each is listed with why (another machine than the hub, isolated, no folder).
-- **Turn it on**: "Turn on" in the thread's header opens the check. When it runs, on what, which workflow, with which permissions and whether it pushes or opens a PR come first. Skill and module texts open in full. It cannot be turned on while there is a problem. The steps that wait for a person are listed there too. What differs from what you last turned on is listed under "Changed since you last turned it on"; where a difference cannot be shown, you are asked to read all of it again.
-- **Turn it off**: one press. You are asked whether to stop runs at work only when there are some.
-- **Change or delete it**: changing turns it off, so check and turn it on again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
-- **Where the pull request goes** is part of what is approved. When it changes, the automation stops the next time with “the settings changed” and has to be checked and turned on again (once a base branch that was only local has been pushed to `origin`, for example).
+- **Make one**: press "New" and choose "Automation", or press "New automation" in a project's Workflows tab or in a workflow's detail. Its thread opens, and it is disabled to begin with. What is half written is kept on the device. Where none of the project’s servers can be used, each is listed with why (another machine than the hub, isolated, no folder).
+- **Enable it**: "Enable" in the thread's header opens the check. When it runs, on what, which workflow, with which permissions and whether it pushes or opens a PR come first. Skill and module texts open in full. It cannot be enabled while there is a problem. The steps that wait for a person are listed there too. What differs from what you last enabled is listed under "Changed since you last enabled it"; where a difference cannot be shown, you are asked to read all of it again.
+- **Disable it**: one press. You are asked whether to stop runs at work only when there are some.
+- **Change or delete it**: changing disables it, so check and enable it again. A new name does not rename the thread. Deleting keeps the thread and what was made there.
+- **Where the pull request goes** is part of what is approved. When it changes, the automation stops the next time with “the settings changed” and has to be checked and enabled again (once a base branch that was only local has been pushed to `origin`, for example).
 - **Times that passed while the hub was off**: only the newest within the last 24 hours runs, once the hub has started. The others do not run and are not listed (where none is that recent, the one time it was waiting for is listed as skipped). The same holds for the time spent on an earlier version. Turn the automation off before you stop the hub or go back if you do not want that.
 - A batch (a workflow over several targets) cannot be automated.
 - A read-only device does not show any of this.
 
 ### The list of runs
 
-Where an automation's thread has no conversation the list stands in the body; where it has one, the "Runs" button opens it in a tab. Newest first: number, time, what started it (schedule / issue / tried / run again), how it stands and why.
+Where an automation's thread has no conversation the list stands in the body; where it has one, the "Run history" button opens it in a tab. Newest first: number, time, what started it (schedule / issue / tried / run again), how it stands and why.
 
 - Press a row to open the subthread of that run with its workflow tab in front. A run waiting for approval opens the approval. A run for which no run was made cannot be pressed.
 - Skipped runs in a row are folded into one line with their common reason ("Various reasons" where they differ). One a person declined says "Declined" and is not folded.
@@ -26,16 +26,16 @@ Where an automation's thread has no conversation the list stands in the body; wh
 
 ### Try once now
 
-"Try once now" under the header runs it once, also while it is off. Check what would run, then press "Try". **A try is real**: with a push or pull request step it acts outside, and without one it still runs commands and changes files.
+"Run once now" under the header runs it once, also while it is disabled. Check what would run, then press "Run". **A try is real**: with a push or pull request step it acts outside, and without one it still runs commands and changes files.
 
 - Over issues, choose a number from the list, or type it and press "View this number". Read the whole title and text and tick the box to go on.
 - Where something changed between reading and pressing, the differences are shown and you check again.
-- Where no answer came, press "Send again". It counts as the same request and does not run twice.
+- Where no answer came, press "Resend". It counts as the same request and does not run twice.
 - "Run again" uses the same screen. You check the whole text whoever wrote it.
 
 ### The thread list
 
-Automation threads are grouped under "Automations". A row says whether it is on, off or turned off after a problem, how many wait for approval, whether the last run failed or was stopped, and the next time. The "last run" is the one that ended last of those the automation made by itself: tries and runs run again are not counted, and one a person stopped is not shown in red.
+Automation threads are grouped under "Automations". A row says whether it is enabled, disabled or disabled after a problem, how many wait for approval, whether the last run failed or was stopped, and the next time. The "last run" is the one that ended last of those the automation made by itself: tries and runs run again are not counted, and one a person stopped is not shown in red.
 
 #### Which subthreads of runs stay
 

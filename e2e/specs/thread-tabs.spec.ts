@@ -28,7 +28,7 @@ async function thread(page: Page, title: string): Promise<number> {
 /** With one conversation there is no row of them: the thread's menu puts it to the right. */
 async function openRight(page: Page): Promise<void> {
   await page.locator('.thread-header').filter({ visible: true }).getByRole('button', { name: 'スレッドのメニュー' }).click();
-  await page.getByRole('menuitem', { name: '右に開く' }).click();
+  await page.getByRole('menuitem', { name: '右に表示' }).click();
 }
 
 test('tabs inside a thread are split, dragged, brought back and hidden with their thread', async ({ page }) => {

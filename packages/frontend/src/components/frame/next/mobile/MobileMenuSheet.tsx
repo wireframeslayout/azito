@@ -85,7 +85,7 @@ export default function MobileMenuSheet({ open, onClose, onCloseThen, onAddEnvir
         <SidebarNav items={ENVIRONMENTS} through={onCloseThen} onAddEnvironment={readOnly ? null : onAddEnvironment} />
         <div className="next-mobile-menu-rows">
           <MenuRow icon="settings" label={t('frame.next.settings')} onClick={() => onCloseThen(() => navigate(paths.settings()))} />
-          <MenuRow icon="archive" label={t('frame.next.threads.viewArchive')} onClick={() => onCloseThen(() => openTab('thread-archive', {}))} />
+          <MenuRow icon="archive" label={t('threadArchive.title')} onClick={() => onCloseThen(() => openTab('thread-archive', {}))} />
         </div>
         <div className="next-mobile-menu-rows">
           <Unfolding icon="chip" label={t('frame.next.mobile.usage')}>{() => <Usage />}</Unfolding>

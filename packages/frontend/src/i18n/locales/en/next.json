@@ -40,6 +40,7 @@
       "too_many_conversations": "The limit of chats running at once ({{limit}}) is reached. Raise it under “Chats running at once” in the server's overview, or wait for a chat to finish.",
       "trust_required": "Trust the folder first."
     },
+    "firstMessagePlaceholder": "You can also start without one",
     "folder": "Folder",
     "fork": {
       "folderGone": "The chosen worktree can no longer be used. The same folder is selected again.",
@@ -62,10 +63,12 @@
     },
     "move": {
       "refusals": {
+        "background_unknown": "Whether what was started in the background has ended cannot be told. End Claude Code in the terminal, then move again.",
         "busy": "Claude Code is answering in the terminal. Wait or stop it, then move again. If it looks idle, end Claude Code in the terminal and then move.",
         "config_dir_unsupported": "A conversation kept in another configuration folder on an agent server cannot be moved. Go on in the terminal.",
         "trust_required": "Settings in {{path}} (hooks, MCP and so on) run too. Trust only folders you know."
-      }
+      },
+      "schedules": "Schedules start running after your first message in the chat."
     },
     "new": "New chat",
     "problem": {
@@ -106,6 +109,9 @@
     }
   },
   "common": {
+    "statusbar": {
+      "hub": "Hub"
+    },
     "globalPages": {
       "titles": {
         "settings": "Settings",
@@ -207,6 +213,9 @@
     }
   },
   "settings": {
+    "appearance": {
+      "scope": "Scope"
+    },
     "executionProfiles": {
       "createFirst": "Create the first profile"
     },
@@ -278,7 +287,9 @@
     "actions": {
       "choice": {
         "remerge": "Merge again",
-        "start": "Start"
+        "skipUnlink": "Start what waits for it anyway",
+        "start": "Start",
+        "stopBatch": "Stop the whole batch"
       },
       "note": {
         "pressedChanged": "It changed. Choose again."
@@ -335,6 +346,7 @@
           "merge_refused": "Check the parent folder, then choose “Merge again”.",
           "merge_timeout": "Clear what it left in the parent folder, then choose “Merge again”.",
           "merge_unexpected": "Check the history in the parent folder, then choose “Merge again”.",
+          "nothing_merged": "To try some of them again, use “Go on from here”.",
           "operation_in_progress": "Finish or abort it in the parent folder, then choose “Merge again”.",
           "owned_by_batch": "Start again once that batch has ended.",
           "parent_moved": "Check the history in the parent folder; if it is right, choose “Merge again”.",
@@ -382,6 +394,7 @@
         "isolated_server": "Workflows do not run on an isolated server. Choose the hub's own.",
         "item_choice_required": "Choose what to do with the earlier work.",
         "item_previous_worktree": "It has an earlier worktree. Go on in it, or remove it.",
+        "item_request_empty": "Write what is to be done.",
         "item_run_active": "A run is at work. Wait or stop it.",
         "item_steps_still_running": "An earlier run is not known to have stopped. Open it and stop it again.",
         "item_unreadable": "Its worktree cannot be read.",
@@ -399,6 +412,7 @@
         "start_withdrawn": "This start was withdrawn. Press Start again.",
         "target_needs_issues": "Starting on issues needs issues as the target",
         "thread_archived": "The thread is archived. Restore it first.",
+        "too_large": "What the run would use is too large. Make the requests shorter or the skills smaller.",
         "trigger_not_allowed": "This workflow cannot be started this way",
         "trust_required": "The project folder is not trusted yet. Check it and trust it.",
         "workflow_many_targets": "A workflow that works on many at once cannot be used. Choose another",

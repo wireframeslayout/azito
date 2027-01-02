@@ -56,14 +56,14 @@ test.describe('at 1440px', () => {
     await openRun(page);
 
     await expect(rowOf(page, c)).toContainText(`#${a}, #${b} が終わってから`);
-    const answer = rowOf(page, a).getByRole('button', { name: '答える', exact: true });
+    const answer = rowOf(page, a).getByRole('button', { name: '回答する', exact: true });
     await expect(answer).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.batch-counts [data-count="confirm"] .batch-count-value')).toHaveText('2', { timeout: 60_000 });
     // Both that could move wait for the person: said at the head of the run.
     await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('あなたの答えを待っています（2 件）');
     await shot(page, '1440-asking');
     await answer.click();
-    await expect(page.getByRole('button', { name: '送る' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: '送信' }).first()).toBeVisible();
     await page.goBack();
 
     await until(parent, runId, (run) => run.steps[0].items?.map((item) => item.state).join() === 'done,done,running');
@@ -71,7 +71,7 @@ test.describe('at 1440px', () => {
     await openThread(sub, c);
     await expect(sub.getByText('まとめ「batch」が進めています')).toBeVisible();
     await sub.getByRole('button', { name: 'スレッドのメニュー' }).click();
-    await expect(sub.getByRole('menuitem', { name: 'ワークフローを始める（まとめが進めています）' })).toBeDisabled();
+    await expect(sub.getByRole('menuitem', { name: 'ワークフローを開始（まとめが進めています）' })).toBeDisabled();
     await expect(sub.getByRole('menuitem', { name: /しまう（まとめが進めています）|アーカイブ.*（まとめが進めています）/ })).toBeDisabled();
     await sub.keyboard.press('Escape');
     await shot(sub, '1440-held-sub');
@@ -84,7 +84,7 @@ test.describe('at 1440px', () => {
     await until(parent, runId, (run) => run.status === 'review');
     // Told by the hub, without reading the page again.
     await expect(sub.getByText('まとめ「batch」が進めています')).toBeHidden();
-    await expect(page.getByText('取り込み 3 件 ・ とばした 0 件')).toBeVisible();
+    await expect(page.getByText('マージ 3 件 ・ とばした 0 件')).toBeVisible();
     await expect(rowOf(page, a).locator('code')).toHaveText(/^[0-9a-f]{12}$/);
     expect(await noSideways(page)).toBe(true);
     await shot(page, '1440-finished');
@@ -103,27 +103,27 @@ test.describe('at 1440px', () => {
     await openRun(page);
     await until(parent, runId, (run) => run.steps[0].items?.[0].current?.label === 'work');
     await expect(rowOf(page, a)).toContainText('いま: work', { timeout: 60_000 });
-    await page.getByRole('button', { name: '止める', exact: true }).click();
+    await page.getByRole('button', { name: '停止', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText('動いているサブスレッド 1 件も止めます');
-    await dialog.getByRole('button', { name: '止める' }).click();
-    await expect(page.getByRole('button', { name: '続きから始める' })).toBeVisible({ timeout: 60_000 });
+    await expect(dialog).toContainText('実行中のサブスレッド 1 件も停止します');
+    await dialog.getByRole('button', { name: '停止' }).click();
+    await expect(page.getByRole('button', { name: '続きから開始' })).toBeVisible({ timeout: 60_000 });
     await shot(page, '1440-stopped');
-    await page.getByRole('button', { name: '続きから始める' }).click();
-    const start_ = page.getByRole('dialog', { name: 'ワークフローを始める' });
+    await page.getByRole('button', { name: '続きから開始' }).click();
+    const start_ = page.getByRole('dialog', { name: 'ワークフローを開始' });
     await expect(start_.getByRole('radio', { name: /前の続き/ })).toBeChecked();
     // The sub-threads of the batch before are chosen, with what they were asked.
     await expect(start_.locator('.batch-item[data-chosen]')).toHaveCount(2);
     await shot(page, '1440-resume');
 
     fs.writeFileSync(release, '');
-    await start_.getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('続きを進める');
-    await start_.getByRole('button', { name: '始める', exact: true }).click();
+    await start_.getByRole('textbox', { name: /^このまとめの依頼内容/ }).fill('続きを進める');
+    await start_.getByRole('button', { name: '開始', exact: true }).click();
     await expect(start_).toBeHidden();
     // The run that went on is the one in front, and comes to its end with both taken in.
     const runs = await hub.harness.api<Array<{ id: number }>>(`/tasks/${parent}/runs`);
     await until(parent, Math.max(...runs.map((run) => run.id)), (run) => run.status === 'review');
-    await expect(page.getByText('取り込み 2 件 ・ とばした 0 件')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('マージ 2 件 ・ とばした 0 件')).toBeVisible({ timeout: 30_000 });
     await shot(page, '1440-went-on');
   });
 });
@@ -146,9 +146,9 @@ test.describe('on a phone', () => {
     const child = await hub.harness.api<Array<{ id: number; engine: string }>>(`/tasks/${a}/runs`);
     await hub.harness.api(`/threads/${a}/workflow-runs/${child.at(-1)!.id}/stop`, { method: 'POST', body: '{}' });
 
-    const answer = rowOf(page, a).getByRole('button', { name: '答える', exact: true });
+    const answer = rowOf(page, a).getByRole('button', { name: '回答する', exact: true });
     await expect(answer).toBeVisible({ timeout: 60_000 });
-    await expect(rowOf(page, a)).toContainText('サブスレッドの側で実行を止めました。');
+    await expect(rowOf(page, a)).toContainText('サブスレッドの側で実行を停止しました。');
     for (const element of [answer, rowOf(page, a).locator('.batch-run-item-open')]) {
       expect((await element.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
@@ -156,7 +156,7 @@ test.describe('on a phone', () => {
     await shot(page, '390-asking');
     await page.setViewportSize({ width: 320, height: 700 });
     // Nothing is cut off at the side either, however far down it is.
-    for (const element of [page.getByRole('button', { name: '止める', exact: true }), answer]) {
+    for (const element of [page.getByRole('button', { name: '停止', exact: true }), answer]) {
       await expect.poll(async () => { const box = (await element.boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(320);
     }
     expect(await noSideways(page)).toBe(true);
@@ -187,27 +187,27 @@ test.describe('on a phone', () => {
     // The sub-thread that was pressed is the one that opens.
     await expect(page.getByRole('heading', { name: new RegExp(`#${a}`) })).toBeVisible();
     // With its own run in front, also one that was stopped.
-    await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('止めました');
+    await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('停止しました');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.getByRole('button', { name: 'まとめを開く' }).tap();
 
     await answer.tap();
     const choice = page.getByRole('radio', { name: /^頼っているものも一緒にとばす/ });
     await expect(choice).toBeVisible();
-    await expect(page.getByText('これと、これを待つ 1 件を取り込まずに先へ進みます。')).toBeVisible();
+    await expect(page.getByText('これと、これを待つ 1 件をマージせずに先へ進みます。')).toBeVisible();
     expect(await noSideways(page)).toBe(true);
     await shot(page, '390-detail');
     await choice.tap();
-    await page.getByRole('button', { name: '送る' }).tap();
+    await page.getByRole('button', { name: '送信' }).tap();
     await until(parent, runId, (run) => run.status === 'review');
     await expect(page.getByText('済みました')).toBeVisible();
     // Back to the thread as the person does: a phone has no row of the screen's tabs, "‹" goes back screen by screen.
-    const taken = page.getByText('取り込み 0 件 ・ とばした 2 件');
+    const taken = page.getByText('マージ 0 件 ・ とばした 2 件');
     await expect(async () => {
       if (await taken.isHidden()) await page.locator('[data-mobile-back]').filter({ visible: true }).tap({ timeout: 2_000 });
       await expect(taken).toBeVisible({ timeout: 3_000 });
     }).toPass();
-    await expect(page.getByText('取り込み 0 件 ・ とばした 2 件')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('マージ 0 件 ・ とばした 2 件')).toBeVisible({ timeout: 30_000 });
     await shot(page, '390-finished');
   });
 });

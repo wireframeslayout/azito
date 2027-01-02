@@ -62,8 +62,8 @@ async function signIn(page: Page | BrowserContext): Promise<void> {
 
 const box = (page: Page) => page.getByRole('textbox', { name: '最初の発言' });
 const reference = (page: Page) => page.getByRole('group', { name: 'イシュー参照' });
-const sidebarNew = (page: Page) => page.getByRole('complementary').getByRole('button', { name: '新しいスレッド' });
-const closeNew = (page: Page) => page.getByRole('button', { name: '新しいスレッド を閉じる' }).click();
+const sidebarNew = (page: Page) => page.getByRole('complementary').getByRole('button', { name: '新規' });
+const closeNew = (page: Page) => page.getByRole('button', { name: '新規スレッド を閉じる' }).click();
 
 async function openProject(page: Page, name: string): Promise<void> {
   await page.goto(`${hub.harness.baseUrl}/projects`);
@@ -82,7 +82,7 @@ async function startFromIssue(page: Page, name: string): Promise<void> {
   await signIn(page);
   await openProject(page, name);
   await openIssue(page);
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await expect(reference(page)).toContainText(`acme/repo#12 · ${ISSUE}`);
 }
 
@@ -125,7 +125,7 @@ test('"start here" of another project leaves the issue behind and keeps the text
   await startFromIssue(page, 'repo-from');
   await box(page).fill('written before moving');
   await openProject(page, 'repo-there');
-  await page.getByRole('button', { name: 'この場所でスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'この場所でスレッドを開始' }).click();
   await expect(box(page)).toHaveValue('written before moving');
   await expect(reference(page)).toHaveCount(0);
   await page.reload();
@@ -166,10 +166,10 @@ test('closed, opened from the issue again and reloaded, the thread gets the issu
   await closeNew(page);
   await openProject(page, 'repo-reopen');
   await openIssue(page);
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await expect(box(page)).toHaveValue('written then closed');
   await page.getByRole('tab', { name: 'repo-reopen' }).click();
-  await page.getByRole('tab', { name: '新しいスレッド' }).click();
+  await page.getByRole('tab', { name: '新規スレッド' }).click();
   await page.reload();
   await expect(box(page)).toHaveValue('written then closed');
   await expect(reference(page)).toContainText('acme/repo#12');
@@ -208,7 +208,7 @@ test('a lost answer makes one thread, which the issue then opens inside the scre
   await page.getByRole('button', { name: `スレッドを開く: ${ISSUE}` }).first().click();
   await expect(page.locator('[id^="next-tabpanel-thread"]').filter({ visible: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
-  await page.getByRole('tab', { name: '新しいスレッド' }).click();
+  await page.getByRole('tab', { name: '新規スレッド' }).click();
   await expect(box(page)).toHaveValue('left in the other tab');
   await expect(reference(page)).toHaveCount(0);
   // The thread lists the reference as an issue.
@@ -224,7 +224,7 @@ test('a GitLab work item starts a thread with a URL reference, found again from 
   await signIn(page);
   await openProject(page, 'repo-work-item');
   await openIssue(page);
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await box(page).fill('work item');
   const thread = await send(page, await threads());
   expect(thread.title).toBe('😀'.repeat(100));
@@ -264,7 +264,7 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
     expected.remove();
     return getComputedStyle(element).color === color;
   })).toBe(true);
-  await page.getByRole('button', { name: 'Issues', exact: true }).click();
+  await page.getByRole('button', { name: 'イシュー', exact: true }).click();
   await expect(page.locator('[data-project-issue="30"]')).toHaveCount(1);
   // The list scrolls inside the section: its last rows can be reached by the wheel.
   await page.locator('[data-project-issue="1"]').hover();
@@ -296,7 +296,7 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   await page.keyboard.press('Enter');
   await expect(page.getByText('Issue details')).toBeVisible();
   await expect(page.locator('[data-issue-back]')).toBeFocused();
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await expect(reference(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -321,7 +321,7 @@ test('on a 390px screen: lists that fail, scroll and are returned to', async ({ 
   await page.locator('[data-project-issue="30"]').scrollIntoViewIfNeeded();
   expect(await bottomOf(page.locator('[data-project-issue="30"]'))).toBeLessThanOrEqual(await menuTop());
   await page.locator('[data-project-issue="30"]').click();
-  await expect(page.getByRole('button', { name: 'このイシューでスレッドを始める' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'このイシューでスレッドを開始' })).toBeVisible();
 });
 
 test('two tabs of the browser each send their own issue', async ({ context, page }) => {
@@ -331,7 +331,7 @@ test('two tabs of the browser each send their own issue', async ({ context, page
   const fromIssue = async (on: Page, number: number) => {
     await openProject(on, 'repo-two-tabs');
     await openIssue(on, number);
-    await on.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+    await on.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
     await expect(reference(on)).toContainText(`acme/repo#${number}`);
   };
   const made = async (thread: Listed, number: number) => expect(await referencesOf(thread.id)).toMatchObject([{ kind: 'issue', target: { url: issueUrl(number) } }]);
@@ -377,7 +377,7 @@ test('an issue taken off in one tab of the browser stays with the other, also th
   const other = await context.newPage();
   await openProject(other, 'repo-own-copy');
   await openIssue(other);
-  await other.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await other.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await reference(other).getByRole('button', { name: 'イシュー参照を外す' }).click();
   await page.reload();
   await expect(reference(page)).toContainText('acme/repo#12');
@@ -389,7 +389,7 @@ test('another issue asked for during a send keeps the screen', async ({ page }) 
   await signIn(page);
   await openProject(page, 'repo-during');
   await openIssue(page, 31);
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   await box(page).fill('on the way');
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
@@ -403,7 +403,7 @@ test('another issue asked for during a send keeps the screen', async ({ page }) 
   await page.getByRole('tab', { name: 'repo-during' }).click();
   await page.locator('[data-issue-back]').click();
   await page.locator('[data-project-issue="32"]').click();
-  await page.getByRole('button', { name: 'このイシューでスレッドを始める' }).click();
+  await page.getByRole('button', { name: 'このイシューでスレッドを開始' }).click();
   release();
   await expect(page.getByRole('status').filter({ hasText: 'スレッドを作りました' })).toBeVisible();
   await expect(reference(page)).toContainText('acme/repo#32');

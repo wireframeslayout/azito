@@ -85,7 +85,7 @@ When every sub-thread was skipped, the run says â€œFinished (nothing taken in)â€
 ## Going on
 
 After a stop, a failure or a skipped sub-thread, press **Go on from here** on the run that is over. It works in the same worktree and decides for each
-sub-thread (**Keep as done**, **Go on**, **Do again**, **Remove**). The rules are in
+sub-thread (**Keep as done**, **Go on**, **Run again**, **Delete**). The rules are in
 [Going on from the batch before](./sessions.md#going-on-from-the-batch-before).
 
 The start screen opens with the request, the execution profile and the sub-threads of the run before. A request you were writing is

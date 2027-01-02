@@ -792,7 +792,8 @@
       "send_one": "Send {{count}}",
       "send_other": "Send {{count}}",
       "cancel_one": "Undo {{count}}",
-      "cancel_other": "Undo {{count}}"
+      "cancel_other": "Undo {{count}}",
+      "selected_zero": "Nothing chosen"
     },
     "announce": {
       "sent_one": "Sending {{count}} answer",

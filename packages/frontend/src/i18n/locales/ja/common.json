@@ -275,7 +275,8 @@
       "timeout": "応答がない",
       "failed": "計測に失敗"
     },
-    "loadNotMeasured": "負荷は計測しない"
+    "loadNotMeasured": "負荷は計測しない",
+    "hub": "Hub"
   },
   "globalPages": {
     "backToWorkspace": "ワークスペースに戻る",

@@ -42,12 +42,12 @@ async function openThread(page: Page, threadId: number): Promise<void> {
   await page.goto(hub.harness.baseUrl);
 }
 
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'ワークフローを始める' });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'ワークフローを開始' });
 const card = (page: Page, title: string) => dialog(page).locator('.batch-item').filter({ has: page.locator('.batch-item-title', { hasText: title }) });
 
 async function openDialog(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'スレッドのメニュー' }).click();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).click();
+  await page.getByRole('menuitem', { name: 'ワークフローを開始' }).or(page.getByRole('button', { name: 'ワークフローを開始' })).click();
   await expect(dialog(page)).toBeVisible();
   await dialog(page).getByRole('combobox', { name: 'ワークフロー' }).selectOption('e2e-batch');
 }
@@ -95,8 +95,8 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
       await openThread(page, parent);
       await openDialog(page);
 
-      await dialog(page).getByRole('button', { name: 'イシューから加える' }).click();
-      const picker = page.getByRole('dialog', { name: 'イシューから加える' });
+      await dialog(page).getByRole('button', { name: 'イシューから追加' }).click();
+      const picker = page.getByRole('dialog', { name: 'イシューから追加' });
       for (const each of issues) await picker.getByRole('checkbox', { name: new RegExp(each.title) }).check();
       await picker.getByRole('button', { name: '加える（2 件）' }).click();
       await expect(picker).toBeHidden();
@@ -105,15 +105,15 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
 
       // Issue B after issue A, and the own one after issue B.
       for (const [title, after] of [['外のイシュー乙', '外のイシュー甲'], ['手元の作業', '外のイシュー乙']]) {
-        await card(page, title).getByRole('button', { name: /依頼文と順番/ }).click();
+        await card(page, title).getByRole('button', { name: /依頼内容と順番/ }).click();
         await card(page, title).getByRole('checkbox', { name: after }).check();
       }
       await expect(dialog(page).getByRole('list', { name: '順番の指定' }).getByRole('listitem')).toHaveCount(3);
-      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('まとめて進める');
-      await expect(dialog(page).getByRole('button', { name: '始める', exact: true })).toBeDisabled();
+      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼内容/ }).fill('まとめて進める');
+      await expect(dialog(page).getByRole('button', { name: '開始', exact: true })).toBeDisabled();
       await readOutsideTexts(page, 2);
       expect(await narrow(dialog(page))).toBe(true);
-      await dialog(page).getByRole('button', { name: '始める', exact: true }).click();
+      await dialog(page).getByRole('button', { name: '開始', exact: true }).click();
       await expect(dialog(page)).toBeHidden();
 
       // `running` is said from before the sub-thread's run is made: stopped only once its work is with `claude`.
@@ -122,13 +122,13 @@ for (const [width, height, touch] of [[1440, 900, false], [390, 780, true]] as c
       fs.writeFileSync(release(String(width)), '');
 
       await openDialog(page);
-      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼文/ }).fill('続きを進める');
+      await dialog(page).getByRole('textbox', { name: /^このまとめの依頼内容/ }).fill('続きを進める');
       await dialog(page).getByRole('radio', { name: /前の続き/ }).check();
       await expect(card(page, '外のイシュー甲').getByText('引き継ぐ（済み）')).toBeVisible();
       await expect(dialog(page).locator('.batch-item[data-chosen]')).toHaveCount(3);
       // The carried one is not run again: only the other one's outside text is to be read.
       await readOutsideTexts(page, 1);
-      await dialog(page).getByRole('button', { name: '始める', exact: true }).click();
+      await dialog(page).getByRole('button', { name: '開始', exact: true }).click();
       await expect(dialog(page)).toBeHidden();
       await statesUntil(parent, (run) => run.status === 'review');
     });
@@ -146,7 +146,7 @@ test.describe('on a phone', () => {
     await openDialog(page);
     // Once the first preview has been drawn, nothing grows by itself.
     await expect(dialog(page).getByRole('group', { name: '動く内容' })).toBeVisible();
-    await expect(dialog(page).getByText('依頼文を書くと始められます。')).toBeVisible();
+    await expect(dialog(page).getByText('依頼内容を書くと開始できます。')).toBeVisible();
     const second = card(page, '二つ目').locator('.batch-item-choice');
     await second.scrollIntoViewIfNeeded();
     const box = (await second.boundingBox())!;

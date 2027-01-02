@@ -32,10 +32,10 @@ async function openThread(page: Page): Promise<void> {
   await page.goto(hub.harness.baseUrl);
 }
 
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'ワークフローを始める' });
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'ワークフローを開始' });
 async function openDialog(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'スレッドのメニュー' }).tap();
-  await page.getByRole('menuitem', { name: 'ワークフローを始める' }).or(page.getByRole('button', { name: 'ワークフローを始める' })).tap();
+  await page.getByRole('menuitem', { name: 'ワークフローを開始' }).or(page.getByRole('button', { name: 'ワークフローを開始' })).tap();
   await expect(dialog(page)).toBeVisible();
 }
 
@@ -46,13 +46,13 @@ test('starts a workflow, keeps a pressed row in place while the run changes, and
   await expect(dialog(page)).toBeHidden();
 
   await openDialog(page);
-  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('一覧を日付で絞り込みたい');
+  await dialog(page).getByRole('textbox', { name: '依頼内容' }).fill('一覧を日付で絞り込みたい');
   await expect(dialog(page).getByText('計画', { exact: true })).toBeVisible();
   // The repository has no remote: said before the start, which it does not refuse.
   await expect(dialog(page).getByText('このリポジトリにはリモート origin がありません。', { exact: false })).toBeVisible();
   // Nothing runs off to the side.
   expect(await dialog(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '開始', exact: true }).tap();
   await expect(dialog(page)).toBeHidden();
   const conversation = page.getByRole('button', { name: /^会話 W-/ });
   // The worktree is made before the conversation is.
@@ -81,9 +81,9 @@ test('starts a workflow, keeps a pressed row in place while the run changes, and
   await page.getByRole('tab', { name: /ワークフロー/ }).tap();
   await page.unroute(/\/workflow-runs\/\d+$/);
 
-  await page.getByRole('button', { name: '止める', exact: true }).tap();
-  await page.getByRole('alertdialog').getByRole('button', { name: '止める' }).tap();
-  await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('止めました');
+  await page.getByRole('button', { name: '停止', exact: true }).tap();
+  await page.getByRole('alertdialog').getByRole('button', { name: '停止' }).tap();
+  await expect(page.locator('.workflow-run-head').getByRole('status')).toHaveText('停止しました');
 });
 
 test('opens the permission request a step waits with from the step', async ({ page }) => {
@@ -94,8 +94,8 @@ test('opens the permission request a step waits with from the step', async ({ pa
   await openDialog(page);
   await dialog(page).getByRole('combobox', { name: '既定の実行設定' }).selectOption('asks');
   // The scripted `claude` asks to run the command named after `permit:`.
-  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('permit:ls で中身を確かめる');
-  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await dialog(page).getByRole('textbox', { name: '依頼内容' }).fill('permit:ls で中身を確かめる');
+  await dialog(page).getByRole('button', { name: '開始', exact: true }).tap();
   await expect(dialog(page)).toBeHidden();
 
   await page.getByRole('button', { name: '確認の項目を開く' }).tap({ timeout: 90_000 });
@@ -110,17 +110,17 @@ test('withdraws a start that had no answer, and goes back to what was written', 
   await openThread(page);
   await openDialog(page);
   await dialog(page).getByRole('combobox', { name: '既定の実行設定' }).selectOption('std');
-  await dialog(page).getByRole('textbox', { name: '依頼文' }).fill('返事の無い依頼');
+  await dialog(page).getByRole('textbox', { name: '依頼内容' }).fill('返事の無い依頼');
   // The request never gets to the hub.
   await page.route(/\/workflow-runs$/, (route) => route.abort());
-  await dialog(page).getByRole('button', { name: '始める', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '開始', exact: true }).tap();
   await expect(dialog(page).getByRole('alert')).toContainText('返事がありません');
-  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toHaveAttribute('readonly', '');
+  await expect(dialog(page).getByRole('textbox', { name: '依頼内容' })).toHaveAttribute('readonly', '');
   const answered = page.waitForResponse((res) => res.url().endsWith('/workflow-runs/withdraw'));
   await dialog(page).getByRole('button', { name: 'やめて、入力に戻る' }).tap();
   expect(await (await answered).json()).toEqual({ run: null });
-  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toBeEditable();
-  await expect(dialog(page).getByRole('textbox', { name: '依頼文' })).toHaveValue('返事の無い依頼');
+  await expect(dialog(page).getByRole('textbox', { name: '依頼内容' })).toBeEditable();
+  await expect(dialog(page).getByRole('textbox', { name: '依頼内容' })).toHaveValue('返事の無い依頼');
 });
 
 test('leads to the execution profile settings where there is no profile', async ({ page }) => {
