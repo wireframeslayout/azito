@@ -113542,6 +113542,12 @@
                     "message": {
                       "type": "string"
                     },
+                    "retryAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "activeWork": {
                       "type": "array",
                       "items": {

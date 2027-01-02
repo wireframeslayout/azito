@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { UpdateState } from '../hooks/useSystemUpdate';
-import { decideUpdateView, trackRun, UPDATE_DISCONNECT_MS, UPDATE_STALL_MS, type UpdateFacts } from './updateView';
+import { decideUpdateView, trackRun, UPDATE_ABANDONED_MS, UPDATE_DISCONNECT_MS, UPDATE_STALL_MS, type UpdateFacts } from './updateView';
 
 const state = (over: Partial<UpdateState> = {}): UpdateState => ({ status: 'running', step: 'download', fromVersion: 'v1', toVersion: 'v2', startedAt: 'T0', steps: [], ...over });
 const tracked = trackRun(null, state(), 0)!;
 const facts = (over: Partial<UpdateFacts> = {}): UpdateFacts => ({
-  state: state(), tracked, recordGone: false, runningVersion: null, followed: 'v2:T0', watched: 'v2:T0', dismissed: null, now: 0, ...over,
+  state: state(), tracked, recordGone: false, runningVersion: null, versionSettled: false, followed: 'v2:T0', watched: 'v2:T0', dismissed: null, now: 0, ...over,
 });
 
 describe('trackRun', () => {
@@ -49,6 +49,20 @@ describe('decideUpdateView', () => {
     expect(decideUpdateView({ ...gone, runningVersion: 'v2' })).toMatchObject({ view: { kind: 'new-version' }, reload: true });
     expect(decideUpdateView({ ...gone, runningVersion: 'v1' })).toMatchObject({ view: { kind: 'unconfirmed' }, reload: false });
     expect(decideUpdateView(gone).view?.kind).toBe('unconfirmed');
+  });
+
+  it('cannot confirm a success whose version does not answer, once it was asked long enough', () => {
+    const done = facts({ state: state({ status: 'success' }), versionSettled: true });
+    for (const runningVersion of [null, 'v1']) expect(decideUpdateView({ ...done, runningVersion }).view?.kind).toBe('unconfirmed');
+    expect(decideUpdateView({ ...done, runningVersion: 'v1', dismissed: 'success:v2:T0' }).view).toBeNull();
+    expect(decideUpdateView({ ...done, runningVersion: 'v1', watched: null }).view).toBeNull();
+  });
+
+  it('says at once that an hour-old running record cannot be confirmed', () => {
+    const startedAt = '2030-01-01T00:00:00.000Z';
+    const now = Date.parse(startedAt) + UPDATE_ABANDONED_MS;
+    const run = trackRun(null, state({ startedAt }), now)!;
+    expect(decideUpdateView(facts({ tracked: run, now, state: state({ startedAt }) })).view?.kind).toBe('unconfirmed');
   });
 
   it('tells a success only while its version runs, to a browser that followed it', () => {

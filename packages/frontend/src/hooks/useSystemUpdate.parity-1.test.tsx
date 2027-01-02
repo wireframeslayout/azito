@@ -163,7 +163,7 @@ describe('更新中の画面', () => {
     const view = await open();
     state = null;
     await tick(2000);
-    await tick(0);
+    await tick(30_000);
     expect(view.result.current.view?.kind).toBe('unconfirmed');
     expect(view.result.current.reloading).toBe(false);
   });
@@ -189,6 +189,33 @@ describe('更新中の画面', () => {
     expect(first.result.current.view).not.toBeNull();
     first.unmount();
     expect((await open()).result.current.view).toBeNull();
+  });
+
+  it('完了の直後に health が読めなくても、聞き直して完了を出す', async () => {
+    state = { ...done('running'), step: 'health-check' };
+    const view = await open();
+    let unreadable = 2;
+    mocks.api.mockImplementation(async (path: string) => {
+      if (path === '/system/update/progress') return { state, log: [] };
+      if (path === '/health') {
+        if (unreadable-- > 0) throw new Error('not yet');
+        return { version: 'v2' };
+      }
+      return { status: 'up-to-date', channel: 'stable' };
+    });
+    state = done('success');
+    await tick(2000);
+    await tick(6000);
+    expect(view.result.current.view?.kind).toBe('success');
+  });
+
+  it('記録は成功なのに版が変わらなければ、確認できないと出す', async () => {
+    state = { ...done('running'), step: 'health-check' };
+    const view = await open();
+    state = done('success');
+    await tick(2000);
+    await tick(30_000);
+    expect(view.result.current.view?.kind).toBe('unconfirmed');
   });
 
   it('前の版に戻したあとは、完了を出さない', async () => {

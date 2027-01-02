@@ -89,7 +89,7 @@ export const systemRouteContract = {
     body: z.object({ version: z.string().optional() }).optional(),
     status: 202,
     response: z.object({ started: z.literal(true) }),
-    errors: { 400: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string().optional(), activeWork: z.array(activeWorkSchema).optional() }) },
+    errors: { 400: apiErrorSchema, 409: apiErrorSchema.extend({ code: z.string().optional(), retryAt: z.string().nullable().optional(), activeWork: z.array(activeWorkSchema).optional() }) },
   },
   'GET /api/system/update/progress': { summary: 'The running or last update run and its log.', response: updateProgressSchema },
   'GET /api/system/update/channel': { summary: 'The release channel.', response: z.object({ channel: channelSchema }) },

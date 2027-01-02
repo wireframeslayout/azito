@@ -77,11 +77,13 @@ export interface UpdateWorkDetail {
   subThreadIds: number[];
 }
 
-export interface UpdateStartResult { started: boolean; error?: string; code?: string; activeWork?: UpdateWorkDetail[] }
+export interface UpdateStartResult { started: boolean; error?: string; code?: string; retryAt?: string | null; activeWork?: UpdateWorkDetail[] }
 
 const STATUS_POLL_INTERVAL_MS = 3600000;
 const PROGRESS_POLL_INTERVAL_MS = 2000;
 const RELOAD_DELAY_MS = 1500;
+/** The hub may not answer right after it came back: its version is asked this often before the result is called unconfirmed. */
+const HEALTH_ATTEMPTS = 15;
 /** The result this browser has shown: it is not brought up again. */
 const SEEN_RESULT_KEY = 'azito-update-dismissed';
 /** Only a browser that followed this run may announce its persisted terminal state after a reload. */
@@ -141,6 +143,18 @@ export function useSystemUpdate(): SystemUpdateContextValue {
   return useContext(SystemUpdateContext);
 }
 
+/** The version the hub answers with, asked again until it is `expected`; the last answer (null: none) after that. */
+async function askRunningVersion(expected: string, cancelled: () => boolean): Promise<string | null> {
+  let version: string | null = null;
+  for (let attempt = 0; attempt < HEALTH_ATTEMPTS && !cancelled(); attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, PROGRESS_POLL_INTERVAL_MS));
+    const health = await callApi('GET /api/health').catch(() => null);
+    version = health?.version ?? version;
+    if (version === expected) break;
+  }
+  return version;
+}
+
 export function SystemUpdateProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<UpdateStatusResponse | null>(null);
   const [progress, setProgress] = useState<UpdateProgressResponse | null>(null);
@@ -153,6 +167,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const [tracked, setTracked] = useState<TrackedRun | null>(null);
   const [recordGone, setRecordGone] = useState(false);
   const [runningVersion, setRunningVersion] = useState<string | null>(null);
+  const [versionSettled, setVersionSettled] = useState(false);
   const [followed, setFollowed] = useState<string | null>(null);
   const [watched, setWatched] = useState<string | null>(null);
   const [reloadScheduled, setReloadScheduled] = useState(false);
@@ -192,7 +207,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
     setTracked((previous) => trackRun(previous, state, at));
   }, []);
 
-  const pollProgress = useCallback(() => {
+  const pollProgress = useCallback((toVersion: string) => {
     clearProgressPoll();
     progressPollRef.current = setInterval(async () => {
       try {
@@ -202,8 +217,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
         clearProgressPoll();
         if (result.state) return;
         // The record is gone (kept for ten minutes after the end: this page slept). The version that answers is all there is to go by.
-        const health = await callApi('GET /api/health').catch(() => null);
-        setRunningVersion(health?.version ?? null);
+        setRunningVersion(await askRunningVersion(toVersion, () => false));
         setRecordGone(true);
       } catch {
         // The hub does not answer while it restarts: the time goes on, and the next poll asks again.
@@ -216,11 +230,13 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
   const follow = useCallback((state: UpdateState) => {
     const key = resultKey(state);
     setRecordGone(false);
+    setVersionSettled(false);
+    setRunningVersion(null);
     setFollowed(key);
     setWatched(key);
     observe(state);
     try { localStorage.setItem(WATCHED_RESULT_KEY, key); } catch { /* localStorage unavailable */ }
-    pollProgress();
+    pollProgress(state.toVersion);
   }, [observe, pollProgress]);
 
   const checkNow = useCallback(() => {
@@ -241,7 +257,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       return { started: true };
     }
     return res.status === 409
-      ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
+      ? { started: false, error: res.body.error, code: res.body.code, retryAt: res.body.retryAt, activeWork: res.body.activeWork }
       : { started: false, error: res.body.error };
   }, [followStarted]);
 
@@ -277,7 +293,7 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
       return { started: true };
     }
     return res.status === 409
-      ? { started: false, error: res.body.error, code: res.body.code, activeWork: res.body.activeWork }
+      ? { started: false, error: res.body.error, code: res.body.code, retryAt: res.body.retryAt, activeWork: res.body.activeWork }
       : { started: false, error: res.body.error };
   }, [followStarted]);
 
@@ -321,13 +337,19 @@ export function SystemUpdateProvider({ children }: { children: React.ReactNode }
 
   const ended = progress?.state && progress.state.status !== 'running' ? progress.state : null;
   const succeeded = ended?.status === 'success' ? resultKey(ended) : null;
+  const succeededTo = ended?.status === 'success' ? ended.toVersion : null;
   useEffect(() => {
-    if (succeeded === null) return;
-    // A hub that cannot be asked leaves the version unknown: nothing is shown, and the next load asks again.
-    void callApi('GET /api/health').then((health) => setRunningVersion(health.version), () => {});
-  }, [succeeded]);
+    if (succeeded === null || succeededTo === null) return;
+    let stale = false;
+    void askRunningVersion(succeededTo, () => stale).then((version) => {
+      if (stale) return;
+      setRunningVersion(version);
+      setVersionSettled(true);
+    });
+    return () => { stale = true; };
+  }, [succeeded, succeededTo]);
 
-  const { view, reload } = decideUpdateView({ state: progress?.state ?? null, tracked, recordGone, runningVersion, followed, watched, dismissed, now });
+  const { view, reload } = decideUpdateView({ state: progress?.state ?? null, tracked, recordGone, runningVersion, versionSettled, followed, watched, dismissed, now });
 
   useEffect(() => { if (reload) setReloadScheduled(true); }, [reload]);
   useEffect(() => {

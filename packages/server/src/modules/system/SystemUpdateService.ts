@@ -79,7 +79,7 @@ export interface VersionEntry {
   relation: 'newer' | 'same' | 'older';
 }
 
-export interface StartUpdateResult { started: boolean; error?: string; code?: 'active_work'; activeWork?: Omit<RunningWorkDetail, 'line'>[] }
+export interface StartUpdateResult { started: boolean; error?: string; code?: 'active_work' | 'github_rate_limited'; retryAt?: string | null; activeWork?: Omit<RunningWorkDetail, 'line'>[] }
 
 interface UpdateTarget {
   version: string;
@@ -299,7 +299,10 @@ export class SystemUpdateService {
     const release = getReleaseInfo();
     const currentVersion = release?.version ?? null;
     if (resolution.kind === 'failed') {
-      return { started: false, error: '最新バージョンの確認に失敗しました' };
+      const limited = resolution.checkError;
+      if (!limited) return { started: false, error: '最新バージョンの確認に失敗しました' };
+      const when = limited.retryAt === null ? 'しばらくしてから' : `${limited.retryAt} 以降に`;
+      return { started: false, code: limited.code, retryAt: limited.retryAt, error: `GitHub の回数制限に達しました。${when}やり直してください` };
     }
     if (resolution.kind === 'no-asset') {
       return { started: false, error: noAssetMessage(resolution.version, resolution.missingAsset) };

@@ -63,6 +63,10 @@ export function updateStatusNotice(status: Pick<UpdateStatusResponse, 'status' |
 
 /** Builds the update refusal from codes and values so thread details follow the selected UI language. */
 export function updateStartRefusal(result: UpdateStartResult, t: TFunction): string {
+  if (result.code === 'github_rate_limited') {
+    const notice = rateLimitNotice({ code: 'github_rate_limited', retryAt: result.retryAt ?? null });
+    return t(notice.key, notice.values);
+  }
   if (result.code !== 'active_work' || !result.activeWork?.length) return result.error ?? t('system.couldNotStart');
   const lines = result.activeWork.map((work) => {
     // A plain task is stopped on its own screen, a workflow in its thread's tab or in Actions.
