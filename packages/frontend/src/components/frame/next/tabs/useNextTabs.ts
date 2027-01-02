@@ -29,6 +29,8 @@ export interface TabItem {
   tab: NextTab;
   key: string;
   title: string;
+  /** What its tab says on hover, where that is more than its name. */
+  tooltip?: string;
   icon: { name: IconName; color?: string };
   dirty: boolean;
   /** What would be lost with the tab, by name; empty when nothing. */

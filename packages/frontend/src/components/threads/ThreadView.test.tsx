@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, within, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -494,4 +494,50 @@ it('brings the run of a fire to the front again after its tab was closed', async
   expect(runTab()).toBeNull();
   await click(screen.getByRole('button', { name: 'open run 5' }));
   expect(runTab()).toHaveAttribute('aria-selected', 'true');
+});
+
+/** The rows above a conversation: which there are, where "+" is and where the conversation's buttons go. */
+const rowsDrawn = () => ({
+  conversationRow: document.querySelector('.thread-conversations') !== null,
+  plusInTabs: screen.queryByRole('button', { name: 'Add a tab' })?.closest('.next-tabbar') != null,
+  plusElsewhere: screen.queryAllByRole('button', { name: 'Add a tab' }).some((button) => !button.closest('.next-tabbar')),
+  buttons: [...document.querySelectorAll('.thread-row-buttons')].map((place) => (place.closest('.thread-conversations') ? 'conversations' : 'tabs')),
+});
+
+describe.each([['wide', false], ['narrow', true]] as const)('the rows above a conversation on a %s screen', (_, narrow) => {
+  // The tabs an earlier test opened inside the thread are kept.
+  beforeEach(() => localStorage.clear());
+
+  it.each([
+    ['one of everything', {}, false],
+    ['two conversations', { conversationList: [chat(1), chat(2)] }, true],
+    ['an archived conversation', { conversationList: [chat(1), chat(2, { archivedAt: 'x' })] }, true],
+    ['no conversation', { conversationList: [] }, false],
+    ['nothing may be added', { archivedAt: 'x' }, false],
+  ] as const)('%s', async (name, more, conversationRow) => {
+    answer.body = thread({ conversationList: [chat(1)], ...(more as Partial<ThreadDetail>) });
+    await (narrow ? mountNarrow() : mount());
+    expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
+    expect(rowsDrawn()).toEqual({
+      conversationRow,
+      plusInTabs: name !== 'nothing may be added',
+      plusElsewhere: false,
+      // A narrow screen keeps them beside the tabs inside.
+      buttons: [conversationRow && !narrow ? 'conversations' : 'tabs'],
+    });
+  });
+});
+
+it('says the name of a conversation named otherwise than its thread on the conversations\' tab', async () => {
+  localStorage.clear();
+  answer.body = thread({ conversationList: [chat(1)] });
+  await mount();
+  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat · Talk 1');
+});
+
+it('says no more than "Chat" where the conversation has the thread\'s name', async () => {
+  localStorage.clear();
+  answer.body = thread({ conversationList: [chat(1, { title: 'Secret plan' })] });
+  await mount();
+  expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('title', 'Chat');
 });

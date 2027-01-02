@@ -1,9 +1,10 @@
 import type { ListKind } from '../actions/listModel';
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIsReadOnly } from '../../hooks/useAuthSelf';
 import { useCrossProjectNavigation } from '../../hooks/useCrossProjectNavigation';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { usePressGuard } from '../../hooks/usePressGuard';
 import { useWorkspaceTargets } from '../../hooks/useWorkspaceTargets';
 import type { ContextMenuItem } from '../ContextMenu';
 import { useCloseAfterBack } from '../frame/next/mobile/useCloseAfterBack';
@@ -18,15 +19,12 @@ import { Button, EmptyState, LoadingState, Notice } from '../ui';
 import ConversationLayers from './ConversationLayers';
 import ConversationTabs from './ConversationTabs';
 import { conversationPanelId, conversationTabId } from './domIds';
-import { PLUS_ITEMS } from './plusItems';
-import PlusMenu from './PlusMenu';
 import ThreadArchivedBar from './ThreadArchivedBar';
 import ThreadComposer from './ThreadComposer';
 import { firstDraftKey } from './threadDrafts';
 import { useConversationMade } from './useConversationMade';
 import ThreadFailureNotice from './ThreadFailureNotice';
 import ThreadHeader from './ThreadHeader';
-import { threadRows } from './threadRows';
 import ThreadPanes from './ThreadPanes';
 import type { ThreadDetail } from './threadTypes';
 import { useShownConversation } from './useShownConversation';
@@ -117,17 +115,11 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
   const [buttons, setButtons] = useState<HTMLSpanElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [conversationItems, setMenuItems] = useState<ContextMenuItem[] | null>(null);
-  const headerSlot = useMemo(() => (narrow ? { buttons, menu: menuRef, setMenuItems } : null), [narrow, buttons]);
+  // A button of the row may be another conversation's when the click comes.
+  const slotGuard = usePressGuard(() => {});
   const gone = error?.code === 'thread_not_found';
   const archived = data?.archivedAt != null;
   const canAdd = !!data && !archived && !readOnly && !gone;
-  const rows = data && threadRows({
-    narrow,
-    conversations: data.conversationList.length,
-    archivedConversations: data.conversationList.filter((c) => c.archivedAt !== null).length,
-    innerTabs: tabs.items.length,
-    canAdd,
-  });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
   const marks = useThreadMarks({ threadId, isVisible, readOnly, archived, tabs });
   useShownActions({ threadId, isRead: !!data, tabs, showActions, onActionsShown });
@@ -155,10 +147,14 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
       : <LoadingState />;
   }
   const hasConversations = data.conversationList.length > 0;
-  const { conversationRow, plus: plusAt } = rows!;
-  const plus = plusAt && <PlusMenu items={PLUS_ITEMS} thread={data} open={tabs.open} canOpen={tabs.canOpen} isNarrow={false} className="icon-btn toolbar-btn thread-menu" />;
+  // One conversation is not a choice: its name would only repeat the thread's. The menu of the archived ones is in the row.
+  const conversationRow = data.conversationList.length > 1 || data.conversationList.some((c) => c.archivedAt !== null);
   // While the form is in front, no conversation is.
   const selected = compose.front ? null : shown;
+  const selectedTitle = data.conversationList.find((c) => c.id === selected)?.title;
+  // A narrow screen keeps the buttons beside the tabs inside, also with a row of conversations.
+  const buttonsWithConversations = conversationRow && !narrow;
+  const headerSlot = { buttons, menu: menuRef, setMenuItems: narrow ? setMenuItems : null, press: slotGuard.handlers };
   const archivedBar = archived
     ? (onScreen: boolean) => <ThreadArchivedBar shown={onScreen} busy={archive.busy !== null} onRestore={() => void archive.unarchive(threadId)} />
     : undefined;
@@ -185,7 +181,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
           selected={selected}
           onSelect={select}
           idPrefix={idPrefix}
-          trailing={plusAt === 'conversations' ? plus : undefined}
+          trailing={buttonsWithConversations ? <span ref={setButtons} className="thread-row-buttons" /> : undefined}
           openRight={{ open: openRight, isPossible: () => tabs.canOpen('right') }}
         />
       )}
@@ -246,7 +242,6 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
         conversationItems={conversationItems}
         // Without a row of conversations, what its tab offered is in the heading's menu. A narrow screen had none.
         openRight={!narrow && !conversationRow && selected ? { open: () => openRight(selected), isPossible: () => tabs.canOpen('right') } : null}
-        plus={plusAt === 'header' ? plus : null}
         closeThrough={closeThrough}
       />
       <ThreadFailureNotice archive={archive} parent={data.parent} />
@@ -268,7 +263,17 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
       )}
       <ThreadActivityContext.Provider value={activity}>
       <ThreadMarksContext.Provider value={marks}>
-        <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
+        <ThreadPanes
+          thread={data}
+          gone={gone}
+          refresh={refresh}
+          tabs={tabs}
+          isVisible={isVisible}
+          canAdd={canAdd}
+          renderChat={chat}
+          buttonsRef={buttonsWithConversations ? null : setButtons}
+          conversationName={selectedTitle && selectedTitle !== data.title ? selectedTitle : null}
+        />
       </ThreadMarksContext.Provider>
       </ThreadActivityContext.Provider>
     </div>

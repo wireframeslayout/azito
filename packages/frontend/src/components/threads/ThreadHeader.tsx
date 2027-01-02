@@ -25,8 +25,6 @@ interface ThreadHeaderProps {
   conversationItems: ContextMenuItem[] | null;
   /** See `ThreadMenu`. */
   openRight: ConversationRight | null;
-  /** "+", where the tabs inside have no row and the conversations none either. */
-  plus: ReactNode;
   /** See `ThreadMenu`. */
   closeThrough: (through: RemoveThrough) => void;
 }
@@ -36,7 +34,7 @@ function HeaderItem({ name, children }: { name: string; children: ReactNode }) {
   return <span className="thread-header-item" data-press={pressValue('header', name)}>{children}</span>;
 }
 
-export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, openRight, plus, closeThrough }: ThreadHeaderProps) {
+export default function ThreadHeader({ thread, shown, archive, onChanged, activity, isVisible, menuRef, conversationItems, openRight, closeThrough }: ThreadHeaderProps) {
   const { t } = useTranslation('workspace');
   const narrow = useIsMobile();
   const { allProjects } = useWorkspaceCatalog();
@@ -64,7 +62,6 @@ export default function ThreadHeader({ thread, shown, archive, onChanged, activi
         {narrow && <span className="thread-sub">{[`#${thread.id}`, project].filter(Boolean).join(' · ')}</span>}
       </h2>
       {thread.archivedAt !== null && <Badge>{t('thread.archived')}</Badge>}
-      {plus && <HeaderItem name="add">{plus}</HeaderItem>}
       <HeaderItem name="activity"><ActivityButton key={thread.id} host={activity} isVisible={isVisible} /></HeaderItem>
       <HeaderItem name="menu">
         <div ref={menuRef} className="thread-header-item">

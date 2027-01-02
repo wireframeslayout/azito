@@ -47,10 +47,13 @@ interface TabPanesProps {
   tabs: NextTabs;
   /** Set for tabs inside a tab: what keeps their ids apart, and whether the tab around them is seen. */
   nested?: { scope: string; isVisible: boolean };
-  /** At the very end of every pane's row; `isNarrow`: the panes are shown as one. */
-  rowEnd?: (paneId: string, isNarrow: boolean) => ReactNode;
+  /**
+   * At the end of every pane's row, before the buttons that split and merge so that those stay where they are (a narrow
+   * screen: after them); `isNarrow`: the panes are shown as one.
+   */
+  rowEnd?: (pane: PaneNode, isNarrow: boolean) => ReactNode;
   /** Right after the last tab of every pane's row. */
-  afterTabs?: (paneId: string) => ReactNode;
+  afterTabs?: (paneId: string, isNarrow: boolean) => ReactNode;
   /** A global page stands over the tabs: none of them is seen. */
   covered?: boolean;
 }
@@ -69,9 +72,9 @@ export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: T
   const { drag, start, end } = useTabDrag();
   const { menu, showAt, hide } = useContextMenu();
   const isMobile = useIsMobile();
-  // A narrow screen has no row of the screen's tabs, and always one of the tabs inside a tab. Elsewhere one tab that cannot
-  // be closed is not a choice: it is drawn without a row.
-  const hasRow = isMobile ? nested !== undefined : tabs.items.length > 1 || tabs.items.some((item) => item.closable);
+  // The tabs inside a tab always have a row. A narrow screen has none of the screen's tabs; elsewhere one of those that
+  // cannot be closed is not a choice, and is drawn without a row.
+  const hasRow = nested !== undefined || (!isMobile && (tabs.items.length > 1 || tabs.items.some((item) => item.closable)));
   const listOpener = useRef<() => void>(undefined);
   const openList = useCallback(() => listOpener.current?.(), []);
   const follow = useTabFocus(tabs.layout.root, view.root, view.focusedPaneId, scope);
@@ -176,6 +179,8 @@ export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: T
   const rowAction = (pane: PaneNode) => {
     // A narrow screen has no room for buttons that cannot be used.
     if (isMobile && view.isNarrow) return null;
+    // Inside a tab, one tab has nothing to be split from.
+    if (nested && tabs.items.length < 2) return null;
     if (!isSplit) {
       return (
         <>
@@ -204,12 +209,12 @@ export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: T
   /** Null with nothing to show: the row then keeps no place for it. */
   const endOfRow = (pane: PaneNode) => {
     const listsTabs = isMobile && tabs.items.length > 1 && pane.id === drawnPanes[drawnPanes.length - 1].id;
-    const parts = [
-      rowAction(pane),
-      listsTabs && <RowAction icon="windows" label={t('frame.next.mobile.tabs.open')} disabledReason={null} onClick={openList} />,
-      rowEnd?.(pane.id, view.isNarrow),
-    ];
-    return parts.some(Boolean) ? <>{parts[0]}{parts[1]}{parts[2]}</> : null;
+    const actions = rowAction(pane);
+    const list = listsTabs && <RowAction icon="windows" label={t('frame.next.mobile.tabs.open')} disabledReason={null} onClick={openList} />;
+    const end = rowEnd?.(pane, view.isNarrow);
+    if (!actions && !list && !end) return null;
+    // The same places in the page whether there is something in them or not: a button keeps its element.
+    return isMobile ? <>{actions}{list}{end}</> : <>{end}{actions}</>;
   };
 
   const backBar = (pane: PaneNode) => {
@@ -263,7 +268,7 @@ export default function TabPanes({ tabs, nested, rowEnd, afterTabs, covered }: T
             items={pane.tabIds.map((key) => tabs.items.find((item) => item.key === key)!)}
             activeId={pane.activeTabId}
             label={rowLabel(pane)}
-            afterTabs={afterTabs?.(pane.id)}
+            afterTabs={afterTabs?.(pane.id, view.isNarrow)}
             actions={endOfRow(pane)}
             onSelect={tabs.select}
             onEnter={enter}

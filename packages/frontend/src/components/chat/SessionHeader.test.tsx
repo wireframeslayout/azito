@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ThreadHeaderSlotContext } from '../threads/threadHeaderSlot';
+import { usePressGuard } from '../../hooks/usePressGuard';
+import { ThreadHeaderSlotContext, type ThreadHeaderSlot } from '../threads/threadHeaderSlot';
 import i18n from '../../i18n';
 import { headlessCapabilities } from '../transcript/chatCapabilities';
 import SessionHeader from './SessionHeader';
@@ -13,6 +14,8 @@ const header = (threadTitle?: string) => render(
     threadTitle={threadTitle}
   />,
 );
+
+const NO_GUARD = { onPointerDownCapture: () => {}, onPointerCancelCapture: () => {}, onKeyDownCapture: () => {}, onClickCapture: () => {} };
 
 beforeEach(async () => { await i18n.changeLanguage('en'); });
 afterEach(cleanup);
@@ -50,7 +53,7 @@ it('puts what it holds into the thread\'s header and menu, and keeps its heading
   const buttons = document.body.appendChild(document.createElement('span'));
   const onSettings = vi.fn();
   render(
-    <ThreadHeaderSlotContext.Provider value={{ active: true, buttons, menu: { current: null }, setMenuItems }}>
+    <ThreadHeaderSlotContext.Provider value={{ active: true, compact: false, buttons, press: NO_GUARD, menu: { current: null }, setMenuItems }}>
       <SessionHeader
         detail={{ session: { title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: null, activity: 'idle' }, conversations: [{ harnessSessionId: 'old' }] } as unknown as SessionDetail}
         shown="h" onShow={() => {}} onSettings={onSettings} onArchive={() => {}} onOpenCli={() => {}} capabilities={headlessCapabilities('chat', true)}
@@ -83,4 +86,106 @@ it('says how the conversation stands under a thread with no row of conversations
   expect(screen.getByText(i18n.t('chat:activity.waiting'))).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: i18n.t('chat:menu') }));
   for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('.menu-item-icon')).not.toBeNull();
+});
+
+/** A heading whose place is at the end of a row of tabs, on a wide screen. */
+function InRow({ more = {}, slot = {}, title = 'Plan', number = 34, onShow = () => {}, onOpenCli = () => {}, shown = 'h', conversations = [], buttons }: {
+  more?: Record<string, unknown>; slot?: Partial<ThreadHeaderSlot>; title?: string | null; number?: number; shown?: string;
+  onShow?: (id: string) => void; onOpenCli?: () => void; conversations?: { harnessSessionId: string }[]; buttons: HTMLElement;
+}) {
+  return (
+    <ThreadHeaderSlotContext.Provider value={{ active: true, compact: false, buttons, press: NO_GUARD, menu: { current: null }, setMenuItems: null, ...slot }}>
+      <SessionHeader
+        detail={{ session: { id: number, title, number, harnessSessionId: 'h', archivedAt: null, activity: 'idle', lastTurn: null, problem: null, ...more }, conversations } as unknown as SessionDetail}
+        shown={shown} onShow={onShow} onSettings={() => {}} onArchive={() => {}} onOpenCli={onOpenCli} capabilities={headlessCapabilities('chat', true)}
+        subagents={null} messagesButton={null} messagingItem={null} menuRef={{ current: null }} threadTitle="Thread"
+      />
+    </ThreadHeaderSlotContext.Provider>
+  );
+}
+const place = () => document.body.appendChild(document.createElement('span'));
+const openMenu = (name: string) => fireEvent.click(screen.getByRole('button', { name: `${i18n.t('chat:menu')}: ${name}` }));
+const rows = () => [...screen.getByRole('menu').querySelectorAll('[data-menu-item]')].map((item) => item.textContent);
+
+it('puts its own menu and "open in CLI" at the end of the row, each saying whose it is', () => {
+  const buttons = place();
+  render(<InRow buttons={buttons} />);
+  const group = within(buttons).getByRole('group', { name: 'Plan W-34' });
+  expect(within(group).getByRole('button', { name: `${i18n.t('chat:cli.open')}: Plan W-34` })).toHaveTextContent(i18n.t('chat:cli.open'));
+  openMenu('Plan W-34');
+  expect(rows()).not.toContain(i18n.t('chat:cli.open'));
+  expect(rows()).toContain(i18n.t('chat:settings'));
+  buttons.remove();
+});
+
+it('names a conversation with no title by its number', () => {
+  const buttons = place();
+  render(<InRow buttons={buttons} title={null} />);
+  expect(screen.getByRole('group', { name: i18n.t('chat:untitled', { number: 34 }) })).toBeInTheDocument();
+  buttons.remove();
+});
+
+it('moves "open in CLI" into the menu where there is little room', () => {
+  const buttons = place();
+  render(<InRow buttons={buttons} slot={{ compact: true }} />);
+  expect(screen.queryByRole('button', { name: `${i18n.t('chat:cli.open')}: Plan W-34` })).toBeNull();
+  openMenu('Plan W-34');
+  expect(rows()).toContain(i18n.t('chat:cli.open'));
+  buttons.remove();
+});
+
+it('keeps the number and the earlier records of an archived conversation in its menu', () => {
+  const buttons = place();
+  render(<InRow buttons={buttons} more={{ archivedAt: '2026' }} conversations={[{ harnessSessionId: 'old' }]} />);
+  openMenu('Plan W-34');
+  expect(rows()).toEqual([i18n.t('chat:conversationNumber', { number: 'W-34' }), i18n.t('chat:conversations.current'), i18n.t('chat:conversations.earlier', { number: 1 })]);
+  buttons.remove();
+});
+
+it('says that an earlier record is read and goes back from it, the focus staying on the menu', () => {
+  const buttons = place();
+  const onShow = vi.fn();
+  render(<InRow buttons={buttons} conversations={[{ harnessSessionId: 'old' }]} shown="old" onShow={onShow} />);
+  const back = screen.getByRole('button', { name: `${i18n.t('chat:conversations.earlier', { number: 1 })}: ${i18n.t('chat:conversations.goToCurrent')}` });
+  expect(back).toHaveTextContent(i18n.t('chat:conversations.earlier', { number: 1 }));
+  fireEvent.click(back);
+  expect(onShow).toHaveBeenCalledWith('h');
+  expect(screen.getByRole('button', { name: `${i18n.t('chat:menu')}: Plan W-34` })).toHaveFocus();
+  buttons.remove();
+});
+
+it('leaves the way back to the band where the current conversation waits', () => {
+  const buttons = place();
+  render(<InRow buttons={buttons} more={{ activity: 'waiting' }} conversations={[{ harnessSessionId: 'old' }]} shown="old" />);
+  expect(screen.queryByRole('button', { name: new RegExp(i18n.t('chat:conversations.goToCurrent')) })).toBeNull();
+  buttons.remove();
+});
+
+it('does not take a press on one conversation\'s button for another\'s that came into its place', async () => {
+  const buttons = place();
+  const opened = vi.fn();
+  function Row({ shown }: { shown: number }) {
+    const guard = usePressGuard(() => {});
+    return (
+      <>
+        {[34, 35].map((number) => (
+          <InRow key={number} buttons={buttons} number={number} slot={{ active: number === shown, press: guard.handlers }} onOpenCli={() => opened(number)} />
+        ))}
+      </>
+    );
+  }
+  const cli = () => within(buttons).getByRole('button', { name: new RegExp(`^${i18n.t('chat:cli.open')}`) });
+  const view = render(<Row shown={34} />);
+  await act(async () => {});
+  fireEvent.pointerDown(cli(), { pointerId: 1, isPrimary: true });
+  view.rerender(<Row shown={35} />);
+  fireEvent.pointerUp(cli(), { pointerId: 1 });
+  fireEvent.click(cli());
+  expect(opened).not.toHaveBeenCalled();
+  // A press on what is there now is taken.
+  fireEvent.pointerDown(cli(), { pointerId: 2, isPrimary: true });
+  fireEvent.pointerUp(cli(), { pointerId: 2 });
+  fireEvent.click(cli());
+  expect(opened).toHaveBeenCalledWith(35);
+  buttons.remove();
 });

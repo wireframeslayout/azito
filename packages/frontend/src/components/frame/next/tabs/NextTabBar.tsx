@@ -106,7 +106,7 @@ export default function NextTabBar({
                 aria-controls={active ? panelDomId(scope, item.key) : undefined}
                 aria-keyshortcuts={`ArrowDown ${item.closable ? 'Delete ' : ''}Shift+F10 Alt+Shift+ArrowLeft Alt+Shift+ArrowRight`}
                 tabIndex={active ? 0 : -1}
-                title={item.title}
+                title={item.tooltip ?? item.title}
                 onClick={() => onSelect(item.key)}
                 onKeyDown={(event) => onKeyDown(event, index)}
               >

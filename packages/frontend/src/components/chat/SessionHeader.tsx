@@ -11,6 +11,7 @@ import type { SessionDetail } from './sessionTypes';
 import { ThreadHeaderSlotContext, useHeaderMenuItems } from '../threads/threadHeaderSlot';
 import { ChatTitle } from './ChatTitle';
 import SessionMark, { markOf } from './SessionMark';
+import SessionRowActions from './SessionRowActions';
 
 interface SessionHeaderProps {
   detail: SessionDetail;
@@ -30,7 +31,7 @@ interface SessionHeaderProps {
   menuRef: RefObject<HTMLDivElement | null>;
   /** Set under a thread's heading: this one ranks below it and does not repeat its name. */
   threadTitle?: string;
-  /** No tab shows how the conversation stands: the heading does. */
+  /** No tab shows how the conversation stands: what is here does. */
   showsState?: boolean;
 }
 
@@ -52,17 +53,24 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
     ...(messagingItem ? [messagingItem] : []),
     { label: t(threadTitle === undefined ? 'archive' : 'archiveThisConversation'), icon: picture('archive'), onClick: onArchive, disabled: session.activity !== 'idle' || capabilities.handoff === 'to_chat' },
   ];
-  useHeaderMenuItems(slot, [
+  // With little room, and in the thread's menu, "open in CLI" is a row of the menu.
+  const cliInMenu = !!slot && (slot.setMenuItems !== null || slot.compact);
+  const rowMenu: ContextMenuItem[] = [
     // The heading that shows it has no row here.
     { label: t('conversationNumber', { number: formatWindowId(session.number) }), disabled: true, onClick: () => {} },
     ...(conversations.length > 0 ? earlier.map(({ id, label }) => ({ label, selected: id === shown, onClick: () => onShow(id) })) : []),
-    ...(openCli ? [{ label: t('cli.open'), icon: picture('terminal'), onClick: openCli }] : []),
+    ...(openCli && cliInMenu ? [{ label: t('cli.open'), icon: picture('terminal'), onClick: openCli }] : []),
     ...actions,
-  ]);
-  const inHeader = slot?.active === true;
+  ];
+  useHeaderMenuItems(slot, rowMenu);
+  const intoThreadMenu = !!slot && slot.setMenuItems !== null;
+  const inThreadMenu = intoThreadMenu && slot.active;
   useLayoutEffect(() => {
-    if (inHeader) menuRef.current = slot!.menu.current;
+    if (inThreadMenu) menuRef.current = slot!.menu.current;
   });
+  // The band that says the current conversation waits has the way back of its own.
+  const banded = session.activity === 'waiting' && capabilities.handoff !== 'to_chat';
+  const read = earlier.findIndex(({ id }) => id === shown);
   const title = (
     <Heading className={slot ? 'chat-title sr-only' : 'chat-title'} data-chat-focus-fallback tabIndex={-1}>
       {session.title === threadTitle
@@ -75,7 +83,26 @@ export default function SessionHeader({ detail, shown, onShow, onSettings, onArc
     return (
       <>
         {title}
-        {inHeader && slot.buttons && createPortal(<>{subagents}{messagesButton}</>, slot.buttons)}
+        {slot.active && slot.buttons && createPortal(
+          <SessionRowActions
+            session={session}
+            press={slot.press}
+            showsState={showsState && !intoThreadMenu}
+            earlier={read > 0 && !banded ? {
+              label: earlier[read].label,
+              onLeave: () => {
+                onShow(session.harnessSessionId);
+                // The button goes with the earlier record.
+                menuRef.current?.querySelector('button')?.focus();
+              },
+            } : null}
+            subagents={subagents}
+            messagesButton={messagesButton}
+            onOpenCli={cliInMenu ? undefined : openCli}
+            menu={intoThreadMenu ? null : { items: rowMenu, ref: menuRef }}
+          />,
+          slot.buttons,
+        )}
       </>
     );
   }
