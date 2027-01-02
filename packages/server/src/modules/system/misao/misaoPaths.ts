@@ -14,6 +14,7 @@ export const MISAO_SYSTEMD_UNIT = 'azito-misao';
 export const MISAO_LAUNCHD_LABEL = 'com.azito.misao';
 
 export const MISAO_SERVICE: ServiceSpec = {
+  folder: 'misao',
   systemdUnit: MISAO_SYSTEMD_UNIT,
   launchdLabel: MISAO_LAUNCHD_LABEL,
   windowsTaskName: MISAO_WINDOWS_TASK_NAME,
@@ -139,20 +140,12 @@ export function buildServicePath(env: NodeJS.ProcessEnv, homeDir: string, exists
   return [...new Set([...preferred, ...inherited, ...system])].join(path.delimiter);
 }
 
-/** Where the managed service's definition lives on this host (systemd user unit / launchd agent). */
-export function misaoServiceDefinitionPaths(homeDir: string): string[] {
-  return [
-    path.join(homeDir, '.config', 'systemd', 'user', `${MISAO_SYSTEMD_UNIT}.service`),
-    path.join(homeDir, 'Library', 'LaunchAgents', `${MISAO_LAUNCHD_LABEL}.plist`),
-  ];
-}
-
 /**
- * Whether this host has a misao to rely on: the managed service is defined, or MISAO_SOCKET names a daemon. A brand-new
- * installation only defaults its local server to misao in that case; otherwise it starts on tmux. `windowsTaskDefined` is the
- * Windows counterpart of the unit / plist files: the Task Scheduler task `MISAO_SERVICE.windowsTaskName` is registered
- * (asked of the Task Scheduler by the caller, since that is not a file; false off Windows).
+ * Whether this host has a misao to rely on: this install's managed service is registered, or MISAO_SOCKET names a daemon. A
+ * brand-new installation only defaults its local server to misao in that case; otherwise it starts on tmux. `managedService`:
+ * the registered unit / plist is this install's (see `serviceOwnership.ts`), or on Windows the Task Scheduler task
+ * `MISAO_SERVICE.windowsTaskName` is registered (asked by the caller, since that is not a file).
  */
-export function hasMisaoToRelyOn(env: NodeJS.ProcessEnv, homeDir: string, exists: (file: string) => boolean, windowsTaskDefined: boolean): boolean {
-  return !!env.MISAO_SOCKET || windowsTaskDefined || misaoServiceDefinitionPaths(homeDir).some(exists);
+export function hasMisaoToRelyOn(env: NodeJS.ProcessEnv, managedService: boolean): boolean {
+  return !!env.MISAO_SOCKET || managedService;
 }

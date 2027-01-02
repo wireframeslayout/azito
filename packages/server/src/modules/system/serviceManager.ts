@@ -21,8 +21,17 @@ export function isServiceManagerKind(value: string): value is ServiceManagerKind
 /** The launchd domain a job lives in: the per-user GUI session (`gui/<uid>`) or the per-user background domain (`user/<uid>`). */
 export type LaunchdDomain = 'gui' | 'user';
 
+/** Whose a registered service definition is, for the install that asks (the rule: `serviceOwnership.ts`). */
+export type ServiceOwnership =
+  | { kind: 'absent' }
+  | { kind: 'same'; place: string }
+  | { kind: 'different'; registered: string; own: string }
+  | { kind: 'unknown'; reason: string; own: string | null };
+
 /** The service definitions of one service: the hub itself, or misao. */
 export interface ServiceSpec {
+  /** The folder of the install the service's program lives in (`<prefix>/<folder>/...`): what tells whose definition it is. */
+  folder: 'hub' | 'misao';
   systemdUnit: string;
   launchdLabel: string;
   /** The Task Scheduler task name (letters, digits, `.`, `_`, `-`). */
@@ -34,6 +43,7 @@ export interface ServiceSpec {
 }
 
 export const HUB_SERVICE: ServiceSpec = {
+  folder: 'hub',
   systemdUnit: 'azito',
   launchdLabel: 'com.azito.hub',
   windowsTaskName: 'AzitoHub',
@@ -78,6 +88,8 @@ export interface ServiceManager {
   readonly kind: AnyServiceManagerKind;
   /** Unit / plist template file name inside the bundle's `deploy/`. Undefined for Task Scheduler, whose XML is generated, not filled in from a template. */
   readonly templateName: string | undefined;
+  /** Whose the registered definition is (see `serviceOwnership.ts`). Absent on a Task Scheduler manager: its callers judge the task. */
+  ownership?(): ServiceOwnership;
   isInstalled(): boolean;
   /** The unit/plist as installed now, or undefined when there is none (a failed update puts it back as it was). */
   readDefinition(): string | undefined;
@@ -386,9 +398,4 @@ export class LaunchdServiceManager implements ServiceManager {
       await this.bootstrapUser();
     }
   }
-}
-
-/** The service manager of a known kind (the update script is told which one the hub runs under). */
-export function serviceManagerOfKind(kind: ServiceManagerKind, spec: ServiceSpec, run: CommandRunner, host: Pick<HostEnv, 'homeDir' | 'uid'>): ServiceManager {
-  return kind === 'systemd' ? new SystemdServiceManager(run, spec, host.homeDir) : new LaunchdServiceManager(run, spec, host.homeDir, host.uid, DEFAULT_LAUNCHD_TIMING);
 }

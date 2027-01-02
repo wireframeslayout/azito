@@ -57,6 +57,7 @@ const installItem = z.object({
   installed: z.boolean(),
   version: z.string().optional(),
   detail: z.string().optional(),
+  code: z.enum(['installed', 'missing', 'check_failed']).optional(),
   mode: muxRuntimeSchema.optional(),
   optional: z.boolean().optional(),
   outdated: z.boolean().optional(),

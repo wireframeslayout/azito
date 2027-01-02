@@ -38,22 +38,26 @@ export function parseFirewallOutput(output: string, displayName: string): Script
   const all = lines(output);
   if (all.length === 0) throw unreadable(output);
   if (all.length === 1 && all[0] === 'ABSENT') return { outcome: 'absent' };
-  if (all.length === 1 && all[0] === 'UNKNOWN') return { outcome: 'skipped', detail: 'Windows Firewall rules could not be conclusively inspected. Check for the agent rule in Windows Firewall with Advanced Security.' };
+  if (all.length === 1 && all[0] === 'UNKNOWN') return { outcome: 'skipped', detail: 'Windows Firewall rules could not be conclusively inspected. Check for the agent rule in Windows Firewall with Advanced Security.', detailCode: 'firewallUnknown' };
   const comRules = all.filter((line) => line.startsWith('COMRULE|'));
   if (comRules.length > 0) {
     const listed = comRules.map((line) => `- ${redactSecretText(line.slice(8)).slice(0, 1000).replace(/\|/g, ', ')}`).join('\n');
-    return { outcome: 'skipped', detail: `Windows reported ${comRules.length} inbound rule(s) named "${displayName}"; their identity and effective policy cannot be verified here. They were left in place:\n${listed}\nInspect them in Windows Firewall with Advanced Security before removing any rule.` };
+    return { outcome: 'skipped', detail: `Windows reported ${comRules.length} inbound rule(s) named "${displayName}"; their identity and effective policy cannot be verified here. They were left in place:\n${listed}\nInspect them in Windows Firewall with Advanced Security before removing any rule.`, detailCode: 'firewallRulesUnverified', detailValues: { count: comRules.length, name: displayName, rules: listed } };
   }
   const rules = all.filter((l) => l.startsWith('RULE|')).map((l) => {
     const [, name = '', action = '', profile = '', program = '', protocol = '', port = '', local = '', remote = ''] = l.split('|').map((v) => redactSecretText(v).slice(0, 200));
     return { name, action, profile, program, protocol, port, local, remote };
   });
   if (rules.length === 0) throw unreadable(output);
+  // Windows' own property names, which read the same in every language of the screen.
+  const values = rules.map((r) => `- Name=${r.name}, Action=${r.action}, Protocol=${r.protocol}, LocalPort=${r.port}, Program=${r.program || 'Any'}, LocalAddress=${r.local || 'Any'}, RemoteAddress=${r.remote || 'Any'}, Profile=${r.profile}`).join('\n');
   const listed = rules.map((r) => `- Name ${r.name}: ${r.action} ${r.protocol} port ${r.port}, program ${r.program || '(any)'}, local address ${r.local || '(any)'}, remote ${r.remote || '(any)'}, profile ${r.profile}`).join('\n');
   const commands = rules.map((r) => `Remove-NetFirewallRule -Name '${r.name.replace(/'/g, "''")}'`).join('\n');
   return {
     outcome: 'skipped',
     detail: `AZITO does not remove firewall rules by itself. ${rules.length} inbound rule(s) named "${displayName}" (the name the install gives its rule) ${rules.length === 1 ? 'was' : 'were'} found and left in place:\n${listed}\nLeaving ${rules.length === 1 ? 'this rule' : 'these rules'} does no harm: the agent is removed, so nothing listens on that port and ${rules.length === 1 ? 'the rule opens' : 'the rules open'} nothing new. Only if you want ${rules.length === 1 ? 'it' : 'them'} gone, check that ${rules.length === 1 ? 'it is' : 'each is'} the rule the install added (an Allow for TCP on the agent's port, for this agent's node.exe, from the Tailscale range 100.64.0.0/10), then remove ${rules.length === 1 ? 'it' : 'them'} in an Administrator PowerShell:\n${commands}`,
+    detailCode: 'firewallRulesLeft',
+    detailValues: { count: rules.length, name: displayName, rules: values, commands },
   };
 }
 

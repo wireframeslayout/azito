@@ -78,7 +78,7 @@ describe('GET /api/servers/:name/status is per mux', () => {
     expect(body.status).toBe('online');
     expect(body.mux.tmux).toEqual({ available: true, version: 'tmux 3.4' });
     expect(body.mux.misao).toEqual({ available: false, detail: 'daemon_unreachable' });
-    expect(body.message).toBe('misao: daemon_unreachable');
+    expect(body.message).toBe('misao: the misao service could not be reached');
   });
 
   it('keeps a tmux-default host on tmux: a missing tmux is the problem, an absent misao daemon is not', async () => {

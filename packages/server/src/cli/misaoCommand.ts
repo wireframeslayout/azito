@@ -71,6 +71,7 @@ function ask(question: string): Promise<boolean> {
 function printStatus(status: MisaoServiceStatus): void {
   const service = status.windowsTaskOwner === 'other' ? 'taskscheduler (another installation)'
     : status.windowsTaskOwner === 'unknown' ? 'taskscheduler (owner unknown)'
+    : status.otherInstall ? `${status.serviceManager} (${status.otherInstall.registered ? 'another installation' : 'install not confirmed'})`
     : status.serviceInstalled ? `${status.serviceManager} (${status.serviceState ?? 'unknown'})` : 'not installed';
   const lines = [
     `service:   ${service}`,
@@ -82,12 +83,13 @@ function printStatus(status: MisaoServiceStatus): void {
     `socket:    ${status.socketPath ?? '-'}`,
   ];
   console.log(lines.join('\n'));
+  if (status.otherInstall) console.log(`warning: the registered misao service is not confirmed to be this install's (registered: ${status.otherInstall.registered ?? 'unreadable'}, this azito: ${status.otherInstall.own}). It is left alone.`);
   if (status.daemon.detail === 'app_control_blocked') console.log(`warning: ${APP_CONTROL_MESSAGE}`);
   if (status.windowsTaskOwner === 'other') console.log('warning: the AzitoMisao task starts a misao of another folder. `azito misao install --replace-socket` takes it over (that installation loses its daemon).');
   if (status.windowsTaskOwner === 'unknown') console.log('warning: the owner of the AzitoMisao task could not be determined. Check its task definition.');
   if (!status.managed) console.log(`note: this hub cannot manage the service (${status.unmanagedReason}).`);
   if (status.updateAvailable) console.log('note: the running misao is not the bundled release. `azito misao update` switches it (closes every pane).');
-  if (status.needsHubRestart) console.log(`note: restart the hub so it connects to the managed socket: ${status.serviceManager === 'taskscheduler' ? 'azito service restart' : 'systemctl --user restart azito'} (panes are not affected).`);
+  if (status.needsHubRestart) console.log(`note: restart the hub so it connects to the managed socket: ${status.serviceManager === 'taskscheduler' ? 'azito service restart' : 'azito service reload'} (panes are not affected).`);
 }
 
 /** `azito misao ...`: install, update, start and inspect the AZITO-managed misao service from the bundled hub. */
@@ -102,7 +104,7 @@ export async function misaoCommand(argv: string[], host: HostEnv, secretFileGuar
 
     const bundleRoot = getBundleRoot();
     const prefix = args.prefix ?? resolveInstallPrefix(bundleRoot);
-    const serviceManager = createMisaoServiceManager(host, runCommand);
+    const serviceManager = createMisaoServiceManager(host, runCommand, prefix ?? null);
     const windowsUser = misaoWindowsUserOf(host.platform);
     const paths = prefix ? pathsOrUsageError(prefix, windowsUser) : null;
     const service = new MisaoServiceService({

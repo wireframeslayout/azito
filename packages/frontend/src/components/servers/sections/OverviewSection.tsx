@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { FirewallDiagnostic } from '../FirewallDiagnostic';
 import type { Server, Session } from '../../../hooks/useServerManagement';
 import type { IsolationReport } from '../../../hooks/useServerDetail';
-import type { ServerStatus, InstallStatusResponse } from '../serverSections';
+import { browserSupportState, serverProblemText, type ServerStatus, type InstallStatusResponse } from '../serverSections';
 import { getHealthLevel, useServerResourcesContext } from '../../../hooks/useServerResources';
 import type { HealthLevel } from '../../../hooks/useServerResources';
 import { useIsolationDoctor } from '../../../hooks/useIsolationDoctor';
@@ -166,6 +166,8 @@ export default function OverviewSection({
   const measurement = resourceEntry?.measurement ?? null;
 
   const isAgent = server.type === 'agent';
+  const problem = serverProblemText(server, status, t);
+  const browserState = browserSupportState(server, installStatus);
   const hostOs = describeHostProfile(server.hostProfile);
   const tmuxBlockReason = hostFeatureBlockReason(server.hostProfile, 'tmux', t);
   const isChecking = !status || status.status === 'checking';
@@ -240,7 +242,7 @@ export default function OverviewSection({
             <div style={{ fontSize: 'var(--font-lg)', fontWeight: 700, color: heroColorVar }}>
               {heroTitle}
             </div>
-            {(status?.message || isAgent) && (
+            {(problem || isAgent) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 'var(--font-xs)', color: 'var(--text-dim)' }}>
                 {isAgent && (
                   <>
@@ -251,7 +253,7 @@ export default function OverviewSection({
                     {status?.versionMatch === false && <Chip tone="orange">{t('overview.outdated')}</Chip>}
                   </>
                 )}
-                {status?.message && <span>{isAgent ? `(${status.message})` : status.message}</span>}
+                {problem && <span>{isAgent ? `(${problem})` : problem}</span>}
               </div>
             )}
             {status?.firewall && <FirewallDiagnostic diagnostic={status.firewall} />}
@@ -497,15 +499,11 @@ export default function OverviewSection({
           <KvRow label={t('overview.browserSupport')}>
             <span style={{
               fontSize: 'var(--font-xs)',
-              color: installStatus?.chromium
-                ? (installStatus.chromium.installed ? 'var(--success)' : 'var(--text-dim)')
-                : 'var(--text-dim)',
+              color: browserState === 'supported' ? 'var(--success)' : 'var(--text-dim)',
             }}>
-              {!installStatus?.chromium
-                ? t('status.checking')
-                : installStatus.chromium.installed
-                  ? `${t('overview.supported')}${installStatus.chromium.version ? ` (${installStatus.chromium.version})` : ''}`
-                  : t('overview.notSupported')}
+              {browserState === 'supported'
+                ? `${t('overview.supported')}${installStatus?.chromium?.version ? ` (${installStatus.chromium.version})` : ''}`
+                : browserState === 'unsupported' ? t('overview.notSupported') : t('overview.browserUnknown')}
             </span>
           </KvRow>
           <KvRow label={t('overview.sessionsLabel')}>

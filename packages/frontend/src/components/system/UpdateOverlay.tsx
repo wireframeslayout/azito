@@ -7,16 +7,22 @@ import { STEP_LABEL_KEYS, formatUpdateVersion } from './updateOverlayLabels';
 
 export function UpdateOverlay() {
   const { t } = useTranslation('settings');
-  const { progress, showOverlay, reloading, dismissOverlay } = useSystemUpdate();
+  const { progress, view, reloading, dismissOverlay } = useSystemUpdate();
 
-  if (!showOverlay) return null;
+  if (!view) return null;
 
   const state = progress?.state ?? null;
-  const isSuccess = state?.status === 'success';
-  const isFailed = state?.status === 'failed';
-  const isRestarting = !isSuccess && !isFailed && state?.step === 'restart';
-  const isRunning = !isSuccess && !isFailed;
-  const canClose = isSuccess || isFailed;
+  const isSuccess = view.kind === 'success';
+  const isFailed = view.kind === 'failed';
+  const isNewVersion = view.kind === 'new-version';
+  const isUnconfirmed = view.kind === 'unconfirmed';
+  // Without a record there is nothing left to wait for.
+  const isRunning = view.kind === 'running' || (isUnconfirmed && state !== null);
+  const isRestarting = isRunning && state?.step === 'restart';
+  const canClose = view.kind !== 'running';
+  const title = isUnconfirmed ? t('updateOverlay.verificationTimedOut')
+    : isNewVersion ? t('updateOverlay.newVersionRunning', { version: formatUpdateVersion(view.run.toVersion) })
+      : isSuccess ? t('updateOverlay.completed') : isFailed ? t('updateOverlay.failed') : t('updateOverlay.inProgress');
 
   const steps: InstallStep[] = state
     ? state.steps.map((s) => ({
@@ -59,15 +65,11 @@ export function UpdateOverlay() {
             {isRunning && <Spinner size={14} />}
             {isSuccess && <span style={{ color: 'var(--success)' }}>✓</span>}
             {isFailed && <span style={{ color: 'var(--danger)' }}>✗</span>}
-            <span>
-              {isSuccess ? t('updateOverlay.completed') : isFailed ? t('updateOverlay.failed') : t('updateOverlay.inProgress')}
-            </span>
+            <span>{title}</span>
           </div>
-          {state && (
-            <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-              {formatUpdateVersion(state.fromVersion)} <Icon name="arrow-right" size={14} /> {formatUpdateVersion(state.toVersion)}
-            </div>
-          )}
+          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+            {formatUpdateVersion(view.run.fromVersion)} <Icon name="arrow-right" size={14} /> {formatUpdateVersion(view.run.toVersion)}
+          </div>
         </div>
 
         {steps.length > 0 && (
@@ -97,6 +99,19 @@ export function UpdateOverlay() {
         {isFailed && state?.error && (
           <div style={{ padding: '10px 20px', color: 'var(--danger)', fontSize: 'var(--font-sm)' }}>
             {state.error}
+          </div>
+        )}
+
+        {isNewVersion && (
+          <div style={{ padding: 'var(--space-3) 20px', color: 'var(--text-dim)', fontSize: 'var(--font-sm)' }}>
+            {t('updateOverlay.newVersionRunningDetail')}
+          </div>
+        )}
+
+        {isUnconfirmed && (
+          <div style={{ padding: '10px 20px', color: 'var(--warning)', fontSize: 'var(--font-sm)' }}>
+            {t('updateOverlay.verificationTimedOutDetail', { from: view.run.fromVersion, to: view.run.toVersion })}
+            <div style={{ fontFamily: 'var(--font-mono)', marginTop: 'var(--space-1)', overflowWrap: 'anywhere' }}>{t('updateOverlay.logLocation', { path: progress?.logPath ?? 'update.log' })}</div>
           </div>
         )}
 
