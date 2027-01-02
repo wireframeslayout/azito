@@ -1,4 +1,6 @@
 import { isItemStopped } from '../batch/childStops';
+import type { SqliteDatabase } from '../../../shared/db/Database';
+import { acceptedFiles } from '../steps/stepFiles';
 import { mapWithConcurrency } from '../../../shared/utils/mapWithConcurrency';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { SqliteRunRepository } from '../../runs/SqliteRunRepository';
@@ -18,6 +20,7 @@ import { problem, type StartProblem } from './problems';
 const READ_AT_ONCE = 4;
 
 export interface ResumeBatchDeps extends WorkspaceDeps {
+  db: SqliteDatabase;
   items: Pick<SqliteRunItemRepository, 'ofParent' | 'origin' | 'latestAttempt' | 'hasStopPending' | 'attempts'>;
   runs: Pick<SqliteRunRepository, 'latest' | 'lastWorktree' | 'lastWorktreeBase' | 'findByStartRequest'>;
   runner: Pick<StepRunner, 'unstopped'>;
@@ -129,6 +132,14 @@ interface Read {
   problems: StartProblem[];
 }
 
+/** How much of what is uncommitted there is not accepted as it lies. */
+function unaccounted(
+  { uncommittedFiles, untracked }: { uncommittedFiles: number; untracked: string[] }, db: SqliteDatabase, runId: number,
+): number {
+  const accepted = acceptedFiles(db, runId);
+  return uncommittedFiles - untracked.filter((path) => accepted.has(path)).length;
+}
+
 /** Reads one sub-thread and decides what is made of it. */
 async function readItem(
   item: SnapshotBatchItem, choice: PreviousChoice | undefined, before: ParentItem | undefined,
@@ -160,7 +171,7 @@ async function readItem(
       mergedIn: done && merged !== null && parent !== null && await isAncestor(deps, server, parent.path, merged, parent.head),
       // Commits of its branch that what was taken in does not have, also ones no run of AZITO made.
       committedSince: done && merged !== null && head !== null && !await isAncestor(deps, server, usable!.path, head, merged),
-      mergeOnly: !ranSince && latest?.status === 'review' && usable?.uncommittedFiles === 0,
+      mergeOnly: !ranSince && latest?.status === 'review' && usable !== null && unaccounted(usable, deps.db, latest.id) === 0,
     };
   }
   const facts = { before: work, worktree: present };

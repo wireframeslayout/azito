@@ -17,6 +17,8 @@
 //   AZITO_PR_TITLE        (optional) default: the commit message
 //   AZITO_PR_BODY         (optional) default: the commit message
 //   AZITO_HUB_PUSH        (optional) "1": commit only, the hub pushes
+//   AZITO_COMMIT_TRACKED_ONLY (optional) "1" (a step of a workflow): commit only what is tracked or was `git add`ed. Untracked
+//                         files are left where they are, and named after NOT_ADDED
 //
 // Run it inside the worktree. git is `git` on PATH (Git for Windows puts git.exe there); gh / glab are optional.
 // Prints BRANCH / COMMIT_SHA / PR_URL lines on stdout. Exit codes: 0 done, 1 failed (git failed, detached HEAD, missing base), 2 bad environment.
@@ -32,16 +34,34 @@ export class PushError extends Error {
   }
 }
 
+/** Ten thousands of untracked names are listed without failing. */
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+const NOT_ADDED_SHOWN = 20;
+
 /** Runs `file args` in `cwd`; stdout is returned trimmed of its final newline. A non-zero exit throws unless `allowFailure`. */
 function exec(file, args, { cwd, allowFailure = false, inheritStdout = false } = {}) {
   // A call that may fail on purpose (a CLI that is absent, a PR lookup) keeps its stderr to itself, like push.sh's `2>/dev/null`.
-  const result = spawnSync(file, args, { cwd, encoding: 'utf8', stdio: ['ignore', inheritStdout ? 'inherit' : 'pipe', allowFailure ? 'ignore' : 'inherit'] });
+  const result = spawnSync(file, args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES, stdio: ['ignore', inheritStdout ? 'inherit' : 'pipe', allowFailure ? 'ignore' : 'inherit'] });
   if (result.error) {
     if (allowFailure) return { ok: false, stdout: '', missing: result.error.code === 'ENOENT' };
     throw new PushError(`${file} could not be run: ${result.error.message}`);
   }
   if (result.status !== 0 && !allowFailure) throw new PushError(`${file} ${args.join(' ')} failed (exit ${result.status})`);
   return { ok: result.status === 0, stdout: (result.stdout ?? '').replace(/\r?\n$/, ''), missing: false };
+}
+
+/** Commits the tracked changes and what was `git add`ed, anywhere in the worktree, and names what is left untracked. */
+function commitTracked(git, message, out) {
+  const top = git(['rev-parse', '--show-toplevel']).stdout;
+  git(['-C', top, 'add', '-u'], { inheritStdout: true });
+  if (git(['diff', '--cached', '--quiet', '--ignore-submodules=none'], { allowFailure: true }).ok) out('No changes to commit.');
+  else git(['commit', '-m', message], { inheritStdout: true });
+  // Names stay in git's quoted form, so that a line break or an invisible character does not break the lines.
+  const left = git(['-C', top, '-c', 'core.quotepath=true', 'ls-files', '--others', '--exclude-standard']).stdout.split('\n').filter((line) => line !== '');
+  if (left.length === 0) return;
+  out(`NOT_ADDED: ${left.length} untracked file(s) were not committed`);
+  for (const name of left.slice(0, NOT_ADDED_SHOWN)) out(`  ${name}`);
+  if (left.length > NOT_ADDED_SHOWN) out(`  ... and ${left.length - NOT_ADDED_SHOWN} more`);
 }
 
 /** Same checks as push.sh: a ref name git accepts as a branch. */
@@ -79,7 +99,9 @@ export function push({ env = process.env, cwd = process.cwd(), out = (line) => c
     if (prBaseFrom) assertBranchName(git, prBaseFrom);
 
     // ─── commit ───
-    if (git(['status', '--porcelain']).stdout !== '') {
+    if (env.AZITO_COMMIT_TRACKED_ONLY === '1') {
+      commitTracked(git, commitMessage, out);
+    } else if (git(['status', '--porcelain']).stdout !== '') {
       git(['add', '-A'], { inheritStdout: true });
       git(['commit', '-m', commitMessage], { inheritStdout: true });
     } else {

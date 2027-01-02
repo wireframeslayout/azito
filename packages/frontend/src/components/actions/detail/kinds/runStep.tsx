@@ -1,10 +1,12 @@
 import type { RouteResponse } from '@azito/contract';
 import { NOTHING_MERGED, readPrOtherBase } from '@azito/shared';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FormTextarea, VisibleText } from '../../../ui';
 import QuoteCard from '../QuoteCard';
 import RadioChoices from '../RadioChoices';
 import { readReason } from '../../../threads/workflow/reasonText';
+import StepFiles from '../../../threads/workflow/StepFiles';
 import { contentKey, defineKind, written, type DetailProps } from '../kindTypes';
 
 type Detail = Extract<RouteResponse<'GET /api/waiting-items/:source/:itemId'>['detail'], { stepId: string }>;
@@ -22,13 +24,13 @@ const CHOICES = [['approve', 'approve'], ['reject', 'reject']] as const;
 /** Of a push the hub has not found done. */
 const PUSH_CHOICES = [['reject', 'redo'], ['recheck', 'recheck'], ['approve', 'accept'], ['stop', 'stop']] as const;
 
-/** What the hub found of a push or of a batch is said in the screen's words; any other reason is quoted as it was written. */
+/** What the hub found of a push, of a batch or of a worktree is said in the screen's words; any other reason is quoted as it was written. */
 function Reason({ reason }: { reason: string }) {
   const { t } = useTranslation('workspace');
   const other = readPrOtherBase(reason);
   if (other) return <p className="action-meta-line"><VisibleText text={t('workflow.run.prOtherBase', { ...other })} /></p>;
   const { words, quoted, numbers } = readReason(reason);
-  if (!words.some((word) => word.startsWith('push_') || word === NOTHING_MERGED)) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
+  if (!words.some((word) => word.startsWith('push_') || word === NOTHING_MERGED || word === 'read_only_changed')) return <QuoteCard label={t('actions.detail.agentText')} content={reason} />;
   return (
     <>
       <p className="action-meta-line"><VisibleText text={words.map((word) => t(`workflow.reason.${word}`, { n: numbers?.[word] })).join(' ')} /></p>
@@ -70,9 +72,14 @@ function Content({ detail, draft, setDraft, holds, disabled, submit, missing }: 
               partner.name ?? partner.profile, partner.sessionNumber !== null && `W-${partner.sessionNumber}`,
               partner.choice !== null && t('actions.detail.step.chose', { choice: partner.choice }),
             ].filter(Boolean).join(' · ');
-            return partner.summary !== null
-              ? <QuoteCard key={index} label={partner.byHub ? hubText : agentText} plain={partner.byHub} content={partner.summary} source={about} />
-              : <p key={index} className="action-meta-line"><VisibleText text={about} oneLine /></p>;
+            return (
+              <Fragment key={index}>
+                {partner.summary !== null
+                  ? <QuoteCard label={partner.byHub ? hubText : agentText} plain={partner.byHub} content={partner.summary} source={about} />
+                  : <p className="action-meta-line"><VisibleText text={about} oneLine /></p>}
+                <StepFiles files={partner.files} />
+              </Fragment>
+            );
           })}
         </section>
       )}

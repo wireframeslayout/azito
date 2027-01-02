@@ -10,7 +10,7 @@ import type { SnapshotStep, WorkflowRunSnapshot } from '../snapshot/RunSnapshotC
 import { applyDecision, type SendBack } from './applyDecision';
 import { approval, canRecheck, pushes, type ConfirmDecision } from './approval';
 import { PushChecks } from './PushChecks';
-import { decidePush, type PushDecision, type PushLack } from './pushVerdict';
+import { decidePush, type PushDecision, type PushLack, type PushVerdict } from './pushVerdict';
 import { setRunPullRequest } from './recordPullRequest';
 import { decideNext } from './decideNext';
 import { StepRequestOutdatedError } from './errors';
@@ -22,7 +22,7 @@ import { writesFiles } from './stepKinds';
 import type { StepRow } from './StepRow';
 import { confirmRev, previousSummaries, questionRev } from './waitingRev';
 import { SqliteRunItemRepository } from '../batch/SqliteRunItemRepository';
-import { isBatchStart, REQUEST_QUESTION_PREFIX, type PartnerStart, type StepEnd, type StepRuntime } from './StepRuntime';
+import { isBatchStart, REQUEST_QUESTION_PREFIX, type PartnerStart, type StepEnd, type StepRuntime, type TreeReport, type PushAsked } from './StepRuntime';
 
 /** The question that was answered, and what the person had read with it (`questionRev`) when that is known. */
 export interface ShownQuestion {
@@ -63,9 +63,30 @@ function isResult(end: StepEnd): boolean {
   return end.outcome === 'done' || end.outcome === 'failed';
 }
 
-/** The worktree was compared at the end of the last read-only step; `changed` is what came of it, or null. */
+/** The worktree was compared at the end of the last read-only step; `report` is what came of it, or null. */
 interface TreeLook {
-  changed: string | null;
+  report: TreeReport | null;
+}
+
+/** What the comparison has to say of files, for the row it was made at the end of. */
+function filesOfLook(look: TreeLook | null): StepRowChange {
+  const report = look?.report;
+  return report && Object.keys(report.files).length > 0 ? { files: report.files, untrackedFiles: report.untracked } : {};
+}
+
+/**
+ * What a look at a push has to say of files: what it did not come across is not there. One that could not tell leaves what
+ * was there.
+ */
+function filesOfCheck(verdict: PushVerdict): StepRowChange {
+  if (verdict.found) return { files: verdict.found.files, untrackedFiles: verdict.found.untracked };
+  return verdict.type === 'unverifiable' ? {} : { files: null, untrackedFiles: null };
+}
+
+/** Marks what a person approves as seen by them: its untracked files do not stop the run again. */
+function approvedChanges(row: StepRow | undefined): StepRowChange {
+  const changed = row?.files?.changed;
+  return changed ? { files: { ...row!.files, changed: { ...changed, approved: true } } } : {};
 }
 
 /** The run was stopped, or the hub is stopping, while the worktree was being compared: nothing follows from that end. */
@@ -285,8 +306,9 @@ export class StepRunner {
     }
     // An approved row keeps its reason: it says the run went on although the step did not succeed.
     const unchecked = canRecheck(step, waiting);
-    return approval(step, waiting, decision.choice)
-      .map(([id, change]) => [id, unchecked ? { ...change, pushCheck: 'accepted_unchecked' } : change]);
+    return approval(step, waiting, decision.choice).map(([id, change]) => [id, {
+      ...change, ...(unchecked && { pushCheck: 'accepted_unchecked' as const }), ...approvedChanges(waiting.find((row) => row.id === id)),
+    }]);
   }
 
   /** What hands the written answer over (nothing for one taken before), or null when the hub is stopping. */
@@ -553,7 +575,7 @@ export class StepRunner {
     const snapshot = this.store.snapshot(run);
     if (!snapshot || !isReadOnly(snapshot, row.stepId)) return null;
     if (rows.some((other) => other.id !== stepRowId && other.state === 'running' && isReadOnly(snapshot, other.stepId))) return null;
-    return this.calledOffByStop(run, async (calledOff) => ({ changed: await this.runtime.treeChanges(run, stepRowId, calledOff) }));
+    return this.calledOffByStop(run, async (calledOff) => ({ report: await this.runtime.treeChanges(run, stepRowId, calledOff) }));
   }
 
   /** A read of the worktree, which a stop of the run or of the hub does not wait for. */
@@ -610,17 +632,17 @@ export class StepRunner {
     const snapshot = this.store.snapshot(run);
     const change = changeFor(end, row, snapshot);
     // A row being given up says why already. A result takes the place of that; a report that none came is added to it.
-    const changed = look?.changed ?? null;
+    const changed = look?.report?.reason ?? null;
     const reason = joined([changed, isResult(end) ? null : row.reason, change.reason ?? null]);
     // Not done on the partner's word: the row goes on running until the hub has looked.
     if (changed === null && end.outcome === 'done' && snapshot && pushes(snapshot.steps.find((s) => s.id === row.stepId)!)) {
-      this.rows.update(stepRowId, { summary: end.summary, reason: null, pushCheck: 'checking', ended: true });
+      this.rows.update(stepRowId, { summary: end.summary, reason: null, pushCheck: 'checking', ended: true, ...filesOfLook(look) });
       this.publishStatus(run);
       return [];
     }
     // Files changed by a step that was not to: a person decides before anything follows, a success or a failure alike.
     const state = changed === null ? change.state : 'confirm';
-    this.rows.update(stepRowId, { ...change, state, reason, ...(isResult(end) && { ended: true }) });
+    this.rows.update(stepRowId, { ...change, state, reason, ...(isResult(end) && { ended: true }), ...filesOfLook(look) });
     if (look) this.noteTree(run, stepRowId, changed);
     return this.advance(run);
   }
@@ -634,7 +656,7 @@ export class StepRunner {
   private check(run: RunRef, stepRowId: number): Promise<void> {
     return this.checks.run(run.runId, stepRowId, async (calledOff) => {
       if (this.closed || !this.awaitsCheck(stepRowId)) return;
-      const verdict = await this.runtime.checkPush(run, calledOff);
+      const verdict = await this.runtime.checkPush(run, calledOff, this.askedOfPush(run, stepRowId));
       let lacks: PushLack[] | null = null;
       if (calledOff.aborted) return;
       await this.turnAfter(run, async () => {
@@ -643,10 +665,14 @@ export class StepRunner {
         const decided = decidePush(verdict, row.pushTold);
         if (decided.type === 'tell') {
           lacks = decided.lacks;
-          return () => [];
+          // Written before it is said: a conversation that is lost then takes no name with it.
+          return () => {
+            this.rows.update(stepRowId, filesOfCheck(verdict));
+            return [];
+          };
         }
         await this.runtime.ending(run, stepRowId);
-        return () => this.recordCheck(run, stepRowId, decided);
+        return () => this.recordCheck(run, stepRowId, decided, filesOfCheck(verdict));
       });
       const toTell = lacks as PushLack[] | null;
       if (toTell) await this.handOver(run, stepRowId, 'push_tell_failed', () => this.runtime.tellMissing(stepRowId, toTell), null);
@@ -654,18 +680,28 @@ export class StepRunner {
     });
   }
 
-  private recordCheck(run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>): PartnerStart[] {
+  /** The step began where its first row did: what a row sent back had committed is part of what the step added. */
+  private askedOfPush(run: RunRef, stepRowId: number): PushAsked {
+    const rows = this.rows.list(run.runId);
+    const row = rows.find((other) => other.id === stepRowId)!;
+    const first = rows.find((other) => other.stepId === row.stepId && other.pushBase !== null);
+    return { told: row.pushTold, since: first?.pushBase ?? null };
+  }
+
+  private recordCheck(
+    run: RunRef, stepRowId: number, decided: Exclude<PushDecision, { type: 'tell' }>, files: StepRowChange,
+  ): PartnerStart[] {
     const row = this.rows.get(stepRowId);
     if (row?.state !== 'running') return [];
     if (decided.type === 'ask') {
-      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null });
+      this.rows.update(stepRowId, { state: 'confirm', reason: decided.reason, pushCheck: null, ...files });
       return this.advance(run);
     }
     const step = this.store.snapshot(run)?.steps.find((s) => s.id === row.stepId);
     // Without the snapshot nobody can say whether the step is to be approved.
     const state = !step || step.confirm ? 'confirm' : 'done';
     this.rows.update(stepRowId, {
-      state, pushCheck: decided.pushCheck, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
+      state, pushCheck: decided.pushCheck, ...files, ...(decided.otherBase && { reason: prOtherBaseReason(decided.otherBase) }),
     });
     if (decided.prUrl !== null) setRunPullRequest(this.db, run, decided.prUrl);
     return this.advance(run);
@@ -764,8 +800,9 @@ export class StepRunner {
         if (look === CALLED_OFF || this.rows.get(stepRowId)?.state !== 'running') return [];
         this.dropQuestion(run, stepRowId);
         const failed = cancelFailure === null ? null : `cancel_failed: ${cancelFailure}`;
-        this.rows.update(stepRowId, { state: 'confirm', reason: joined([look?.changed ?? null, reason, failed]), pushCheck: null });
-        if (look) this.noteTree(run, stepRowId, look.changed);
+        const changed = look?.report?.reason ?? null;
+        this.rows.update(stepRowId, { state: 'confirm', reason: joined([changed, reason, failed]), pushCheck: null, ...filesOfLook(look) });
+        if (look) this.noteTree(run, stepRowId, changed);
         return this.advance(run);
       };
     });

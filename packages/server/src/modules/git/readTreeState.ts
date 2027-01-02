@@ -27,10 +27,14 @@ export interface TreeState {
    * what is inside each submodule and nested repository, under its folder.
    */
   files: Record<string, string>;
+  /** The folders of the submodules and nested repositories among them, each ending in `/`; not there when there is none. */
+  nested?: string[];
 }
 
 export interface TreeChanges {
   files: string[];
+  /** Those of `files` that are a file git does not track, or were one and are gone without being committed. */
+  untrackedFiles: string[];
   branch: { from: string | null; to: string | null } | null;
   head: { from: string | null; to: string | null } | null;
 }
@@ -55,6 +59,7 @@ interface Walk {
   files: Map<string, string>;
   entries: number;
   repositories: number;
+  nested: string[];
 }
 
 interface Listed {
@@ -196,7 +201,12 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     git.git(...QUOTED, 'status', '--porcelain=v2', '-uall', '--no-renames', '--no-show-stash', '--ignore-submodules=dirty'), 'git status',
   );
   const flagged = await flaggedFiles(reader, git, dirPath);
-  const listed = new Map<string, Listed>(lines(status).map(parseStatusLine).map((entry) => [entry.name.text, entry]));
+  const listed = new Map<string, Listed>();
+  for (const entry of lines(status).map(parseStatusLine)) {
+    // A path taken out of the index and still there is both a tracked change and a new file: neither is to be lost.
+    const known = listed.get(entry.name.text);
+    listed.set(entry.name.text, known ? { name: entry.name, said: `${known.said} ${entry.said}` } : entry);
+  }
   for (const { name, said } of flagged.present) {
     const known = listed.get(name.text);
     listed.set(name.text, { name, said: known ? `${known.said} ${said}` : said });
@@ -215,6 +225,7 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
     reader.checkTime();
     const child = pathIn(reader.ops, dirPath, folder);
     if ((await reader.ops.stat(child, { followLinks: false }))?.kind !== 'directory' || !await isRepository(reader, child)) continue;
+    walk.nested.push(`${prefix}${folder}/`);
     if (++walk.repositories > MAX_REPOSITORIES) throw new Error(`More than ${MAX_REPOSITORIES} repositories are inside the working tree`);
     const inside = `${prefix}${folder}/`;
     const inner = await readRepository(reader, walk, child, inside);
@@ -226,9 +237,9 @@ async function readRepository(reader: TreeReader, walk: Walk, dirPath: string, p
 }
 
 export async function readTreeState(reader: TreeReader): Promise<TreeState> {
-  const walk: Walk = { files: new Map(), entries: 0, repositories: 0 };
+  const walk: Walk = { files: new Map(), entries: 0, repositories: 0, nested: [] };
   const { head, branch } = await readRepository(reader, walk, reader.root, '');
-  return { head, branch, files: Object.fromEntries(walk.files) };
+  return { head, branch, files: Object.fromEntries(walk.files), ...(walk.nested.length > 0 && { nested: walk.nested }) };
 }
 
 /** The names of what a move of HEAD changed, so that what was edited and committed is named too. */
@@ -241,6 +252,9 @@ async function committedBetween(reader: TreeReader, from: string | null, to: str
   return lines(await output(listed, 'git diff')).map((line) => unquoteGitPath(line).text);
 }
 
+/** An entry of a new file that is there as a file: not a link, a folder or a repository. */
+const UNTRACKED_FILE = /^\? ([0-9a-f]{40,64}|large [\d. ]+)( executable)?$/;
+
 /** What differs from `before`; null when nothing does. */
 export async function treeChangesSince(reader: TreeReader, before: TreeState): Promise<TreeChanges | null> {
   const after = await readTreeState(reader);
@@ -248,9 +262,17 @@ export async function treeChangesSince(reader: TreeReader, before: TreeState): P
   // Checking a submodule out changes nothing; the other way round (its `.git` is gone) what is in it is not seen any more.
   const wasCheckedOut = (path: string): boolean => !was.has(path) && is.get(path) === CHECKED_OUT;
   const files = new Set([...was.keys(), ...is.keys()].filter((path) => was.get(path) !== is.get(path) && !wasCheckedOut(path)));
-  for (const path of await committedBetween(reader, before.head, after.head)) files.add(path);
+  const committed = await committedBetween(reader, before.head, after.head);
+  for (const path of committed) files.add(path);
   const branch = before.branch === after.branch ? null : { from: before.branch, to: after.branch };
   const head = before.head === after.head ? null : { from: before.head, to: after.head };
   if (files.size === 0 && branch === null && head === null) return null;
-  return { files: [...files].sort(), branch, head };
+  const sorted = [...files].sort();
+  // A file of a repository inside is none of these: what became of it there is not followed.
+  const nested = [...before.nested ?? [], ...after.nested ?? []];
+  const untrackedFiles = sorted.filter((path) => (
+    !committed.includes(path) && !nested.some((folder) => path.startsWith(folder))
+    && UNTRACKED_FILE.test(is.get(path) ?? was.get(path) ?? '')
+  ));
+  return { files: sorted, untrackedFiles, branch, head };
 }

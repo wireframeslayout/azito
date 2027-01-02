@@ -13,7 +13,7 @@ type ItemDraft = { action: string };
 /** The reasons whose work by hand is done in the sub-thread's folder. */
 const WORK_IN_SUB: ReadonlySet<string> = new Set([
   'sub_worktree_missing', 'sub_branch_changed', 'sub_operation_in_progress', 'sub_uncommitted', 'sub_not_done', 'sub_changed',
-  'fix_without_merge', 'resume_changed', 'child_failed', 'child_stopped', 'child_lost', 'start_refused',
+  'fix_without_merge', 'fix_blocked_by_untracked', 'resume_changed', 'child_failed', 'child_stopped', 'child_lost', 'start_refused',
 ]);
 
 /**

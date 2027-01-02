@@ -1,5 +1,5 @@
 import { muxRefFromTmuxTarget, type MuxRef, type PaneHandle } from '@azito/shared';
-import { ISOLATION_MASKED_ENV } from '../../../shared/auth/isolationMaskedEnv';
+import { STEP_ENV } from '../stepEnv';
 import { chatWorkspaceName } from '../../../shared/resourceNames';
 import { changeDirectoryLine } from '../../../shared/os/changeDirectoryLine';
 import { shellDialectFor } from '../../../shared/os/shellDialect';
@@ -104,7 +104,7 @@ export class SessionTerminal implements ISessionTerminal {
   private async createWindow(session: Session, server: ServerConfig, name: string, program: PaneProgram | null) {
     const lock = { serverIsolationMutex: this.deps.serverIsolationMutex, serverRepo: this.deps.serverRepo };
     // Also the window's own shell, and what is typed into it later, of a step's conversation.
-    const keys = (fresh: ServerConfig): Record<string, string> => ({ ...this.deps.uiTokenEnv(fresh), ...(session.forStep && ISOLATION_MASKED_ENV) });
+    const keys = (fresh: ServerConfig): Record<string, string> => ({ ...this.deps.uiTokenEnv(fresh), ...(session.forStep && STEP_ENV) });
     let asked = false;
     try {
       return await createPlainWindow(keys, lock, server, async (fresh, env) => {

@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../../ui/Icon';
 import BatchItems, { type BatchItemsProps } from './batch/BatchItems';
 import { readReason } from './reasonText';
 import StepCondition from './StepCondition';
+import StepFiles from './StepFiles';
 import { byLevel } from '../../workflows/stepLevels';
 
 type Step = WorkflowRunProgress['steps'][number];
@@ -75,6 +76,7 @@ function PartnerRow({ partner, summarized, onOpenChat }: {
       <p className="workflow-meta workflow-push" aria-live="polite">
         {pushCheck !== null && (pushCheck !== 'checking' || state === 'running') && pushCheck !== 'verified' && t(`workflow.push.${pushCheck}`)}
       </p>
+      <StepFiles files={partner.files} />
       {why && why.words.length > 0 && <p className="workflow-meta">{why.words.map((word) => t(`workflow.reason.${word}`, { n: why.numbers?.[word] })).join(' ')}</p>}
       {why && why.quoted !== '' && <QuoteCard label={t('workflow.run.reason')} content={why.quoted} />}
     </li>

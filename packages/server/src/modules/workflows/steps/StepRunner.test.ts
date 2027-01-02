@@ -955,7 +955,7 @@ describe('StepRunner: evaluate', () => {
 
 describe('StepRunner: a read-only step that changed files', () => {
   const CHANGED = '書かないステップがファイルを変えた: a.ts';
-  const changed = (): void => { runtime.changes = async () => CHANGED; };
+  const changed = (): void => { runtime.changes = async () => ({ reason: CHANGED, files: {}, untracked: null }); };
   const baseline = (run: RunRef) => (db.prepare('SELECT read_only_baseline AS b FROM runs WHERE id = ?').get(run.runId) as { b: string | null }).b;
   const TAKEN = { serverName: 'local', cwd: '/w', state: { head: null, branch: 'main', files: {} }, flagged: [] };
   const take = (run: RunRef) => db.prepare('UPDATE runs SET read_only_baseline = ? WHERE id = ?').run(JSON.stringify(TAKEN), run.runId);

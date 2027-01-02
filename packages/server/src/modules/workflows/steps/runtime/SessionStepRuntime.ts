@@ -7,7 +7,7 @@ import { laneName } from '../laneName';
 import type { PushLack, PushVerdict } from '../pushVerdict';
 import { decideStepRecovery } from '../recovery/decideStepRecovery';
 import type { StepPartner } from '../KindStepRuntime';
-import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart } from '../StepRuntime';
+import type { RestoredStep, StepRecoveryDecision, StepRecoveryFacts, StepRecoveryRow, StepRuntime, StepStart, TreeReport, PushAsked } from '../StepRuntime';
 import { SqliteStepsRunStore } from '../SqliteStepsRunStore';
 import type { ReadOnlyGuard } from './ReadOnlyGuard';
 import type { ConversationSettings, StepConversations } from './StepConversations';
@@ -28,7 +28,7 @@ export interface SessionStepRuntimeDeps {
   watcher: StepEndWatcher;
   workspace: Pick<StepWorkspace, 'prepare' | 'assertPlace'>;
   guard: Pick<ReadOnlyGuard, 'capture' | 'compare' | 'treeNow'>;
-  push: Pick<PushCheck, 'check'>;
+  push: Pick<PushCheck, 'check' | 'head'>;
   taskRepo: Pick<ITaskRepository, 'findById'>;
   /** How long a cancel waits for a conversation to stop. */
   stopMs: number;
@@ -61,6 +61,8 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
     const code = randomBytes(4).toString('hex');
     const text = stepPrompt(step, workspace, code);
     await this.deps.workspace.assertPlace(run, step.target);
+    const pushBase = step.verify === 'push' ? await this.deps.push.head(workspace.server.name, workspace.cwd) : null;
+    if (pushBase !== null) this.deps.rows.setPushBase(run, step.stepRowId, pushBase);
     if (!this.deps.rows.assign(run, step.stepRowId, sessionId, commandId, code, text)) return;
     this.sessions.set(step.stepRowId, sessionId);
     this.deps.watcher.expect(step.stepRowId, sessionId);
@@ -81,8 +83,8 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
 
-  checkPush(run: RunRef, calledOff: AbortSignal): Promise<PushVerdict> {
-    return this.deps.push.check(run, calledOff);
+  checkPush(run: RunRef, calledOff: AbortSignal, asked: PushAsked): Promise<PushVerdict> {
+    return this.deps.push.check(run, calledOff, asked);
   }
 
   async tellMissing(stepRowId: number, lacks: PushLack[]): Promise<void> {
@@ -97,7 +99,7 @@ export class SessionStepRuntime implements StepPartner, Pick<StepRuntime, 'treeC
     this.deps.watcher.watch(stepRowId, row.sessionId);
   }
 
-  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<string | null> {
+  treeChanges(run: RunRef, stepRowId: number, calledOff: AbortSignal): Promise<TreeReport | null> {
     return this.deps.guard.compare(run, stepRowId, calledOff);
   }
 

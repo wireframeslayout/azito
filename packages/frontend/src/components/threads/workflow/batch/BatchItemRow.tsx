@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { pressValue } from '../../../../hooks/usePressGuard';
 import { Button, Chip, CopyableCommand, VisibleText, WindowActivityIndicator, type ChipTone } from '../../../ui';
 import { Icon, type IconName } from '../../../ui/Icon';
+import { LeftAtPush } from '../StepFiles';
 import BatchReason from './BatchReason';
 import { isSettled, statusOf, type BatchItem, type ItemStatus } from './batchModel';
 
@@ -69,6 +70,10 @@ export default function BatchItemRow({ item, active, blockers, onOpenThread, onO
         <p className="batch-run-item-warning"><Icon name="warning" size={14} /> {t('workflow.batch.unstopped')}</p>
       )}
       {reason !== null && <BatchReason reason={reason} withNext={!isSettled(item) && active} retrying={status !== 'confirm'} />}
+      {item.left !== null && (
+        // A file in the way of the fix is not to be copied into the parent.
+        <LeftAtPush list={item.left} how={reason?.includes('fix_blocked_by_untracked: ') ? undefined : t('workflow.files.leftHowParent')} />
+      )}
       {mergedCommit !== null && (
         <div className="batch-run-item-commit">
           <span className="workflow-meta">{t('workflow.batch.commit')}</span>

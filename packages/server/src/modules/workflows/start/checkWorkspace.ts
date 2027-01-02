@@ -4,6 +4,7 @@ import type { IWorktreeService, WorktreeEntry } from '../../git/IWorktreeService
 import { baseBranchRef, namedBranchRef, UnusableBranchNameError } from '../../git/namedBranchRef';
 import { leftoverBranch } from '../../git/leftoverBranch';
 import { assertDirectoryContained } from '../../git/PathContainment';
+import { parsePorcelainStatus } from '../../git/porcelainStatus';
 import { combinedOutput, runGit } from '../../git/runGit';
 import type { WorktreeServiceFactory } from '../../git/WorktreeServiceFactory';
 import type { ServerConfig } from '../../servers/Server';
@@ -31,7 +32,7 @@ export interface WorkspaceRequest {
 }
 
 export interface Workspace {
-  continues: { path: string; branch: string; uncommittedFiles: number } | null;
+  continues: { path: string; branch: string; uncommittedFiles: number; untracked: string[] } | null;
   problems: StartProblem[];
 }
 
@@ -145,8 +146,9 @@ async function readWorkspace(request: WorkspaceRequest, deps: WorkspaceDeps): Pr
   } catch (err) {
     return refused('outside_project', err instanceof Error ? err.message : String(err), previous.path);
   }
-  const status = await runGit(transport, previous.path, ['status', '--porcelain', '--untracked-files=all']);
+  const status = await runGit(transport, previous.path, ['status', '--porcelain', '-z', '--untracked-files=all']);
   if (status.exitCode !== 0) throw new Error(`git status failed: ${combinedOutput(status)}`);
-  const uncommittedFiles = status.stdout.split('\n').filter((line) => line !== '').length;
-  return { continues: { path: previous.path, branch: previous.branch, uncommittedFiles }, problems: [] };
+  const changes = parsePorcelainStatus(status.stdout);
+  const untracked = changes.filter((change) => change.untracked).map((change) => change.path);
+  return { continues: { path: previous.path, branch: previous.branch, uncommittedFiles: changes.length, untracked }, problems: [] };
 }

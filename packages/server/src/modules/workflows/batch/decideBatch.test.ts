@@ -43,19 +43,19 @@ describe('batchResult', () => {
   const skipped = (threadId: number, reason: RunItem['reason']): RunItem => ({ ...item(threadId, 'skipped'), reason });
 
   it('says nothing is in when every sub-thread was skipped, with why each was', () => {
-    expect(batchResult([skipped(1, 'child_failed'), skipped(2, 'skipped_with: #1')], title, () => false)).toEqual({
+    expect(batchResult([skipped(1, 'child_failed'), skipped(2, 'skipped_with: #1')], title, () => false, () => null)).toEqual({
       summary: '0 merged, 2 skipped\n\n- #1 title 1: skipped (child_failed)\n- #2 title 2: skipped (skipped_with: #1)',
       reason: 'nothing_merged',
     });
   });
 
   it('says which were taken in, and which of them had a conflict fixed', () => {
-    const result = batchResult([item(1, 'done'), skipped(2, null)], title, (each) => each.threadId === 1);
+    const result = batchResult([item(1, 'done'), skipped(2, null)], title, (each) => each.threadId === 1, () => null);
     expect(result).toEqual({ summary: '1 merged, 1 skipped\n\n- #1 title 1: merged (a conflict was fixed)\n- #2 title 2: skipped', reason: null });
   });
 
   it('counts what is carried over, and what brought no change, as in', () => {
-    expect(batchResult([{ ...item(1, 'done'), reason: 'carried' }], title, () => false).reason).toBeNull();
-    expect(batchResult([{ ...item(1, 'done'), reason: 'no_changes' }], title, () => false).reason).toBeNull();
+    expect(batchResult([{ ...item(1, 'done'), reason: 'carried' }], title, () => false, () => null).reason).toBeNull();
+    expect(batchResult([{ ...item(1, 'done'), reason: 'no_changes' }], title, () => false, () => null).reason).toBeNull();
   });
 });
