@@ -66,7 +66,7 @@ export default function NextFrame() {
           <TabPanes
             tabs={tabs}
             covered={covered}
-            afterTabs={isMobile || readOnly ? undefined : (paneId) => (
+            afterTabs={readOnly ? undefined : (paneId) => (
               <button
                 type="button"
                 className="next-tab-action icon-btn"

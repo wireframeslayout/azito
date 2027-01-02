@@ -273,6 +273,22 @@ describe('the tab of a new thread', () => {
     expect(screen.getByRole('button', { name: 'Create a project' })).toBeInTheDocument();
   });
 
+  const withATab = { pathname: '/', state: { openTab: { kind: 'thread-archive', data: {} } } };
+
+  it('is opened by the "+" after the screen\'s last tab', async () => {
+    await mount(withATab);
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'New thread' })); });
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(form()[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('has no "+" on a device that only reads', async () => {
+    mocks.readOnly = true;
+    await mount(withATab);
+    expect(await screen.findByRole('tablist')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New thread' })).toBeNull();
+  });
+
   it('is opened once by the location, which is then cleared', async () => {
     const router = await mount({ pathname: '/', state: { openNewThread: {} } });
     await act(async () => { await router.navigate('/', { state: { openNewThread: {} } }); });
