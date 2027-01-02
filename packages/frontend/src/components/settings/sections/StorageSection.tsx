@@ -98,7 +98,7 @@ export default function StorageSection() {
         {t('storage.description')}
       </p>
       <FormField label={t('storage.endpointUrl')} hint={t('storage.endpointHint')}>
-        <FormInput value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="http://localhost:9000" />
+        <div className="literal-text"><FormInput value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="http://localhost:9000" /></div>
       </FormField>
       <FormField label={t('storage.accessKey')} hint={t('storage.keepCurrentHint')}>
         <FormInput value={accessKey} onChange={(e) => setAccessKey(e.target.value)} placeholder={t('storage.unchangedPlaceholder')} autoComplete="off" />

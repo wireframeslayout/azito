@@ -278,11 +278,13 @@ export default function UnitFormView({ mode, unitId, onSaved, onCancel, backLabe
         </div>
       )}
       <FormField label={agentDefsLoading ? t('runtime.additionalOptions') : (isGeneric ? t('runtime.command') : t('runtime.additionalOptions'))}>
-        <FormInput
-          value={workerExtraArgs}
-          onChange={(e) => setWorkerExtraArgs(e.target.value)}
-          placeholder={agentDefsLoading ? t('runtime.loadingAgentDefs') : (isGeneric ? t('runtime.commandPlaceholder') : t('runtime.extraArgsPlaceholder'))}
-        />
+        <div className="literal-text">
+          <FormInput
+            value={workerExtraArgs}
+            onChange={(e) => setWorkerExtraArgs(e.target.value)}
+            placeholder={agentDefsLoading ? t('runtime.loadingAgentDefs') : (isGeneric ? t('runtime.commandPlaceholder') : t('runtime.extraArgsPlaceholder'))}
+          />
+        </div>
       </FormField>
       <FormField label={t('runtime.launchCommand')}>
         <code className="fixed-dark-surface" style={{

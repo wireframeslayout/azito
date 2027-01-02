@@ -94,6 +94,8 @@
 
   /* warning as text on a light tint of itself; darkened by useTerminalTheme where a theme needs it */
   --warning-text: var(--orange);
+  /* the line under a chosen tab; made stronger by useTerminalTheme where a theme needs it */
+  --tab-underline: var(--surface-accent);
 
   /* semantic aliases */
   --success: var(--green);
@@ -320,6 +322,8 @@
 /* The new screen (FrameProvider names the screen on <html>): plain type, the code face for what is typed or copied. */
 :root[data-frame="next"] { --font-ui: var(--font-prose); --font-label: var(--font-prose); }
 [data-frame="next"] .literal-text { font-family: var(--font-mono); }
+/* A button does not inherit its face by itself. */
+[data-frame="next"] .literal-text button { font-family: inherit; }
 /* A menu with pictures keeps the names of the rows without one in line with the rest. */
 [data-frame="next"] :is(.context-menu, .action-sheet):has(.menu-item-icon) .menu-item:not(:has(.menu-item-icon)) .menu-item-label { padding-left: calc(16px + var(--space-2)); }
 [data-frame="next"] .action-sheet:has(.menu-item-icon) .menu-item.is-touch:not(:has(.menu-item-icon)) .menu-item-label { padding-left: calc(20px + var(--space-4)); }
@@ -331,7 +335,7 @@
   font-size: var(--font-xs); font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums;
 }
 /* The chosen one of a row of tabs: a line under it, which takes no room either. */
-.underline-tab[aria-selected="true"], .underline-tab.is-active { box-shadow: inset 0 -2px 0 var(--accent); color: var(--text); }
+.underline-tab[aria-selected="true"], .underline-tab.is-active { box-shadow: inset 0 -2px 0 var(--tab-underline); color: var(--text); }
 .segmented-toggle-btn.underline-tab { min-height: var(--control-size); background: none; }
 /* A finger leaves its hover behind, which would read as a filled face on the chosen one. */
 @media (hover: hover) { .segmented-toggle-btn.underline-tab:hover:not(:disabled) { background: var(--bg-hover); } }

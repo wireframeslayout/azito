@@ -38,9 +38,9 @@ function contrast(a: Rgb, b: Rgb): number {
  * The color nearest `from` on the way to `foreground` that reads on every surface (and satisfies `accept`);
  * past `foreground`, on to black or white.
  */
-function readableColor(surfaces: Rgb[], from: Rgb, foreground: Rgb, accept: (color: Rgb) => boolean = () => true): Rgb {
+function readableColor(surfaces: Rgb[], from: Rgb, foreground: Rgb, accept: (color: Rgb) => boolean = () => true, least = 4.6): Rgb {
   const minimumContrast = (color: Rgb) => Math.min(...surfaces.map(surface => contrast(color, surface)));
-  const passes = (color: Rgb) => minimumContrast(color) >= 4.6 && accept(color);
+  const passes = (color: Rgb) => minimumContrast(color) >= least && accept(color);
   const black: Rgb = [0, 0, 0], white: Rgb = [255, 255, 255];
   const start = passes(foreground) ? from : foreground;
   const target = passes(foreground) ? foreground : minimumContrast(white) > minimumContrast(black) ? white : black;
@@ -105,6 +105,17 @@ export function warningTextColor(background: string, foreground: string, accent:
   // Towards black on a light theme, as a link: more of the color's own is left, by which it is told.
   const towards: Rgb = luminance(theme.base) < 0.5 ? theme.fg : [0, 0, 0];
   return toCss(readableColor(surfaces, warningRgb, towards));
+}
+
+/** The line under the chosen tab: the accent, made to stand out 3:1 from every surface a row of tabs has. */
+export function underlineColor(background: string, foreground: string, accent: string): string | null {
+  const theme = parseTheme(background, foreground, accent), accentRgb = parseHex(accent);
+  if (!theme || !accentRgb) return null;
+  const card = mix(theme.base, theme.fg, SURFACE_MIX.card);
+  // A row at rest, and a tab with the pointer on it.
+  const surfaces = [mix(theme.base, theme.fg, SURFACE_MIX.bg), card, mix(theme.base, theme.fg, SURFACE_MIX.solid)];
+  const towards: Rgb = luminance(theme.base) < 0.5 ? theme.fg : [0, 0, 0];
+  return toCss(readableColor(surfaces, accentRgb, towards, undefined, 3.05));
 }
 
 /** A muted theme color that remains readable on floating surfaces and on hovered or selected rows. */

@@ -39,7 +39,7 @@ export function NavigableBreadcrumb({ path, onNavigate, rootLabel, navigationLab
   }
 
   return (
-    <nav aria-label={navigationLabel} className="breadcrumb-nav">
+    <nav aria-label={navigationLabel} className="breadcrumb-nav literal-text">
       {renderCrumb({ name: rootLabel, path: '' }, crumbs.length === 0)}
       {folded.length > 0 && <>
         <BreadcrumbSeparator />

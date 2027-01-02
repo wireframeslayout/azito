@@ -582,7 +582,7 @@ function KvCard({ title, children }: { title: string; children: React.ReactNode 
       padding: 'var(--space-4)',
     }}>
       <div style={{
-        fontFamily: 'var(--font-mono)',
+        fontFamily: 'var(--font-label)',
         fontSize: 'var(--font-xs)',
         letterSpacing: '.1em',
         textTransform: 'uppercase',
@@ -608,7 +608,7 @@ function KvCard({ title, children }: { title: string; children: React.ReactNode 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
     <h3 style={{
-      fontFamily: 'var(--font-mono)',
+      fontFamily: 'var(--font-label)',
       fontSize: 'var(--font-xs)',
       letterSpacing: '.12em',
       textTransform: 'uppercase',

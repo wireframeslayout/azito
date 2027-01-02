@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFrame } from '../components/frame/FrameProvider';
 import { useApi } from '../hooks/useApi';
 import { useUnitTypes } from '../hooks/useUnitTypes';
 import { LoadingState, EmptyState, ListRow, ListRowGroup, Chip, PageContainer, PageHeader, PageBody } from '../components/ui';
@@ -14,6 +15,8 @@ export default function Sidekicks({ onOpenSidekick, onCreate }: SidekicksProps) 
   const { data: sidekicks, loading, error } = useApi<SidekickMeta[]>('/sidekicks');
   const { unitTypes } = useUnitTypes();
   const { t } = useTranslation(['sidekicks', 'common']);
+  // The new screen writes names plainly; the current one keeps its face.
+  const nameFace = useFrame().frame === 'next' ? 'var(--font-label)' : 'monospace';
   const [activeTag, setActiveTag] = useState<string | null>(null);
 
   const allPhaseNames = useMemo(
@@ -135,8 +138,8 @@ export default function Sidekicks({ onOpenSidekick, onCreate }: SidekicksProps) 
                   key={`${label}-${s.name}`}
                   onClick={() => onOpenSidekick(s.name)}
                   ariaLabel={s.name}
-                  icon={<span style={{ fontSize: 'var(--font-xs)', fontWeight: 600, fontFamily: 'monospace' }}>{s.name.slice(0, 2).toUpperCase()}</span>}
-                  title={<span style={{ fontFamily: 'monospace' }}>{s.name}</span>}
+                  icon={<span style={{ fontSize: 'var(--font-xs)', fontWeight: 600, fontFamily: nameFace }}>{s.name.slice(0, 2).toUpperCase()}</span>}
+                  title={<span style={{ fontFamily: nameFace }}>{s.name}</span>}
                   description={s.description}
                   chips={
                     <>

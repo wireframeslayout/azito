@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESET_THEMES } from './presets';
-import { appTextColors, floatingTextColor, markdownLinkColor, SURFACE_MIX as mixes } from './textColors';
+import { appTextColors, floatingTextColor, markdownLinkColor, SURFACE_MIX as mixes, underlineColor } from './textColors';
 import { pickUiAccent } from '../hooks/useTerminalTheme';
 import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../styles/global.css', import.meta.url), 'utf8');
@@ -174,5 +174,17 @@ describe('markdownLinkColor', () => {
   it('uses the rendered app surface when a light palette only styles the terminal', () => {
     const accent = '#0055aa';
     expect(markdownLinkColor('#0d1117', '#e6edf3', accent)).toBe(`rgb(${rgb(accent).join(', ')})`);
+  });
+});
+
+describe('underlineColor', () => {
+  it.each(PRESET_THEMES)('$name: the line under a tab stands out 3:1 from every surface of a row of tabs', ({ palette }) => {
+    const line = channels(underlineColor(palette.background, palette.foreground, pickUiAccent(palette))!);
+    const tone = (amount: number) => blend(rgb(palette.background), rgb(palette.foreground), amount);
+    for (const surface of [tone(cssMixes.bg), tone(cssMixes.card), tone(cssMixes.solid)]) expect(ratio(line, surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps an accent that already stands out', () => {
+    expect(underlineColor('#0d1117', '#e6edf3', '#58a6ff')).toBe('rgb(88, 166, 255)');
   });
 });
