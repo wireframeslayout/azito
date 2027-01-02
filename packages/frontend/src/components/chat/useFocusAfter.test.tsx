@@ -1,9 +1,9 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useCallback, useRef } from 'react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useFocusAfter } from './useFocusAfter';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function Work({ going, there }: { going: boolean; there: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -32,6 +32,17 @@ it('leaves the focus where it was put meanwhile', async () => {
   screen.getByLabelText('elsewhere').focus();
   await later();
   screen.getByLabelText('elsewhere').blur();
+  view.rerender(<Work going={false} there />);
+  await later();
+  expect(document.body).toHaveFocus();
+});
+
+it('gives up two seconds after the end', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  const view = render(<Work going there={false} />);
+  view.rerender(<Work going={false} there={false} />);
+  await later();
+  now.mockReturnValue(3001);
   view.rerender(<Work going={false} there />);
   await later();
   expect(document.body).toHaveFocus();

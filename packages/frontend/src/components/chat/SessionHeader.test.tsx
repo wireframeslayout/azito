@@ -58,7 +58,7 @@ it('puts what it holds into the thread\'s header and menu, and keeps its heading
       <SessionHeader
         detail={{ session: { title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: null, activity: 'idle' }, conversations: [{ harnessSessionId: 'old' }] } as unknown as SessionDetail}
         shown="h" onShow={() => {}} onSettings={onSettings} onArchive={() => {}} onOpenCli={() => {}} capabilities={headlessCapabilities('chat', true)}
-        subagents={{ render: () => <button type="button">agents</button>, row: null }} messages={null} messagingItem={null} menuRef={{ current: null }} threadTitle="Plan"
+        subagents={{ render: () => <button type="button">agents</button>, open: false, close: () => {}, row: null }} messages={null} messagingItem={null} menuRef={{ current: null }} threadTitle="Plan"
       />
     </ThreadHeaderSlotContext.Provider>,
   );
@@ -193,8 +193,11 @@ it('does not take a press on one conversation\'s button for another\'s that came
   buttons.remove();
 });
 
-const panel = (label: string, count: number, open: () => void) => ({
+const panel = (label: string, count: number, open: () => void, more: { open?: boolean; close?: () => void } = {}) => ({
   render: (anchor?: object) => (anchor ? null : <button type="button">{label}</button>),
+  open: false,
+  close: () => {},
+  ...more,
   row: { label, count, alert: false, open },
 });
 
@@ -259,4 +262,29 @@ it('takes the focus to the thread\'s menu also when the row it stood in left the
   await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
   expect(thread.querySelector('button')).toHaveFocus();
   thread.remove();
+});
+
+it.each([
+  ['an open panel', true],
+  ['the focus on its button', false],
+])('takes the focus to "…" when the row gets too narrow with %s', async (_, isOpen) => {
+  const buttons = place();
+  const close = vi.fn();
+  const [menuRef, subagents] = [{ current: null }, panel('Subagents 1', 1, () => {}, { open: isOpen, close })];
+  const heading = (compact: boolean) => (
+    <ThreadHeaderSlotContext.Provider value={{ active: true, compact, buttons, press: NO_GUARD, menu: { current: null }, setMenuItems: null }}>
+      <SessionHeader
+        detail={{ session: { id: 1, title: 'Plan', number: 34, harnessSessionId: 'h', archivedAt: null, activity: 'idle', lastTurn: null, problem: null }, conversations: [] } as unknown as SessionDetail}
+        shown="h" onShow={() => {}} onSettings={() => {}} onArchive={() => {}} capabilities={headlessCapabilities('chat', true)}
+        subagents={subagents} messages={null} messagingItem={null} menuRef={menuRef} threadTitle="Thread"
+      />
+    </ThreadHeaderSlotContext.Provider>
+  );
+  const view = render(heading(false));
+  if (!isOpen) screen.getByRole('button', { name: 'Subagents 1' }).focus();
+  view.rerender(heading(true));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+  expect(close).toHaveBeenCalledTimes(isOpen ? 1 : 0);
+  expect(screen.getByRole('button', { name: new RegExp(`^${i18n.t('chat:menu')}`) })).toHaveFocus();
+  buttons.remove();
 });

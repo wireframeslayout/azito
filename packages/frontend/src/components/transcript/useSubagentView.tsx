@@ -56,6 +56,8 @@ export function useSubagentView({ subagents, sourceFor, composer, waiting, isVis
         agents={agents} selected={selectedId} onSelect={select} error={error} onRetry={refresh}
       />
     ),
+    open: asked,
+    close: () => setAsked(false),
     row: agents.length > 0 || error !== null
       ? { label: subagentsLabel(t, agents.length, error !== null), count: agents.length, alert: error !== null, open: () => setAsked(true) }
       : null,

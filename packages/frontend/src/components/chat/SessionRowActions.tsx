@@ -25,9 +25,19 @@ interface SessionRowActionsProps {
   home: () => HTMLElement | null;
 }
 
-/** One button's place: it says whose it is, is taken only as what was pressed, and does not take the focus away with it. */
-function Place({ press, home, children }: { press: string; home: SessionRowActionsProps['home']; children: ReactNode }) {
+/**
+ * One button's place: it says whose it is, is taken only as what was pressed, and does not take the focus away with it. A
+ * panel open under it is closed as the place is taken down.
+ */
+function Place({ press, home, panel, children }: {
+  press: string;
+  home: SessionRowActionsProps['home'];
+  panel?: HeadingPanel;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
+  const latest = useRef(panel);
+  latest.current = panel;
   useLayoutEffect(() => {
     const element = ref.current!;
     // Remembered, not read at the end: the row may leave the page, focus and all, before this is taken down.
@@ -40,8 +50,10 @@ function Place({ press, home, children }: { press: string; home: SessionRowActio
     return () => {
       element.removeEventListener('focusin', took);
       element.removeEventListener('focusout', left);
+      const open = latest.current?.open === true;
+      if (open) latest.current!.close();
       // Moved once what takes its place is there.
-      if (held) setTimeout(() => { if (document.activeElement === document.body) home()?.focus(); });
+      if (held || open) setTimeout(() => { if (document.activeElement === document.body) home()?.focus(); });
     };
   }, [home]);
   return <span ref={ref} className="thread-slot-item" data-press={press}>{children}</span>;
@@ -76,7 +88,10 @@ export default function SessionRowActions({ session, press, showsState, earlier,
         </Button>
       ))}
       {panels.map((panel, index) => panel && (
-        <Place key={index} press={pressValue(`panel${index}`, String(session.id))} home={home}>{panel.render(tight ? anchor : undefined)}</Place>
+        // Made anew where its button comes or goes, as it is where the row moves.
+        <Place key={`${index}-${tight}`} press={pressValue(`panel${index}`, String(session.id))} home={home} panel={panel}>
+          {panel.render(tight ? anchor : undefined)}
+        </Place>
       ))}
       {item('cli', onOpenCli && <Button size="sm" aria-label={`${t('cli.open')}: ${name}`} onClick={onOpenCli}>{t('cli.open')}</Button>)}
       {item('menu', menu && (

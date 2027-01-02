@@ -19,13 +19,13 @@ interface SubagentMenuProps extends SubagentListProps {
   anchorRef?: RefObject<HTMLButtonElement | null>;
 }
 
-/** The button of a chat's heading that holds its subagents: a panel under it, or a sheet on a phone. Nothing where there are none. */
 /** The button's words; with no list read yet the number is not known. */
 export function subagentsLabel(t: TFunction, count: number, failed: boolean): string {
   const label = count === 0 ? t('transcript:subagents.title') : t('transcript:subagents.button', { count });
   return failed ? t('transcript:subagents.buttonWithError', { label }) : label;
 }
 
+/** The button of a chat's heading that holds its subagents: a panel under it, or a sheet on a phone. Nothing where there are none. */
 export default function SubagentMenu({ buttonRef, asked, onAsk, anchorRef, onSelect, ...list }: SubagentMenuProps) {
   const { t } = useTranslation('transcript');
   const mobile = useIsMobile();

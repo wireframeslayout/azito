@@ -160,6 +160,8 @@ export function useMessagingView({ number: asked, changeSignal, restart, menuRef
         }}
       />
     ),
+    open,
+    close: () => onOpenChange(false),
     row: { label: t('messaging.button', { count: messageCount(data) }), count: messageCount(data), alert: false, open: () => onOpenChange(true) },
   } : null;
 

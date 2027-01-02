@@ -147,9 +147,8 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, showsSt
   const menuRef = useRef<HTMLDivElement>(null);
   // The "…" of the conversation, or of its thread where that holds the rows: where the focus goes when what had it is gone.
   const focusHome = useCallback(() => menuRef.current?.querySelector('button') ?? null, []);
-  // Asking back from the CLI takes away the button that was pressed.
-  useFocusAfter(handoff.busy, focusHome);
-  useFocusAfter(inCli, focusHome);
+  // Asking back from the CLI takes away the button that was pressed. Only for one asked here: a CLI ended elsewhere moves nothing.
+  useFocusAfter(handoff.returning, focusHome);
   const messaging = useMessagingView({ number: formatWindowId(session.number), changeSignal: feed.entries.at(-1)?.uuid ?? null, menuRef });
   const fork = useFork(session.id);
   const forkView = useForkView({

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -13,6 +13,22 @@ import type { ChatSession } from './sessionTypes';
 /** Refusals of these two operations whose next step differs from what the same code means when sending. */
 const OWN_WORDING = new Set(['busy', 'background_running', 'waiting_input']);
 
+/**
+ * The conversations a "back to chat" pressed on this screen is under way for. Shared: it is pressed at a CLI window's button
+ * too, and the conversation's own view is the one to know of it.
+ */
+const returningIds = new Set<number>();
+const returningListeners = new Set<() => void>();
+const setReturning = (id: number, returning: boolean) => {
+  if (returning) returningIds.add(id);
+  else returningIds.delete(id);
+  for (const listener of returningListeners) listener();
+};
+const subscribeReturning = (listener: () => void) => {
+  returningListeners.add(listener);
+  return () => { returningListeners.delete(listener); };
+};
+
 /** "Open in CLI" and "back to chat": only one of the two writes to a conversation at a time. */
 export function useHandoff(session: ChatSession, refresh: () => void, onBack?: () => void) {
   const { t } = useTranslation('chat');
@@ -20,6 +36,7 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
   const { openTerminal } = useCrossProjectNavigation();
   const confirmStopped = useConfirmStopped(session.id);
   const [busy, setBusy] = useState(false);
+  const returning = useSyncExternalStore(subscribeReturning, () => returningIds.has(session.id));
   /** Stays until it is closed or something is tried again: each one asks for something to be done. `showCli`: in the CLI window. */
   const [refusal, setRefusal] = useState<{ text: string; processes: string[]; showCli: boolean } | null>(null);
   /**
@@ -107,15 +124,21 @@ export function useHandoff(session: ChatSession, refresh: () => void, onBack?: (
     await goBack(conversation, refusal.running);
   };
 
+  const goingBack = (conversation?: 'terminal' | 'chat') => once(async () => {
+    setReturning(session.id, true);
+    await goBack(conversation).finally(() => setReturning(session.id, false));
+  });
+
   return {
     serverName: session.serverName,
     busy,
+    returning,
     choosing,
     refusal,
     dismiss: () => setRefusal(null),
     openCli,
-    backToChat: () => once(() => goBack()),
-    choose: (conversation: 'terminal' | 'chat') => { setChoosing(null); return once(() => goBack(conversation)); },
+    backToChat: () => goingBack(),
+    choose: (conversation: 'terminal' | 'chat') => { setChoosing(null); return goingBack(conversation); },
     cancelChoice: () => setChoosing(null),
   };
 }

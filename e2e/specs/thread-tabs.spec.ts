@@ -1,7 +1,7 @@
 // The tabs and panes inside a thread of the new screen: a conversation beside the conversations, kept across a reload,
 // dragged between panes, and nothing of a hidden thread seen through the one in front.
 import path from 'node:path';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { startChatHub, type ChatHub } from '../fixtures/chatHub';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 15_000 });
@@ -29,6 +29,18 @@ async function thread(page: Page, title: string): Promise<number> {
 async function openRight(page: Page): Promise<void> {
   await page.locator('.thread-header').filter({ visible: true }).getByRole('button', { name: 'スレッドのメニュー' }).click();
   await page.getByRole('menuitem', { name: '右に開く' }).click();
+}
+
+/** Another screen of the same browser adds a conversation to the thread. */
+async function addElsewhere(context: BrowserContext, id: number, text: string): Promise<void> {
+  const other = await context.newPage();
+  await other.goto(`${hub.harness.baseUrl}/?thread=${id}`);
+  await other.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).click();
+  await other.getByRole('menuitem', { name: 'サブチャット' }).click();
+  await other.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill(text);
+  await other.getByRole('button', { name: '開始' }).click();
+  await expect(other.getByText('done', { exact: true }).filter({ visible: true })).not.toHaveCount(0);
+  await other.close();
 }
 
 test('tabs inside a thread are split, dragged, brought back and hidden with their thread', async ({ page }) => {
@@ -151,6 +163,33 @@ for (const [language, large] of [['ja', false], ['en', false], ['ja', true], ['e
   });
 }
 
+test('an open list of messages is closed when its button\'s row moves, and opens and closes as before', async ({ page, context }) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await hub.harness.api('/sessions/trust', { method: 'POST', body: JSON.stringify({ projectId: hub.projectId, serverName: 'local', path: hub.projectDir }) });
+  await context.addInitScript(([token]) => {
+    sessionStorage.setItem('azito_ui_token', token);
+    localStorage.setItem('azito-language', 'ja');
+    localStorage.setItem('azito.workspaceFrame', 'next');
+  }, [hub.harness.uiToken]);
+  const id = await thread(page, '面');
+  const { conversationList } = await hub.harness.api<{ conversationList: { number: number }[] }>(`/threads/${id}`);
+  await hub.enableMessaging(conversationList[0].number);
+  await page.reload();
+  const messages = page.getByRole('button', { name: /^連絡 \d+ 件$/ }).filter({ visible: true });
+  const list = page.locator('.messages-panel');
+  await messages.click();
+  await expect(list).toBeVisible();
+  await addElsewhere(context, id, '面を開いている間の会話');
+  await expect(page.locator('.thread-conversations').filter({ visible: true })).toHaveCount(1);
+  await expect(list).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^チャットの操作/ }).filter({ visible: true })).toBeFocused();
+  await messages.click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+});
+
 test('the focus comes back to the conversation\'s "…" when what had it is gone: a dialog over a row that moved, and back from the CLI', async ({ page, context }) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -168,24 +207,29 @@ test('the focus comes back to the conversation\'s "…" when what had it is gone
   await page.getByRole('menuitem', { name: '設定' }).click();
   const settings = page.getByRole('dialog', { name: '設定' });
   await expect(settings).toBeVisible();
-  const other = await context.newPage();
-  await other.goto(`${hub.harness.baseUrl}/?thread=${id}`);
-  await other.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).click();
-  await other.getByRole('menuitem', { name: 'サブチャット' }).click();
-  await other.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true }).fill('別の画面の会話');
-  await other.getByRole('button', { name: '開始' }).click();
-  await expect(other.getByText('done', { exact: true }).filter({ visible: true })).not.toHaveCount(0);
-  await other.close();
+  await addElsewhere(context, id, '別の画面の会話');
   await expect(page.locator('.thread-conversations').filter({ visible: true })).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
   await expect(more).toBeFocused();
 
-  // To the CLI, and back from the chat's side: the question about what still runs is the last step.
+  // To the CLI. Asked back at the conversation's own input and given up: the focus is not left on nothing.
   await page.getByRole('button', { name: /^CLI で開く/ }).filter({ visible: true }).click();
   await expect.poll(async () => (await hub.harness.tmux(['list-windows', '-a', '-F', '#{window_name}'])).stdout).toContain('g2-chat-');
-  await expect(page.getByRole('tab', { name: /戻り先の発言/ })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: '戻り先', exact: true }).click();
+  const cli = page.getByRole('tab', { name: '戻り先の発言', exact: true });
+  await expect(cli).toHaveAttribute('aria-selected', 'true');
+  // The window that is starting may come to the front once more.
+  await expect(async () => {
+    await page.getByRole('tab', { name: '戻り先', exact: true }).click();
+    await expect(page.getByText('CLI で使用中です。チャットは閲覧のみです。')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await page.locator('.thread-view').getByRole('button', { name: 'チャットに戻る' }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: 'このチャットの会話' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'キャンセル' }).click();
+  await expect(more).toBeFocused();
+
+  // Asked at the CLI window's button, which leads back to the conversation.
+  await cli.click();
   await page.getByRole('button', { name: 'チャットに戻る' }).filter({ visible: true }).click();
   await page.getByRole('button', { name: 'このチャットの会話' }).click();
   await page.getByRole('button', { name: '終了して戻る' }).click();
