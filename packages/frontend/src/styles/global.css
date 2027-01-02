@@ -1350,7 +1350,7 @@ input[aria-invalid="true"]:focus-visible { outline-color: var(--danger) !importa
   .azt-settings-row:hover, .hf-card:hover, .chat-request-code, .option-row-choice.is-operable:hover,
   input:hover, input:focus, select:hover, select:focus, textarea:hover, textarea:focus,
   button.chat-new-chip:hover, button.chat-new-chip[aria-expanded="true"], .chat-new-choice:hover, .chat-new-choice select option, .chat-new-choice.is-warning,
-  .chat-status-button:hover, .chat-status-rest:hover, .chat-status-rest:active, .media-chip:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
+  .chat-status-button:hover, .chat-status-rest:hover, .chat-status-rest:active, .media-chip:hover:not(:disabled), .thread-mark:hover:not(:disabled), .thread-tool:hover:not(:disabled), .thread-tool[aria-expanded="true"], .thread-send, .thread-send:hover:not(:disabled),
   .workflow-option:has(:checked),
   .automation-check:has(:checked),
   .btn, .icon-btn:hover, .file-pick-btn:hover, .file-pick-btn:active, .kbd-key, .toolbar-btn[aria-expanded="true"],

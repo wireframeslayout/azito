@@ -33,6 +33,8 @@ import { useShownConversation } from './useShownConversation';
 import { useOfferedActions } from './useOfferedActions';
 import { useShownActions } from './useShownActions';
 import { useShownRun } from './useShownRun';
+import { ThreadMarksContext } from '../chat/marks/threadMarksContext';
+import { useThreadMarks } from './useThreadMarks';
 import { useThreadArchive } from './useThreadArchive';
 import { useThreadCompose } from './useThreadCompose';
 import { useThreadDetail } from './useThreadDetail';
@@ -127,6 +129,7 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
     canAdd,
   });
   useShownRun({ thread: data, tabs, sessionId, showRun, onRunShown, isVisible });
+  const marks = useThreadMarks({ threadId, isVisible, readOnly, archived, tabs });
   useShownActions({ threadId, isRead: !!data, tabs, showActions, onActionsShown });
   useOfferedActions({ threadId, tabs, conversation: compose.front ? null : shown, isReady: !!data && isVisible && !gone, root });
   // The header has "back". Before it is drawn, and where the thread cannot be shown, a narrow screen draws a bar with it.
@@ -266,7 +269,9 @@ function Thread({ threadId, sessionId, showRun, onRunShown, showActions, onActio
         </div>
       )}
       <ThreadActivityContext.Provider value={activity}>
+      <ThreadMarksContext.Provider value={marks}>
         <ThreadPanes thread={data} gone={gone} refresh={refresh} tabs={tabs} isVisible={isVisible} canAdd={canAdd} renderChat={chat} buttonsRef={setButtons} />
+      </ThreadMarksContext.Provider>
       </ThreadActivityContext.Provider>
     </div>
   );

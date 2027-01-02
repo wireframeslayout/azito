@@ -386,5 +386,34 @@
       "other_window_unreadable": "{{window}} で何が動いているか分かりません。少し待って、もう一度移してください。"
     },
     "conversation": "移す会話"
+  },
+  "marks": {
+    "failed": "会話の中の印を読み込めませんでした",
+    "confirm": {
+      "asked": "確認を出しました",
+      "askedMany": "確認を {{count}} 件出しました",
+      "part": "確認を {{count}} 件出しました・残り {{left}}",
+      "done": "確認は済みました",
+      "doneMany": "確認は済みました",
+      "withdrawn": "確認は取り下げました",
+      "withdrawnMany": "確認は取り下げました"
+    },
+    "todo": {
+      "asked": "ToDo を出しました",
+      "askedMany": "ToDo を {{count}} 件出しました",
+      "part": "ToDo を {{count}} 件出しました・残り {{left}}",
+      "done": "ToDo は済みました",
+      "doneMany": "ToDo は済みました",
+      "withdrawn": "ToDo は取り下げました",
+      "withdrawnMany": "ToDo は取り下げました"
+    },
+    "subthread": {
+      "made_one": "サブスレッド {{count}} 件",
+      "made_other": "サブスレッド {{count}} 件",
+      "archived_one": "サブスレッド {{count}} 件・アーカイブ済み",
+      "archived_other": "サブスレッド {{count}} 件・アーカイブ済み",
+      "choose": "開くサブスレッドを選ぶ",
+      "archivedItem": "{{name}}（アーカイブ済み）"
+    }
   }
 }

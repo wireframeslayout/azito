@@ -386,5 +386,34 @@
       "other_window_unreadable": "What runs in {{window}} cannot be told. Wait a moment, then move again."
     },
     "conversation": "Conversation to move"
+  },
+  "marks": {
+    "failed": "Could not read the marks of this conversation",
+    "confirm": {
+      "asked": "Asked for a confirmation",
+      "askedMany": "Asked for {{count}} confirmations",
+      "part": "Asked for {{count}} confirmations, {{left}} left",
+      "done": "Confirmation settled",
+      "doneMany": "Confirmations settled",
+      "withdrawn": "Confirmation withdrawn",
+      "withdrawnMany": "Confirmations withdrawn"
+    },
+    "todo": {
+      "asked": "Added a to-do",
+      "askedMany": "Added {{count}} to-dos",
+      "part": "Added {{count}} to-dos, {{left}} left",
+      "done": "To-do settled",
+      "doneMany": "To-dos settled",
+      "withdrawn": "To-do withdrawn",
+      "withdrawnMany": "To-dos withdrawn"
+    },
+    "subthread": {
+      "made_one": "{{count}} subthread",
+      "made_other": "{{count}} subthreads",
+      "archived_one": "{{count}} subthread, archived",
+      "archived_other": "{{count}} subthreads, archived",
+      "choose": "Choose a subthread to open",
+      "archivedItem": "{{name}} (archived)"
+    }
   }
 }

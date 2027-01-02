@@ -5,7 +5,7 @@ import { applyMigrations, type SqliteDatabase } from '../../../shared/db/Databas
 import type { Principal } from '../../../shared/auth/Principal';
 import { NotificationBus } from '../../notifications/NotificationBus';
 import { SqliteSessionRepository } from '../../sessions/SqliteSessionRepository';
-import { ConversationThreadTools } from '../ConversationThreadTools';
+import { ConversationThreadTools, type ConversationThreadToolsDeps } from '../ConversationThreadTools';
 import { SqliteThreadRepository } from '../SqliteThreadRepository';
 import { SqliteThreadMarkRepository } from './SqliteThreadMarkRepository';
 import routes from './routes';
@@ -33,12 +33,14 @@ function setup() {
   });
   void app.register(routes, { threadRepo: threads, markRepo: new SqliteThreadMarkRepository(db as SqliteDatabase) });
   const sessions = new SqliteSessionRepository(db as SqliteDatabase);
-  const tools = new ConversationThreadTools({
-    findSession: (id) => sessions.find(id),
+  // `createSubthread` asks nothing of the rest.
+  const deps = {
+    findSession: (id: number) => sessions.find(id),
     threads,
-    archive: { underParent: async (_id, work) => work() },
+    archive: { underParent: async <T>(_id: number, work: () => T) => work() },
     notificationBus: new NotificationBus(),
-  } as unknown as ConstructorParameters<typeof ConversationThreadTools>[0]);
+  };
+  const tools = new ConversationThreadTools(deps as unknown as ConversationThreadToolsDeps);
   opened.push({ db, app });
   const read = async () => (await app.inject({ method: 'GET', url: `/api/threads/${threadId}/marks` })).json();
   return { db, app, threads, threadId, sessionId, tools, read, caller: { sessionId, isCurrent: () => true } };

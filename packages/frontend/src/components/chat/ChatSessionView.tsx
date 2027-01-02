@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatWindowId, stripReferenceBlock } from '@azito/shared';
 import { useTranslation } from 'react-i18next';
 import { callApiWithStatus } from '../../api/contractClient';
@@ -45,6 +45,8 @@ import { watchChat } from '../../lib/watchedChats';
 import { waitingTurns, withoutWaiting } from './waitingTurns';
 import { placeMessages, replaceNotices } from '../messages/inline/placeMessages';
 import { useInlineMessages } from '../messages/inline/useInlineMessages';
+import { ThreadMarksContext } from './marks/threadMarksContext';
+import { useMarkedEntries } from './marks/useMarkedEntries';
 
 /** Why a conversation's text cannot be read. */
 const WORDED_FAILURES: ReadonlySet<string> = new Set([
@@ -158,7 +160,9 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
     () => withoutWaiting(forkView.entries, earlier === null ? waitingTurns(detail.turns) : []),
     [forkView.entries, detail.turns, earlier],
   );
-  const entries = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
+  const withMessages = useMemo(() => placeMessages(recorded, messages, { closed: earlier !== null }), [recorded, messages, earlier]);
+  const threadMarks = useContext(ThreadMarksContext);
+  const entries = useMarkedEntries(withMessages, threadMarks?.marks ?? null, session.id, { closed: earlier !== null, running });
   const shownInherited = useMemo(() => inherited && replaceNotices(inherited, messages), [inherited, messages]);
   const shownFork = forkView.fork?.folded && shownInherited
     ? { ...forkView.fork, folded: { ...forkView.fork.folded, entries: shownInherited } }
@@ -265,6 +269,11 @@ function Conversation({ detail, refresh, onOpen, isVisible, threadTitle, inPlace
           notice={(
             <>
               <HandoffRefusal handoff={handoff} />
+              {threadMarks?.error && (
+                <div className="chat-refusal">
+                  <Notice tone="warning" sub={threadMarks.error.error} action={<Button size="sm" onClick={threadMarks.retry}>{t('retry')}</Button>}>{t('marks.failed')}</Notice>
+                </div>
+              )}
               {!inCli && !session.archivedAt && <SessionSchedules session={session} stop={stopSchedules} />}
               {/* What is on screen stays; only what follows it cannot be read. */}
               {failureText && !feed.loading && !feed.error && !feed.notFound && (

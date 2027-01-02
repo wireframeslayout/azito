@@ -10,6 +10,7 @@ import BubbleEntry from './styles/BubbleEntry';
 import ReplyActions, { type ReplyActionsModel } from './ReplyActions';
 import { InsertedRow } from './styles/InsertedRow';
 import { MessageRow } from '../messages/inline/MessageRow';
+import EntryMarks from '../chat/marks/MarkRow';
 import SendingBubble, { type ProvisionalMessage } from './SendingBubble';
 import { dateKeyOf, formatDateSeparator } from './transcriptFormat';
 import type { TranscriptEntry } from './transcriptTypes';
@@ -407,6 +408,8 @@ function renderDays(entries: TranscriptEntry[], language: string, agentLabel: st
         // The last line of the reply the group ends with: what `/fork` takes too.
         const reply = replyActions && [...group.entries].reverse().find((entry) => entry.turnEnd);
         const [first] = group.entries;
+        // Small, and with a menu of its own: not under `content-visibility`, which would keep room for it and clip.
+        if (first.threadMarks) return <EntryMarks key={first.uuid} ids={first.threadMarks} />;
         const body = first.conversationMessage ? <MessageRow entry={{ ...first, conversationMessage: first.conversationMessage }} />
           : isInserted(first) ? <InsertedRow entry={first} />
             : <BubbleEntry group={group} prevTimestamp={prevTimestamp} agentLabel={agentLabel} mediaMatches={mediaMatches} />;
