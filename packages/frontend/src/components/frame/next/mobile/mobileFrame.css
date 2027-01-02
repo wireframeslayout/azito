@@ -3,10 +3,11 @@
   background: var(--bg); visibility: hidden; pointer-events: none;
 }
 .next-mobile-list.is-shown { visibility: visible; pointer-events: auto; }
-.next-mobile-list-head { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4); }
+.next-mobile-list-head { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) 0 var(--space-5); }
 .next-mobile-list-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--font-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .next-mobile-list-head .icon-btn { padding: 0; border: none; color: var(--text-dim); cursor: pointer; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: var(--touch-target); height: var(--touch-target); }
 .next-mobile-list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-2); }
+.next-mobile-list-scroll .thread-list { padding-top: 0; }
 /* Never more than half: the threads stay in sight. */
 .next-mobile-list-pinned { display: flex; flex-shrink: 0; flex-direction: column; max-height: 50%; min-height: 0; }
 
