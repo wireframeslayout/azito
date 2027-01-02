@@ -30,6 +30,8 @@ interface UpdateArgs {
   tarballUrl: string;
   sha256sumsUrl: string;
   oldVersion: string;
+  /** When the hub started this run, as it wrote it in the record. Absent from a hub of v0.15.0-rc.4 or earlier: this run says its own. */
+  startedAt?: string;
   serviceManager: AnyServiceManagerKind;
   /** A file holding the GitHub token (Windows: a task cannot carry an environment variable, and a command line is no place for a secret). Read, then deleted. */
   tokenFile?: string;
@@ -52,6 +54,7 @@ function parseArgs(argv: string[]): UpdateArgs {
       case '--tarball-url': args.tarballUrl = argv[++i]; break;
       case '--sha256sums-url': args.sha256sumsUrl = argv[++i]; break;
       case '--old-version': args.oldVersion = argv[++i]; break;
+      case '--started-at': args.startedAt = argv[++i]; break;
       case '--token-file': args.tokenFile = argv[++i]; break;
       case '--health-url': args.healthUrl = argv[++i]; break;
       case '--service-manager': args.serviceManager = parseServiceManager(argv[++i]); break;
@@ -149,7 +152,7 @@ export async function runUpdate(argv: string[], host: HostEnv, secretFileGuard: 
     step: 'download',
     fromVersion: args.oldVersion,
     toVersion: args.version,
-    startedAt: new Date().toISOString(),
+    startedAt: args.startedAt ?? new Date().toISOString(),
     steps: [],
   };
 

@@ -341,7 +341,7 @@ export class SystemUpdateService {
     this.stateManager.appendLog(`Update started: ${currentVersion} -> ${target.version}`);
 
     try {
-      await this.launchUpdateScript(target, currentVersion);
+      await this.launchUpdateScript(target, currentVersion, initialState.startedAt);
     } catch (err) {
       const message = (err as Error).message;
       this.stateManager.write({ ...initialState, status: 'failed', error: message, completedAt: new Date().toISOString() });
@@ -543,9 +543,9 @@ export class SystemUpdateService {
     };
   }
 
-  private async launchUpdateScript(target: UpdateTarget, oldVersion: string): Promise<void> {
+  private async launchUpdateScript(target: UpdateTarget, oldVersion: string, startedAt: string): Promise<void> {
     if (this.deployModeDetector.detect() === 'taskscheduler') {
-      await this.launchWindowsUpdate(target, oldVersion);
+      await this.launchWindowsUpdate(target, oldVersion, startedAt);
       return;
     }
     const manager = this.deployModeDetector.serviceManager();
@@ -562,6 +562,8 @@ export class SystemUpdateService {
       '--tarball-url', target.tarballUrl,
       '--sha256sums-url', target.sha256sumsUrl,
       '--old-version', oldVersion,
+      // One start for one run: the screen tells runs apart by it.
+      '--started-at', startedAt,
       '--service-manager', manager,
     ];
 
@@ -600,7 +602,7 @@ export class SystemUpdateService {
    * with the hub's task when the update stops it. It runs the CURRENT version's node.exe and bundle (the new one is not extracted yet), gets
    * the bind address and port as the health URL (a task has no environment), and the token in an owner-only file.
    */
-  private async launchWindowsUpdate(target: UpdateTarget, oldVersion: string): Promise<void> {
+  private async launchWindowsUpdate(target: UpdateTarget, oldVersion: string, startedAt: string): Promise<void> {
     const windows = this.options.windowsUpdate;
     if (!windows) throw new Error('this hub was started without the means to launch a Windows update');
     const { hubDir, bundlePath } = resolveHubInstallPaths(this.host);
@@ -613,6 +615,7 @@ export class SystemUpdateService {
       '--tarball-url', target.tarballUrl,
       '--sha256sums-url', target.sha256sumsUrl,
       '--old-version', oldVersion,
+      '--started-at', startedAt,
       '--service-manager', 'taskscheduler',
       '--health-url', healthUrlOf(process.env.AZITO_BIND || '127.0.0.1', process.env.PORT || '3001'),
       ...(token !== undefined ? ['--token-file', tokenFile] : []),
