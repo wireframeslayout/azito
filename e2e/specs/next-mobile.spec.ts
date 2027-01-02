@@ -21,6 +21,8 @@ const list = (page: Page) => page.getByRole('region', { name: 'スレッドの�
 const row = (page: Page, name: string) => list(page).getByRole('treeitem', { name: new RegExp(name) });
 // The one tab of a phone has no row: the thread's heading says which thread is shown.
 const threadHeading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name: new RegExp(name) });
+const listScroll = (page: Page) => list(page).locator('.next-mobile-list-scroll');
+const threadBack = (page: Page) => page.locator('.thread-header').filter({ visible: true }).getByRole('button', { name: '戻る', exact: true });
 const overflows = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 const shot = async (page: Page, name: string) => {
   if (!process.env.SHOTS_DIR) return;
@@ -67,32 +69,34 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
 
   // The list has the whole screen, and more threads than fit on it.
   await expect(row(page, '見本の仕事 01')).toBeAttached();
-  await list(page).evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await listScroll(page).evaluate((element) => { element.scrollTop = element.scrollHeight; });
   // Where the list is when the row is pressed (pressing may scroll it to the row).
   await row(page, '見本の仕事 03').tap({ trial: true });
-  const scrolled = await list(page).evaluate((element) => element.scrollTop);
+  const scrolled = await listScroll(page).evaluate((element) => element.scrollTop);
   expect(scrolled).toBeGreaterThan(0);
   await row(page, '見本の仕事 03').tap();
   await expect(list(page)).toBeHidden();
   await expect(threadHeading(page, '見本の仕事 03')).toBeVisible();
-  await expect(place(page, 'スレッド')).toHaveAttribute('aria-current', 'page');
+  // Inside a thread the bottom menu is gone, and "‹" leads back.
+  await expect(bottom(page)).toBeHidden();
 
-  // With the keyboard open the menu is gone, and what is being written in sits on the keyboard.
+  // What is being written in sits on the keyboard.
   const field = page.getByRole('textbox', { name: '最初の発言' }).filter({ visible: true });
   await field.fill('見本の書きかけ');
   await keyboard(page, true);
   await expect(bottom(page)).toBeHidden();
   await expect.poll(() => bottomOf(page, field)).toBeLessThanOrEqual(ABOVE_KEYBOARD);
   await keyboard(page, false);
-  await expect(bottom(page)).toBeVisible();
   await shot(page, '390-thread');
 
-  await place(page, 'スレッド').tap();
+  await threadBack(page).tap();
   await expect(list(page)).toBeVisible();
-  expect(await list(page).evaluate((element) => element.scrollTop)).toBe(scrolled);
+  expect(await listScroll(page).evaluate((element) => element.scrollTop)).toBe(scrolled);
 
   await place(page, 'アクション').tap();
-  await expect(page.getByRole('tab', { name: 'アクション' })).toHaveAttribute('aria-selected', 'true');
+  // The place of the bottom menu has no row of tabs and no "‹".
+  await expect(page.getByRole('heading', { level: 2, name: /^アクション/ })).toBeVisible();
+  await expect(page.locator('.mobile-back-bar')).toHaveCount(0);
   await expect(place(page, 'アクション')).toHaveAttribute('aria-current', 'page');
 
   await place(page, '新規').tap();
@@ -113,6 +117,8 @@ test('goes between the list, a thread, the actions and a new thread, at 390px', 
 
   // Widened and narrowed again: what was open and written is there.
   await row(page, '見本の仕事 03').tap();
+  await expect(threadHeading(page, '見本の仕事 03')).toBeVisible();
+  await threadBack(page).tap();
   await place(page, '新規').tap();
   await page.setViewportSize({ width: 1280, height: 780 });
   await expect(bottom(page)).toHaveCount(0);
@@ -128,23 +134,23 @@ test('closes the sheets with "back", those of a thread too', async ({ browser })
   await thread('シートを開く仕事');
   const { context, page } = await phone(browser);
   await page.goto(hub.harness.baseUrl);
-  await row(page, 'シートを開く仕事').tap();
-
   await place(page, 'メニュー').tap();
   const menu = page.getByRole('dialog', { name: 'メニュー' });
   await expect(menu).toBeVisible();
   await shot(page, '390-menu');
   await page.goBack();
   await expect(menu).toBeHidden();
-  await expect(list(page)).toBeHidden();
+  await expect(list(page)).toBeVisible();
 
   await place(page, 'メニュー').tap();
   await menu.getByRole('button', { name: '設定', exact: true }).tap();
   await expect(page).toHaveURL(/\/settings\//);
   await page.goBack();
   await expect(menu).toBeHidden();
-  await expect(threadHeading(page, 'シートを開く仕事')).toBeVisible();
+  await expect(list(page)).toBeVisible();
 
+  await row(page, 'シートを開く仕事').tap();
+  await expect(threadHeading(page, 'シートを開く仕事')).toBeVisible();
   // The "+" of the thread is open: "back" closes it, and nothing else changes.
   await page.getByRole('button', { name: 'タブを追加' }).filter({ visible: true }).tap();
   const plus = page.getByRole('dialog', { name: 'タブを追加' });
@@ -168,7 +174,11 @@ test('has its five places at 320px and on a phone on its side, and keeps a toast
     await shot(page, `${viewport.width}-list`);
   }
   await page.setViewportSize({ width: 320, height: 640 });
-  await row(page, '幅の狭い仕事').locator('.thread-row-more').tap();
+  const held = (await row(page, '幅の狭い仕事').boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: held.x + 40, y: held.y + held.height / 2 }] });
+  await page.waitForTimeout(700);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.getByRole('button', { name: 'リンクをコピー' }).tap();
   const toast = page.getByText('リンクをコピーしました');
   await expect(toast).toBeVisible();

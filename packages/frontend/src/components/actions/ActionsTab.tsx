@@ -11,6 +11,7 @@ import ActionListNotices, { UnavailableNotice } from './ActionListNotices';
 import ClosedActions from './ClosedActions';
 import { itemKey, type WaitingRead } from './actionTypes';
 import DetailPane from './detail/DetailPane';
+import { restoreScroll } from './restoreScroll';
 import { useDetailSelection } from './detail/useDetailSelection';
 import { buildGroups, inThread, isSelected, nextKey, type ListKind } from './listModel';
 import { createRowCursor } from './rowCursor';
@@ -128,9 +129,7 @@ function ActionList({ list, threadId, isVisible }: ActionsTabProps & { list: Wai
   const selection = useDetailSelection(store, split, { list: threadId === undefined ? 'actions' : `actions:${threadId}`, isVisible, restore });
   // A list that is put away forgets how far down it was: that is kept here, for whichever of its parts scrolls.
   const places = useRef(new Map<Element, number>());
-  useLayoutEffect(() => {
-    if (!selection.covering) places.current.forEach((top, element) => { element.scrollTop = top; });
-  }, [selection.covering]);
+  useLayoutEffect(() => (selection.covering ? undefined : restoreScroll([...places.current])), [selection.covering]);
   const unavailable = useSteadyNotice(list.unavailable.join(','), scroll, top, still);
   const guard = usePressGuard(useCallback((key: string) => {
     const kind = mode === 'todo' ? 'pressAgain' : 'pressedChanged';

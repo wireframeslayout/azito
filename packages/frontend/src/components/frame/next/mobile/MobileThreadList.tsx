@@ -31,7 +31,7 @@ interface MobileThreadListProps {
 export default function MobileThreadList({ shown, activeTab, scrollTop }: MobileThreadListProps) {
   const { t } = useTranslation('workspace');
   const pressGuard = usePressedTarget();
-  const scroll = useKeptScroll(scrollTop);
+  const scroll = useKeptScroll(scrollTop, shown);
   const openSearch = useOpenGlobalSearch();
   const openTab = useOpenTab();
   const readOnly = useIsReadOnly();

@@ -44,7 +44,7 @@ export default function MobileBackBar({ title, onClose, end }: MobileBackBarProp
   return (
     <div className="mobile-back-bar">
       <MobileBackButton />
-      <h2>{title}</h2>
+      <span className="mobile-back-title">{title}</span>
       {items.length > 0 && (
         <MenuButton label={t('frame.next.mobile.backBar.menu')} className="icon-btn mobile-back-more" asSheet items={items}>
           <Icon name="more" size={16} />
